@@ -10,8 +10,11 @@
  *   (`edges/straighten.ts`); one the router already draws straight is left as it is;
  * - a connector whose line is drawn through a shape, or across a boundary neither of its ends is
  *   in, is re-attached to sides that clear it (`repairAnchors`), and only when the whole drawing is
- *   no worse for it. A caption that sits badly is not a reason to re-attach:
- *   moving a line's ends to make room for its words trades a tidy route for a detour.
+ *   no worse for it. A caption that sits badly is not a reason for this step to re-attach:
+ *   moving a line's ends to make room for its words trades a tidy route for a detour;
+ * - words a shape, another connector's words, line or arrowhead crowd are moved along their own
+ *   line first, and only when that can't clear them is an automatic connector re-routed or a shape
+ *   nudged (`captions.ts`), each verified on the whole drawing.
  *
  * Hand-drawn bends, sizes, boundaries and everything outside `scope` are left alone. With a scope
  * (the selection) only those shapes may move and only connectors touching them are re-attached, so
@@ -22,6 +25,7 @@
 import type { DraftDocument, DraftEdge } from '../document/types';
 import { straightenConnectors } from '../edges/straighten';
 import type { DescribeContext } from '../nodes/describe';
+import { repairCaptions } from './captions';
 import { captionSizer } from './place';
 import { repairAnchors, routeProblem } from './route';
 
@@ -32,6 +36,17 @@ export interface Tidied {
   moved: string[];
   /** Connectors re-attached to clear a shape or a boundary their line ran through. */
   reattached: string[];
+  /** Connectors whose words were moved along their own line to clear what crowded them. */
+  captions: string[];
+  /** Connectors re-routed, and shapes nudged, so crowded words come clear (`captions.ts`). */
+  captionLines: string[];
+  captionShapes: string[];
+  /** Crowded words no safe repair could clear. */
+  captionsLeft: string[];
+  /** Crowded words not looked at again after the last change, because the work budget ran out. */
+  captionsUnchecked: string[];
+  /** Whether the caption repair finished: a complete last pass that changed nothing. */
+  converged: boolean;
 }
 
 const sameAnchor = (a: DraftEdge['sourceAnchor'], b: DraftEdge['sourceAnchor']) =>
@@ -62,11 +77,20 @@ export function tidyView(view: DraftDocument, scope: ReadonlySet<string> | undef
       return copy && !(sameAnchor(copy.sourceAnchor, edge.sourceAnchor) && sameAnchor(copy.targetAnchor, edge.targetAnchor));
     })
     .map((edge) => edge.id);
-  if (reattached.length === 0) return { view: straightened, moved, reattached };
   const changed = new Set(reattached);
+  const attached = reattached.length === 0 ? straightened : { ...straightened, edges: straightened.edges.map((edge) => (changed.has(edge.id) ? copies.get(edge.id)! : edge)) };
+
+  // Last, the words: on the drawing the two steps above leave, so each is judged as it will be seen.
+  const words = repairCaptions(attached, scope);
   return {
-    view: { ...straightened, edges: straightened.edges.map((edge) => (changed.has(edge.id) ? copies.get(edge.id)! : edge)) },
+    view: words.view,
     moved,
     reattached,
+    captions: words.captions,
+    captionLines: words.reattached.filter((id) => !reattached.includes(id)),
+    captionShapes: words.moved.filter((id) => !moved.includes(id)),
+    captionsLeft: words.left,
+    captionsUnchecked: words.unchecked,
+    converged: words.converged,
   };
 }

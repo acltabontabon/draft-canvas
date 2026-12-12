@@ -46,13 +46,6 @@ export interface HistoryEntry {
    * typing a node's name is a single undo rather than one per keystroke.
    */
   coalesceKey?: string;
-  /**
-   * Entries sharing an amend key replace one another however far apart in time — a later one
-   * *revises* the earlier rather than adding to it. Smart Ink uses it so that picking Service
-   * instead of the Component a drawing first became is still the one step undo takes back to the
-   * drawing, not a second step on top of it.
-   */
-  amendKey?: string;
   /** See `FlowSessionSnapshot`. Only ever set by `deleteFlow`. */
   flowSessionBefore?: FlowSessionSnapshot;
   flowSessionAfter?: FlowSessionSnapshot;
@@ -111,14 +104,7 @@ export function pushEntry(
     // gives a negative difference, which is "less than" any window and merged edits made apart.
     entry.at - top.at >= 0 &&
     entry.at - top.at < COALESCE_WINDOW_MS;
-  const canAmend =
-    top !== undefined &&
-    entry.amendKey !== undefined &&
-    top.amendKey === entry.amendKey &&
-    samePath(top.path, entry.path) &&
-    !top.crossed;
-
-  if (canCoalesce || canAmend) {
+  if (canCoalesce) {
     // Typed and then erased, or a slider dragged away and back, inside one burst: the burst as a
     // whole changed nothing, so it shouldn't leave an undo step that does nothing.
     if (sameContent(top.before, entry.after, entry.path)) {
@@ -171,7 +157,9 @@ function sameContent(a: DraftDocument, b: DraftDocument, path: readonly string[]
     // window has to come out as a burst that changed nothing, not a dead undo step.
     equivalent(a.openPoints, b.openPoints, 5) &&
     // Root-only too. Deep enough for a colour inside a scheme and a path inside a drawing.
-    equivalent(a.style, b.style, 6)
+    equivalent(a.style, b.style, 6) &&
+    // Root-only as well: a source connected and disconnected again within the window changed nothing.
+    equivalent(a.sources, b.sources, 3)
   );
 }
 

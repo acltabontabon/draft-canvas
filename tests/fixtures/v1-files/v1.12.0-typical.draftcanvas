@@ -1,0 +1,3125 @@
+{
+  "format": "draft-canvas",
+  "version": 18,
+  "metadata": {
+    "id": "d_5uvfqowl6tt9",
+    "title": "Benchmark — Detailed architecture",
+    "createdAt": 1790807252812,
+    "updatedAt": 1790807252812
+  },
+  "nodes": [
+    {
+      "id": "n_ro60wxaa8nh3",
+      "type": "actor",
+      "x": 492,
+      "y": 0,
+      "width": 120,
+      "height": 92,
+      "z": 0,
+      "text": "Client",
+      "textOrigin": "explicit",
+      "actorKind": "system"
+    },
+    {
+      "id": "n_qj7eeqo2sab9",
+      "type": "service",
+      "x": 464,
+      "y": 196,
+      "width": 176,
+      "height": 68,
+      "z": 0,
+      "text": "API Gateway",
+      "textOrigin": "explicit",
+      "accent": "teal",
+      "serviceKind": "gateway",
+      "attachments": [
+        {
+          "id": "a_jgdw41a6pflt",
+          "type": "note",
+          "text": "Optional: one entry point for routing, auth and rate limits. Clients may also call services directly — the pattern is the independent services, not the gateway.",
+          "noteKind": "note",
+          "width": 200,
+          "height": 56
+        }
+      ]
+    },
+    {
+      "id": "n_l58tbe16q733",
+      "type": "group",
+      "x": 0,
+      "y": 460,
+      "width": 320,
+      "height": 406,
+      "z": -2,
+      "text": "Capability A",
+      "textOrigin": "explicit",
+      "boundaryPreset": "boundary"
+    },
+    {
+      "id": "n_j4cumc1ldo9f",
+      "type": "group",
+      "x": 36,
+      "y": 504,
+      "width": 248,
+      "height": 152,
+      "z": -1,
+      "text": "",
+      "textOrigin": "explicit",
+      "boundaryPreset": "deployment",
+      "parentId": "n_l58tbe16q733"
+    },
+    {
+      "id": "n_eqpwfqbhckkd",
+      "type": "service",
+      "x": 72,
+      "y": 552,
+      "width": 176,
+      "height": 68,
+      "z": 0,
+      "text": "Capability A Service",
+      "textOrigin": "explicit",
+      "accent": "teal",
+      "serviceKind": "api",
+      "parentId": "n_j4cumc1ldo9f"
+    },
+    {
+      "id": "n_7nh8asjcywwt",
+      "type": "database",
+      "x": 74,
+      "y": 728,
+      "width": 172,
+      "height": 102,
+      "z": 0,
+      "text": "Capability A Store",
+      "textOrigin": "explicit",
+      "accent": "blue",
+      "databaseKind": "generic",
+      "attachments": [
+        {
+          "id": "a_2x5t1dpuqz2c",
+          "type": "note",
+          "text": "Private to Capability A: no other service reads or writes it. Ownership is logical — a separate schema on a shared instance qualifies; a separate server is not required.",
+          "noteKind": "note",
+          "width": 200,
+          "height": 56
+        }
+      ],
+      "parentId": "n_l58tbe16q733"
+    },
+    {
+      "id": "n_mrvx7cod0q5l",
+      "type": "group",
+      "x": 392,
+      "y": 460,
+      "width": 320,
+      "height": 406,
+      "z": -2,
+      "text": "Capability B",
+      "textOrigin": "explicit",
+      "boundaryPreset": "boundary"
+    },
+    {
+      "id": "n_slqp8w4gs9uo",
+      "type": "group",
+      "x": 428,
+      "y": 504,
+      "width": 248,
+      "height": 152,
+      "z": -1,
+      "text": "",
+      "textOrigin": "explicit",
+      "boundaryPreset": "deployment",
+      "parentId": "n_mrvx7cod0q5l"
+    },
+    {
+      "id": "n_1gf4ilzymmx3",
+      "type": "service",
+      "x": 464,
+      "y": 552,
+      "width": 176,
+      "height": 68,
+      "z": 0,
+      "text": "Capability B Service",
+      "textOrigin": "explicit",
+      "accent": "teal",
+      "serviceKind": "api",
+      "parentId": "n_slqp8w4gs9uo"
+    },
+    {
+      "id": "n_xyq9qizsi76z",
+      "type": "database",
+      "x": 466,
+      "y": 728,
+      "width": 172,
+      "height": 102,
+      "z": 0,
+      "text": "Capability B Store",
+      "textOrigin": "explicit",
+      "accent": "blue",
+      "databaseKind": "generic",
+      "parentId": "n_mrvx7cod0q5l"
+    },
+    {
+      "id": "n_ulvr9ku89bal",
+      "type": "group",
+      "x": 784,
+      "y": 460,
+      "width": 320,
+      "height": 406,
+      "z": -2,
+      "text": "Capability C",
+      "textOrigin": "explicit",
+      "boundaryPreset": "boundary"
+    },
+    {
+      "id": "n_9ol3fmrwqh2t",
+      "type": "group",
+      "x": 820,
+      "y": 504,
+      "width": 248,
+      "height": 152,
+      "z": -1,
+      "text": "",
+      "textOrigin": "explicit",
+      "boundaryPreset": "deployment",
+      "parentId": "n_ulvr9ku89bal"
+    },
+    {
+      "id": "n_g76cxuvdaarm",
+      "type": "service",
+      "x": 856,
+      "y": 552,
+      "width": 176,
+      "height": 68,
+      "z": 0,
+      "text": "Capability C Service",
+      "textOrigin": "explicit",
+      "accent": "teal",
+      "serviceKind": "api",
+      "parentId": "n_9ol3fmrwqh2t"
+    },
+    {
+      "id": "n_y7s1dflhk9b3",
+      "type": "database",
+      "x": 858,
+      "y": 728,
+      "width": 172,
+      "height": 102,
+      "z": 0,
+      "text": "Capability C Store",
+      "textOrigin": "explicit",
+      "accent": "blue",
+      "databaseKind": "generic",
+      "parentId": "n_ulvr9ku89bal"
+    },
+    {
+      "id": "n_eflxa0zfl46q",
+      "type": "service",
+      "x": 1968,
+      "y": 0,
+      "width": 176,
+      "height": 68,
+      "z": 0,
+      "text": "Producer Service",
+      "textOrigin": "explicit",
+      "accent": "teal",
+      "serviceKind": "generic"
+    },
+    {
+      "id": "n_klr0llitcm9x",
+      "type": "queue",
+      "x": 1986,
+      "y": 172,
+      "width": 140,
+      "height": 72,
+      "z": 0,
+      "text": "Domain Events",
+      "textOrigin": "explicit",
+      "queueKind": "topic",
+      "attachments": [
+        {
+          "id": "a_zo8luj691nhd",
+          "type": "note",
+          "text": "Fan-out, not competition: every subscription gets its own copy of every event. Workers sharing one queue would instead compete for each message.",
+          "noteKind": "note",
+          "width": 200,
+          "height": 56
+        }
+      ]
+    },
+    {
+      "id": "n_t267649l3gln",
+      "type": "queue",
+      "x": 1856,
+      "y": 348,
+      "width": 152,
+      "height": 72,
+      "z": 0,
+      "text": "Projection Queue",
+      "textOrigin": "explicit",
+      "queueKind": "queue"
+    },
+    {
+      "id": "n_zjngb7p3uhte",
+      "type": "queue",
+      "x": 2104,
+      "y": 348,
+      "width": 152,
+      "height": 72,
+      "z": 0,
+      "text": "Integration Queue",
+      "textOrigin": "explicit",
+      "queueKind": "queue"
+    },
+    {
+      "id": "n_tyzoejpnujgz",
+      "type": "service",
+      "x": 1844,
+      "y": 492,
+      "width": 176,
+      "height": 68,
+      "z": 0,
+      "text": "Projection Worker",
+      "textOrigin": "explicit",
+      "accent": "teal",
+      "serviceKind": "worker"
+    },
+    {
+      "id": "n_1s0ujij85l7c",
+      "type": "service",
+      "x": 2092,
+      "y": 492,
+      "width": 176,
+      "height": 68,
+      "z": 0,
+      "text": "Integration Worker",
+      "textOrigin": "explicit",
+      "accent": "teal",
+      "serviceKind": "worker"
+    },
+    {
+      "id": "n_kp4o8z0brf6h",
+      "type": "database",
+      "x": 1846,
+      "y": 632,
+      "width": 172,
+      "height": 102,
+      "z": 0,
+      "text": "Read Store",
+      "textOrigin": "explicit",
+      "accent": "blue",
+      "databaseKind": "generic"
+    },
+    {
+      "id": "n_8k4dcdwy0m6e",
+      "type": "service",
+      "x": 2092,
+      "y": 632,
+      "width": 176,
+      "height": 68,
+      "z": 0,
+      "text": "External System",
+      "textOrigin": "explicit",
+      "accent": "teal",
+      "serviceKind": "external"
+    },
+    {
+      "id": "n_9pryqvc4jka3",
+      "type": "queue",
+      "x": 2432,
+      "y": 352,
+      "width": 140,
+      "height": 48,
+      "z": 0,
+      "text": "",
+      "textOrigin": "auto",
+      "queueKind": "queue",
+      "deliveryRole": "dead-letter"
+    },
+    {
+      "id": "n_q4h0ufbpmal8",
+      "type": "actor",
+      "x": 4330,
+      "y": 0,
+      "width": 120,
+      "height": 92,
+      "z": 0,
+      "text": "Client",
+      "textOrigin": "explicit",
+      "actorKind": "system"
+    },
+    {
+      "id": "n_frxjf86kqt5r",
+      "type": "group",
+      "x": 3688,
+      "y": 196,
+      "width": 512,
+      "height": 468,
+      "z": -1,
+      "text": "Command side",
+      "textOrigin": "explicit",
+      "boundaryPreset": "boundary",
+      "attachments": [
+        {
+          "id": "a_kqhnmsjnvkun",
+          "type": "note",
+          "text": "A logical side, not a deployment: the two sides can be one process and one database. CQRS requires neither messaging, event sourcing nor separate services — this starter adds an asynchronous projection as one common variant. Its topic carries facts about what changed and is not an event store: nothing replays it. A direct in-process update or a database change feed would feed the projection just as well.",
+          "noteKind": "note",
+          "width": 200,
+          "height": 56
+        }
+      ]
+    },
+    {
+      "id": "n_m1tpixjw9w4s",
+      "type": "text",
+      "x": 3700,
+      "y": 226,
+      "width": 200,
+      "height": 24,
+      "z": 0,
+      "text": "Validates intent, changes state",
+      "textOrigin": "explicit",
+      "annotation": true,
+      "parentId": "n_frxjf86kqt5r"
+    },
+    {
+      "id": "n_w1lye9v142wc",
+      "type": "service",
+      "x": 3724,
+      "y": 258,
+      "width": 176,
+      "height": 68,
+      "z": 0,
+      "text": "Command API",
+      "textOrigin": "explicit",
+      "accent": "teal",
+      "serviceKind": "api",
+      "attachments": [
+        {
+          "id": "a_1hm5risspcm5",
+          "type": "code",
+          "text": "Example command",
+          "language": "json",
+          "code": "{\n  \"type\": \"ChangeStatus\",\n  \"entityId\": \"ent_4821\",\n  \"status\": \"active\"\n}",
+          "width": 380,
+          "height": 180
+        }
+      ],
+      "parentId": "n_frxjf86kqt5r"
+    },
+    {
+      "id": "n_jsx4jj85kovz",
+      "type": "component",
+      "x": 3736,
+      "y": 398,
+      "width": 152,
+      "height": 56,
+      "z": 0,
+      "text": "Command Handler",
+      "textOrigin": "explicit",
+      "componentKind": "generic",
+      "parentId": "n_frxjf86kqt5r"
+    },
+    {
+      "id": "n_r9cl1u8v4dvr",
+      "type": "database",
+      "x": 3726,
+      "y": 526,
+      "width": 172,
+      "height": 102,
+      "z": 0,
+      "text": "Write Store",
+      "textOrigin": "explicit",
+      "accent": "blue",
+      "databaseKind": "generic",
+      "parentId": "n_frxjf86kqt5r"
+    },
+    {
+      "id": "n_ye4hqyfw21tu",
+      "type": "service",
+      "x": 3988,
+      "y": 527,
+      "width": 176,
+      "height": 68,
+      "z": 0,
+      "text": "Outbox Relay",
+      "textOrigin": "explicit",
+      "accent": "teal",
+      "serviceKind": "worker",
+      "parentId": "n_frxjf86kqt5r"
+    },
+    {
+      "id": "n_6flnqx4li8g0",
+      "type": "queue",
+      "x": 4320,
+      "y": 544,
+      "width": 140,
+      "height": 72,
+      "z": 0,
+      "text": "Domain Events",
+      "textOrigin": "explicit",
+      "queueKind": "topic"
+    },
+    {
+      "id": "n_ziq8vyh05ydk",
+      "type": "text",
+      "x": 4280,
+      "y": 636,
+      "width": 220,
+      "height": 24,
+      "z": 0,
+      "text": "Eventually consistent read projection",
+      "textOrigin": "explicit",
+      "annotation": true
+    },
+    {
+      "id": "n_ysohexb3aq5f",
+      "type": "group",
+      "x": 4580,
+      "y": 196,
+      "width": 512,
+      "height": 468,
+      "z": -1,
+      "text": "Query side",
+      "textOrigin": "explicit",
+      "boundaryPreset": "boundary",
+      "attachments": [
+        {
+          "id": "a_vjqo1md2dt5v",
+          "type": "note",
+          "text": "Reads are answered from a model shaped for the questions asked. Only the projection writes here; the Query API never does.",
+          "noteKind": "note",
+          "width": 200,
+          "height": 56
+        }
+      ]
+    },
+    {
+      "id": "n_5it7d6lxhjob",
+      "type": "text",
+      "x": 4592,
+      "y": 226,
+      "width": 200,
+      "height": 24,
+      "z": 0,
+      "text": "Answers questions, changes nothing",
+      "textOrigin": "explicit",
+      "annotation": true,
+      "parentId": "n_ysohexb3aq5f"
+    },
+    {
+      "id": "n_aj8rx4r3aef8",
+      "type": "service",
+      "x": 4880,
+      "y": 258,
+      "width": 176,
+      "height": 68,
+      "z": 0,
+      "text": "Query API",
+      "textOrigin": "explicit",
+      "accent": "teal",
+      "serviceKind": "api",
+      "parentId": "n_ysohexb3aq5f"
+    },
+    {
+      "id": "n_h2w1i4nhqb8p",
+      "type": "service",
+      "x": 4616,
+      "y": 527,
+      "width": 176,
+      "height": 68,
+      "z": 0,
+      "text": "Projection Worker",
+      "textOrigin": "explicit",
+      "accent": "teal",
+      "serviceKind": "worker",
+      "parentId": "n_ysohexb3aq5f"
+    },
+    {
+      "id": "n_5h3x076drfq8",
+      "type": "database",
+      "x": 4882,
+      "y": 526,
+      "width": 172,
+      "height": 102,
+      "z": 0,
+      "text": "Read Store",
+      "textOrigin": "explicit",
+      "accent": "blue",
+      "databaseKind": "generic",
+      "attachments": [
+        {
+          "id": "a_wc1dsnuuyomn",
+          "type": "note",
+          "text": "Shaped for the questions asked of it — a projection, not the write model. It may be a second schema in the same database: CQRS separates models, not necessarily databases.",
+          "noteKind": "note",
+          "width": 200,
+          "height": 56
+        }
+      ],
+      "parentId": "n_ysohexb3aq5f"
+    },
+    {
+      "id": "n_egmk6qm1krjj",
+      "type": "component",
+      "x": 0,
+      "y": 1320,
+      "width": 172,
+      "height": 56,
+      "z": 0,
+      "text": "HTTP Adapter",
+      "textOrigin": "explicit",
+      "componentKind": "adapter"
+    },
+    {
+      "id": "n_9ebyn4cbfqhb",
+      "type": "component",
+      "x": 0,
+      "y": 1480,
+      "width": 172,
+      "height": 56,
+      "z": 0,
+      "text": "Message Consumer",
+      "textOrigin": "explicit",
+      "componentKind": "adapter"
+    },
+    {
+      "id": "n_d4fg11loh2b3",
+      "type": "group",
+      "x": 244,
+      "y": 1282,
+      "width": 660,
+      "height": 292,
+      "z": -1,
+      "text": "Application Core",
+      "textOrigin": "explicit",
+      "boundaryPreset": "boundary",
+      "attachments": [
+        {
+          "id": "a_jtaeoeh957b9",
+          "type": "note",
+          "text": "Owns its ports, depends on nothing outside itself. Solid arrows are runtime calls; hollow-headed “implements” arrows are source dependencies, and every one of them points in. Fits inside a monolith or a single microservice.",
+          "noteKind": "note",
+          "width": 200,
+          "height": 56
+        }
+      ]
+    },
+    {
+      "id": "n_ugv02g49ssq1",
+      "type": "text",
+      "x": 256,
+      "y": 1312,
+      "width": 200,
+      "height": 24,
+      "z": 0,
+      "text": "Dependencies point inward",
+      "textOrigin": "explicit",
+      "annotation": true,
+      "parentId": "n_d4fg11loh2b3"
+    },
+    {
+      "id": "n_p10xswf804hh",
+      "type": "component",
+      "x": 280,
+      "y": 1406,
+      "width": 120,
+      "height": 44,
+      "z": 0,
+      "text": "Inbound",
+      "textOrigin": "explicit",
+      "componentKind": "port",
+      "parentId": "n_d4fg11loh2b3"
+    },
+    {
+      "id": "n_w78lwsiwbonx",
+      "type": "component",
+      "x": 488,
+      "y": 1396,
+      "width": 172,
+      "height": 64,
+      "z": 0,
+      "text": "Use Cases",
+      "textOrigin": "explicit",
+      "componentKind": "generic",
+      "parentId": "n_d4fg11loh2b3"
+    },
+    {
+      "id": "n_trsag52fbw9p",
+      "type": "component",
+      "x": 504,
+      "y": 1488,
+      "width": 140,
+      "height": 50,
+      "z": 0,
+      "text": "Domain Model",
+      "textOrigin": "explicit",
+      "componentKind": "generic",
+      "parentId": "n_d4fg11loh2b3"
+    },
+    {
+      "id": "n_2pjn1ykfmg86",
+      "type": "component",
+      "x": 748,
+      "y": 1326,
+      "width": 120,
+      "height": 44,
+      "z": 0,
+      "text": "Persistence",
+      "textOrigin": "explicit",
+      "componentKind": "port",
+      "parentId": "n_d4fg11loh2b3"
+    },
+    {
+      "id": "n_n55mz2leaugr",
+      "type": "component",
+      "x": 748,
+      "y": 1486,
+      "width": 120,
+      "height": 44,
+      "z": 0,
+      "text": "Integration",
+      "textOrigin": "explicit",
+      "componentKind": "port",
+      "parentId": "n_d4fg11loh2b3"
+    },
+    {
+      "id": "n_xne5hmfpenf9",
+      "type": "component",
+      "x": 992,
+      "y": 1320,
+      "width": 172,
+      "height": 56,
+      "z": 0,
+      "text": "Persistence Adapter",
+      "textOrigin": "explicit",
+      "componentKind": "adapter"
+    },
+    {
+      "id": "n_8uuu5c09da2o",
+      "type": "component",
+      "x": 992,
+      "y": 1480,
+      "width": 172,
+      "height": 56,
+      "z": 0,
+      "text": "Integration Adapter",
+      "textOrigin": "explicit",
+      "componentKind": "adapter"
+    },
+    {
+      "id": "n_mz421wqzfawp",
+      "type": "database",
+      "x": 1236,
+      "y": 1313,
+      "width": 172,
+      "height": 102,
+      "z": 0,
+      "text": "Database",
+      "textOrigin": "explicit",
+      "accent": "blue",
+      "databaseKind": "generic"
+    },
+    {
+      "id": "n_ye65zyd0rkyn",
+      "type": "service",
+      "x": 1236,
+      "y": 1474,
+      "width": 176,
+      "height": 68,
+      "z": 0,
+      "text": "External System",
+      "textOrigin": "explicit",
+      "accent": "teal",
+      "serviceKind": "external"
+    },
+    {
+      "id": "n_5kondbyzav93",
+      "type": "service",
+      "x": 1844,
+      "y": 1344,
+      "width": 176,
+      "height": 68,
+      "z": 0,
+      "text": "Order Service",
+      "textOrigin": "explicit",
+      "accent": "teal",
+      "serviceKind": "api"
+    },
+    {
+      "id": "n_i7hy139we3f2",
+      "type": "group",
+      "x": 2124,
+      "y": 1282,
+      "width": 248,
+      "height": 166,
+      "z": -1,
+      "text": "Coordinator",
+      "textOrigin": "explicit",
+      "boundaryPreset": "boundary"
+    },
+    {
+      "id": "n_z3fgrng1yqbf",
+      "type": "text",
+      "x": 2136,
+      "y": 1312,
+      "width": 224,
+      "height": 24,
+      "z": 0,
+      "text": "Drives the workflow, owns its state",
+      "textOrigin": "explicit",
+      "annotation": true,
+      "parentId": "n_i7hy139we3f2"
+    },
+    {
+      "id": "n_338wgit7wxxy",
+      "type": "service",
+      "x": 2160,
+      "y": 1344,
+      "width": 176,
+      "height": 68,
+      "z": 0,
+      "text": "Saga Orchestrator",
+      "textOrigin": "explicit",
+      "accent": "violet",
+      "serviceKind": "generic",
+      "attachments": [
+        {
+          "id": "a_780jmd9faa2z",
+          "type": "note",
+          "text": "Owns the saga’s state and the order of steps, and moves only on a reply: \"reserved\" sends the next command, \"failed\" starts the sweep back. Each service commits locally; a compensating action is a new local transaction that undoes an earlier one — never a rollback.",
+          "noteKind": "note",
+          "width": 200,
+          "height": 56
+        }
+      ],
+      "parentId": "n_i7hy139we3f2"
+    },
+    {
+      "id": "n_d82zqsu9b72i",
+      "type": "service",
+      "x": 1888,
+      "y": 1608,
+      "width": 176,
+      "height": 68,
+      "z": 0,
+      "text": "Payment Service",
+      "textOrigin": "explicit",
+      "accent": "teal",
+      "serviceKind": "generic"
+    },
+    {
+      "id": "n_nz7qdtwauak2",
+      "type": "database",
+      "x": 1890,
+      "y": 1748,
+      "width": 172,
+      "height": 102,
+      "z": 0,
+      "text": "Payment DB",
+      "textOrigin": "explicit",
+      "accent": "blue",
+      "databaseKind": "generic"
+    },
+    {
+      "id": "n_6bcxxvs4laa3",
+      "type": "service",
+      "x": 2160,
+      "y": 1608,
+      "width": 176,
+      "height": 68,
+      "z": 0,
+      "text": "Inventory Service",
+      "textOrigin": "explicit",
+      "accent": "teal",
+      "serviceKind": "generic"
+    },
+    {
+      "id": "n_8b1pu2wm4dfj",
+      "type": "database",
+      "x": 2162,
+      "y": 1748,
+      "width": 172,
+      "height": 102,
+      "z": 0,
+      "text": "Inventory DB",
+      "textOrigin": "explicit",
+      "accent": "blue",
+      "databaseKind": "generic"
+    },
+    {
+      "id": "n_jfpx3lyu6w2p",
+      "type": "service",
+      "x": 2432,
+      "y": 1608,
+      "width": 176,
+      "height": 68,
+      "z": 0,
+      "text": "Fulfillment Service",
+      "textOrigin": "explicit",
+      "accent": "teal",
+      "serviceKind": "generic"
+    },
+    {
+      "id": "n_61j4nl9cu4km",
+      "type": "database",
+      "x": 2434,
+      "y": 1748,
+      "width": 172,
+      "height": 102,
+      "z": 0,
+      "text": "Fulfillment DB",
+      "textOrigin": "explicit",
+      "accent": "blue",
+      "databaseKind": "generic"
+    },
+    {
+      "id": "n_itmp3g3x6tjs",
+      "type": "actor",
+      "x": 4180,
+      "y": 1282,
+      "width": 120,
+      "height": 92,
+      "z": 0,
+      "text": "Client",
+      "textOrigin": "explicit",
+      "actorKind": "system"
+    },
+    {
+      "id": "n_xayglcdhgoxr",
+      "type": "service",
+      "x": 4152,
+      "y": 1478,
+      "width": 176,
+      "height": 68,
+      "z": 0,
+      "text": "API Gateway",
+      "textOrigin": "explicit",
+      "accent": "teal",
+      "serviceKind": "gateway",
+      "attachments": [
+        {
+          "id": "a_m2q11ovspyvo",
+          "type": "note",
+          "text": "Optional: one entry point for routing, auth and rate limits. Clients may also call services directly — the pattern is the independent services, not the gateway.",
+          "noteKind": "note",
+          "width": 200,
+          "height": 56
+        }
+      ]
+    },
+    {
+      "id": "n_37655v2msde0",
+      "type": "group",
+      "x": 3688,
+      "y": 1742,
+      "width": 320,
+      "height": 406,
+      "z": -2,
+      "text": "Capability A",
+      "textOrigin": "explicit",
+      "boundaryPreset": "boundary"
+    },
+    {
+      "id": "n_nt9krefacaxc",
+      "type": "group",
+      "x": 3724,
+      "y": 1786,
+      "width": 248,
+      "height": 152,
+      "z": -1,
+      "text": "",
+      "textOrigin": "explicit",
+      "boundaryPreset": "deployment",
+      "parentId": "n_37655v2msde0"
+    },
+    {
+      "id": "n_iomk841a2wyz",
+      "type": "service",
+      "x": 3760,
+      "y": 1834,
+      "width": 176,
+      "height": 68,
+      "z": 0,
+      "text": "Capability A Service",
+      "textOrigin": "explicit",
+      "accent": "teal",
+      "serviceKind": "api",
+      "parentId": "n_nt9krefacaxc"
+    },
+    {
+      "id": "n_h15f0ilfph6c",
+      "type": "database",
+      "x": 3762,
+      "y": 2010,
+      "width": 172,
+      "height": 102,
+      "z": 0,
+      "text": "Capability A Store",
+      "textOrigin": "explicit",
+      "accent": "blue",
+      "databaseKind": "generic",
+      "attachments": [
+        {
+          "id": "a_3iqwxzxweh8w",
+          "type": "note",
+          "text": "Private to Capability A: no other service reads or writes it. Ownership is logical — a separate schema on a shared instance qualifies; a separate server is not required.",
+          "noteKind": "note",
+          "width": 200,
+          "height": 56
+        }
+      ],
+      "parentId": "n_37655v2msde0"
+    },
+    {
+      "id": "n_xoiopkn249qw",
+      "type": "group",
+      "x": 4080,
+      "y": 1742,
+      "width": 320,
+      "height": 406,
+      "z": -2,
+      "text": "Capability B",
+      "textOrigin": "explicit",
+      "boundaryPreset": "boundary"
+    },
+    {
+      "id": "n_pske7sno8u7p",
+      "type": "group",
+      "x": 4116,
+      "y": 1786,
+      "width": 248,
+      "height": 152,
+      "z": -1,
+      "text": "",
+      "textOrigin": "explicit",
+      "boundaryPreset": "deployment",
+      "parentId": "n_xoiopkn249qw"
+    },
+    {
+      "id": "n_tdh60y6eut8o",
+      "type": "service",
+      "x": 4152,
+      "y": 1834,
+      "width": 176,
+      "height": 68,
+      "z": 0,
+      "text": "Capability B Service",
+      "textOrigin": "explicit",
+      "accent": "teal",
+      "serviceKind": "api",
+      "parentId": "n_pske7sno8u7p"
+    },
+    {
+      "id": "n_zeyqhjyj1z6b",
+      "type": "database",
+      "x": 4154,
+      "y": 2010,
+      "width": 172,
+      "height": 102,
+      "z": 0,
+      "text": "Capability B Store",
+      "textOrigin": "explicit",
+      "accent": "blue",
+      "databaseKind": "generic",
+      "parentId": "n_xoiopkn249qw"
+    },
+    {
+      "id": "n_j8h961hu1r6n",
+      "type": "group",
+      "x": 4472,
+      "y": 1742,
+      "width": 320,
+      "height": 406,
+      "z": -2,
+      "text": "Capability C",
+      "textOrigin": "explicit",
+      "boundaryPreset": "boundary"
+    },
+    {
+      "id": "n_hddv2gd422om",
+      "type": "group",
+      "x": 4508,
+      "y": 1786,
+      "width": 248,
+      "height": 152,
+      "z": -1,
+      "text": "",
+      "textOrigin": "explicit",
+      "boundaryPreset": "deployment",
+      "parentId": "n_j8h961hu1r6n"
+    },
+    {
+      "id": "n_d692a9ofdm2w",
+      "type": "service",
+      "x": 4544,
+      "y": 1834,
+      "width": 176,
+      "height": 68,
+      "z": 0,
+      "text": "Capability C Service",
+      "textOrigin": "explicit",
+      "accent": "teal",
+      "serviceKind": "api",
+      "parentId": "n_hddv2gd422om"
+    },
+    {
+      "id": "n_0v4qvajmotlb",
+      "type": "database",
+      "x": 4546,
+      "y": 2010,
+      "width": 172,
+      "height": 102,
+      "z": 0,
+      "text": "Capability C Store",
+      "textOrigin": "explicit",
+      "accent": "blue",
+      "databaseKind": "generic",
+      "parentId": "n_j8h961hu1r6n"
+    },
+    {
+      "id": "n_ybmve0qqfmoh",
+      "type": "service",
+      "x": 124,
+      "y": 2564,
+      "width": 176,
+      "height": 68,
+      "z": 0,
+      "text": "Producer Service",
+      "textOrigin": "explicit",
+      "accent": "teal",
+      "serviceKind": "generic"
+    },
+    {
+      "id": "n_zzc0jerpvtwl",
+      "type": "queue",
+      "x": 142,
+      "y": 2736,
+      "width": 140,
+      "height": 72,
+      "z": 0,
+      "text": "Domain Events",
+      "textOrigin": "explicit",
+      "queueKind": "topic",
+      "attachments": [
+        {
+          "id": "a_afqtk7p1id85",
+          "type": "note",
+          "text": "Fan-out, not competition: every subscription gets its own copy of every event. Workers sharing one queue would instead compete for each message.",
+          "noteKind": "note",
+          "width": 200,
+          "height": 56
+        }
+      ]
+    },
+    {
+      "id": "n_9f561xf8y7pa",
+      "type": "queue",
+      "x": 12,
+      "y": 2912,
+      "width": 152,
+      "height": 72,
+      "z": 0,
+      "text": "Projection Queue",
+      "textOrigin": "explicit",
+      "queueKind": "queue"
+    },
+    {
+      "id": "n_z5cntwlqurub",
+      "type": "queue",
+      "x": 260,
+      "y": 2912,
+      "width": 152,
+      "height": 72,
+      "z": 0,
+      "text": "Integration Queue",
+      "textOrigin": "explicit",
+      "queueKind": "queue"
+    },
+    {
+      "id": "n_tmadymvc2yi3",
+      "type": "service",
+      "x": 0,
+      "y": 3056,
+      "width": 176,
+      "height": 68,
+      "z": 0,
+      "text": "Projection Worker",
+      "textOrigin": "explicit",
+      "accent": "teal",
+      "serviceKind": "worker"
+    },
+    {
+      "id": "n_ija624waide2",
+      "type": "service",
+      "x": 248,
+      "y": 3056,
+      "width": 176,
+      "height": 68,
+      "z": 0,
+      "text": "Integration Worker",
+      "textOrigin": "explicit",
+      "accent": "teal",
+      "serviceKind": "worker"
+    },
+    {
+      "id": "n_4a7qrl98k2lg",
+      "type": "database",
+      "x": 2,
+      "y": 3196,
+      "width": 172,
+      "height": 102,
+      "z": 0,
+      "text": "Read Store",
+      "textOrigin": "explicit",
+      "accent": "blue",
+      "databaseKind": "generic"
+    },
+    {
+      "id": "n_35vuuyhft5t1",
+      "type": "service",
+      "x": 248,
+      "y": 3196,
+      "width": 176,
+      "height": 68,
+      "z": 0,
+      "text": "External System",
+      "textOrigin": "explicit",
+      "accent": "teal",
+      "serviceKind": "external"
+    },
+    {
+      "id": "n_hgdg5yyle1i2",
+      "type": "queue",
+      "x": 588,
+      "y": 2916,
+      "width": 140,
+      "height": 48,
+      "z": 0,
+      "text": "",
+      "textOrigin": "auto",
+      "queueKind": "queue",
+      "deliveryRole": "dead-letter"
+    },
+    {
+      "id": "n_cv5et9xprmzc",
+      "type": "service",
+      "x": 1968,
+      "y": 2564,
+      "width": 176,
+      "height": 68,
+      "z": 0,
+      "text": "Producer Service",
+      "textOrigin": "explicit",
+      "accent": "teal",
+      "serviceKind": "generic"
+    },
+    {
+      "id": "n_yedvi5ojws1x",
+      "type": "queue",
+      "x": 1986,
+      "y": 2736,
+      "width": 140,
+      "height": 72,
+      "z": 0,
+      "text": "Domain Events",
+      "textOrigin": "explicit",
+      "queueKind": "topic",
+      "attachments": [
+        {
+          "id": "a_tteclhgpu8hn",
+          "type": "note",
+          "text": "Fan-out, not competition: every subscription gets its own copy of every event. Workers sharing one queue would instead compete for each message.",
+          "noteKind": "note",
+          "width": 200,
+          "height": 56
+        }
+      ]
+    },
+    {
+      "id": "n_pwk7ddmvxgt1",
+      "type": "queue",
+      "x": 1856,
+      "y": 2912,
+      "width": 152,
+      "height": 72,
+      "z": 0,
+      "text": "Projection Queue",
+      "textOrigin": "explicit",
+      "queueKind": "queue"
+    },
+    {
+      "id": "n_6el43dwxtcbg",
+      "type": "queue",
+      "x": 2104,
+      "y": 2912,
+      "width": 152,
+      "height": 72,
+      "z": 0,
+      "text": "Integration Queue",
+      "textOrigin": "explicit",
+      "queueKind": "queue"
+    },
+    {
+      "id": "n_3nw7b8xea5qr",
+      "type": "service",
+      "x": 1844,
+      "y": 3056,
+      "width": 176,
+      "height": 68,
+      "z": 0,
+      "text": "Projection Worker",
+      "textOrigin": "explicit",
+      "accent": "teal",
+      "serviceKind": "worker"
+    },
+    {
+      "id": "n_w88p19fr97qa",
+      "type": "service",
+      "x": 2092,
+      "y": 3056,
+      "width": 176,
+      "height": 68,
+      "z": 0,
+      "text": "Integration Worker",
+      "textOrigin": "explicit",
+      "accent": "teal",
+      "serviceKind": "worker"
+    },
+    {
+      "id": "n_1c7lnx8c98vk",
+      "type": "database",
+      "x": 1846,
+      "y": 3196,
+      "width": 172,
+      "height": 102,
+      "z": 0,
+      "text": "Read Store",
+      "textOrigin": "explicit",
+      "accent": "blue",
+      "databaseKind": "generic"
+    }
+  ],
+  "edges": [
+    {
+      "id": "e_oui0w8pelygc",
+      "source": "n_ro60wxaa8nh3",
+      "target": "n_qj7eeqo2sab9",
+      "directed": true,
+      "routing": "smoothstep",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "semantic": "calls",
+      "semanticsOrigin": "inferred"
+    },
+    {
+      "id": "e_omj5swaq68b4",
+      "source": "n_qj7eeqo2sab9",
+      "target": "n_eqpwfqbhckkd",
+      "directed": true,
+      "routing": "smoothstep",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "semantic": "routes",
+      "semanticsOrigin": "inferred"
+    },
+    {
+      "id": "e_vtcr0tuwez3f",
+      "source": "n_qj7eeqo2sab9",
+      "target": "n_1gf4ilzymmx3",
+      "directed": true,
+      "routing": "smoothstep",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "semantic": "routes",
+      "semanticsOrigin": "inferred"
+    },
+    {
+      "id": "e_nxxrxbrr405d",
+      "source": "n_qj7eeqo2sab9",
+      "target": "n_g76cxuvdaarm",
+      "directed": true,
+      "routing": "smoothstep",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "semantic": "routes",
+      "semanticsOrigin": "inferred"
+    },
+    {
+      "id": "e_8jharfze53yh",
+      "source": "n_eqpwfqbhckkd",
+      "target": "n_7nh8asjcywwt",
+      "directed": true,
+      "routing": "smoothstep",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "semantic": "readsWrites",
+      "semanticsOrigin": "inferred"
+    },
+    {
+      "id": "e_mwsyt08e104r",
+      "source": "n_1gf4ilzymmx3",
+      "target": "n_xyq9qizsi76z",
+      "directed": true,
+      "routing": "smoothstep",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "semantic": "readsWrites",
+      "semanticsOrigin": "inferred"
+    },
+    {
+      "id": "e_anuqpv362jxc",
+      "source": "n_g76cxuvdaarm",
+      "target": "n_y7s1dflhk9b3",
+      "directed": true,
+      "routing": "smoothstep",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "semantic": "readsWrites",
+      "semanticsOrigin": "inferred"
+    },
+    {
+      "id": "e_zltilbrwrd5d",
+      "source": "n_1gf4ilzymmx3",
+      "target": "n_g76cxuvdaarm",
+      "directed": true,
+      "routing": "smoothstep",
+      "sourceAnchor": {
+        "side": "right",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "left",
+        "offset": 0.5
+      },
+      "semantic": "calls",
+      "semanticsOrigin": "inferred",
+      "attachments": [
+        {
+          "id": "a_6dy1v7r3l74b",
+          "type": "note",
+          "text": "Through Capability C’s API — its contract — never its store. Events are the other way to integrate; see Event-Driven.",
+          "noteKind": "note",
+          "width": 200,
+          "height": 56
+        }
+      ]
+    },
+    {
+      "id": "e_bt6cozj7rrco",
+      "source": "n_y7s1dflhk9b3",
+      "target": "n_eflxa0zfl46q",
+      "directed": true,
+      "routing": "smoothstep",
+      "semantic": "reads",
+      "semanticsOrigin": "inferred"
+    },
+    {
+      "id": "e_9mc2noca695y",
+      "source": "n_eflxa0zfl46q",
+      "target": "n_klr0llitcm9x",
+      "directed": true,
+      "routing": "smoothstep",
+      "label": "publishes state-change event",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "kind": "event",
+      "semantic": "publishes",
+      "semanticsOrigin": "inferred",
+      "attachments": [
+        {
+          "id": "a_1v4pbowov128",
+          "type": "code",
+          "text": "Event envelope",
+          "language": "json",
+          "code": "{\n  \"id\": \"evt_8f3a1c2d\",\n  \"type\": \"StateChanged\",\n  \"time\": \"2026-09-10T08:15Z\",\n  \"data\": {\n    \"entityId\": \"ent_4821\"\n  }\n}",
+          "width": 380,
+          "height": 180
+        },
+        {
+          "id": "a_2gqc21leky2v",
+          "type": "note",
+          "text": "Typically at-least-once and unordered across partitions: consumers dedupe on the event id and tolerate reordering. Publishing is not atomic with the state change that caused it — see Transactional Outbox.",
+          "noteKind": "note",
+          "width": 200,
+          "height": 56
+        }
+      ]
+    },
+    {
+      "id": "e_csun4u0nohei",
+      "source": "n_klr0llitcm9x",
+      "target": "n_t267649l3gln",
+      "directed": true,
+      "routing": "smoothstep",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "kind": "event",
+      "semantic": "fansOut",
+      "semanticsOrigin": "inferred"
+    },
+    {
+      "id": "e_xtlrr00xce02",
+      "source": "n_klr0llitcm9x",
+      "target": "n_zjngb7p3uhte",
+      "directed": true,
+      "routing": "smoothstep",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "kind": "event",
+      "semantic": "fansOut",
+      "semanticsOrigin": "inferred"
+    },
+    {
+      "id": "e_2u0vdcdhho40",
+      "source": "n_t267649l3gln",
+      "target": "n_tyzoejpnujgz",
+      "directed": true,
+      "routing": "smoothstep",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "kind": "async",
+      "semantic": "consumes",
+      "semanticsOrigin": "inferred",
+      "async": true
+    },
+    {
+      "id": "e_t1uhrwgey1uz",
+      "source": "n_zjngb7p3uhte",
+      "target": "n_1s0ujij85l7c",
+      "directed": true,
+      "routing": "smoothstep",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "kind": "async",
+      "semantic": "consumes",
+      "semanticsOrigin": "inferred",
+      "async": true
+    },
+    {
+      "id": "e_m50bsr706421",
+      "source": "n_tyzoejpnujgz",
+      "target": "n_kp4o8z0brf6h",
+      "directed": true,
+      "routing": "smoothstep",
+      "label": "updates projection",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "semantic": "writes",
+      "semanticsOrigin": "explicit"
+    },
+    {
+      "id": "e_7hby24okfp3r",
+      "source": "n_1s0ujij85l7c",
+      "target": "n_8k4dcdwy0m6e",
+      "directed": true,
+      "routing": "smoothstep",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "semantic": "calls",
+      "semanticsOrigin": "inferred"
+    },
+    {
+      "id": "e_sk7qvst1ihfc",
+      "source": "n_zjngb7p3uhte",
+      "target": "n_9pryqvc4jka3",
+      "directed": true,
+      "routing": "smoothstep",
+      "label": "after configured retry limit",
+      "sourceAnchor": {
+        "side": "right",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "left",
+        "offset": 0.5
+      },
+      "kind": "failure",
+      "semantic": "deadLetters",
+      "semanticsOrigin": "inferred",
+      "async": true,
+      "attachments": [
+        {
+          "id": "a_mp6mv9r14xr7",
+          "type": "note",
+          "text": "An illustrative failure path — any subscription can have one. Poison messages park here for inspection and redrive; alert on depth.",
+          "noteKind": "note",
+          "width": 200,
+          "height": 56
+        }
+      ]
+    },
+    {
+      "id": "e_x9kxdai74f2k",
+      "source": "n_kp4o8z0brf6h",
+      "target": "n_w1lye9v142wc",
+      "directed": true,
+      "routing": "smoothstep",
+      "semantic": "reads",
+      "semanticsOrigin": "inferred"
+    },
+    {
+      "id": "e_pwgpa74se4ly",
+      "source": "n_q4h0ufbpmal8",
+      "target": "n_w1lye9v142wc",
+      "directed": true,
+      "routing": "smoothstep",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "right",
+        "offset": 0.5
+      },
+      "semantic": "command",
+      "semanticsOrigin": "explicit"
+    },
+    {
+      "id": "e_7ynngacocsr3",
+      "source": "n_w1lye9v142wc",
+      "target": "n_jsx4jj85kovz",
+      "directed": true,
+      "routing": "smoothstep",
+      "label": "executes",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "semantic": "command",
+      "semanticsOrigin": "explicit"
+    },
+    {
+      "id": "e_cbasremewvd2",
+      "source": "n_jsx4jj85kovz",
+      "target": "n_r9cl1u8v4dvr",
+      "directed": true,
+      "routing": "smoothstep",
+      "label": "writes state + outbox record",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "semantic": "writes",
+      "semanticsOrigin": "explicit"
+    },
+    {
+      "id": "e_bbdz1leb5wp7",
+      "source": "n_ye4hqyfw21tu",
+      "target": "n_r9cl1u8v4dvr",
+      "directed": true,
+      "routing": "smoothstep",
+      "label": "reads outbox",
+      "sourceAnchor": {
+        "side": "left",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "right",
+        "offset": 0.5
+      },
+      "semantic": "reads",
+      "semanticsOrigin": "explicit"
+    },
+    {
+      "id": "e_q9boiydj6km9",
+      "source": "n_ye4hqyfw21tu",
+      "target": "n_6flnqx4li8g0",
+      "directed": true,
+      "routing": "smoothstep",
+      "sourceAnchor": {
+        "side": "right",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "left",
+        "offset": 0.5
+      },
+      "kind": "event",
+      "semantic": "publishes",
+      "semanticsOrigin": "inferred",
+      "attachments": [
+        {
+          "id": "a_apus6ygpc1tx",
+          "type": "note",
+          "text": "Published only after the commit: the new state and its outbox record were written in one transaction, or not at all, and nothing left it from inside. Delivery is at-least-once, so the projection dedupes on the record id.",
+          "noteKind": "note",
+          "width": 200,
+          "height": 56
+        }
+      ]
+    },
+    {
+      "id": "e_4a7q1ik81lpp",
+      "source": "n_6flnqx4li8g0",
+      "target": "n_h2w1i4nhqb8p",
+      "directed": true,
+      "routing": "smoothstep",
+      "sourceAnchor": {
+        "side": "right",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "left",
+        "offset": 0.5
+      },
+      "kind": "event",
+      "semantic": "deliversTo",
+      "semanticsOrigin": "inferred"
+    },
+    {
+      "id": "e_osugosbstf2c",
+      "source": "n_h2w1i4nhqb8p",
+      "target": "n_5h3x076drfq8",
+      "directed": true,
+      "routing": "smoothstep",
+      "label": "updates projection",
+      "sourceAnchor": {
+        "side": "right",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "left",
+        "offset": 0.5
+      },
+      "semantic": "writes",
+      "semanticsOrigin": "explicit"
+    },
+    {
+      "id": "e_qz27hwxi6k5j",
+      "source": "n_q4h0ufbpmal8",
+      "target": "n_aj8rx4r3aef8",
+      "directed": true,
+      "routing": "smoothstep",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "left",
+        "offset": 0.5
+      },
+      "semantic": "query",
+      "semanticsOrigin": "explicit"
+    },
+    {
+      "id": "e_dytepoh3b9v2",
+      "source": "n_aj8rx4r3aef8",
+      "target": "n_5h3x076drfq8",
+      "directed": true,
+      "routing": "smoothstep",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "semantic": "reads",
+      "semanticsOrigin": "explicit"
+    },
+    {
+      "id": "e_08kk1l6ooeho",
+      "source": "n_5h3x076drfq8",
+      "target": "n_egmk6qm1krjj",
+      "directed": true,
+      "routing": "smoothstep",
+      "semantic": "reads",
+      "semanticsOrigin": "inferred"
+    },
+    {
+      "id": "e_o6hdumkhd5n5",
+      "source": "n_egmk6qm1krjj",
+      "target": "n_p10xswf804hh",
+      "directed": true,
+      "routing": "smoothstep",
+      "sourceAnchor": {
+        "side": "right",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "left",
+        "offset": 0.5
+      },
+      "semantic": "calls",
+      "semanticsOrigin": "explicit"
+    },
+    {
+      "id": "e_20grpbrub0jn",
+      "source": "n_9ebyn4cbfqhb",
+      "target": "n_p10xswf804hh",
+      "directed": true,
+      "routing": "smoothstep",
+      "sourceAnchor": {
+        "side": "right",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "left",
+        "offset": 0.5
+      },
+      "semantic": "calls",
+      "semanticsOrigin": "explicit"
+    },
+    {
+      "id": "e_avzozkqogqbk",
+      "source": "n_w78lwsiwbonx",
+      "target": "n_trsag52fbw9p",
+      "directed": true,
+      "routing": "smoothstep",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "semantic": "uses",
+      "semanticsOrigin": "inferred"
+    },
+    {
+      "id": "e_ev56alsysz6k",
+      "source": "n_w78lwsiwbonx",
+      "target": "n_2pjn1ykfmg86",
+      "directed": true,
+      "routing": "smoothstep",
+      "sourceAnchor": {
+        "side": "right",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "left",
+        "offset": 0.5
+      },
+      "semantic": "uses",
+      "semanticsOrigin": "inferred"
+    },
+    {
+      "id": "e_feohkeyq381v",
+      "source": "n_w78lwsiwbonx",
+      "target": "n_n55mz2leaugr",
+      "directed": true,
+      "routing": "smoothstep",
+      "sourceAnchor": {
+        "side": "right",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "left",
+        "offset": 0.5
+      },
+      "semantic": "uses",
+      "semanticsOrigin": "inferred"
+    },
+    {
+      "id": "e_04ttxcemcix7",
+      "source": "n_xne5hmfpenf9",
+      "target": "n_mz421wqzfawp",
+      "directed": true,
+      "routing": "smoothstep",
+      "sourceAnchor": {
+        "side": "right",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "left",
+        "offset": 0.5
+      },
+      "semantic": "readsWrites",
+      "semanticsOrigin": "inferred"
+    },
+    {
+      "id": "e_tmd4ph0sz5at",
+      "source": "n_8uuu5c09da2o",
+      "target": "n_ye65zyd0rkyn",
+      "directed": true,
+      "routing": "smoothstep",
+      "sourceAnchor": {
+        "side": "right",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "left",
+        "offset": 0.5
+      },
+      "semantic": "calls",
+      "semanticsOrigin": "inferred"
+    },
+    {
+      "id": "e_49gzlhe1eal8",
+      "source": "n_w78lwsiwbonx",
+      "target": "n_p10xswf804hh",
+      "directed": true,
+      "routing": "smoothstep",
+      "sourceAnchor": {
+        "side": "left",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "right",
+        "offset": 0.5
+      },
+      "semantic": "implements",
+      "semanticsOrigin": "explicit"
+    },
+    {
+      "id": "e_0fx9jh8mwfq7",
+      "source": "n_xne5hmfpenf9",
+      "target": "n_2pjn1ykfmg86",
+      "directed": true,
+      "routing": "smoothstep",
+      "sourceAnchor": {
+        "side": "left",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "right",
+        "offset": 0.5
+      },
+      "semantic": "implements",
+      "semanticsOrigin": "explicit"
+    },
+    {
+      "id": "e_0hwpj0dnn5le",
+      "source": "n_8uuu5c09da2o",
+      "target": "n_n55mz2leaugr",
+      "directed": true,
+      "routing": "smoothstep",
+      "sourceAnchor": {
+        "side": "left",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "right",
+        "offset": 0.5
+      },
+      "semantic": "implements",
+      "semanticsOrigin": "explicit"
+    },
+    {
+      "id": "e_y92hdlfvv79w",
+      "source": "n_mz421wqzfawp",
+      "target": "n_5kondbyzav93",
+      "directed": true,
+      "routing": "smoothstep",
+      "semantic": "reads",
+      "semanticsOrigin": "inferred"
+    },
+    {
+      "id": "e_uh0gjhhdl1y4",
+      "source": "n_5kondbyzav93",
+      "target": "n_338wgit7wxxy",
+      "directed": true,
+      "routing": "smoothstep",
+      "label": "Start saga",
+      "sourceAnchor": {
+        "side": "right",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "left",
+        "offset": 0.5
+      },
+      "semantic": "command",
+      "semanticsOrigin": "explicit"
+    },
+    {
+      "id": "e_zqnli7t24fz1",
+      "source": "n_338wgit7wxxy",
+      "target": "n_d82zqsu9b72i",
+      "directed": true,
+      "routing": "smoothstep",
+      "label": "Reserve payment",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "semantic": "command",
+      "hasResponse": true,
+      "semanticsOrigin": "explicit",
+      "response": "reserved / failed"
+    },
+    {
+      "id": "e_c9sehbymjf5b",
+      "source": "n_338wgit7wxxy",
+      "target": "n_6bcxxvs4laa3",
+      "directed": true,
+      "routing": "smoothstep",
+      "label": "Reserve inventory",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "semantic": "command",
+      "hasResponse": true,
+      "semanticsOrigin": "explicit",
+      "response": "reserved / failed"
+    },
+    {
+      "id": "e_01wwanbzdd03",
+      "source": "n_338wgit7wxxy",
+      "target": "n_jfpx3lyu6w2p",
+      "directed": true,
+      "routing": "smoothstep",
+      "label": "Schedule fulfillment",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "semantic": "command",
+      "hasResponse": true,
+      "semanticsOrigin": "explicit",
+      "response": "scheduled / failed"
+    },
+    {
+      "id": "e_l9vjdpar57g3",
+      "source": "n_d82zqsu9b72i",
+      "target": "n_nz7qdtwauak2",
+      "directed": true,
+      "routing": "smoothstep",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "semantic": "writes",
+      "semanticsOrigin": "explicit"
+    },
+    {
+      "id": "e_n8sa3jv4jbpc",
+      "source": "n_6bcxxvs4laa3",
+      "target": "n_8b1pu2wm4dfj",
+      "directed": true,
+      "routing": "smoothstep",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "semantic": "writes",
+      "semanticsOrigin": "explicit"
+    },
+    {
+      "id": "e_14lvkc4b2etl",
+      "source": "n_jfpx3lyu6w2p",
+      "target": "n_61j4nl9cu4km",
+      "directed": true,
+      "routing": "smoothstep",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "semantic": "writes",
+      "semanticsOrigin": "explicit"
+    },
+    {
+      "id": "e_ajgcerswsbwk",
+      "source": "n_338wgit7wxxy",
+      "target": "n_6bcxxvs4laa3",
+      "directed": true,
+      "routing": "smoothstep",
+      "label": "Release inventory",
+      "accent": "rose",
+      "sourceAnchor": {
+        "side": "right",
+        "offset": 0.75
+      },
+      "targetAnchor": {
+        "side": "right",
+        "offset": 0.25
+      },
+      "semantic": "compensates",
+      "semanticsOrigin": "explicit"
+    },
+    {
+      "id": "e_a832supg38hr",
+      "source": "n_338wgit7wxxy",
+      "target": "n_d82zqsu9b72i",
+      "directed": true,
+      "routing": "smoothstep",
+      "label": "Release payment",
+      "accent": "rose",
+      "sourceAnchor": {
+        "side": "left",
+        "offset": 0.75
+      },
+      "targetAnchor": {
+        "side": "right",
+        "offset": 0.25
+      },
+      "semantic": "compensates",
+      "semanticsOrigin": "explicit"
+    },
+    {
+      "id": "e_7l46fnwikmco",
+      "source": "n_61j4nl9cu4km",
+      "target": "n_xayglcdhgoxr",
+      "directed": true,
+      "routing": "smoothstep",
+      "semantic": "reads",
+      "semanticsOrigin": "inferred"
+    },
+    {
+      "id": "e_gs1o9keu74o4",
+      "source": "n_itmp3g3x6tjs",
+      "target": "n_xayglcdhgoxr",
+      "directed": true,
+      "routing": "smoothstep",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "semantic": "calls",
+      "semanticsOrigin": "inferred"
+    },
+    {
+      "id": "e_98u1v1cba8xd",
+      "source": "n_xayglcdhgoxr",
+      "target": "n_iomk841a2wyz",
+      "directed": true,
+      "routing": "smoothstep",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "semantic": "routes",
+      "semanticsOrigin": "inferred"
+    },
+    {
+      "id": "e_jkyokpj2rrz9",
+      "source": "n_xayglcdhgoxr",
+      "target": "n_tdh60y6eut8o",
+      "directed": true,
+      "routing": "smoothstep",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "semantic": "routes",
+      "semanticsOrigin": "inferred"
+    },
+    {
+      "id": "e_wj0nd7depvid",
+      "source": "n_xayglcdhgoxr",
+      "target": "n_d692a9ofdm2w",
+      "directed": true,
+      "routing": "smoothstep",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "semantic": "routes",
+      "semanticsOrigin": "inferred"
+    },
+    {
+      "id": "e_z5668byzb0qr",
+      "source": "n_iomk841a2wyz",
+      "target": "n_h15f0ilfph6c",
+      "directed": true,
+      "routing": "smoothstep",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "semantic": "readsWrites",
+      "semanticsOrigin": "inferred"
+    },
+    {
+      "id": "e_uw25bj3j3cp6",
+      "source": "n_tdh60y6eut8o",
+      "target": "n_zeyqhjyj1z6b",
+      "directed": true,
+      "routing": "smoothstep",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "semantic": "readsWrites",
+      "semanticsOrigin": "inferred"
+    },
+    {
+      "id": "e_lzh6cun9tk95",
+      "source": "n_d692a9ofdm2w",
+      "target": "n_0v4qvajmotlb",
+      "directed": true,
+      "routing": "smoothstep",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "semantic": "readsWrites",
+      "semanticsOrigin": "inferred"
+    },
+    {
+      "id": "e_o2adqpwjj9ba",
+      "source": "n_tdh60y6eut8o",
+      "target": "n_d692a9ofdm2w",
+      "directed": true,
+      "routing": "smoothstep",
+      "sourceAnchor": {
+        "side": "right",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "left",
+        "offset": 0.5
+      },
+      "semantic": "calls",
+      "semanticsOrigin": "inferred",
+      "attachments": [
+        {
+          "id": "a_9esixoyeh7r4",
+          "type": "note",
+          "text": "Through Capability C’s API — its contract — never its store. Events are the other way to integrate; see Event-Driven.",
+          "noteKind": "note",
+          "width": 200,
+          "height": 56
+        }
+      ]
+    },
+    {
+      "id": "e_upz42b0lk23u",
+      "source": "n_0v4qvajmotlb",
+      "target": "n_ybmve0qqfmoh",
+      "directed": true,
+      "routing": "smoothstep",
+      "semantic": "reads",
+      "semanticsOrigin": "inferred"
+    },
+    {
+      "id": "e_obxzvxmsvc6s",
+      "source": "n_ybmve0qqfmoh",
+      "target": "n_zzc0jerpvtwl",
+      "directed": true,
+      "routing": "smoothstep",
+      "label": "publishes state-change event",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "kind": "event",
+      "semantic": "publishes",
+      "semanticsOrigin": "inferred",
+      "attachments": [
+        {
+          "id": "a_b4x3a7ovagtg",
+          "type": "code",
+          "text": "Event envelope",
+          "language": "json",
+          "code": "{\n  \"id\": \"evt_8f3a1c2d\",\n  \"type\": \"StateChanged\",\n  \"time\": \"2026-09-10T08:15Z\",\n  \"data\": {\n    \"entityId\": \"ent_4821\"\n  }\n}",
+          "width": 380,
+          "height": 180
+        },
+        {
+          "id": "a_bb279arcrj33",
+          "type": "note",
+          "text": "Typically at-least-once and unordered across partitions: consumers dedupe on the event id and tolerate reordering. Publishing is not atomic with the state change that caused it — see Transactional Outbox.",
+          "noteKind": "note",
+          "width": 200,
+          "height": 56
+        }
+      ]
+    },
+    {
+      "id": "e_4qg7af2luzuo",
+      "source": "n_zzc0jerpvtwl",
+      "target": "n_9f561xf8y7pa",
+      "directed": true,
+      "routing": "smoothstep",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "kind": "event",
+      "semantic": "fansOut",
+      "semanticsOrigin": "inferred"
+    },
+    {
+      "id": "e_62nqxs3cq8ih",
+      "source": "n_zzc0jerpvtwl",
+      "target": "n_z5cntwlqurub",
+      "directed": true,
+      "routing": "smoothstep",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "kind": "event",
+      "semantic": "fansOut",
+      "semanticsOrigin": "inferred"
+    },
+    {
+      "id": "e_5c87t21bvzcw",
+      "source": "n_9f561xf8y7pa",
+      "target": "n_tmadymvc2yi3",
+      "directed": true,
+      "routing": "smoothstep",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "kind": "async",
+      "semantic": "consumes",
+      "semanticsOrigin": "inferred",
+      "async": true
+    },
+    {
+      "id": "e_xnxjdlph0fj1",
+      "source": "n_z5cntwlqurub",
+      "target": "n_ija624waide2",
+      "directed": true,
+      "routing": "smoothstep",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "kind": "async",
+      "semantic": "consumes",
+      "semanticsOrigin": "inferred",
+      "async": true
+    },
+    {
+      "id": "e_6bwg0yn1up0d",
+      "source": "n_tmadymvc2yi3",
+      "target": "n_4a7qrl98k2lg",
+      "directed": true,
+      "routing": "smoothstep",
+      "label": "updates projection",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "semantic": "writes",
+      "semanticsOrigin": "explicit"
+    },
+    {
+      "id": "e_w83qe4oauuq9",
+      "source": "n_ija624waide2",
+      "target": "n_35vuuyhft5t1",
+      "directed": true,
+      "routing": "smoothstep",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "semantic": "calls",
+      "semanticsOrigin": "inferred"
+    },
+    {
+      "id": "e_zxtto58d91i0",
+      "source": "n_z5cntwlqurub",
+      "target": "n_hgdg5yyle1i2",
+      "directed": true,
+      "routing": "smoothstep",
+      "label": "after configured retry limit",
+      "sourceAnchor": {
+        "side": "right",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "left",
+        "offset": 0.5
+      },
+      "kind": "failure",
+      "semantic": "deadLetters",
+      "semanticsOrigin": "inferred",
+      "async": true,
+      "attachments": [
+        {
+          "id": "a_nvig31y6t1o4",
+          "type": "note",
+          "text": "An illustrative failure path — any subscription can have one. Poison messages park here for inspection and redrive; alert on depth.",
+          "noteKind": "note",
+          "width": 200,
+          "height": 56
+        }
+      ]
+    },
+    {
+      "id": "e_eg7mtm346xhl",
+      "source": "n_4a7qrl98k2lg",
+      "target": "n_cv5et9xprmzc",
+      "directed": true,
+      "routing": "smoothstep",
+      "semantic": "reads",
+      "semanticsOrigin": "inferred"
+    },
+    {
+      "id": "e_r910r5s6avw5",
+      "source": "n_cv5et9xprmzc",
+      "target": "n_yedvi5ojws1x",
+      "directed": true,
+      "routing": "smoothstep",
+      "label": "publishes state-change event",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "kind": "event",
+      "semantic": "publishes",
+      "semanticsOrigin": "inferred",
+      "attachments": [
+        {
+          "id": "a_ahm5zenulygo",
+          "type": "code",
+          "text": "Event envelope",
+          "language": "json",
+          "code": "{\n  \"id\": \"evt_8f3a1c2d\",\n  \"type\": \"StateChanged\",\n  \"time\": \"2026-09-10T08:15Z\",\n  \"data\": {\n    \"entityId\": \"ent_4821\"\n  }\n}",
+          "width": 380,
+          "height": 180
+        },
+        {
+          "id": "a_q4utq7o6s74f",
+          "type": "note",
+          "text": "Typically at-least-once and unordered across partitions: consumers dedupe on the event id and tolerate reordering. Publishing is not atomic with the state change that caused it — see Transactional Outbox.",
+          "noteKind": "note",
+          "width": 200,
+          "height": 56
+        }
+      ]
+    },
+    {
+      "id": "e_39i2dfr2jl30",
+      "source": "n_yedvi5ojws1x",
+      "target": "n_pwk7ddmvxgt1",
+      "directed": true,
+      "routing": "smoothstep",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "kind": "event",
+      "semantic": "fansOut",
+      "semanticsOrigin": "inferred"
+    },
+    {
+      "id": "e_sabmwksjwg9o",
+      "source": "n_yedvi5ojws1x",
+      "target": "n_6el43dwxtcbg",
+      "directed": true,
+      "routing": "smoothstep",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "kind": "event",
+      "semantic": "fansOut",
+      "semanticsOrigin": "inferred"
+    },
+    {
+      "id": "e_cguib1y9dnwl",
+      "source": "n_pwk7ddmvxgt1",
+      "target": "n_3nw7b8xea5qr",
+      "directed": true,
+      "routing": "smoothstep",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "kind": "async",
+      "semantic": "consumes",
+      "semanticsOrigin": "inferred",
+      "async": true
+    },
+    {
+      "id": "e_0by3t6jawcth",
+      "source": "n_6el43dwxtcbg",
+      "target": "n_w88p19fr97qa",
+      "directed": true,
+      "routing": "smoothstep",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "kind": "async",
+      "semantic": "consumes",
+      "semanticsOrigin": "inferred",
+      "async": true
+    },
+    {
+      "id": "e_ta7dhnnu4fj1",
+      "source": "n_3nw7b8xea5qr",
+      "target": "n_1c7lnx8c98vk",
+      "directed": true,
+      "routing": "smoothstep",
+      "label": "updates projection",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "semantic": "writes",
+      "semanticsOrigin": "explicit"
+    }
+  ],
+  "viewport": {
+    "x": 0,
+    "y": 0,
+    "zoom": 1
+  },
+  "settings": {
+    "showSequence": true,
+    "grid": "dots",
+    "background": {
+      "enabled": false,
+      "fit": "cover",
+      "dim": 0.55,
+      "blur": 0
+    }
+  },
+  "flows": [
+    {
+      "id": "f_bhuqumr72q90",
+      "title": "Handle a request",
+      "steps": [
+        {
+          "id": "fs_xuvzrtlsdgh4",
+          "edgeId": "e_oui0w8pelygc"
+        },
+        {
+          "id": "fs_vj6feff0n5ww",
+          "edgeId": "e_omj5swaq68b4"
+        },
+        {
+          "id": "fs_hztwup6f0e3u",
+          "edgeId": "e_8jharfze53yh",
+          "caption": "Its own store — nobody else’s"
+        }
+      ],
+      "accent": "green"
+    },
+    {
+      "id": "f_cayifkuxjchz",
+      "title": "Call another service",
+      "steps": [
+        {
+          "id": "fs_qreloa2tzvop",
+          "edgeId": "e_oui0w8pelygc"
+        },
+        {
+          "id": "fs_draqr40hp4qc",
+          "edgeId": "e_vtcr0tuwez3f"
+        },
+        {
+          "id": "fs_pynmfcmsgdcp",
+          "edgeId": "e_zltilbrwrd5d",
+          "caption": "A network call to C’s contract, not a query on C’s data"
+        },
+        {
+          "id": "fs_uq5wry7cw0gg",
+          "edgeId": "e_anuqpv362jxc"
+        }
+      ],
+      "accent": "amber"
+    },
+    {
+      "id": "f_b3beoa88zh33",
+      "title": "Update a projection",
+      "steps": [
+        {
+          "id": "fs_3ln9v9zphcil",
+          "edgeId": "e_9mc2noca695y"
+        },
+        {
+          "id": "fs_yiwjnbbhpor3",
+          "edgeId": "e_csun4u0nohei",
+          "caption": "This subscription’s own copy"
+        },
+        {
+          "id": "fs_jplqkyb4o3qi",
+          "edgeId": "e_2u0vdcdhho40"
+        },
+        {
+          "id": "fs_9i9sch8ad4ql",
+          "edgeId": "e_m50bsr706421"
+        }
+      ],
+      "accent": "green"
+    },
+    {
+      "id": "f_4d79ai40wjb0",
+      "title": "Reach an external system",
+      "steps": [
+        {
+          "id": "fs_egwy26djtlah",
+          "edgeId": "e_9mc2noca695y"
+        },
+        {
+          "id": "fs_l6gbsy7wai99",
+          "edgeId": "e_xtlrr00xce02",
+          "caption": "The same event, delivered again — independently"
+        },
+        {
+          "id": "fs_qcpob5j226on",
+          "edgeId": "e_t1uhrwgey1uz"
+        },
+        {
+          "id": "fs_6489n46rtmfi",
+          "edgeId": "e_7hby24okfp3r"
+        }
+      ],
+      "accent": "amber"
+    },
+    {
+      "id": "f_4j7lxu7jwio5",
+      "title": "Handle a failed delivery",
+      "steps": [
+        {
+          "id": "fs_2t88ocg4gskg",
+          "edgeId": "e_xtlrr00xce02"
+        },
+        {
+          "id": "fs_e9imwguybypj",
+          "edgeId": "e_sk7qvst1ihfc",
+          "caption": "Parked after the configured retries, without blocking the lane"
+        }
+      ],
+      "accent": "rose"
+    },
+    {
+      "id": "f_8t5430wm2k8l",
+      "title": "Submit command",
+      "steps": [
+        {
+          "id": "fs_22bcbrer9zop",
+          "edgeId": "e_pwgpa74se4ly",
+          "caption": "The client states what it wants"
+        },
+        {
+          "id": "fs_vmr4gs76ouzy",
+          "edgeId": "e_7ynngacocsr3",
+          "caption": "Validated against the rules — it may be rejected"
+        },
+        {
+          "id": "fs_bbyqj9oben16",
+          "edgeId": "e_cbasremewvd2",
+          "caption": "State and outbox record, one transaction"
+        },
+        {
+          "id": "fs_td6d2h93zalp",
+          "edgeId": "e_bbdz1leb5wp7",
+          "caption": "After the commit, the relay picks up the record"
+        },
+        {
+          "id": "fs_klsunoj3uftx",
+          "edgeId": "e_q9boiydj6km9",
+          "caption": "A fact leaves the command side"
+        },
+        {
+          "id": "fs_rle3jiekqidp",
+          "edgeId": "e_4a7q1ik81lpp"
+        },
+        {
+          "id": "fs_4vnsroajgvf1",
+          "edgeId": "e_osugosbstf2c",
+          "caption": "The read model catches up — eventually"
+        }
+      ],
+      "accent": "amber"
+    },
+    {
+      "id": "f_tbg6a9atvpg4",
+      "title": "Read projection",
+      "steps": [
+        {
+          "id": "fs_c4jcss5ys5y2",
+          "edgeId": "e_qz27hwxi6k5j",
+          "caption": "The client asks a question"
+        },
+        {
+          "id": "fs_etuvemamiqxy",
+          "edgeId": "e_dytepoh3b9v2",
+          "caption": "Answered from the read model — nothing changes"
+        }
+      ],
+      "accent": "green"
+    },
+    {
+      "id": "f_ux819npg45ok",
+      "title": "Handle an HTTP request",
+      "steps": [
+        {
+          "id": "fs_yxxfuo2mrrf2",
+          "edgeId": "e_o6hdumkhd5n5",
+          "caption": "The adapter translates HTTP into a call on the port"
+        },
+        {
+          "id": "fs_6a6j42mcm4py",
+          "edgeId": "e_avzozkqogqbk",
+          "caption": "The use case behind the port runs the domain model"
+        },
+        {
+          "id": "fs_gdpzq9l0pyoe",
+          "edgeId": "e_ev56alsysz6k",
+          "caption": "The core asks its own port — not a database"
+        },
+        {
+          "id": "fs_kvutehh940px",
+          "edgeId": "e_04ttxcemcix7",
+          "caption": "The adapter behind the port does the technology"
+        }
+      ],
+      "accent": "green"
+    },
+    {
+      "id": "f_qt8lon5uyv1m",
+      "title": "Consume a message",
+      "steps": [
+        {
+          "id": "fs_kzwqk3clid5m",
+          "edgeId": "e_20grpbrub0jn",
+          "caption": "A different technology, the same port"
+        },
+        {
+          "id": "fs_cs6yqxzniffg",
+          "edgeId": "e_avzozkqogqbk"
+        },
+        {
+          "id": "fs_saec788hu5y5",
+          "edgeId": "e_feohkeyq381v"
+        },
+        {
+          "id": "fs_fjk5fp5nkofy",
+          "edgeId": "e_tmd4ph0sz5at"
+        }
+      ],
+      "accent": "amber"
+    },
+    {
+      "id": "f_a9j1gtlqnhkp",
+      "title": "Happy path",
+      "steps": [
+        {
+          "id": "fs_wxfm2yvj6obh",
+          "edgeId": "e_uh0gjhhdl1y4"
+        },
+        {
+          "id": "fs_0zcks4enesbq",
+          "edgeId": "e_zqnli7t24fz1"
+        },
+        {
+          "id": "fs_drpdy04f8wc0",
+          "edgeId": "e_l9vjdpar57g3",
+          "caption": "Local transaction commits — and the reply says \"reserved\""
+        },
+        {
+          "id": "fs_tv9vtgzu0b46",
+          "edgeId": "e_c9sehbymjf5b",
+          "caption": "Only on that reply does the next step go out"
+        },
+        {
+          "id": "fs_nm4zhdo9qaki",
+          "edgeId": "e_n8sa3jv4jbpc",
+          "caption": "Local transaction commits, reply \"reserved\""
+        },
+        {
+          "id": "fs_jlx9s71i50u4",
+          "edgeId": "e_01wwanbzdd03"
+        },
+        {
+          "id": "fs_h2v92szql8uy",
+          "edgeId": "e_14lvkc4b2etl",
+          "caption": "Local transaction commits, reply \"scheduled\" — saga complete"
+        }
+      ],
+      "accent": "green"
+    },
+    {
+      "id": "f_5ivvck421pua",
+      "title": "Compensation",
+      "steps": [
+        {
+          "id": "fs_hqswcfa33ucf",
+          "edgeId": "e_zqnli7t24fz1",
+          "caption": "Reply: reserved"
+        },
+        {
+          "id": "fs_rg4h3bpwtb32",
+          "edgeId": "e_l9vjdpar57g3",
+          "caption": "Committed locally — nothing outside can roll it back"
+        },
+        {
+          "id": "fs_2qtg83h4m6g9",
+          "edgeId": "e_c9sehbymjf5b",
+          "caption": "Reply: reserved, and committed locally too"
+        },
+        {
+          "id": "fs_d320ah6ywdky",
+          "edgeId": "e_01wwanbzdd03",
+          "caption": "Reply: failed — the orchestrator now runs the sweep"
+        },
+        {
+          "id": "fs_xvme7rxlm9jz",
+          "edgeId": "e_ajgcerswsbwk",
+          "caption": "Undo the last committed step first — a new local transaction"
+        },
+        {
+          "id": "fs_peix5edgp0ni",
+          "edgeId": "e_a832supg38hr",
+          "caption": "Then the one before it"
+        }
+      ],
+      "accent": "rose"
+    },
+    {
+      "id": "f_43xpbgqt6rao",
+      "title": "Handle a request",
+      "steps": [
+        {
+          "id": "fs_mzoydrt3a1zn",
+          "edgeId": "e_gs1o9keu74o4"
+        },
+        {
+          "id": "fs_gxmwkysij0xx",
+          "edgeId": "e_98u1v1cba8xd"
+        },
+        {
+          "id": "fs_l42vxcmvl7jp",
+          "edgeId": "e_z5668byzb0qr",
+          "caption": "Its own store — nobody else’s"
+        }
+      ],
+      "accent": "green"
+    },
+    {
+      "id": "f_bqyf8cin3bdv",
+      "title": "Call another service",
+      "steps": [
+        {
+          "id": "fs_q629zu4kaw2e",
+          "edgeId": "e_gs1o9keu74o4"
+        },
+        {
+          "id": "fs_8rlo0630igno",
+          "edgeId": "e_jkyokpj2rrz9"
+        },
+        {
+          "id": "fs_81rcl0udxynx",
+          "edgeId": "e_o2adqpwjj9ba",
+          "caption": "A network call to C’s contract, not a query on C’s data"
+        },
+        {
+          "id": "fs_mlb1eikakz1a",
+          "edgeId": "e_lzh6cun9tk95"
+        }
+      ],
+      "accent": "amber"
+    },
+    {
+      "id": "f_7wxs621fr5go",
+      "title": "Update a projection",
+      "steps": [
+        {
+          "id": "fs_tqp1cwft7a9p",
+          "edgeId": "e_obxzvxmsvc6s"
+        },
+        {
+          "id": "fs_az8sqx9bde55",
+          "edgeId": "e_4qg7af2luzuo",
+          "caption": "This subscription’s own copy"
+        },
+        {
+          "id": "fs_bdgys7z37ae0",
+          "edgeId": "e_5c87t21bvzcw"
+        },
+        {
+          "id": "fs_h4pt0539bwqh",
+          "edgeId": "e_6bwg0yn1up0d"
+        }
+      ],
+      "accent": "green"
+    },
+    {
+      "id": "f_7inbant7tod6",
+      "title": "Reach an external system",
+      "steps": [
+        {
+          "id": "fs_2hp1jcuu89tc",
+          "edgeId": "e_obxzvxmsvc6s"
+        },
+        {
+          "id": "fs_o1q17cx3njjs",
+          "edgeId": "e_62nqxs3cq8ih",
+          "caption": "The same event, delivered again — independently"
+        },
+        {
+          "id": "fs_v4bi4uz09evg",
+          "edgeId": "e_xnxjdlph0fj1"
+        },
+        {
+          "id": "fs_yb4avl0hgmr5",
+          "edgeId": "e_w83qe4oauuq9"
+        }
+      ],
+      "accent": "amber"
+    },
+    {
+      "id": "f_1l79gadfmws7",
+      "title": "Handle a failed delivery",
+      "steps": [
+        {
+          "id": "fs_vxa3a0y23iyr",
+          "edgeId": "e_62nqxs3cq8ih"
+        },
+        {
+          "id": "fs_gmlx84eg3i1s",
+          "edgeId": "e_zxtto58d91i0",
+          "caption": "Parked after the configured retries, without blocking the lane"
+        }
+      ],
+      "accent": "rose"
+    },
+    {
+      "id": "f_utnw38u3zcsk",
+      "title": "Update a projection",
+      "steps": [
+        {
+          "id": "fs_pg6cns1qa73b",
+          "edgeId": "e_r910r5s6avw5"
+        },
+        {
+          "id": "fs_gp6jiznc72kx",
+          "edgeId": "e_39i2dfr2jl30",
+          "caption": "This subscription’s own copy"
+        },
+        {
+          "id": "fs_9hucao2ic5m2",
+          "edgeId": "e_cguib1y9dnwl"
+        },
+        {
+          "id": "fs_x1dekqv1fger",
+          "edgeId": "e_ta7dhnnu4fj1"
+        }
+      ],
+      "accent": "green"
+    },
+    {
+      "id": "f_acpej8gzrwv3",
+      "title": "Reach an external system",
+      "steps": [
+        {
+          "id": "fs_76r417jrtpc7",
+          "edgeId": "e_r910r5s6avw5"
+        },
+        {
+          "id": "fs_to5tc8xts5t3",
+          "edgeId": "e_sabmwksjwg9o",
+          "caption": "The same event, delivered again — independently"
+        },
+        {
+          "id": "fs_ksa4fcsto1pa",
+          "edgeId": "e_0by3t6jawcth"
+        }
+      ],
+      "accent": "amber"
+    },
+    {
+      "id": "f_viirwmk9bjhm",
+      "title": "Handle a failed delivery",
+      "steps": [
+        {
+          "id": "fs_p3pm4wg3nl02",
+          "edgeId": "e_sabmwksjwg9o"
+        }
+      ],
+      "accent": "rose"
+    }
+  ],
+  "openPoints": []
+}

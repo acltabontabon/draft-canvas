@@ -40,6 +40,8 @@ export const SequenceStepLayer = memo(function SequenceStepLayer({
 }) {
   const messageId = sequenceFlow(node).steps[step - 1]?.id;
   const message = useEditorStore((state) => messageId ? selectSequenceMessage(state.document, node.id, messageId) : undefined);
+  // "Play this step again" (`FlowPlaybackState.again`): the point of light crosses once more.
+  const again = useEditorStore((state) => state.flowPlayback.again ?? 0);
   const count = message?.attachments?.length ?? 0;
   const layout = sequenceLayoutFor(node, describeContext(theme, diagramStyle));
   const row = layout.messages.find((entry) => entry.id === messageId);
@@ -95,10 +97,12 @@ export const SequenceStepLayer = memo(function SequenceStepLayer({
         </SvgSurface>
       )}
       {row && !row.self && (
-        // The message itself, crossing from who says it to who hears it: once, then gone.
+        // The message itself, crossing from who says it to who hears it: once, then gone. What kind
+        // of message it is (`data-kind`, the message's own) is in how the point is drawn.
         <span
-          key={`signal-${step}`}
+          key={`signal-${step}-${again}`}
           className="dc-seq-signal"
+          data-kind={row.kind}
           style={{ left: row.x1, top: row.y, '--dc-seq-travel': `${row.x2 - row.x1}px` } as CSSProperties}
           aria-hidden="true"
         />

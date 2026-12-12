@@ -10,14 +10,9 @@
  * Priorities when a perfect spot doesn't exist, in order: readable (never clipped or under chrome),
  * inside the canvas, near its owner, visibly threaded to it.
  */
-import { clamp, overlapArea } from '../lib/math';
+import { clamp, inflate, overlapArea, segmentBoxes, type Box } from '../lib/math';
 
-export interface Box {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
+export { inflate, segmentBoxes, type Box };
 
 export type CalloutPlacementName = 'above' | 'below' | 'above-right' | 'above-left' | 'right' | 'left' | 'docked';
 
@@ -136,14 +131,6 @@ export function leaderBetween(from: Box, to: Box): CalloutLeader | null {
 
 const leaderLength = (leader: CalloutLeader | null) =>
   leader ? Math.hypot(leader.x2 - leader.x1, leader.y2 - leader.y1) : 0;
-/** `box` grown by `by` on every side (shrunk, for a negative `by`). */
-export const inflate = (box: Box, by: number): Box => ({
-  x: box.x - by,
-  y: box.y - by,
-  width: box.width + by * 2,
-  height: box.height + by * 2,
-});
-
 interface Evaluated {
   name: CalloutPlacementName;
   rect: Box;
@@ -326,17 +313,4 @@ export function placeCallout(input: CalloutPlacementInput): CalloutPlacement {
   }
   if (!chosen) return docked(input);
   return { placement: chosen.name, x: chosen.rect.x, y: chosen.rect.y, leader: chosen.leader };
-}
-
-/** A polyline as thin boxes, one per segment — how a connector's line joins the `soft` set. */
-export function segmentBoxes(points: readonly { x: number; y: number }[], thickness: number): Box[] {
-  const boxes: Box[] = [];
-  for (let i = 1; i < points.length; i++) {
-    const a = points[i - 1]!;
-    const b = points[i]!;
-    const x = Math.min(a.x, b.x) - thickness / 2;
-    const y = Math.min(a.y, b.y) - thickness / 2;
-    boxes.push({ x, y, width: Math.abs(a.x - b.x) + thickness, height: Math.abs(a.y - b.y) + thickness });
-  }
-  return boxes;
 }

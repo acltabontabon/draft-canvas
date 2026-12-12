@@ -1,13 +1,10 @@
 import changelogReleases from 'virtual:release-highlights';
-import { headingAnchor } from '../../scripts/changelog.mjs';
-import { compareVersions, isVersionNewer } from '../lib/semver';
+import { compareVersions, isVersionNewer, parseVersion } from '../lib/semver';
 import type { ProductRelease } from './types';
 
-export type { ProductRelease, ProductReleaseHighlight } from './types';
+export type { ChangeCategory, ProductRelease, ProductReleaseHighlight, ReleaseNotePart, ReleaseNotes } from './types';
 // The notes themselves stay here; what's cheap enough for the Library's first paint lives in `seen.ts`.
 export { hasUnreadRelease, markLastSeenRelease, readLastSeenRelease } from './seen';
-
-const REPO = 'acltabontabon/draft-canvas';
 
 /**
  * What's New for every release through 1.9.4, as it was written at the time — frozen. From 1.10.0 on,
@@ -15,6 +12,7 @@ const REPO = 'acltabontabon/draft-canvas';
  * filtered to this build's platform; see `releaseHighlights` in vite.config.ts), so the words are
  * written once. Nothing is added here any more: a shipped release's notes don't change, except that
  * notes about a retired distribution were dropped (a release that had only those has no entry).
+ * Each one's date, full notes and link come from its changelog section (`mergeReleases`).
  *
  * History only goes back to `0.1.0` ("the first production-ready release," per CHANGELOG.md) —
  * the `alpha`/`beta` milestones before it were never a real release anyone upgraded from, and a
@@ -632,14 +630,31 @@ export const ARCHIVED_RELEASES: ProductRelease[] = [
   },
 ];
 
-/** A shipped release's section of the changelog, as of its own tag (the heading GitHub anchors). */
-const archivedLink = (release: ProductRelease): ProductRelease =>
-  release.date
-    ? { ...release, changelogUrl: `https://github.com/${REPO}/blob/v${release.version}/CHANGELOG.md#${headingAnchor(`[${release.version}] - ${release.date}`)}` }
-    : release;
+/**
+ * Every release the app knows, newest first: the changelog's own entry for each, with the archive's
+ * words where the changelog of the time said nothing What's New could use. The changelog gives a
+ * release from before 1.10.0 its date, its notes and its link; the archive gives it its headline
+ * and highlights. A release the archive never had an entry for (`0.3.1`) is still in the history,
+ * with its notes and nothing claimed for it.
+ */
+export function mergeReleases(fromChangelog: ProductRelease[], archived: ProductRelease[] = ARCHIVED_RELEASES): ProductRelease[] {
+  const archive = new Map(archived.map((release) => [release.version, release]));
+  const merged = fromChangelog.map((release) => {
+    const kept = archive.get(release.version);
+    archive.delete(release.version);
+    if (!kept) return release;
+    return {
+      ...release,
+      ...(release.date ? {} : kept.date ? { date: kept.date } : {}),
+      ...(release.summary ? {} : kept.summary ? { summary: kept.summary } : {}),
+      highlights: release.highlights.length > 0 ? release.highlights : kept.highlights,
+    };
+  });
+  // An archive entry the changelog has no section for keeps its place, with no notes behind it.
+  return [...merged, ...archive.values()].sort((a, b) => compareVersions(b.version, a.version));
+}
 
-/** Every release What's New knows: the changelog's own, then the archive before it. */
-export const PRODUCT_RELEASES: ProductRelease[] = [...changelogReleases, ...ARCHIVED_RELEASES.map(archivedLink)];
+export const PRODUCT_RELEASES: ProductRelease[] = mergeReleases(changelogReleases);
 
 /**
  * Releases the given app version is actually entitled to show, newest first. This is the one
@@ -655,25 +670,60 @@ export function applicableReleases(
     .sort((a, b) => compareVersions(b.version, a.version));
 }
 
-export interface ReleaseYearGroup {
-  year: string | null;
+/**
+ * The releases that have news: the ones What's New leads with and the unread dot is about. A
+ * release that marked no highlight is in the history all the same; it just raises nothing.
+ */
+export function releasesWithNews(releases: ProductRelease[]): ProductRelease[] {
+  return releases.filter((release) => release.highlights.length > 0);
+}
+
+export interface ReleaseMonthGroup {
+  /** `2026-11`, or null for releases with no date. */
+  month: string | null;
   releases: ProductRelease[];
 }
 
 /**
- * Groups already-sorted (newest-first) releases by the year of their `date`, merging consecutive
- * entries from the same year into one bucket — a release with no date (only possible for one
- * prepared ahead of shipping, which `applicableReleases` never actually surfaces) gets its own
- * `null`-year bucket rather than crashing. Whether a year heading is worth showing at all is the
- * caller's call (see `AboutDialog.tsx`) — a single group is just noise.
+ * Groups already-sorted (newest-first) releases by the month of their `date`, merging consecutive
+ * entries of one month into one bucket. A release with no date (only possible for one prepared
+ * ahead of shipping, which `applicableReleases` never actually surfaces) gets a bucket of its own
+ * rather than a month nobody gave it.
  */
-export function groupReleasesByYear(releases: ProductRelease[]): ReleaseYearGroup[] {
-  const groups: ReleaseYearGroup[] = [];
+export function groupReleasesByMonth(releases: ProductRelease[]): ReleaseMonthGroup[] {
+  const groups: ReleaseMonthGroup[] = [];
   for (const release of releases) {
-    const year = release.date ? release.date.slice(0, 4) : null;
+    const month = release.date ? release.date.slice(0, 7) : null;
     const current = groups[groups.length - 1];
-    if (current && current.year === year) current.releases.push(release);
-    else groups.push({ year, releases: [release] });
+    if (current && current.month === month) current.releases.push(release);
+    else groups.push({ month, releases: [release] });
   }
   return groups;
+}
+
+export interface WhatsNewStory {
+  /** The release that is told in full: the feature release of the line this copy is on. */
+  lead: ProductRelease;
+  /** What has shipped on that line since, newest first: each told in a few lines above the lead. */
+  since: ProductRelease[];
+}
+
+/**
+ * What What's New tells, from the releases this copy may show (newest first). Someone on 1.22.1
+ * reads 1.22.1 in a few lines and then 1.22.0 as the story it belongs to: a fix release is news,
+ * but it is seldom the news. With no feature release on the line to lead with (or none that has
+ * anything to say), the newest release leads by itself. Null when there is nothing to tell.
+ */
+export function whatsNewStory(releases: ProductRelease[]): WhatsNewStory | null {
+  const newest = releases[0];
+  if (!newest) return null;
+  const at = parseVersion(newest.version);
+  if (!at || at.patch === 0 || at.prerelease.length > 0) return { lead: newest, since: [] };
+  const line = releases.filter((release) => {
+    const parsed = parseVersion(release.version);
+    return parsed !== null && parsed.major === at.major && parsed.minor === at.minor && parsed.prerelease.length === 0;
+  });
+  const lead = line.find((release) => parseVersion(release.version)!.patch === 0);
+  if (!lead || (lead.highlights.length === 0 && !lead.summary)) return { lead: newest, since: [] };
+  return { lead, since: line.filter((release) => release !== lead && (release.highlights.length > 0 || release.summary)) };
 }

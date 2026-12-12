@@ -1,8 +1,10 @@
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
 import { Panel, useReactFlow } from '@xyflow/react';
-import { applyOutageFix, keepAsOpenPoint, keptAsOpenPoint, outageFixLabel } from '../commands/outage';
+import { applyOutageFix, goToElsewhere, keepAsOpenPoint, keptAsOpenPoint, outageFixLabel } from '../commands/outage';
 import { displayNameFor } from '../document/factory';
+import { failureDomainNoun } from '../document/standing';
 import type { DraftNode } from '../document/types';
+import { CAMERA_MS } from '../camera/moves';
 import { motionMs } from '../lib/motion';
 import { familyOf } from '../render/text/fonts';
 import { layoutText } from '../render/text/layout';
@@ -11,7 +13,9 @@ import { useEditorStore } from '../store/editorStore';
 import { outageIn, outageReviewIn, runtimeOf } from '../store/outage';
 import { editingLockedIn, useUiStore } from '../store/uiStore';
 import type { Outage, OutageFlow, OutageNote, OutageReviewEntry } from '../traffic';
-import { outageSummary } from '../traffic/outage';
+import { listOf, outageNameOf, outageSummary, viewNameOf } from '../traffic/outage';
+import { useShallow } from 'zustand/react/shallow';
+import standingCss from '../styles/outage-standing.css?inline';
 import { arrowFor, placeSketches, type Rect, type SketchRequest } from '../traffic/sketchLayout';
 import { markerArrow, markerLoop } from './sketchPaths';
 
@@ -85,6 +89,12 @@ const MORE_GAP = 24;
 const SOURCE_ROOM = 22;
 const PICK = 'Pick a service, queue, data store, boundary or connector to take down.';
 
+const NO_NAMES: readonly string[] = [];
+const NO_NOTES: readonly OutageNote[] = [];
+const NO_STATES: ReadonlySet<string> = new Set();
+/** The few words the walk gives a flow that carries on by a stand-in (`traffic/outage.ts`). */
+const STAND_IN_NOTE = 'goes by its stand-in';
+
 export const OutageLayer = memo(function OutageLayer() {
   const analysis = useEditorStore(runtimeOf);
   const outage = useEditorStore(outageIn);
@@ -100,7 +110,10 @@ export const OutageLayer = memo(function OutageLayer() {
   // A question's answers are edits. Where the diagram takes none (a read-only copy, a past revision in
   // the history lens, a flow being traced) none is offered, as the open-point popover offers none: the
   // store refused them, a fix silently and Keep with word that the canvas was full.
-  const answering = !useUiStore(editingLockedIn);
+  // A question's answers are edits: offered where the diagram is being drawn, never while it is
+  // presented or read.
+  const presenting = useEditorStore((state) => state.mode === 'present');
+  const answering = !useUiStore(editingLockedIn) && !presenting;
   // The list takes the canvas's bottom-left corner; where there is room the drawing is framed
   // beside it, so what the rows name is not sitting underneath them.
   const listed = useEditorStore(listsOutages);
@@ -162,15 +175,7 @@ export const OutageLayer = memo(function OutageLayer() {
   return (
     <>
       <svg className="dc-outage-sketches" data-moving={moving || undefined} width={1} height={1} aria-hidden="true">
-        {struck.map((node) => (
-          <g key={`down:${node.id}:${outage!.instances ? 'one' : 'all'}`} className="dc-outage-sketch dc-outage-cross" style={{ '--dc-sketch-delay': '0ms' } as CSSProperties}>
-            <path className="dc-sketch-stroke" pathLength={1} d={`M ${node.x + 6} ${node.y + 4} Q ${node.x + node.width * 0.46} ${node.y + node.height * 0.58} ${node.x + node.width - 4} ${node.y + node.height - 5}`} />
-            {/* One instance of several is one stroke; the whole shape is struck out twice. */}
-            {!outage!.instances && (
-              <path className="dc-sketch-stroke dc-sketch-arrow" pathLength={1} d={`M ${node.x + node.width - 7} ${node.y + 5} Q ${node.x + node.width * 0.55} ${node.y + node.height * 0.44} ${node.x + 5} ${node.y + node.height - 4}`} />
-            )}
-          </g>
-        ))}
+        <OutageStrikes struck={struck} one={!!outage?.instances} />
         {pointed.map((node) => (
           <g key={`point:${node.id}`} className="dc-outage-sketch dc-outage-point" data-reaches={pointer?.reaches || undefined}>
             <path className="dc-sketch-stroke dc-sketch-loop" pathLength={1} d={markerLoop({ x: node.x - 16, y: node.y - 14, width: node.width + 32, height: node.height + 28 }, `point:${node.id}`)} />
@@ -288,6 +293,48 @@ export const OutageLayer = memo(function OutageLayer() {
   );
 });
 
+/** What is down, struck out by hand: one stroke for one instance of several, two for the whole shape. */
+function OutageStrikes({ struck, one }: { struck: readonly DraftNode[]; one: boolean }) {
+  return (
+    <>
+      {struck.map((node) => (
+        <g key={`down:${node.id}:${one ? 'one' : 'all'}`} className="dc-outage-sketch dc-outage-cross" style={{ '--dc-sketch-delay': '0ms' } as CSSProperties}>
+          <path className="dc-sketch-stroke" pathLength={1} d={`M ${node.x + 6} ${node.y + 4} Q ${node.x + node.width * 0.46} ${node.y + node.height * 0.58} ${node.x + node.width - 4} ${node.y + node.height - 5}`} />
+          {!one && (
+            <path className="dc-sketch-stroke dc-sketch-arrow" pathLength={1} d={`M ${node.x + node.width - 7} ${node.y + 5} Q ${node.x + node.width * 0.55} ${node.y + node.height * 0.44} ${node.x + 5} ${node.y + node.height - 4}`} />
+          )}
+        </g>
+      ))}
+    </>
+  );
+}
+
+/**
+ * An outage a flow's step shows (`DraftFlowStep.down`, `store/outage.ts`'s `outageShown`): what is
+ * down struck out, and the states every shape and connector already wears. None of a walk's own
+ * writing: no headline, no notes, no answers, no card. The step's words say the rest
+ * (`ui/Editor/story/StoryNarrative.tsx`). Mounted in the drawing only while such a step is told.
+ */
+export const OutageStagedLayer = memo(function OutageStagedLayer() {
+  const outage = useEditorStore(outageIn);
+  const nodes = useEditorStore((state) => state.document.nodes);
+  if (!outage) return null;
+  const struck = nodes.filter((node) => outage.lost.includes(node.id));
+  return (
+    <svg className="dc-outage-sketches" width={1} height={1} aria-hidden="true">
+      <OutageStrikes struck={struck} one={false} />
+    </svg>
+  );
+});
+
+/**
+ * The rules for what stands in, for an outage a flow's step shows: the walk's card is not there to
+ * carry them. In the page only while such a step is told.
+ */
+export function OutageStagedStyles() {
+  return <style data-dc-outage-standing="">{standingCss}</style>;
+}
+
 /** Whether the walk is showing its list: nothing taken down yet, and something to choose from. */
 function listsOutages(state: Parameters<typeof outageReviewIn>[0]): boolean {
   const review = outageReviewIn(state);
@@ -309,25 +356,79 @@ export function OutageDock() {
     return node?.type === 'service' ? (node.replicas ?? 1) : 1;
   });
   const editor = useEditorStore.getState;
+  const names = useEditorStore(useShallow((state) => (outage && outage.targets.length > 1 ? outage.targets.map((id) => outageNameOf(state.document.nodes.find((node) => node.id === id))) : NO_NAMES)));
+  const several = !!outage && outage.targets.length > 1;
+  const presenting = useEditorStore((state) => state.mode === 'present');
   // The title carries on from the list's: "If it goes down" becomes "While it's down".
-  const title = outage ? (outage.connector ? "While it's cut off" : outage.instances ? 'While one is down' : "While it's down") : listed ? 'If it goes down' : 'Outage';
+  const title = outage ? (outage.connector ? "While it's cut off" : outage.instances ? 'While one is down' : several ? "While they're down" : "While it's down") : listed ? 'If it goes down' : 'Outage';
+  // What the walk leaves open once service is back, whatever took over: named apart, never folded
+  // into "it carries on".
+  const lasting = outage ? outage.notes.filter((note) => note.lasts) : NO_NOTES;
+  const states = outage ? new Set(outage.nodes.values()) : NO_STATES;
+  const standsIn = states.has('covering') || states.has('standing-in') || states.has('rerouted');
   return (
     <Panel position="bottom-left" className="dc-outage-dock nodrag nopan nowheel" aria-label="Outage walk" data-dc-keyboard-region="">
+      {/* The rules for what stands in, in the page only while a walk is open. */}
+      <style data-dc-outage-standing="">{standingCss}</style>
       <section className="dc-outage-card" data-listing={(!outage && listed) || undefined} aria-label={outage ? 'What this outage does' : 'What each outage would do'}>
         <h2 className="dc-outage-card-title dc-hand" style={{ fontFamily: familyOf('hand') }}>{title}</h2>
         {outage ? (
           <div className="dc-outage-card-body">
-            {instances >= 2 && (
+            {several && (
+              <ul className="dc-outage-down" aria-label="What is down">
+                {outage.targets.map((id, index) => (
+                  <li key={id}>
+                    <button type="button" title="Bring this one back up" onClick={() => editor().bringBack(id)}>{names[index]}</button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {!several && instances >= 2 && (
               <div className="dc-outage-extent" role="group" aria-label="How much of it is down">
                 <button type="button" aria-pressed={!whole} onClick={() => editor().takeDown(outage.target, false)}>One instance</button>
                 <button type="button" aria-pressed={whole} onClick={() => editor().takeDown(outage.target, true)}>All {instances}</button>
               </div>
             )}
             <OutageFlows flows={outage.flows} />
+            {lasting.length > 0 && (
+              <>
+                <h3 id="dc-outage-lasting">Still open once it's back</h3>
+                <ul className="dc-outage-rows dc-outage-lasting" aria-labelledby="dc-outage-lasting">
+                  {lasting.map((note) => (
+                    <li key={note.id} data-tone={note.tone === 'shield' ? 'quiet' : 'absorbs'} title={note.text}>
+                      <span>{note.text}</span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            {/* A walk reads one view. What is down stands with, or is drawn again as, something in
+                another: named here with the way there, never read as taking over or as not. */}
+            {outage.elsewhere && (
+              <>
+                <h3 id="dc-outage-elsewhere">Not read in this view</h3>
+                <ul className="dc-outage-rows dc-outage-elsewhere" aria-labelledby="dc-outage-elsewhere">
+                  {outage.elsewhere.map((item) => {
+                    const of = outageNameOf(editor().document.nodes.find((node) => node.id === item.of));
+                    const where = viewNameOf(item);
+                    return (
+                      <li key={`${item.kind}:${item.of}:${item.path.join('/')}`}>
+                        <button type="button" data-tone="quiet" title={`Go to ${where}`} onClick={() => goToElsewhere(item)}>
+                          <strong>{item.kind === 'set' ? listOf(item.nodes.map(outageNameOf)) : of}</strong>
+                          <span>{item.kind === 'set' ? `stands with ${of} · ${where}` : `drawn again · ${where}`}</span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </>
+            )}
             <h3 id="dc-outage-legend">On the canvas</h3>
             <ul className="dc-outage-legend" aria-labelledby="dc-outage-legend">
               <li data-key="fails">fails</li>
               <li data-key="absorbs">absorbs it</li>
+              {standsIn && <li data-key="stands">stands in</li>}
+              {states.has('unsettled') && <li data-key="open">not settled</li>}
               <li data-key="quiet">goes quiet</li>
             </ul>
           </div>
@@ -336,7 +437,7 @@ export function OutageDock() {
         )}
         <p className="dc-outage-card-foot">
           <button type="button" onClick={() => editor().endOutage()}>{outage ? 'Bring it back up' : 'Done'}</button>
-          <span>{outage ? 'or click anything else to take that down instead' : 'Read from the drawing alone: no load or timing is assumed'}</span>
+          <span>{outage ? (outage.connector || presenting ? 'or click anything else to take that down instead' : 'or click anything else to take that down instead; right-click to take it down as well') : 'Read from the drawing alone: no load or timing is assumed'}</span>
         </p>
       </section>
     </Panel>
@@ -356,8 +457,13 @@ function OutageReviewList() {
   useEffect(() => () => point(null), [point]);
   if (!review || review.entries.length + review.connectors.length === 0) return null;
   const { covered, spared, connectors } = review;
-  const seen = review.entries.filter((entry) => entry.reaches.length > 0);
-  const inside = review.entries.filter((entry) => entry.reaches.length === 0);
+  const instanced = covered.filter((item) => item.instances !== undefined);
+  const stoodIn = covered.filter((item) => item.by !== undefined);
+  // What someone said fails together is the widest loss there is to read, so it is listed first
+  // and apart: a zone holds the shapes the lists below name one at a time.
+  const domains = review.entries.filter((entry) => entry.domain !== undefined);
+  const seen = review.entries.filter((entry) => entry.domain === undefined && entry.reaches.length > 0);
+  const inside = review.entries.filter((entry) => entry.domain === undefined && entry.reaches.length === 0);
   const editor = useEditorStore.getState;
   const rows = (entries: readonly OutageReviewEntry[]) =>
     entries.map((entry) => {
@@ -375,7 +481,7 @@ function OutageReviewList() {
             onClick={() => (entry.kind === 'connector' ? editor().cutConnector(entry.id) : editor().takeDown(entry.id))}
           >
             <strong>{entry.name}</strong>
-            <span>{entry.note}</span>
+            <span>{entry.domain ? `the whole ${failureDomainNoun(entry.domain)} · ${entry.note}` : entry.note}</span>
             {entry.questions > 0 && <em>{entry.questions === 1 ? '1 question' : `${entry.questions} questions`}</em>}
           </button>
         </li>
@@ -384,6 +490,12 @@ function OutageReviewList() {
   return (
     <>
       <div className="dc-outage-card-body">
+        {domains.length > 0 && (
+          <>
+            <h3 id="dc-outage-review-domains">Fails together</h3>
+            <ul className="dc-outage-rows" aria-labelledby="dc-outage-review-domains">{rows(domains)}</ul>
+          </>
+        )}
         {seen.length > 0 && (
           <>
             <h3 id="dc-outage-review-seen">A person sees it</h3>
@@ -408,7 +520,12 @@ function OutageReviewList() {
       </div>
       {(covered.length > 0 || spared.length > 0) && (
         <p className="dc-outage-card-rest">
-          {covered.length > 0 && <span>{covered.map((item) => `${item.name} ×${item.instances}`).join(', ')}: losing one instance changes nothing drawn.</span>}
+          {instanced.length > 0 && <span>{instanced.map((item) => `${item.name} ×${item.instances}`).join(', ')}: losing one instance changes nothing drawn.</span>}
+          {stoodIn.map((item) => (
+            <span key={item.id}>
+              {item.name}: {listOf(item.by!)} {item.by!.length === 1 ? 'stands' : 'stand'} in, as drawn.
+            </span>
+          ))}
           {spared.length > 0 && <span>Nothing else drawn changes without {spared.map((item) => item.name).join(', ')}.</span>}
         </p>
       )}
@@ -427,7 +544,8 @@ function OutageFlows({ flows }: { flows: readonly OutageFlow[] }) {
   const rest = flows.filter((flow) => flow.state === 'unaffected');
   const tone = { breaks: 'fails', recovery: 'absorbs', unaffected: 'quiet' } as const;
   const row = (flow: OutageFlow) => (
-    <li key={flow.id} data-tone={tone[flow.state]} title={flow.text}>
+    // A flow that carries on by a stand-in is not absorbing a failure: it reads in the calm key.
+    <li key={flow.id} data-tone={flow.note === STAND_IN_NOTE ? 'stands' : tone[flow.state]} title={flow.text}>
       <strong>{flow.title}</strong> <span>{flow.note}</span>
     </li>
   );
@@ -584,18 +702,31 @@ function useFrameNotes(extent: Bounds | null, key: string, besideList = false) {
       const maxY = extent.maxY + 16;
       // Room for the list at the left, on a canvas wide enough to spare it. Narrower than that, the
       // list overlaps and the person pans: halving the drawing to make room would be worse.
-      const left = besideList && pane.width >= LIST_ROOM * 2.4 ? LIST_ROOM : 0;
+      const listLeft = besideList && pane.width >= LIST_ROOM * 2.4 ? LIST_ROOM : 0;
+      // The card of a reading says what stays open once service is back, so it is as tall as that
+      // takes, and it sits in one corner. What is written on the canvas clears the card as it
+      // stands: beside it or above it, whichever leaves the drawing larger. Read once for each thing
+      // taken down, with the frame it decides. It used to be a fixed strip along the bottom, and a
+      // longer card sat over a question's answers; a strip as tall as the card halved the drawing.
+      const rect = besideList ? null : window.document.querySelector('.dc-outage-card')?.getBoundingClientRect();
+      const card = rect && rect.height < pane.height / 2 && rect.width < pane.width / 2 ? { right: rect.right - pane.left + 12, top: rect.top - pane.top - 12 } : null;
       const { x, y, zoom } = getViewport();
-      const fits = x + minX * zoom >= left && y + minY * zoom >= TOP_CLEARANCE && x + maxX * zoom <= pane.width && y + maxY * zoom <= pane.height - BOTTOM_CLEARANCE;
-      if (fits) return;
-      const next = Math.max(0.1, Math.min(zoom, (pane.width - left - FRAME_MARGIN * 2) / (maxX - minX), (pane.height - TOP_CLEARANCE - BOTTOM_CLEARANCE - FRAME_MARGIN) / (maxY - minY)));
+      const within = (left: number, bottom: number) => x + minX * zoom >= left && y + minY * zoom >= TOP_CLEARANCE && x + maxX * zoom <= pane.width && y + maxY * zoom <= pane.height - bottom;
+      const clearOfCard = !card || x + minX * zoom >= card.right || y + maxY * zoom <= card.top;
+      if (within(listLeft, BOTTOM_CLEARANCE) && clearOfCard) return;
+      const zoomFor = (left: number, bottom: number) => Math.max(0.1, Math.min(zoom, (pane.width - left - FRAME_MARGIN * 2) / (maxX - minX), (pane.height - TOP_CLEARANCE - bottom - FRAME_MARGIN) / (maxY - minY)));
+      const beside = card ? { left: card.right, bottom: BOTTOM_CLEARANCE } : null;
+      const above = { left: listLeft, bottom: card ? Math.max(BOTTOM_CLEARANCE, pane.height - card.top) : BOTTOM_CLEARANCE };
+      const room = beside && zoomFor(beside.left, beside.bottom) > zoomFor(above.left, above.bottom) ? beside : above;
+      const { left, bottom } = room;
+      const next = zoomFor(left, bottom);
       void setViewport(
         {
           x: left + (pane.width - left - (maxX - minX) * next) / 2 - minX * next,
-          y: TOP_CLEARANCE + (pane.height - TOP_CLEARANCE - BOTTOM_CLEARANCE - (maxY - minY) * next) / 2 - minY * next,
+          y: TOP_CLEARANCE + (pane.height - TOP_CLEARANCE - bottom - (maxY - minY) * next) / 2 - minY * next,
           zoom: next,
         },
-        { duration: motionMs(420) },
+        { duration: motionMs(CAMERA_MS.seek) },
       );
     });
     return () => cancelAnimationFrame(frame);

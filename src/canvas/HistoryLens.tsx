@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useReactFlow } from '@xyflow/react';
 import { viewOf } from '../depth/tree';
+import { proposedIn } from '../document/proposed';
 import type { DraftDocument } from '../document/types';
 import { motionMs, prefersReducedMotion } from '../lib/motion';
 import { PRESENTATION_INSETS } from '../presentation/useFlowPlayback';
@@ -12,6 +13,7 @@ import { deviceStyle } from '../store/styleStore';
 import { usePersonality } from '../theme/usePersonality';
 import { useTheme } from '../theme/useTheme';
 import { ViewportLayer } from './ViewportLayer';
+import { CAMERA_MS } from '../camera/moves';
 
 /**
  * The history lens: a past revision drawn where the live diagram is, privately and read-only.
@@ -35,8 +37,10 @@ interface Painted {
   view: DraftDocument;
 }
 
-function paint(view: DraftDocument, themeName: 'light' | 'dark', preset: ReturnType<typeof usePersonality>['preset'], scope: string): Painted {
+/** `view` is one room of `file`: whether a connector is drawn as proposed is the file's answer. */
+function paint(view: DraftDocument, file: DraftDocument, themeName: 'light' | 'dark', preset: ReturnType<typeof usePersonality>['preset'], scope: string): Painted {
   const rendered = renderDocumentSvg(view, {
+    proposedEdges: proposedIn(file).edges,
     theme: themeName,
     deviceStyle: deviceStyle(),
     preset,
@@ -66,8 +70,8 @@ export function HistoryLens() {
 
   const view = useMemo(() => (lens ? (viewOf(lens.file, lens.path) ?? lens.file) : null), [lens]);
   const previousView = useMemo(() => (lens?.previous ? (viewOf(lens.previous, lens.path) ?? null) : null), [lens]);
-  const current = useMemo(() => (view && lens ? paint(view, themeName, preset, `history-lens-${lens.step}`) : null), [view, lens, themeName, preset]);
-  const before = useMemo(() => (previousView && lens ? paint(previousView, themeName, preset, `history-lens-out-${lens.step}`) : null), [previousView, lens, themeName, preset]);
+  const current = useMemo(() => (view && lens ? paint(view, lens.file, themeName, preset, `history-lens-${lens.step}`) : null), [view, lens, themeName, preset]);
+  const before = useMemo(() => (previousView && lens ? paint(previousView, lens.previous!, themeName, preset, `history-lens-out-${lens.step}`) : null), [previousView, lens, themeName, preset]);
 
   // The transition, once per step: everything from the last one is cancelled first.
   useLayoutEffect(() => {
@@ -140,7 +144,7 @@ export function HistoryLens() {
     const rect = container?.getBoundingClientRect();
     if (!rect) return;
     const frame = frameRevision(previousView, view, flow.getViewport(), { width: rect.width, height: rect.height }, PRESENTATION_INSETS);
-    if (frame.kind !== 'stay') void flow.setViewport(frame.camera, { duration: motionMs(frame.kind === 'fit' ? 520 : 320) });
+    if (frame.kind !== 'stay') void flow.setViewport(frame.camera, { duration: motionMs(frame.kind === 'fit' ? CAMERA_MS.overview : CAMERA_MS.nudge) });
   }, [lens, view, previousView, focus, flow]);
 
   useEffect(() => () => running.current.forEach((animation) => animation.cancel()), []);

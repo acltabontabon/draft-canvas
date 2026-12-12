@@ -1,9 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { readFileSync } from 'node:fs';
-import { desktopNotes } from '../../scripts/update-manifest.mjs';
+import { desktopNotes, majorNotice } from '../../scripts/update-manifest.mjs';
 import { installMockShell } from './mockShell';
 import { chooseWorkFile } from './explorer';
+import { documentText, reloadSeeded } from './seed';
 
 /**
  * The desktop app's flow, end to end in the browser: the real editor and the real controller, with
@@ -19,43 +20,6 @@ test.beforeEach(async ({ page }) => {
   await installMockShell(page);
 });
 
-/**
- * The reload that lets a test's seed (an init script) reach the faked shell. The app warms the editor
- * chunk once the page is idle (`App.tsx`), and a reload landing mid-import made WebKit report it as
- * "Importing a module script failed" (a page error some tests count as a crash) or fail the reload
- * itself with "WebKit encountered an internal error". Importing the same module here waits for that
- * graph — a module loads once — so the warm-up has nothing left to fetch, whenever it fires.
- * The desktop shell also renders Home, Settings and AgentActivity as lazy chunks at start-up; a
- * reload that cut Home or Settings off mid-import failed the same way (6 runs in 15), so this waits
- * for every chunk `App.tsx` loads before anyone asks.
- */
-async function reloadSeeded(page: Page) {
-  await page.evaluate(() =>
-    Promise.all([
-      import('/src/ui/Editor/EditorScreen.tsx'),
-      import('/src/desktop/ui/DesktopHome.tsx'),
-      import('/src/desktop/ui/settings/SettingsDialog.tsx'),
-      import('/src/desktop/ui/AgentActivity.tsx'),
-    ]).then(() => undefined),
-  );
-  await page.reload();
-}
-
-/** A `.draftcanvas` file's text, made the way the app makes one. */
-async function documentText(page: Page, title: string, nodes = 0): Promise<string> {
-  return page.evaluate(
-    async ({ title, nodes }) => {
-      const { createDocument, createNode } = await import('/src/document/factory.ts');
-      const { addNodes } = await import('/src/document/operations.ts');
-      const { serializeDocument } = await import('/src/export/project.ts');
-      const doc = createDocument(title);
-      const shapes = Array.from({ length: nodes }, (_, index) => createNode({ type: 'service', x: 100 + index * 200, y: 100 }));
-      return serializeDocument(nodes > 0 ? addNodes(doc, shapes) : doc);
-    },
-    { title, nodes },
-  );
-}
-
 async function drawService(page: Page, at = { x: 300, y: 220 }) {
   await page.getByRole('button', { name: 'Service', exact: true }).click();
   await page.locator(CANVAS).click({ position: at });
@@ -63,18 +27,27 @@ async function drawService(page: Page, at = { x: 300, y: 220 }) {
 
 const status = (page: Page) => page.locator('.dc-status-left');
 
+/** Home keeps one way to everything kept: the Library, where a project is added. */
+const openLibrary = (page: Page) => page.getByRole('button', { name: 'Library', exact: true }).click();
+const backHome = (page: Page) => page.locator('.dc-ws-crumb-home').click();
+async function addProjectFromHome(page: Page) {
+  await openLibrary(page);
+  await page.getByRole('button', { name: 'Add project…', exact: true }).click();
+}
+
 test('opens on its own Home, not the browser’s library', async ({ page }) => {
   await page.goto('/');
 
   await expect(page.getByRole('button', { name: 'New Quick Draft' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Open file…' })).toBeVisible();
-  // A first run offers Projects; empty history tabs stay out of the way.
-  await expect(page.getByRole('group', { name: 'Projects', exact: true })).toBeVisible();
+  // A first run is the hero alone: no empty shelf, and the Library one press away.
+  await expect(page.locator('.dc-desk-shelf')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Library', exact: true })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Recent' })).toHaveCount(0);
   await expect(page.getByRole('tab', { name: 'Drafts' })).toHaveCount(0);
   await expect(page.getByRole('tab', { name: 'Starters' })).toHaveCount(0);
   await expect(page.getByRole('tab')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Find a diagram', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Search the library', exact: true })).toHaveCount(0);
   // Nothing of the browser's storage-backed Library.
   await expect(page.getByRole('button', { name: 'Import' })).toHaveCount(0);
   await expect(page.getByPlaceholder('Search diagrams…')).toHaveCount(0);
@@ -101,7 +74,10 @@ test('desktop sharing creates a protected public editor link and supports manual
   await expect(dialog.getByRole('button', { name: 'Copy link', exact: true })).toBeEnabled();
   await expect(dialog.getByRole('link', { name: 'Open Guided reader' })).toHaveAttribute('href', await manual.inputValue());
   const link = new URL(await manual.inputValue());
-  expect(link.origin).toBe('https://app.draftcanvas.dev');
+  // The desktop app shares to its own channel's editor: Stable from a release, Preview from a
+  // prerelease, whose diagrams the Stable editor may not be able to open (2.0.0-rc.1 was the first).
+  const { version } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string };
+  expect(link.origin).toBe(version.includes('-') ? 'https://preview.draftcanvas.dev' : 'https://app.draftcanvas.dev');
   expect(link.pathname).toBe('/');
   expect(link.hash).toMatch(/^#d=2\./);
   expect(link.href).not.toContain('copper');
@@ -111,10 +87,11 @@ test('Projects browses folders in-app, cancels without linking, and adds the sel
   await page.goto('/');
   const text = await documentText(page, 'Overview', 2);
   await page.evaluate((text) => window.__shell.seed({ explorer: [{ name: 'Architecture', path: '~/Documents/Architecture', diagrams: [{ path: 'overview.draftcanvas', text, ago: 1000 }] }] }), text);
-  await page.getByRole('button', { name: 'New Quick Draft' }).focus();
-  await page.keyboard.press('ArrowDown');
-  const panel = page.getByRole('group', { name: 'Projects', exact: true });
-  await expect(panel.getByRole('button', { name: 'Add project…' })).toBeFocused();
+  // Nothing to come back to yet: Home is the hero alone, with no empty shelf and no Projects heading.
+  await expect(page.locator('.dc-desk-shelf')).toHaveCount(0);
+  await openLibrary(page);
+  const add = page.getByRole('button', { name: 'Add project…', exact: true });
+  await add.focus();
   await page.keyboard.press('Enter');
   const dialog = page.getByRole('dialog', { name: 'Add a project', exact: true });
   await expect(dialog.getByRole('listbox', { name: 'Folders and diagrams' })).toBeVisible();
@@ -126,8 +103,7 @@ test('Projects browses folders in-app, cancels without linking, and adds the sel
   await expect(dialog.getByRole('complementary', { name: 'Selection preview' }).locator('.dc-explorer-paper svg')).toBeVisible();
   expect(await page.evaluate(() => window.__shell.calls().filter(call => call.command === 'explorer_add_project').length)).toBe(0);
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
-  await expect(panel).toContainText('A home for related ideas.');
-  await expect(panel.getByRole('button', { name: 'Add project…' })).toBeFocused();
+  await expect(add).toBeFocused();
   await expect.poll(() => page.evaluate(() => window.__shell.calls().filter(call => call.command === 'explorer_close').length)).toBeGreaterThan(0);
 
   await page.keyboard.press('Enter');
@@ -137,10 +113,13 @@ test('Projects browses folders in-app, cancels without linking, and adds the sel
   await expect(dialog.getByRole('option', { name: 'overview.draftcanvas' })).toBeVisible();
   await dialog.getByRole('button', { name: 'Add project', exact: true }).click();
   await expect(dialog).toBeHidden();
+  // The project is on Home's shelf from now on, under its own small heading.
+  await backHome(page);
+  const panel = page.getByRole('group', { name: 'Projects', exact: true });
   await expect(panel.getByRole('button', { name: 'Show the Architecture project' })).toBeVisible();
   expect(await page.evaluate(() => window.__shell.calls().filter(call => call.command === 'pick_project').length)).toBe(0);
   await panel.getByRole('button', { name: 'Show the Architecture project' }).click();
-  await expect(page.getByRole('region', { name: 'Architecture', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Architecture', exact: true })).toBeVisible();
 });
 
 test('explorer filters and pages folders, navigates history, and recovers from unreadable locations', async ({ page }) => {
@@ -232,7 +211,7 @@ test('Open file shares the explorer with file selection, previews, and native me
   await expect(page.locator('.dc-title-input')).toHaveValue('Selected from explorer');
 
   // Cancelling a file switch leaves both unsaved work and the file explorer intact.
-  // A corner clear of the node and of the agent companion, which rests in the bottom-right.
+  // A corner clear of the node.
   const pane = await page.locator(CANVAS).boundingBox();
   await drawService(page, { x: pane!.width - 60, y: 80 });
   await page.evaluate(() => { window.__shell.answer(2); window.__shell.emit({ type: 'menu', command: 'open' }); });
@@ -250,7 +229,7 @@ test('Open file shares the explorer with file selection, previews, and native me
 test('explorer creates a folder inline, handles errors, and adds it only on request', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('button', { name: 'Troubleshooting', exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Add project…', exact: true }).click();
+  await addProjectFromHome(page);
   const dialog = page.getByRole('dialog', { name: 'Add a project', exact: true });
   await dialog.getByRole('complementary', { name: 'Places' }).getByRole('button', { name: 'Documents', exact: true }).click();
   await dialog.getByRole('button', { name: 'New folder', exact: true }).click();
@@ -290,7 +269,7 @@ test('explorer creates a folder inline, handles errors, and adds it only on requ
   await expect(form.getByRole('alert')).toContainText('already exists');
   await form.getByRole('button', { name: 'Cancel', exact: true }).click();
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
-  await expect(page.getByRole('group', { name: 'Projects', exact: true })).toContainText('A home for related ideas.');
+  await expect(page.getByRole('navigation', { name: 'Library' }).getByRole('button', { name: /^New ideas/ })).toHaveCount(0);
 
   // Creating is durable, but cancelling the explorer has not linked the folder as a project.
   await page.getByRole('button', { name: 'Add project…', exact: true }).click();
@@ -298,6 +277,7 @@ test('explorer creates a folder inline, handles errors, and adds it only on requ
   await dialog.getByRole('option', { name: 'New ideas', exact: true }).click();
   await dialog.getByRole('button', { name: 'Add project', exact: true }).click();
   await expect(dialog).toBeHidden();
+  await backHome(page);
   await expect(page.getByRole('button', { name: 'Show the New ideas project', exact: true })).toBeVisible();
 });
 
@@ -305,7 +285,7 @@ test('explorer opens a selected diagram without adding a project', async ({ page
   await page.goto('/');
   const text = await documentText(page, 'Opened in explorer', 2);
   await page.evaluate((text) => window.__shell.seed({ explorer: [{ name: 'Documents', path: '~/Documents', diagrams: [{ path: 'overview.draftcanvas', text, ago: 1000 }] }] }), text);
-  await page.getByRole('button', { name: 'Add project…', exact: true }).click();
+  await addProjectFromHome(page);
   const dialog = page.getByRole('dialog', { name: 'Add a project', exact: true });
   await dialog.getByRole('complementary', { name: 'Places' }).getByRole('button', { name: 'Documents', exact: true }).click();
   await dialog.getByRole('option', { name: 'overview.draftcanvas' }).focus();
@@ -313,7 +293,7 @@ test('explorer opens a selected diagram without adding a project', async ({ page
   await expect(dialog).toBeHidden();
   await expect(page.locator('.dc-title-input')).toHaveValue('Opened in explorer');
   expect(await page.evaluate(() => window.__shell.calls().filter(call => call.command === 'explorer_add_project').length)).toBe(0);
-  // A corner clear of the node and of the agent companion, which rests in the bottom-right.
+  // A corner clear of the node.
   const pane = await page.locator(CANVAS).boundingBox();
   await drawService(page, { x: pane!.width - 60, y: 80 });
   await expect(status(page)).toContainText('Unsaved changes');
@@ -344,20 +324,21 @@ test('the gallery shares white light surfaces and teal actions with Home, and re
   await expect(page.locator('.dc-living-primary')).toHaveCSS('background-color', 'rgb(13, 110, 101)');
   await expect(page.locator('.dc-living-primary')).toHaveCSS('color', 'rgb(255, 255, 255)');
   const homeAccent = await page.locator('.dc-desk').evaluate(el => getComputedStyle(el).getPropertyValue('--dc-selection').trim());
-  await page.getByRole('button', { name: 'Find a diagram', exact: true }).click();
-  await expect(page.locator('.dc-gallery-card')).toHaveCount(7);
+  await openLibrary(page);
+  await expect(page.locator('.dc-ws-card')).toHaveCount(7);
   expect(await page.locator('.dc-desk').evaluate(el => getComputedStyle(el).getPropertyValue('--dc-selection').trim())).toBe(homeAccent);
   expect(homeAccent).toBe('#eae7e1');
+  // Beside the sidebar at 1200; under 760 the sidebar is a drawer and the page has the window.
   for (const [width, columns] of [[1200, 3], [760, 2], [375, 1]]) {
     await page.setViewportSize({ width, height: 900 });
-    await expect.poll(() => page.locator('.dc-gallery-grid').evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length)).toBe(columns);
-    await expect.poll(() => page.locator('.dc-gallery-grid').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await expect.poll(() => page.locator('.dc-ws-cards-window').evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length)).toBe(columns);
+    await expect.poll(() => page.locator('.dc-ws-main').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   }
   await page.emulateMedia({ colorScheme: 'light' });
   await expect(page.locator(':root')).toHaveAttribute('data-theme', 'light');
   expect(await page.locator('.dc-desk').evaluate(el => getComputedStyle(el).getPropertyValue('--dc-selection').trim())).toBe('#292827');
   await expect(page.locator('.dc-desk')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
-  const primary = page.locator('.dc-gallery-heading .dc-button-solid');
+  const primary = page.locator('.dc-ws-heading-actions .dc-button-solid');
   await expect(primary).toHaveCSS('background-color', 'rgb(13, 110, 101)');
   await primary.hover();
   await expect(primary).toHaveCSS('color', 'rgb(255, 255, 255)');
@@ -411,8 +392,10 @@ test('a Quick Draft starts drawing at once and becomes a file on Save', async ({
   expect(parsed.format).toBe('draft-canvas');
   expect(parsed.nodes).toHaveLength(1);
   await page.getByRole('button', { name: 'Back to your diagrams' }).click();
-  await expect(page.getByRole('tab', { name: 'Drafts' })).toHaveCount(0);
-  await expect(page.getByRole('tab', { name: 'Recent' })).toHaveAttribute('aria-selected', 'true');
+  // Saved, it is a file opened lately, not a draft.
+  const work = page.getByRole('group', { name: 'Continue working', exact: true });
+  await expect(work.getByRole('button', { name: 'Open meeting' })).toBeVisible();
+  await expect(work.getByRole('button', { name: /a draft not saved to a file/ })).toHaveCount(0);
 });
 
 test('Save As uses the shared explorer, keeps cancellation safe, and confirms existing targets', async ({ page }) => {
@@ -503,11 +486,13 @@ test('what is unsaved is kept, and offered back from Home', async ({ page }) => 
 
   await page.getByRole('button', { name: 'Back to your diagrams' }).click();
   // The shared welcome stays in place as the first drawing appears on the shelf.
-  await expect(page.getByRole('tab', { name: 'Drafts' })).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('tab')).toHaveText(['Drafts', 'Projects']);
+  // One group on the shelf, for the one kind of thing there is: no Projects heading over nothing.
+  await expect(page.locator('.dc-desk-shelf-title')).toHaveText(['Continue working']);
+  await expect(page.getByRole('tab')).toHaveCount(0);
   await expect(page.locator('.dc-desk')).toHaveAttribute('data-mode', 'returning');
   await expect(page.getByRole('heading', { name: HOME_HEADLINE })).toBeVisible();
-  const tile = page.getByRole('button', { name: 'Open Quick Draft, a draft not saved to a file' });
+  // Called by what it draws once the library has read it, so found by what it is.
+  const tile = page.getByRole('button', { name: /a draft not saved to a file$/ });
   await expect(tile).toHaveAttribute('data-thumbnail', 'drawn');
   // A Quick Draft is not asked about on the way out.
   expect(await page.evaluate(() => window.__shell.asked())).toEqual([]);
@@ -517,7 +502,7 @@ test('what is unsaved is kept, and offered back from Home', async ({ page }) => 
   await expect(page.locator('.dc-node')).toHaveCount(1);
 });
 
-test('clearing Recent hides its tab and selects a remaining project', async ({ page }) => {
+test('clearing Recent empties Continue working and leaves the projects', async ({ page }) => {
   await page.goto('/');
   const text = await documentText(page, 'Flow', 2);
   await page.addInitScript((text) => {
@@ -528,14 +513,22 @@ test('clearing Recent hides its tab and selects a remaining project', async ({ p
   }, text);
   await reloadSeeded(page);
 
-  await expect(page.getByRole('tab', { name: 'Recent' })).toHaveAttribute('aria-selected', 'true');
-  await page.getByRole('button', { name: 'Clear recent', exact: true }).click();
-  await expect(page.getByRole('tab')).toHaveCount(0);
+  await expect(page.getByRole('group', { name: 'Continue working', exact: true }).getByRole('button', { name: 'Open payment-flow-1' })).toBeVisible();
+  // Clearing what was opened lately is the Library's, where Recent is listed; Home carries no control for it.
+  await expect(page.getByRole('button', { name: 'Clear recent', exact: true })).toHaveCount(0);
+  await openLibrary(page);
+  await page.getByRole('navigation', { name: 'Library' }).getByRole('button', { name: /^Recent(?!ly)/ }).click();
+  // Recent's own menu, there only while there is something to clear.
+  await page.getByRole('button', { name: 'Library options' }).click();
+  await page.getByRole('menuitem', { name: 'Clear recent', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Library options' })).toHaveCount(0);
+  await backHome(page);
+  await expect(page.getByRole('group', { name: 'Continue working', exact: true })).toHaveCount(0);
   await expect(page.getByRole('group', { name: 'Projects', exact: true })).toBeVisible();
   await expect(page.getByRole('group', { name: 'Projects', exact: true }).getByRole('button', { name: 'Show the Payments project' })).toBeVisible();
 });
 
-test('removing the last recent selects Drafts, then discarding the last draft selects Projects', async ({ page }) => {
+test('removing the last recent keeps the draft, then deleting the last draft leaves the hero alone', async ({ page }) => {
   await page.goto('/');
   const text = await documentText(page, 'Flow', 2);
   await page.addInitScript((text) => {
@@ -543,16 +536,16 @@ test('removing the last recent selects Drafts, then discarding the last draft se
   }, text);
   await reloadSeeded(page);
 
-  await page.getByRole('tab', { name: 'Recent' }).click();
+  const work = page.getByRole('group', { name: 'Continue working', exact: true });
   await page.getByRole('button', { name: 'Remove payment-flow from Recent' }).click();
-  await expect(page.getByRole('tab', { name: 'Recent' })).toHaveCount(0);
-  await expect(page.getByRole('tab', { name: 'Drafts' })).toHaveAttribute('aria-selected', 'true');
+  await expect(work.getByRole('button', { name: 'Open payment-flow' })).toHaveCount(0);
+  await expect(work.getByRole('button', { name: /^Open Auth rework/ })).toBeVisible();
 
-  await page.evaluate(() => window.__shell.answer(0));
-  await page.getByRole('tab', { name: 'Drafts' }).click();
-  await page.getByRole('button', { name: 'Discard Auth rework' }).click();
-  await expect(page.getByRole('tab')).toHaveCount(0);
-  await expect(page.getByRole('group', { name: 'Projects', exact: true })).toBeVisible();
+  // To Recently deleted, unasked, with Undo.
+  await page.getByRole('button', { name: 'Delete Auth rework' }).click();
+  await expect(work).toHaveCount(0);
+  // Nothing left to come back to: the shelf goes, and the hero stands alone again.
+  await expect(page.locator('.dc-desk-shelf')).toHaveCount(0);
   await expect(page.locator('.dc-desk')).toHaveAttribute('data-mode', 'first');
   await expect(page.getByRole('heading', { name: HOME_HEADLINE })).toBeVisible();
 });
@@ -566,8 +559,6 @@ test('the row is walked and opened from the keyboard', async ({ page }) => {
   await reloadSeeded(page);
 
   await page.getByRole('button', { name: 'New Quick Draft' }).focus();
-  await page.keyboard.press('ArrowDown');
-  await expect(page.getByRole('tab', { name: 'Recent' })).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await expect(page.getByRole('button', { name: 'Open diagram-1' })).toBeFocused();
   await page.keyboard.press('ArrowRight');
@@ -600,8 +591,7 @@ test('recent files are drawn from their own contents, without being opened', asy
   await expect(page.locator('.dc-editor')).toBeVisible();
   await page.getByRole('button', { name: 'Back to your diagrams' }).click();
 
-  await expect(page.getByRole('tab', { name: 'Recent' })).toHaveAttribute('aria-selected', 'true');
-  const tile = page.getByRole('button', { name: 'Open payments' });
+  const tile = page.getByRole('group', { name: 'Continue working', exact: true }).getByRole('button', { name: 'Open payments' });
   await expect(tile).toHaveAttribute('data-thumbnail', 'drawn');
   // Three services on the canvas, three marks on the tile.
   await expect(tile.locator('.dc-fingerprint-service')).toHaveCount(3);
@@ -624,9 +614,8 @@ test('keeps the row to one line, with the rest one click away', async ({ page })
   }, text);
   await reloadSeeded(page);
 
-  await expect(page.getByRole('tab', { name: 'Recent' })).toHaveAttribute('aria-selected', 'true');
-  const row = page.locator('.dc-desk-row');
-  const more = page.getByRole('button', { name: 'All 8' });
+  const row = page.locator('.dc-desk-row[data-source="work"]');
+  const more = page.getByRole('button', { name: 'Library', exact: true });
   await expect(more).toBeVisible();
   // Every tile in one row: nothing wraps under the connectors.
   const tops = await row.locator('.dc-desk-tile').evaluateAll((tiles) => new Set(tiles.map((tile) => (tile as HTMLElement).offsetTop)).size);
@@ -635,9 +624,9 @@ test('keeps the row to one line, with the rest one click away', async ({ page })
   // The small header link opens the complete gallery without using a preview slot.
   await expect(row.locator('[data-kind="more"]')).toHaveCount(0);
   await more.click();
-  const recent = page.getByRole('region', { name: 'Recent' });
-  await expect(recent.locator('.dc-desk-tile')).toHaveCount(8);
-  await expect(page.getByRole('button', { name: /^Recent/, pressed: true })).toBeVisible();
+  // The Library on Everything: files opened outside any project are there too, by name.
+  await expect(page.getByRole('heading', { name: 'Everything', exact: true })).toBeVisible();
+  await expect(page.locator('.dc-ws-card')).toHaveCount(8);
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: 'New Quick Draft' })).toBeVisible();
   // Back on Home, the row is as full as it was.
@@ -662,7 +651,7 @@ test('holds many projects: one Projects tab, a row of the newest, and everything
   await expect(page.getByRole('tab')).toHaveCount(0);
   await expect(page.getByRole('group', { name: 'Projects', exact: true })).toBeVisible();
   const row = page.locator('.dc-desk-row');
-  await expect(page.getByRole('button', { name: 'All 10' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Library', exact: true })).toBeVisible();
   await expect(row.getByRole('button', { name: 'Show the project-1 project' })).toContainText('200 diagrams');
 
   // Only the projects in the row were listed, and nothing was read beyond their front drawings.
@@ -670,29 +659,24 @@ test('holds many projects: one Projects tab, a row of the newest, and everything
   const scans = (await called()).filter((command) => command === 'project_scan').length;
   expect(scans).toBeLessThan(10);
 
-  // One project: its diagrams, drawn — but only the ones on screen are read.
+  // One project: its 200 diagrams, of which only the cards near the screen are mounted.
   await row.getByRole('button', { name: 'Show the project-2 project' }).click();
-  const group = page.getByRole('region', { name: 'project-2' });
-  await expect(group.locator('.dc-desk-tile')).toHaveCount(60);
-  // 150 files directly at the root, plus one tile for the "flows" folder a quarter of them sit in —
-  // browsing a project's root only shows what's directly in it, not everything below it.
-  await expect(group.getByRole('button', { name: 'Show all 151' })).toBeVisible();
-  await expect.poll(async () => (await called()).filter((command) => command === 'project_peek').length).toBeGreaterThan(5);
-  const peeks = (await called()).filter((command) => command === 'project_peek').length;
-  expect(peeks).toBeLessThan(80);
+  await expect(page.getByRole('heading', { name: 'project-2', exact: true })).toBeVisible();
+  await expect.poll(() => page.locator('.dc-ws-card').count()).toBeGreaterThan(4);
+  expect(await page.locator('.dc-ws-card').count()).toBeLessThan(100);
 
-  // Everything, then a search across all ten projects.
-  await page.getByRole('button', { name: /^Everything/ }).click();
-  await expect.poll(async () => (await called()).filter((command) => command === 'project_scan').length).toBeGreaterThanOrEqual(10);
-  await page.getByLabel('Find a diagram').fill('p7-diagram-12');
-  // The search summary — the page also holds the screen-reader announcer's own status regions.
-  await expect(page.getByRole('status').filter({ hasText: /diagrams? match/ })).toHaveText(/^\d+ diagrams? match/);
-  // Everything is one combined list, not grouped by project — the match shows up in it directly.
-  await expect(page.locator('.dc-browse-group')).toHaveCount(1);
-  await expect(page.getByRole('region', { name: 'Everything' }).locator('.dc-desk-tile').first()).toContainText('p7-diagram-12');
+  // Everything, then a search across all ten projects, found by the library as it reads them.
+  await page.getByRole('navigation', { name: 'Library' }).getByRole('button', { name: /^Everything/ }).click();
+  const search = page.getByRole('searchbox', { name: 'Find in the library' });
+  await expect(async () => {
+    await search.fill('');
+    await search.fill('p7-diagram-12');
+    await expect(page.locator('.dc-ws-card').first()).toContainText('p7-diagram-12', { timeout: 1_000 });
+  }).toPass({ timeout: 20_000 });
+  await expect(page.locator('.dc-ws-summary')).toHaveText(/^\d+ diagrams? match/);
 
-  // A diagram from the search opens from its own project.
-  await page.getByRole('button', { name: 'Open p7-diagram-12', exact: true }).click();
+  // The best match is first, and opens from its own project.
+  await page.locator('.dc-ws-card').first().locator('.dc-library-item').click();
   await expect(page.locator('.dc-editor')).toBeVisible();
   const opened = await page.evaluate(() =>
     window.__shell
@@ -703,7 +687,7 @@ test('holds many projects: one Projects tab, a row of the newest, and everything
   expect(opened).toEqual(['p7-diagram-12.draftcanvas']);
 });
 
-test('browses a project’s folders one level at a time, with breadcrumbs back up', async ({ page }) => {
+test('narrows a project to one of its folders from the rail, and back', async ({ page }) => {
   await page.goto('/');
   const text = await documentText(page, 'Flow', 1);
   await page.addInitScript((text) => {
@@ -723,41 +707,29 @@ test('browses a project’s folders one level at a time, with breadcrumbs back u
   }, text);
   await reloadSeeded(page);
 
-  const row = page.locator('.dc-desk-row');
-  await row.getByRole('button', { name: 'Show the Shop project' }).click();
-  const group = page.getByRole('region', { name: 'Shop' });
+  await page.locator('.dc-desk-row').getByRole('button', { name: 'Show the Shop project' }).click();
+  await expect(page.getByRole('heading', { name: 'Shop', exact: true })).toBeVisible();
+  // The whole project, its folder's diagrams with it, each saying the folder it is in and not the
+  // project, which the page is already named for.
+  await expect(page.locator('.dc-ws-card')).toHaveCount(4);
+  await expect(page.locator('.dc-ws-card', { hasText: 'step-1' })).toContainText('checkout ·');
+  await expect(page.locator('.dc-ws-card', { hasText: 'step-1' })).not.toContainText('Shop');
 
-  // The root heading already names the folder: a one-item breadcrumb would repeat it.
-  await expect(page.getByRole('navigation', { name: 'Folder' })).toHaveCount(0);
-  await expect(group.getByRole('heading', { name: 'Shop', exact: true })).toBeVisible();
-  // At the root: the two files there, and one tile for the folder — not its contents.
-  await expect(group.locator('.dc-desk-tile')).toHaveCount(3);
-  await expect(group.getByRole('button', { name: 'Open home', exact: true })).toBeVisible();
-  await expect(group.getByRole('button', { name: 'Open the checkout folder' })).toBeVisible();
+  // Its folders are in the rail under it: one narrows the list to what is inside it.
+  const rail = page.getByRole('navigation', { name: 'Library' });
+  await rail.getByRole('button', { name: 'checkout', exact: true }).click();
+  // The page is the folder's now, under its project, which is the way back up.
+  await expect(page.getByRole('heading', { level: 1, name: 'checkout', exact: true })).toBeVisible();
+  await expect(page.locator('.dc-ws-eyebrow').getByRole('button', { name: 'Shop', exact: true })).toBeVisible();
+  await expect(page.locator('.dc-ws-card')).toHaveCount(2);
+  await expect(page.locator('.dc-ws-card', { hasText: 'home' })).toHaveCount(0);
 
-  // A search from the root still reaches into the folder, unlike browsing it.
-  await page.getByLabel('Find a diagram').fill('step-1');
-  // The search summary — the page also holds the screen-reader announcer's own status regions.
-  await expect(page.getByRole('status').filter({ hasText: /diagrams? match/ })).toHaveText(/^\d+ diagrams? match/);
-  await expect(group.getByRole('button', { name: 'Open step-1', exact: true })).toBeVisible();
-  await page.getByLabel('Find a diagram').fill('');
-
-  // Into the folder: breadcrumbs name the way back, and only its own two files show.
-  await group.getByRole('button', { name: 'Open the checkout folder' }).click();
-  const crumbs = page.getByRole('navigation', { name: 'Folder' });
-  await expect(crumbs).toContainText('Shop');
-  await expect(crumbs).toContainText('checkout');
-  await expect(group.locator('.dc-desk-tile')).toHaveCount(2);
-  await expect(group.getByRole('button', { name: 'Open step-1', exact: true })).toBeVisible();
-  await expect(group.getByRole('button', { name: 'Open home', exact: true })).toHaveCount(0);
-
-  // The breadcrumb goes back to the root, with everything there again.
-  await crumbs.getByRole('button', { name: 'Shop' }).click();
-  await expect(crumbs).toHaveCount(0);
-  await expect(group.locator('.dc-desk-tile')).toHaveCount(3);
+  // The project again: everything in it.
+  await rail.getByRole('button', { name: /^Shop/ }).click();
+  await expect(page.locator('.dc-ws-card')).toHaveCount(4);
 });
 
-test('moves a diagram to another project from its tile, or by dropping it on the project, asking when the name is taken', async ({ page }) => {
+test('moves a diagram to another project from its menu, or by dropping it on the project, asking when the name is taken', async ({ page }) => {
   await page.goto('/');
   const text = await documentText(page, 'Flow', 1);
   await page.addInitScript((text) => {
@@ -771,38 +743,39 @@ test('moves a diagram to another project from its tile, or by dropping it on the
   await reloadSeeded(page);
 
   await page.locator('.dc-desk-row').getByRole('button', { name: 'Show the Shop project' }).click();
-  const shop = page.getByRole('region', { name: 'Shop' });
-  const billingPill = page.locator('.dc-browse-scopes').getByRole('button', { name: /^Billing/ });
-  await expect(shop.locator('.dc-desk-tile')).toHaveCount(2);
+  const billing = page.getByRole('navigation', { name: 'Library' }).getByRole('button', { name: /^Billing/ });
+  const cards = page.locator('.dc-ws-card');
+  await expect(cards).toHaveCount(2);
 
-  // The tile's own Move: the project it is in can't be chosen, and one click elsewhere moves it.
-  await shop.getByRole('button', { name: 'Move home to a project…' }).click();
+  // The card's own Move: the project it is in can't be chosen, and one click elsewhere moves it.
+  await page.locator('.dc-ws-card', { hasText: 'home' }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Move to project…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Move “home”' });
   await expect(dialog.getByRole('button', { name: /Shop/ })).toBeDisabled();
   await dialog.getByRole('button', { name: /Billing/ }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(shop.locator('.dc-desk-tile')).toHaveCount(1);
-  await expect(billingPill).toContainText('2');
+  await expect(cards).toHaveCount(1);
+  await expect(billing).toContainText('2');
 
   // Dropped on Billing, which already has a cart: nothing moves until the person answers.
-  const cart = shop.locator('.dc-desk-tile').filter({ has: page.getByRole('button', { name: 'Open cart', exact: true }) });
+  const cart = page.locator('.dc-ws-card', { hasText: 'cart' });
   const from = (await cart.boundingBox())!;
-  const to = (await billingPill.boundingBox())!;
-  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  const to = (await billing.boundingBox())!;
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 3);
   await page.mouse.down();
-  await page.mouse.move(from.x + from.width / 2 + 20, from.y + from.height / 2 - 20, { steps: 4 });
-  await expect(billingPill).toHaveAttribute('data-drop', 'accepts');
+  await page.mouse.move(from.x + from.width / 2 + 20, from.y + from.height / 3 - 20, { steps: 4 });
+  await expect(billing).toHaveAttribute('data-drop', 'accepts');
   await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 8 });
-  await expect(billingPill).toHaveAttribute('data-drop', 'armed');
+  await expect(billing).toHaveAttribute('data-drop', 'armed');
   await page.mouse.up();
 
   const asking = page.getByRole('dialog', { name: 'Move “cart”' });
   await expect(asking.getByRole('alert')).toContainText('Billing already has a diagram called “cart”');
   await asking.getByRole('button', { name: 'Keep both as “cart 2”' }).click();
   await expect(asking).toHaveCount(0);
-  await expect(shop.locator('.dc-desk-tile')).toHaveCount(0);
-  await billingPill.click();
-  await expect(page.getByRole('region', { name: 'Billing' }).getByRole('button', { name: 'Open cart 2', exact: true })).toBeVisible();
+  await expect(cards).toHaveCount(0);
+  await billing.click();
+  await expect(page.locator('.dc-ws-card', { hasText: 'cart 2' })).toBeVisible();
   // The drop opened nothing: the click it ended in was the drag's.
   await expect(page.locator(CANVAS)).toHaveCount(0);
 });
@@ -844,19 +817,22 @@ test('opens diagrams from a project’s root and its subfolders, namesakes and n
   ];
   for (const [index, step] of steps.entries()) {
     if (index > 0) {
-      // Back to Find a Diagram, standing in the folder the last one was opened from — where it crashed.
+      // Back to the Library, standing where the last one was opened from — where it crashed.
       await page.getByRole('button', { name: 'Back to your diagrams' }).click();
       await expect(page.getByText('Something went wrong')).toHaveCount(0);
     } else {
       await page.locator('.dc-desk-row').getByRole('button', { name: `Show the ${step.project} project` }).click();
     }
-    const scope = page.getByRole('navigation', { name: 'Show' }).getByRole('button', { name: new RegExp(`^${step.project}`) });
-    if ((await scope.getAttribute('aria-pressed')) !== 'true') await scope.click();
-    const group = page.getByRole('region', { name: step.project });
-    const top = page.getByRole('navigation', { name: 'Folder' }).getByRole('button', { name: step.project, exact: true });
-    if (await top.count()) await top.click();
-    for (const name of step.folders) await group.getByRole('button', { name: `Open the ${name} folder` }).click();
-    await group.getByRole('button', { name: 'Open Untitled canvas', exact: true }).click();
+    const rail = page.getByRole('navigation', { name: 'Library' });
+    await rail.getByRole('button', { name: new RegExp(`^${step.project}`) }).first().click();
+    // The one in this folder: inside a project its card says the folder it is in, and nothing for the
+    // project's own top. Named "Untitled canvas" on disk, each is called by what it draws.
+    const where = step.folders.join('/');
+    const inFolder = page.locator('.dc-ws-card-meta', { hasText: ' · ' });
+    const card = where
+      ? page.locator('.dc-ws-card').filter({ hasText: new RegExp(`${where.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} ·`) })
+      : page.locator('.dc-ws-card').filter({ hasNot: inFolder });
+    await card.first().locator('.dc-library-item').click();
 
     await expect(status(page)).toContainText(`~/work/${step.path}.draftcanvas`);
     await expect(page.locator('.react-flow__node')).toHaveCount(step.shapes);
@@ -933,8 +909,7 @@ test('opens a file, says when it has unsaved changes, and asks before leaving it
 
   // Opening an existing diagram now frames its content, so the one node here sits centred in the
   // pane rather than near its old default position — draw well into a corner instead of a fixed
-  // centre-ish point, so this doesn't land back on top of it. The top-right one: the agent companion
-  // rests in the bottom-right.
+  // centre-ish point, so this doesn't land back on top of it.
   const pane = await page.locator(CANVAS).boundingBox();
   await drawService(page, { x: pane!.width - 60, y: 80 });
   await expect(status(page)).toContainText('Unsaved changes');
@@ -1162,6 +1137,47 @@ test('the full changelog renders as a link and opens in the system browser', asy
   }
 });
 
+test('a new major opens with its notice once, and an unreachable channel is never up to date', async ({ page }) => {
+  const changelog = [
+    '## [2.0.0] - 2026-12-20',
+    '',
+    '### Desktop',
+    '',
+    '- **Preview**: a new chapter for diagrams.',
+    '',
+    '## [1.22.1] - 2026-11-27',
+    '',
+    '### Desktop',
+    '',
+    '- A fix.',
+    '',
+  ].join('\n');
+  const info = { version: '2.0.0', notes: desktopNotes(changelog, '2.0.0', 'v2.0.0') };
+  const notice = majorNotice(2);
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'New Quick Draft' })).toBeVisible();
+  await page.evaluate(
+    (info) => window.__shell.setUpdate({ currentVersion: '1.22.1', state: { phase: 'available', info }, dismissed: false, held: null, error: null }),
+    info,
+  );
+  await page.getByRole('button', { name: 'Update available · 2.0.0' }).click();
+  const dialog = page.getByRole('dialog', { name: 'A new version of Draft Canvas' });
+  await expect(dialog.getByText(notice)).toHaveCount(1);
+  await expect(dialog.getByRole('region', { name: 'What’s new' }).getByRole('heading', { name: 'Desktop' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Later' }).click();
+
+  // Preview before anything is published to preview.json: the check ends quietly, not "Up to date".
+  await page.evaluate(() =>
+    window.__shell.setUpdate({ currentVersion: '2.0.0-beta.1', state: { phase: 'channel-unavailable', checkedMs: Date.now() }, dismissed: false, held: null, error: null }),
+  );
+  await expect(page.getByRole('button', { name: /Update available/ })).toHaveCount(0);
+  const settings = await openSettings(page, 'Updates');
+  const status = settings.getByRole('status');
+  await expect(status).toContainText('No update information right now. Tried just now; Draft Canvas looks again each day.');
+  await expect(status).not.toContainText('Up to date');
+  await expect(settings.getByRole('button', { name: 'Check for updates' })).toBeEnabled();
+});
+
 /** Opens Settings the way the menu does, on the page named. */
 async function openSettings(page: Page, category?: 'General' | 'Appearance' | 'Canvas' | 'AI agents' | 'Updates' | 'Support') {
   await page.evaluate(() => window.__shell.emit({ type: 'menu', command: 'settings' }));
@@ -1319,6 +1335,8 @@ test('Settings moves between pages by keyboard, shows one agent setup at a time,
   await page.keyboard.press('ArrowDown');
   await expect(settings.getByRole('tab', { name: 'History' })).toBeFocused();
   await page.keyboard.press('ArrowDown');
+  await expect(settings.getByRole('tab', { name: 'Collaboration' })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
   const agents = settings.getByRole('tab', { name: 'AI agents' });
   await expect(agents).toBeFocused();
   await expect(agents).toHaveAttribute('aria-selected', 'true');
@@ -1329,10 +1347,16 @@ test('Settings moves between pages by keyboard, shows one agent setup at a time,
   await expect(general).toHaveAttribute('aria-selected', 'true');
   await agents.click();
 
+  // The page opens on the person's own agent: nothing can connect, and nothing is offered, while access is off.
+  const start = settings.getByRole('region', { name: 'Connect your agent' });
+  await expect(start.getByRole('status')).toHaveText('Agent access is off, so no agent can connect.');
+  await expect(start.getByRole('button')).toHaveCount(0);
+
   // Nothing to disconnect until access is on.
   const disconnect = settings.getByRole('button', { name: 'Disconnect agents' });
   await expect(disconnect).toBeDisabled();
   await settings.getByRole('switch', { name: 'Allow agent access' }).check();
+  await expect(start.getByRole('status')).toHaveText('No agent is connected yet.');
   await expect(disconnect).toBeEnabled();
 
   // A ticked folder reaches the folder inside it — said on the inner row, whose own box is left alone.
@@ -1353,7 +1377,11 @@ test('Settings moves between pages by keyboard, shows one agent setup at a time,
   // Codex is set up by the shell itself; the by-hand entry stays tucked away until asked for.
   const toml = settings.getByText(/\[mcp_servers\.draft-canvas\]/);
   await expect(toml).toBeHidden();
-  await settings.getByRole('button', { name: 'Add to Codex' }).click();
+  // The same one-click setup is at the top of the page, for the first agent the shell can set up
+  // itself: done there, it is done in the steps too.
+  await expect(settings.getByRole('button', { name: 'Add to Codex' })).toHaveCount(2);
+  await start.getByRole('button', { name: 'Add to Codex' }).click();
+  await expect(start.getByText('Codex is set up. Start a new Codex chat, then ask it to list your Draft Canvas diagrams.')).toBeVisible();
   await expect(settings.getByRole('status').filter({ hasText: 'Set up in ~/.codex/config.toml.' })).toBeVisible();
   // The same three steps for every agent. The first is ticked off, the agent is marked in the picker, and the
   // last says what "set up" can't: whether an agent has actually got through.
@@ -1365,6 +1393,7 @@ test('Settings moves between pages by keyboard, shows one agent setup at a time,
   await expect(steps.nth(2).getByRole('status')).toHaveText('No agent connected yet.');
   await page.evaluate(() => window.__shell.setAgent({ connections: 1 }));
   await expect(steps.nth(2).getByRole('status')).toHaveText('1 agent connected.');
+  await expect(start.getByRole('status')).toHaveText('1 agent is connected.');
   await expect(steps.nth(2).getByRole('heading', { name: 'Try it (done)' })).toBeVisible();
   await page.evaluate(() => window.__shell.setAgent({ connections: 0 }));
   await expect(steps.nth(2).getByRole('heading', { name: 'Try it', exact: true })).toBeVisible();
@@ -1482,4 +1511,131 @@ test('Settings installs the agent skill where the chosen agent reads skills, and
   await expect(settings.getByRole('button', { name: 'Install skill' })).toBeVisible();
   const removes = await page.evaluate(() => window.__shell.calls().filter((call) => call.command === 'agent_remove_skill').map((call) => call.args));
   expect(removes).toEqual([{ target: 'agents' }]);
+});
+
+test('a Quick Draft deleted from Home waits in Recently deleted and comes back; a project file goes to the Trash only after asking', async ({ page }) => {
+  await page.goto('/');
+  const text = await documentText(page, 'Flow', 1);
+  await page.addInitScript((text) => {
+    window.__shell.seed({
+      drafts: [{ title: 'Auth rework', text, ago: 60_000 }],
+      projects: [{ name: 'Shop', diagrams: [{ path: 'checkout.draftcanvas', text, ago: 60_000 }] }],
+    });
+  }, text);
+  await reloadSeeded(page);
+
+  // No question for a draft: it goes to Recently deleted, with Undo.
+  const draft = page.locator('.dc-desk-row').getByRole('button', { name: 'Delete Auth rework' });
+  await page.locator('.dc-desk-row .dc-desk-tile', { hasText: 'Auth rework' }).hover();
+  await draft.click();
+  await expect(page.getByText('Moved Auth rework to Recently deleted')).toBeVisible();
+  await expect(page.locator('.dc-desk-row .dc-desk-tile', { hasText: 'Auth rework' })).toHaveCount(0);
+  expect(await page.evaluate(() => window.__shell.asked().length)).toBe(0);
+
+  // Home keeps no link to it: the Library's rail lists it while it holds something, with when each
+  // goes for good, and Restore puts it back.
+  await expect(page.getByRole('button', { name: /Recently deleted/ })).toHaveCount(0);
+  await openLibrary(page);
+  if (!(await page.getByRole('navigation', { name: 'Library' }).isVisible())) await page.getByRole('button', { name: 'Browse', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Library' }).getByRole('button', { name: /^Recently deleted/ }).click();
+  const deleted = page.getByRole('region', { name: 'Recently deleted' });
+  await expect(deleted).toContainText('Auth rework');
+  await expect(deleted).toContainText(/goes for good on/);
+  await deleted.getByRole('button', { name: 'Restore Auth rework' }).click();
+  await expect(deleted.getByText('Nothing has been deleted.')).toBeVisible();
+  await page.getByRole('navigation', { name: 'Library' }).getByRole('button', { name: /^Drafts/ }).click();
+  await expect(page.locator('.dc-ws-card', { hasText: 'Auth rework' })).toHaveCount(1);
+
+  // A file is the person's: asked first, with its path, then to the Trash; Cancel leaves it.
+  await page.getByRole('navigation', { name: 'Library' }).getByRole('button', { name: /^Shop/ }).click();
+  const checkout = page.locator('.dc-ws-card', { hasText: 'checkout' });
+  await checkout.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Move to Trash…' }).click();
+  await expect.poll(() => page.evaluate(() => window.__shell.asked().at(-1)?.message ?? '')).toContain('checkout.draftcanvas');
+  await expect(checkout).toHaveCount(1);
+  await page.evaluate(() => window.__shell.answer(0));
+  await checkout.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Move to Trash…' }).click();
+  await expect(checkout).toHaveCount(0);
+  await expect(page.getByText(/Moved checkout to the (Trash|Recycle Bin)/)).toBeVisible();
+});
+
+test('opens the diagram open last when asked to in Settings', async ({ page }) => {
+  await page.goto('/');
+  const text = await documentText(page, 'Flow', 2);
+  await page.addInitScript((text) => {
+    window.__shell.seed({ recents: [{ name: 'payment-flow', text, ago: 60_000 }, { name: 'older-flow', text, ago: 600_000 }] });
+  }, text);
+  await reloadSeeded(page);
+  await expect(page.locator('.dc-desk')).toBeVisible();
+
+  const settings = await openSettings(page, 'General');
+  await settings.getByRole('radio', { name: /The diagram open last/ }).check();
+  await page.keyboard.press('Escape');
+
+  await reloadSeeded(page);
+  await expect(page.locator('.dc-editor')).toBeVisible();
+  await expect(page.locator('.dc-status-left')).toContainText('payment-flow');
+});
+
+test('a project keeps itself in step: nothing to scan, outside changes show, and a folder that can’t be reached keeps what was known', async ({ page }) => {
+  await page.goto('/');
+  const text = await documentText(page, 'Flow', 1);
+  await page.addInitScript((text) => {
+    window.__shell.seed({ projects: [{ name: 'Shop', diagrams: [{ path: 'home.draftcanvas', text, ago: 60_000 }] }] });
+  }, text);
+  await reloadSeeded(page);
+  await page.locator('.dc-desk-row').getByRole('button', { name: 'Show the Shop project' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Shop' })).toBeVisible();
+  const cards = page.locator('.dc-ws-card');
+  await expect(cards).toHaveCount(1);
+  // Nothing on the page maintains the project: one way to make a diagram, and its menu.
+  for (const name of [/Scan again/, /New canvas here/, /Remove from Home/, /Refresh/]) await expect(page.getByRole('button', { name })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'New diagram', exact: true })).toHaveCount(1);
+
+  // Something else puts a diagram in the folder: it shows without being asked for.
+  await page.evaluate((text) => window.__shell.setProjectFile('Shop', 'cart.draftcanvas', text), text);
+  await expect(cards).toHaveCount(2);
+  await expect(page.locator('.dc-ws-facts')).toContainText('2 diagrams');
+  // And takes one away.
+  await page.evaluate(() => window.__shell.setProjectFile('Shop', 'home.draftcanvas', null));
+  await expect(cards).toHaveCount(1);
+
+  // A change no watcher heard is found by Refresh, in the project's menu.
+  await page.evaluate((text) => window.__shell.setProjectFile('Shop', 'orders.draftcanvas', text, true), text);
+  const refresh = async () => {
+    await page.getByRole('button', { name: 'Project options' }).click();
+    await page.getByRole('menuitem', { name: 'Refresh' }).click();
+  };
+  await refresh();
+  await expect(cards).toHaveCount(2);
+
+  // The folder goes away: said once, and what was known about it stays listed.
+  await page.evaluate(() => window.__shell.setProjectAway('Shop', true));
+  await refresh();
+  const away = page.getByRole('status').filter({ hasText: 'can’t be reached right now' });
+  await expect(away).toBeVisible();
+  await expect(cards).toHaveCount(2);
+  await expect(page.getByRole('button', { name: 'New diagram', exact: true })).toBeDisabled();
+  // Back again: Look again, and it is as it was.
+  await page.evaluate(() => window.__shell.setProjectAway('Shop', false));
+  await away.getByRole('button', { name: 'Look again' }).click();
+  await expect(away).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'New diagram', exact: true })).toBeEnabled();
+  await expect(cards).toHaveCount(2);
+
+  // Disconnecting asks first and says the files stay; Cancel leaves it listed.
+  const disconnect = async () => {
+    await page.getByRole('button', { name: 'Project options' }).click();
+    await page.getByRole('menuitem', { name: 'Disconnect project…' }).click();
+  };
+  await disconnect();
+  await expect(page.getByRole('heading', { level: 1, name: 'Shop' })).toBeVisible();
+  const asked = (await page.evaluate(() => window.__shell.asked())).at(-1)!;
+  expect(asked.title).toBe('Disconnect “Shop”?');
+  expect(asked.message).toContain('stay exactly where they are');
+  await page.evaluate(() => window.__shell.answer(0));
+  await disconnect();
+  await expect(page.getByRole('navigation', { name: 'Library' }).getByRole('button', { name: /^Shop/ })).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 1, name: 'Everything' })).toBeVisible();
 });

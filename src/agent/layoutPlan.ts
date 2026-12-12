@@ -24,13 +24,24 @@ import { arrangeView, readingDirectionOf } from './arrange';
 import { Problems } from './errors';
 import { legibilityOf } from './legibility';
 import { measureContext } from './place';
-import { proportionFindings, resolvedBy } from './proportion';
+import { proportionFindings, resolvedBy, type ProportionFinding } from './proportion';
 import { pastDeadline, withBudget } from './route';
 import { tidyView } from './tidy';
 
+/**
+ * The findings an Arrange preview speaks of: the ones laying a view out again can fix. A glyph drawn
+ * large in a box somebody made, or a card holding a long description as a column, keeps the box it
+ * has through an arrange (`arrangedSize` never shrinks one), and a long fan is what the request
+ * asked for, so the preview does not claim them.
+ */
+function fixesOf(findings: readonly ProportionFinding[]): ArrangeFix[] {
+  return findings.flatMap(({ kind, id }) => (kind === 'large-glyph' || kind === 'column-card' || kind === 'deep-fan' ? [] : [{ kind, id }]));
+}
+
+
 export type PlanDirection = 'right' | 'down';
 
-/** What a layout skill asks of an Arrange beyond its defaults. */
+/** What is asked of an Arrange beyond its defaults. */
 export interface ArrangePreset {
   direction?: PlanDirection;
   spacing?: 'compact' | 'comfortable' | 'spacious';
@@ -100,7 +111,7 @@ export interface ArrangePlan {
   /** Places two connectors cross: as the room stands, and in each arrangement offered. Counted after
    *  the budget is settled, so the count never costs a repair and `used` stays what the layout spent. */
   crossings: { before: number; after: Partial<Record<PlanDirection, number>> };
-  /** Shapes held in place (`DraftNode.held`) that this arrangement was worked out around. */
+  /** Position-locked shapes (`DraftNode.held`) that this arrangement was worked out around. */
   held?: number;
   /** The flow laid out in one line (`ArrangePreset.primaryFlow`), when one was asked for and still exists. */
   followed?: string;
@@ -118,6 +129,15 @@ export interface TidyPlan {
   view: DraftDocument;
   moved: number;
   reattached: number;
+  /** Connectors whose words were moved along their own line to clear what crowded them. */
+  captions: number;
+  /** Connectors re-routed, and shapes nudged, to clear crowded words. */
+  captionLines: number;
+  captionShapes: number;
+  /** Crowded words no safe repair could clear. */
+  captionsLeft: number;
+  /** Crowded words not looked at again after the last change: the budget ran out first. */
+  captionsUnchecked: number;
   scoped: boolean;
   /** The work budget was spent before every repair was tried. */
   partial: boolean;
@@ -133,7 +153,7 @@ export type TidyPlanResult =
   | { kind: 'plan'; plan: TidyPlan }
   /** Nothing to tidy. `reads` is what reads badly all the same (`proportion.ts`) — a whole room only,
    *  since the findings are about the whole view — which laying it out again may fix. */
-  | { kind: 'unchanged'; partial: boolean; timedOut?: true; reads: ArrangeFix[]; used: number };
+  | { kind: 'unchanged'; partial: boolean; timedOut?: true; reads: ArrangeFix[]; used: number; captionsLeft: number; captionsUnchecked: number };
 
 /** `view` with every node, connector and field that came back equal to `base`'s replaced by `base`'s
  *  own object — a result from another thread is a copy, and the editor keeps what didn't change by
@@ -165,7 +185,7 @@ export function reuseOf(base: DraftDocument, view: DraftDocument): DraftDocument
 
 /**
  * Works out what Arrange would do to `doc` — the whole room, or `selection` (shape ids) — and applies
- * none of it. `preset` is a layout skill's ask: a direction kept as asked, a spacing, a flow to lay out
+ * none of it. `preset` is what was asked beyond the defaults: a direction kept as asked, a spacing, a flow to lay out
  * straight.
  */
 export function planArrange(doc: DraftDocument, ask: { selection?: readonly string[]; preset?: ArrangePreset } = {}): ArrangePlanResult {
@@ -201,10 +221,10 @@ function arrangeWithin(doc: DraftDocument, ask: { selection?: readonly string[];
     const arranged = arrangeView(
       doc,
       scoped
-        ? { scope: { nodes: [...moving!] }, keepOutsideFixed: true, connectors: 'tidy', move: true, layout: { ...layout, direction: reads, directionChosen: true } }
+        ? { scope: { nodes: [...moving!] }, keepOutsideFixed: true, connectors: 'tidy', move: true, advise: false, layout: { ...layout, direction: reads, directionChosen: true } }
         : around
-          ? { scope: { nodes: [...moving!] }, keepOutsideFixed: true, connectors: 'tidy', move: true, layout: { ...layout, directionChosen: true } }
-          : { connectors: 'tidy', move: true, ...(preset.direction ? {} : { bothDirections: true }), layout },
+          ? { scope: { nodes: [...moving!] }, keepOutsideFixed: true, connectors: 'tidy', move: true, advise: false, layout: { ...layout, directionChosen: true } }
+          : { connectors: 'tidy', move: true, advise: false, ...(preset.direction ? {} : { bothDirections: true }), layout },
       ctx,
       new Problems(),
       '/arrange',
@@ -221,11 +241,13 @@ function arrangeWithin(doc: DraftDocument, ask: { selection?: readonly string[];
       let after = proportionFindings(view, ctx);
       // Comfortable spacing that leaves the whole room too small to read on a screen: the same
       // arrangement set tighter, kept when that draws it clearly larger. Within the one budget, and
-      // never over a spacing the skill asked for.
+      // never over a spacing the skill asked for. The same arrangement exactly (its tie rule, trunks
+      // and peers), not the whole search again at a tighter start: that judged every roomier spacing
+      // a second time, and following a flow down the Microservices starter spent the budget on it.
       if (!scoped && !around && !preset.spacing && after.some((finding) => finding.kind === 'sparse') && !pastDeadline()) {
         const tighter = arrangeView(
           doc,
-          { connectors: 'tidy', move: true, layout: { ...layout, direction, directionChosen: true, spacing: 'compact' } },
+          { connectors: 'tidy', move: true, advise: false, exactly: true, layout: { ...(each.layout ?? layout), direction, directionChosen: true, spacing: 'compact' } },
           ctx,
           new Problems(),
           '/arrange',
@@ -242,7 +264,7 @@ function arrangeWithin(doc: DraftDocument, ask: { selection?: readonly string[];
         }
       }
       options[direction] = view;
-      fixes[direction] = resolvedBy(found, after).map(({ kind, id }) => ({ kind, id }));
+      fixes[direction] = fixesOf(resolvedBy(found, after));
     }
     const suggested = arranged.direction ?? reads;
     // Already arranged the suggested way: nothing to show, even if the other way would differ —
@@ -291,12 +313,34 @@ function tidyWithin(doc: DraftDocument, scope: readonly string[] | undefined): T
   );
   const tidied = bounded.value;
   if (tidied.view === doc) {
-    const reads = scope || bounded.partial ? [] : proportionFindings(doc, measureContext()).map(({ kind, id }) => ({ kind, id }));
-    return { kind: 'unchanged', partial: bounded.partial, reads, used: bounded.used, ...timedOutOf(bounded) };
+    const reads = scope || bounded.partial ? [] : fixesOf(proportionFindings(doc, measureContext()));
+    return {
+      kind: 'unchanged',
+      partial: bounded.partial,
+      reads,
+      used: bounded.used,
+      captionsLeft: tidied.captionsLeft.length,
+      captionsUnchecked: tidied.captionsUnchecked.length,
+      ...timedOutOf(bounded),
+    };
   }
   return {
     kind: 'plan',
-    plan: { view: tidied.view, moved: tidied.moved.length, reattached: tidied.reattached.length, scoped: Boolean(scope), partial: bounded.partial, used: bounded.used, ...held, ...timedOutOf(bounded) },
+    plan: {
+      view: tidied.view,
+      moved: tidied.moved.length,
+      reattached: tidied.reattached.length,
+      captions: tidied.captions.length,
+      captionLines: tidied.captionLines.length,
+      captionShapes: tidied.captionShapes.length,
+      captionsLeft: tidied.captionsLeft.length,
+      captionsUnchecked: tidied.captionsUnchecked.length,
+      scoped: Boolean(scope),
+      partial: bounded.partial,
+      used: bounded.used,
+      ...held,
+      ...timedOutOf(bounded),
+    },
   };
 }
 
@@ -311,6 +355,6 @@ function sameLayout(a: DraftDocument, b: DraftDocument): boolean {
     return o && o.x === n.x && o.y === n.y && o.width === n.width && o.height === n.height && o.parentId === n.parentId;
   }) && a.edges.every((e) => {
     const o = edges.get(e.id);
-    return o && anchor(o.sourceAnchor) === anchor(e.sourceAnchor) && anchor(o.targetAnchor) === anchor(e.targetAnchor) && o.routeMode === e.routeMode && o.waypoints === e.waypoints;
+    return o && anchor(o.sourceAnchor) === anchor(e.sourceAnchor) && anchor(o.targetAnchor) === anchor(e.targetAnchor) && o.routeMode === e.routeMode && o.waypoints === e.waypoints && o.captionAt === e.captionAt;
   });
 }

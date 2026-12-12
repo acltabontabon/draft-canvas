@@ -26,7 +26,11 @@ const SMOKE_TIMEOUT: Duration = Duration::from_secs(8);
 pub fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     app.set_menu(realize(app, &app_menu(Platform::current()))?)?;
     create_window(app)?;
+    // The Dock's Quit and a logout ask first, as the menu's Quit does.
+    #[cfg(target_os = "macos")]
+    crate::terminate::install(app.handle());
     crate::watch::start(app.handle());
+    crate::sources::watch::start(app.handle());
 
     let handle = app.handle().clone();
     let state = handle.state::<AppState>();
@@ -149,18 +153,14 @@ pub fn on_run_event(app: &AppHandle, event: RunEvent) {
         // Connected agents hear the app is going, so a sidecar exits (and, on Windows, releases its
         // executable before an update replaces it) instead of waiting on a socket that's gone.
         RunEvent::Exit => {
-            // A companion run is the app's own child: it goes, with the sidecar it started, before
-            // the app does, not left talking to a socket that's gone.
-            if let Some(companion) = app.try_state::<std::sync::Arc<crate::companion::Companion>>()
-            {
-                companion.stop_all(std::time::Duration::from_secs(3));
-            }
             if let Some(agent) = app.try_state::<std::sync::Arc<crate::agent::Agent>>() {
                 agent.shutdown("quit");
             }
             if let Some(relay) = app.try_state::<crate::collab::Relay>() {
                 relay.shutdown_now();
             }
+            // Connected folders stop being watched, and what was kept of them is written.
+            app.state::<AppState>().living.shutdown();
         }
         #[cfg(target_os = "macos")]
         RunEvent::Opened { urls } => {

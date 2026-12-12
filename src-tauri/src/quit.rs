@@ -2,6 +2,7 @@
 //! Rust asks first (`QuitRequested`), waits for an answer, and only then exits. Installing an update
 //! has the same conversation (`UpdateRequested`), and where a quit would exit, it hands over to the
 //! installer instead. The state machine is pure; the functions below it carry out its decisions.
+//! A quit that starts outside the app (the Dock's Quit, a logout) joins it through `terminate.rs`.
 
 use crate::state::{AppState, HostEvent};
 use crate::util::lock;
@@ -90,6 +91,12 @@ impl QuitMachine {
     /// Once true the app really is going away, so `ExitRequested` must be let through.
     pub fn is_quitting(&self) -> bool {
         self.phase == Phase::Quitting
+    }
+
+    /// The page has been asked and the answer is still open: a second way out waits for it.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub fn in_conversation(&self) -> bool {
+        matches!(self.phase, Phase::Waiting(_) | Phase::Prompting)
     }
 
     pub fn purpose(&self) -> Purpose {
@@ -229,11 +236,17 @@ fn apply(app: &AppHandle, step: Step) {
                 let _ = gate.send(true);
             }
         }
-        Step::Exit => app.exit(0),
+        // A quit asked for from outside (the Dock, a logout) is AppKit's to finish, once told.
+        Step::Exit => {
+            if !crate::terminate::ended(app, true) {
+                app.exit(0);
+            }
+        }
         Step::Cancelled => {
             if let Some(gate) = lock(&state.update_gate).take() {
                 let _ = gate.send(false);
             }
+            crate::terminate::ended(app, false);
         }
         Step::Ask(ask) => {
             let event = match purpose {
@@ -320,6 +333,27 @@ mod tests {
             Step::Exit,
             "not working yet, nothing unsaved"
         );
+    }
+
+    /// What a quit from outside the app (`terminate.rs`) asks before it starts a conversation of
+    /// its own: one that is open is not started again, or cut short.
+    #[test]
+    fn a_conversation_is_open_from_the_ask_until_it_is_answered() {
+        let mut m = QuitMachine::default();
+        assert!(!m.in_conversation());
+        m.request(true, Purpose::Quit);
+        assert!(m.in_conversation());
+        m.ack(QuitDecision::Working);
+        assert!(m.in_conversation());
+        m.ack(QuitDecision::Prompting);
+        assert!(m.in_conversation());
+        m.ack(QuitDecision::Cancel);
+        assert!(!m.in_conversation());
+        // An update's conversation is one too.
+        m.request(true, Purpose::Update);
+        assert!(m.in_conversation());
+        m.ack(QuitDecision::Ready);
+        assert!(!m.in_conversation() && m.is_quitting());
     }
 
     #[test]

@@ -2,13 +2,15 @@
  * Runs an agent request's heavy half (`jobs.ts`) off the page's main thread, on a worker, so the
  * editor stays responsive however large the request — and bounds it: repairs stop at a soft budget,
  * and a worker still busy at the hard limit is terminated and the request refused with nothing
- * changed. Where a worker isn't available or can't measure text, the page runs the job itself,
+ * changed. Where a worker isn't available, can't measure text or measures it otherwise than the
+ * page does (`measureSample`), the page runs the job itself,
  * after yielding once so it can paint, under the same soft budget.
  *
  * Progress (`progress.ts`) arrives as the worker posts it, numbered, before the result; the page
  * fallback reports synchronously, so there it only ever amounts to the final state.
  */
 
+import { getMeasurer, measureSample } from '../render/text/measure';
 import { AgentError, type AgentErrorJson } from './errors';
 import { runJob, type Job, type JobResult } from './jobs';
 import type { Candidate, Stage } from './progress';
@@ -50,7 +52,7 @@ interface Waiting {
 }
 
 let worker: Worker | null = null;
-/** The worker said it can't measure text here: every job runs on the page from now on. */
+/** The worker said it can't measure text here, or not as the page does: every job runs on the page from now on. */
 let workerUnusable = false;
 let nextId = 1;
 const pending = new Map<number, Waiting>();
@@ -164,7 +166,8 @@ async function runNow(job: Job, progress?: (progress: Progress) => void, signal?
       ...(progress ? { progress } : {}),
     });
     try {
-      thread.postMessage({ id, job, budgetMs: SOFT_BUDGET_MS });
+      // With what the page measures, so a worker that measures otherwise hands the job back.
+      thread.postMessage({ id, job, budgetMs: SOFT_BUDGET_MS, sample: measureSample(getMeasurer()) });
     } catch (error) {
       // A cloning failure never started a job. Its timer must not kill a later job on this worker.
       clearTimeout(timer);

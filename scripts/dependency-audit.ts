@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -51,6 +51,18 @@ export function findingsOf(ecosystem: Finding['ecosystem'], report: unknown): Fi
   return findings.filter((finding, at) => findings.findIndex((other) => other.id === finding.id && other.package === finding.package) === at);
 }
 
+/** What the cargo audit reads: the desktop app's lockfile, and the relay's once the source has one.
+ * A source from before the relay existed has no relay/; one with relay/Cargo.toml but no lockfile is
+ * refused, never skipped. */
+export function cargoLockfiles(exists: (path: string) => boolean): { name: string; lock: string }[] {
+  const locks = [{ name: 'app', lock: 'src-tauri/Cargo.lock' }];
+  if (exists('relay/Cargo.toml')) {
+    if (!exists('relay/Cargo.lock')) throw new Error('relay/Cargo.toml has no relay/Cargo.lock to audit.');
+    locks.push({ name: 'relay', lock: 'relay/Cargo.lock' });
+  }
+  return locks;
+}
+
 export function unaccepted(findings: Finding[], exceptions: Exception[], today = new Date().toISOString().slice(0, 10)): Finding[] {
   for (const entry of exceptions) {
     if (!['npm', 'cargo'].includes(entry.ecosystem) || !entry.id || !entry.package || !entry.reason?.trim() || !entry.tracking?.trim()
@@ -68,10 +80,12 @@ function main(): void {
   const exceptions = JSON.parse(readFileSync(policyAt < 0 ? '.github/advisory-exceptions.json' : process.argv[policyAt + 1]!, 'utf8')) as Exception[];
   if (!Array.isArray(exceptions)) throw new Error('Advisory exceptions must be an array.');
   mkdirSync('audit-results', { recursive: true });
-  const targets = ecosystem === 'npm' ? ['.', 'www', 'www/cloudflare'] : ['.'];
-  for (const cwd of targets) {
+  const targets = ecosystem === 'npm'
+    ? ['.', 'www', 'www/cloudflare'].map((cwd) => ({ cwd, name: cwd === '.' ? 'app' : cwd === 'www' ? 'site' : 'deploy', lock: '' }))
+    : cargoLockfiles(existsSync).map(({ name, lock }) => ({ cwd: '.', name, lock }));
+  for (const { cwd, name, lock } of targets) {
     const result = spawnSync(ecosystem === 'npm' ? 'npm' : 'cargo', ecosystem === 'npm'
-      ? ['audit', '--json'] : ['audit', '--json', '--file', 'src-tauri/Cargo.lock'], {
+      ? ['audit', '--json'] : ['audit', '--json', '--file', lock], {
         cwd,
         encoding: 'utf8',
         maxBuffer: 16 * 1024 * 1024,
@@ -80,12 +94,12 @@ function main(): void {
       });
     if (result.error || result.signal || result.status === null || result.status > 1) throw new Error(`Audit tool failed: ${result.error?.message ?? result.stderr}`);
     const report: unknown = JSON.parse(result.stdout);
-    writeFileSync(`audit-results/${ecosystem}-${cwd === '.' ? 'app' : cwd === 'www' ? 'site' : 'deploy'}.json`, result.stdout);
+    writeFileSync(`audit-results/${ecosystem}-${name}.json`, result.stdout);
     const findings = findingsOf(ecosystem, report);
     if (result.status !== 0 && findings.length === 0 && ecosystem === 'cargo') throw new Error(`RustSec scan failed: ${result.stderr}`);
     const blocked = unaccepted(findings, exceptions);
     if (blocked.length) throw new Error(`Unaccepted advisories: ${blocked.map((f) => `${f.id} (${f.package})`).join(', ')}`);
-    console.log(`${ecosystem} ${cwd}: no unaccepted ${ecosystem === 'npm' ? 'high/critical' : 'vulnerability'} advisories. Full report retained in audit-results/.`);
+    console.log(`${ecosystem} ${lock || cwd}: no unaccepted ${ecosystem === 'npm' ? 'high/critical' : 'vulnerability'} advisories. Full report retained in audit-results/.`);
   }
 }
 

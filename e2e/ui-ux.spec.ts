@@ -37,7 +37,9 @@ test('panning and zooming stay inside the canvas without scrolling the page or c
   await expect.poll(pageIsContained).toBe(true);
 
   const beforeZoom = await transform();
+  await page.locator('.dc-zoom-value').click();
   await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+  await page.keyboard.press('Escape');
   await expect.poll(transform).not.toBe(beforeZoom);
   await cameraAtRest(page);
   await expect.poll(pageIsContained).toBe(true);
@@ -50,38 +52,39 @@ test('panning and zooming stay inside the canvas without scrolling the page or c
   expect(await status.boundingBox()).toEqual(statusBounds);
 });
 
-test('the library folder trigger toggles its menu closed', async ({ page }) => {
+test('a card’s More menu opens, and Escape closes it back to the button', async ({ page }) => {
   await newCanvas(page, 'Menu toggle');
   await page.getByRole('button', { name: 'Back to your diagrams' }).click();
   await openGallery(page);
-  const trigger = page.getByRole('button', { name: 'Move Menu toggle to a project' });
-  await trigger.click();
-  await expect(page.getByRole('menu', { name: 'Move to project' })).toBeVisible();
-  await trigger.click();
-  await expect(page.getByRole('menu', { name: 'Move to project' })).toBeHidden();
-  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  const more = page.getByRole('button', { name: 'More for Menu toggle' });
+  await page.locator('.dc-ws-card', { hasText: 'Menu toggle' }).hover();
+  await more.click();
+  await expect(page.getByRole('menu', { name: 'Actions for Menu toggle' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toBeHidden();
+  await expect(more).toBeFocused();
 });
 
-test('keyboard navigation scrolls the project menu to the highlighted row', async ({ page }) => {
+test('keyboard reaches the last of many projects in the move menu, scrolled into view', async ({ page }) => {
   await newCanvas(page, 'Many projects');
   await page.getByRole('button', { name: 'Back to your diagrams' }).click();
   await openGallery(page);
   for (let i = 0; i < 12; i += 1) {
-    await page.getByRole('button', { name: 'New project', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Library' }).getByRole('button', { name: 'New project', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'New project', exact: true });
     await dialog.getByLabel('Name').fill(`Project ${String(i).padStart(2, '0')}`);
     await dialog.getByRole('button', { name: 'Create', exact: true }).click();
-    await expect(page.getByRole('heading', { name: `Project ${String(i).padStart(2, '0')}`, exact: true })).toBeVisible();
+    await expect(dialog).toBeHidden();
   }
-  await page.getByRole('button', { name: 'All diagrams', exact: true }).click();
-  await page.getByRole('button', { name: 'Move Many projects to a project' }).click();
+  await page.getByRole('navigation', { name: 'Library' }).getByRole('button', { name: /^Everything/ }).click();
+  await page.locator('.dc-ws-card', { hasText: 'Many projects' }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Move to project…' }).click();
   const menu = page.getByRole('menu', { name: 'Move to project' });
   await page.keyboard.press('End');
-  await expect(menu.locator('[data-highlighted="true"]')).toHaveText('Project 11');
-  await expect.poll(() => menu.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
-  await expect(menu.locator('[data-highlighted="true"]')).toBeInViewport();
+  await expect(menu.getByRole('menuitemcheckbox', { name: 'Project 11' })).toBeFocused();
+  await expect(menu.getByRole('menuitemcheckbox', { name: 'Project 11' })).toBeInViewport();
   await page.keyboard.press('Home');
-  await expect.poll(() => menu.evaluate((element) => element.scrollTop)).toBeLessThanOrEqual(4);
+  await expect(menu.getByRole('menuitemcheckbox', { name: 'No project' })).toBeFocused();
 });
 
 test('Appearance opens beside the canvas from the status bar and the right-click, with no command to type', async ({ page }) => {
@@ -137,11 +140,16 @@ test('a scrollable inspector menu keeps its keyboard highlight visible', async (
   await newCanvas(page, 'Inspector scrolling');
   await create(page, 'Boundary', { x: 400, y: 300 });
   await page.locator('.dc-node').first().click();
-  // Leave enough room for the inspector itself, but force its rich menu to scroll.
-  await page.setViewportSize({ width: 1280, height: 450 });
+  // The shortest window the editor has (`capability/policy.ts`) holds the whole menu, so the menu is
+  // held shorter than its options here: the scrolling it does wherever it has less room than this.
+  await page.setViewportSize({ width: 1280, height: 500 });
   await page.getByRole('button', { name: /^Boundary kind:/ }).click();
   const menu = page.getByRole('listbox', { name: 'Boundary kind', exact: true });
   await expect(menu).toBeVisible();
+  await menu.evaluate((element) => {
+    (element as HTMLElement).style.maxHeight = '120px';
+    (element as HTMLElement).style.overflowY = 'auto';
+  });
   const options = menu.getByRole('option');
   for (let i = 1; i < await options.count(); i += 1) await page.keyboard.press('ArrowDown');
   await expect.poll(() => menu.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
@@ -153,13 +161,14 @@ test('a scrollable inspector menu keeps its keyboard highlight visible', async (
   })).toBe(true);
 });
 
-test('long diagram and project names stay readable in narrow layouts', async ({ page }) => {
+test('long diagram and project names stay readable down to the smallest window the editor has', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   const title = 'LongDiagramName'.repeat(12);
   await newCanvas(page, title);
   let wideTitleWidth = 0;
-  for (const width of [1920, 1280, 768, 375]) {
+  // 713 is the narrowest the editor is shown in (`capability/policy.ts`); narrower is the viewer.
+  for (const width of [1920, 1280, 768, 713]) {
     await page.setViewportSize({ width, height: 800 });
     const field = page.getByLabel('Diagram title');
     await expect(field).toHaveValue(title);
@@ -180,9 +189,9 @@ test('long diagram and project names stay readable in narrow layouts', async ({ 
       wideTitleWidth = titleWidth;
       expect(wideTitleWidth).toBeGreaterThan(400);
     }
-    if (width === 375) expect(titleWidth).toBeLessThan(wideTitleWidth);
+    if (width === 713) expect(titleWidth).toBeLessThan(wideTitleWidth);
   }
-  await page.setViewportSize({ width: 375, height: 450 });
+  await page.setViewportSize({ width: 713, height: 500 });
   // Before the starters gallery is loaded, one card offers it — folded to a link on a short canvas.
   await expect(page.getByRole('button', { name: /^Browse (the )?starters/ })).toBeVisible();
   await expect.poll(() => page.locator('.dc-empty-stage').evaluate((element) => {
@@ -193,18 +202,23 @@ test('long diagram and project names stay readable in narrow layouts', async ({ 
   expect(errors).toEqual([]);
   await page.getByRole('button', { name: 'Back to your diagrams' }).click();
   await openGallery(page);
+  // One line under the drawing: a name too long for it is in full on hover and to a screen reader,
+  // and nothing is pushed off the side.
   const name = page.locator('.dc-library-item-title');
   await expect(name).toHaveText(title);
-  await expect.poll(() => name.evaluate((element) => element.scrollWidth <= element.clientWidth + 1 && element.scrollHeight <= element.clientHeight + 1)).toBe(true);
-  await page.getByRole('button', { name: 'New project', exact: true }).click();
+  await expect(name).toHaveAttribute('title', title);
+  await expect(page.getByRole('button', { name: new RegExp(`^${title}`) })).toBeVisible();
+  await expect.poll(() => page.locator('.dc-ws-main').evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+  // In a window this narrow the sidebar is a drawer, opened from the toolbar.
+  await page.getByRole('button', { name: 'Browse', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Library' }).getByRole('button', { name: 'New project', exact: true }).click();
   const project = 'LongProjectName'.repeat(6);
   const dialog = page.getByRole('dialog', { name: 'New project', exact: true });
   await dialog.getByLabel('Name').fill(project);
   await dialog.getByRole('button', { name: 'Create', exact: true }).click();
   await expect(page.getByRole('heading', { name: project, exact: true })).toBeVisible();
-  const projectName = page.locator('.dc-sidebar-project-name');
-  await expect(projectName).toHaveText(project);
-  await expect.poll(() => projectName.evaluate((element) => element.scrollWidth <= element.clientWidth + 1 && element.scrollHeight <= element.clientHeight + 1)).toBe(true);
+  const projectName = page.getByRole('navigation', { name: 'Library' }).locator('.dc-ws-rail-label', { hasText: project });
+  await expect(projectName).toHaveAttribute('title', project);
 });
 
 test('a long edited shape name grows its box and stays complete after reload', async ({ page }) => {
@@ -262,8 +276,8 @@ test('long presentation details remain scrollable within the camera footprint', 
   await expect.poll(() => page.locator('.dc-explain-flow-title').evaluate((element) => element.getBoundingClientRect().width)).toBeGreaterThan(100);
   await page.setViewportSize({ width: 375, height: 760 });
   await expect.poll(() => page.locator('.dc-explain-bar').evaluate((element) => element.getBoundingClientRect().height)).toBeLessThanOrEqual(104);
-  await page.getByRole('button', { name: 'Exit', exact: true }).focus();
-  await expect(page.getByRole('button', { name: 'Exit', exact: true })).toBeInViewport();
+  await page.getByRole('button', { name: 'Exit presentation' }).focus();
+  await expect(page.getByRole('button', { name: 'Exit presentation' })).toBeInViewport();
   await expect(details.locator('.dc-present-text')).toHaveText(caption.trim());
   // Within the corner the camera keeps clear for it (CAPTION_SIZE, 224px): an ordinary step fits whole.
   await expect.poll(() => details.evaluate((element) => element.getBoundingClientRect().height)).toBeLessThanOrEqual(224);
@@ -271,9 +285,11 @@ test('long presentation details remain scrollable within the camera footprint', 
   await expect(details).toBeFocused();
   await page.keyboard.press('End');
   await expect.poll(() => details.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
-  await expect(details.locator('.dc-present-eyebrow')).toContainText('Step 1 of 2');
+  // Which step is being told is the strip's to say, once; the details are the step's own words.
+  const count = page.locator('.dc-explain-count');
+  await expect(count).toHaveText('Step 1 / 2');
   await page.keyboard.press('ArrowRight');
-  await expect(details.locator('.dc-present-eyebrow')).toContainText('Step 2 of 2');
+  await expect(count).toHaveText('Step 2 / 2');
   await expect(details).toBeFocused();
   await expect.poll(() => details.evaluate((element) => element.scrollTop)).toBe(0);
   // Linux browsers animate keyboard scrolling. Exercise an in-flight scroll explicitly too,
@@ -281,19 +297,21 @@ test('long presentation details remain scrollable within the camera footprint', 
   await details.evaluate((element) => element.scrollTo({ top: element.scrollHeight, behavior: 'smooth' }));
   await expect.poll(() => details.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
   await page.keyboard.press('ArrowLeft');
-  await expect(details.locator('.dc-present-eyebrow')).toContainText('Step 1 of 2');
+  await expect(count).toHaveText('Step 1 / 2');
   await expect(details).toBeFocused();
   await expect.poll(() => details.evaluate((element) => element.scrollTop)).toBe(0);
   await page.keyboard.press('ArrowRight');
-  await expect(details.locator('.dc-present-eyebrow')).toContainText('Step 2 of 2');
+  await expect(count).toHaveText('Step 2 / 2');
   await page.keyboard.press('ArrowRight');
-  const nextFlowButton = page.locator('.dc-explain-next-flow-button');
-  await expect(nextFlowButton).toHaveAccessibleName(`Next flow: ${nextTitle}`);
+  // The flow after this one is offered by name where the closing is said, once: a long name is cut
+  // short inside its button, never let run off the window.
+  const nextFlowButton = page.getByRole('button', { name: `Next: ${nextTitle}` });
   await nextFlowButton.focus();
   await expect(nextFlowButton).toBeInViewport();
   await expect.poll(() => nextFlowButton.evaluate((element) => {
-    const text = element.querySelector('.dc-explain-next-flow')!;
-    return text.getBoundingClientRect().height <= element.getBoundingClientRect().height;
+    const text = element.querySelector('.dc-present-next')!.getBoundingClientRect();
+    const box = element.getBoundingClientRect();
+    return text.right <= box.right + 0.5 && box.right <= window.innerWidth;
   })).toBe(true);
   await nextFlowButton.click();
   await expect(page.locator('.dc-explain-flow-title')).toHaveText(nextTitle);

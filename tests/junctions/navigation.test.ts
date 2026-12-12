@@ -15,7 +15,6 @@ import {
   journeyOf,
   pathLength,
 } from '../../src/junctions/journey';
-import { EMPTY_TRAIL, TRAIL_LIMIT, canGoBack, canGoForward, peekStop, step, travel, withoutStop, type TrailStop } from '../../src/junctions/trail';
 
 const service = (id: string, x: number, y: number, extra: Partial<DraftNode> = {}): DraftNode => ({ ...createNode({ id, type: 'service', x, y, text: id }), ...extra });
 const junction = (id: string, x: number, y: number, extra: Partial<DraftNode> = {}): DraftNode => ({ ...createNode({ id, type: 'ellipse', x, y }), ...extra });
@@ -217,85 +216,5 @@ describe('how the camera gets there', () => {
         previous = value;
       }
     }
-  });
-});
-
-const stop = (label: string, path: string[] = [], camera = { x: 0, y: 0, zoom: 1 }, junctionId?: string): TrailStop => ({ path, camera, label, ...(junctionId ? { junctionId } : {}) });
-
-describe('the trail', () => {
-  it('goes back to where a junction was followed from, and forward again', () => {
-    const here = stop('Initiation', [], { x: 1, y: 2, zoom: 0.8 }, 'a1');
-    const there = stop('Execution', [], { x: -900, y: -40, zoom: 1 }, 'a2');
-    const trail = travel(EMPTY_TRAIL, 'doc', here, there);
-    expect(trail.stops).toEqual([here, there]);
-    expect(canGoBack(trail, 'doc')).toBe(true);
-    expect(canGoForward(trail, 'doc')).toBe(false);
-    expect(peekStop(trail, 'doc', -1)).toEqual(here);
-
-    const wandered = { path: [] as string[], camera: { x: -950, y: 10, zoom: 1.4 } };
-    const back = step(trail, 'doc', -1, wandered)!;
-    expect(back.stop).toEqual(here);
-    expect(canGoForward(back.trail, 'doc')).toBe(true);
-    // Forward returns to exactly where the camera was when Back was pressed.
-    const forward = step(back.trail, 'doc', 1, { path: [], camera: here.camera })!;
-    expect(forward.stop.camera).toEqual(wandered.camera);
-    expect(forward.stop.junctionId).toBe('a2');
-    expect(step(forward.trail, 'doc', 1, wandered)).toBeNull();
-    expect(step(back.trail, 'doc', -1, wandered)).toBeNull();
-  });
-
-  it('drops what was ahead when a new journey starts from the middle', () => {
-    const a = stop('A');
-    const b = stop('B');
-    const c = stop('C');
-    const d = stop('D');
-    const two = travel(travel(EMPTY_TRAIL, 'doc', a, b), 'doc', b, c);
-    expect(two.stops.map((entry) => entry.label)).toEqual(['A', 'B', 'C']);
-    const back = step(two, 'doc', -1, { path: [], camera: c.camera })!;
-    const branched = travel(back.trail, 'doc', b, d);
-    expect(branched.stops.map((entry) => entry.label)).toEqual(['A', 'B', 'D']);
-    expect(canGoForward(branched, 'doc')).toBe(false);
-  });
-
-  it('remembers a place wandered to in another room as its own stop', () => {
-    const top = stop('Top', []);
-    const inside = stop('Inside', ['orders']);
-    const first = travel(EMPTY_TRAIL, 'doc', top, inside);
-    // Left that room by hand, then followed a junction from the top level.
-    const next = travel(first, 'doc', stop('Top again', []), stop('Elsewhere', []));
-    expect(next.stops.map((entry) => entry.label)).toEqual(['Top', 'Inside', 'Top again', 'Elsewhere']);
-    // Stepping back from a different room does not write this room's camera onto that stop.
-    const back = step(next, 'doc', -1, { path: ['orders'], camera: { x: 9, y: 9, zoom: 9 } })!;
-    expect(back.trail.stops[3]!.camera).toEqual({ x: 0, y: 0, zoom: 1 });
-  });
-
-  it('is bounded, forgetting the oldest places first', () => {
-    let trail = EMPTY_TRAIL;
-    for (let i = 0; i < TRAIL_LIMIT * 3; i += 1) trail = travel(trail, 'doc', stop(`from ${i}`), stop(`to ${i}`));
-    expect(trail.stops).toHaveLength(TRAIL_LIMIT);
-    expect(trail.index).toBe(TRAIL_LIMIT - 1);
-    expect(trail.stops[TRAIL_LIMIT - 1]!.label).toBe(`to ${TRAIL_LIMIT * 3 - 1}`);
-  });
-
-  it('belongs to one diagram: another diagram starts with none, and never reads this one’s', () => {
-    const trail = travel(EMPTY_TRAIL, 'doc', stop('A'), stop('B'));
-    expect(canGoBack(trail, 'other')).toBe(false);
-    expect(peekStop(trail, 'other', -1)).toBeUndefined();
-    expect(step(trail, 'other', -1, { path: [], camera: { x: 0, y: 0, zoom: 1 } })).toBeNull();
-    const fresh = travel(trail, 'other', stop('X'), stop('Y'));
-    expect(fresh.documentId).toBe('other');
-    expect(fresh.stops.map((entry) => entry.label)).toEqual(['X', 'Y']);
-  });
-
-  it('forgets a place that is gone and still knows where you are', () => {
-    const a = stop('A');
-    const b = stop('B', ['deleted']);
-    const c = stop('C');
-    const trail = travel(travel(EMPTY_TRAIL, 'doc', a, b), 'doc', b, c);
-    const without = withoutStop(trail, trail.stops[1]!);
-    expect(without.stops.map((entry) => entry.label)).toEqual(['A', 'C']);
-    expect(without.stops[without.index]!.label).toBe('C');
-    expect(withoutStop(without, b)).toBe(without);
-    expect(withoutStop(travel(EMPTY_TRAIL, 'doc', a, c), a).index).toBe(0);
   });
 });

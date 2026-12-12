@@ -5,11 +5,13 @@
 //
 //   https://github.com/acltabontabon/draft-canvas/releases/download/desktop-updates/{{channel}}.json
 //
-//   stable.json  the newest stable release. Stable installs read this, so they never see a prerelease.
-//   alpha.json   the newest release of any kind. Prerelease installs read this, so an alpha moves on to
-//                newer alphas and then to the release they led up to.
+//   stable.json   the newest stable release. Stable installs read this, so they never see a prerelease.
+//   preview.json  the newest 2.x+ prerelease or stable release. Preview installs (2.x+ prereleases)
+//                 read this, so a beta moves on to newer betas and then to the release they led up to.
+//   alpha.json    the newest 1.x prerelease or stable release. Installed 1.x prereleases read this, and
+//                 always will: it never carries a 2.x prerelease, so they move on only to a stable one.
 //
-// `desktop-updates` is one rolling GitHub release holding nothing but those two files. It exists
+// `desktop-updates` is one rolling GitHub release holding nothing but those files. It exists
 // because GitHub's own "latest" release is the web app's. Each desktop release also carries the
 // manifest it was built with, as its own `latest.json`, which never changes afterwards.
 //
@@ -39,20 +41,48 @@ export { changelogSection };
  * than nothing. A version with no changelog section at all is still an error.
  */
 export function desktopNotes(changelog, version, tag) {
+  const notice = majorBump(parseChangelog(changelog), version) ? majorNotice(parseVersion(version).major) : null;
+  const lead = (notes) => (notice ? `${notice}\n\n${notes}` : notes);
   try {
-    return unwrap(releaseNotes(changelog, { version, platform: 'desktop', tag }));
+    return lead(unwrap(releaseNotes(changelog, { version, platform: 'desktop', tag })));
   } catch (error) {
     if (!(error instanceof ChangelogError) || !/has nothing for/.test(error.message)) throw error;
     const entry = findEntry(parseChangelog(changelog), version);
-    return `Nothing desktop-specific in this release. Full changelog: [${version}](${changelogUrl(entry, tag)})`;
+    return lead(`Nothing desktop-specific in this release. Full changelog: [${version}](${changelogUrl(entry, tag)})`);
   }
+}
+
+/**
+ * What a new major version says before its notes. Plain words on one line, with no link, emphasis or
+ * code: copies from 1.10 to 1.15.2 show a link as bare text, and every installed copy's panel shows
+ * the notes as they are, so this reads the same in all of them. `src/desktop/updates.ts` says the same
+ * in the panel of copies that know about it (`tests/desktop/update-manifest.test.ts` keeps the two equal).
+ */
+export function majorNotice(major) {
+  const now = `${major}.0`;
+  const before = `${major - 1}.x`;
+  return `Draft Canvas ${now} is a new chapter: diagrams you save in ${now} can't be opened by ${before}. Before its first ${now} save, a copy of each ${before} diagram is kept.`;
+}
+
+/**
+ * Whether `version` starts a new major line: a later major than the stable release before it. Every
+ * prerelease of 2.0.0 and 2.0.0 itself are (the stable before them is a 1.x), 2.0.1 and 2.1.0 are not.
+ */
+export function majorBump(entries, version) {
+  const parsed = parseVersion(version);
+  const previous = entries
+    .map((entry) => entry.version)
+    .filter((other) => !isPrerelease(other) && compareVersions(other, version) < 0)
+    .sort(compareVersions)
+    .pop();
+  return Boolean(parsed && previous && parseVersion(previous).major < parsed.major);
 }
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const REPO = 'acltabontabon/draft-canvas';
 /** The rolling release installed copies read, and the address they read it at. */
 export const CHANNELS_TAG = 'desktop-updates';
-export const CHANNELS = ['stable', 'alpha'];
+export const CHANNELS = ['stable', 'alpha', 'preview'];
 export const ENDPOINT = `https://github.com/${REPO}/releases/download/${CHANNELS_TAG}/{{channel}}.json`;
 
 // ---- what a release must contain -----------------------------------------------------------------
@@ -277,13 +307,20 @@ export function manifestProblems(manifest, { version, pubkey, artifacts = null, 
 }
 
 /**
- * Which channels a release is written to. A stable release goes to both — stable installs get it, and
- * alphas move on to it — and a prerelease to alpha only. A channel only ever moves forward; `force`
- * exists for pointing back at an older release on purpose, when a newer one was bad. `existing` maps a
- * channel to the manifest it holds now, if any.
+ * Which channels a release is written to:
+ *
+ *   1.x prerelease   alpha
+ *   2.x+ prerelease  preview — never alpha, which installed 1.x prereleases read, nor stable
+ *   stable release   stable, alpha and preview, so prereleases of every line move on to it
+ *
+ * Each channel only ever moves forward, so a 1.x release after 2.0 moves none of them. `force` exists
+ * for pointing back at an older release on purpose, when a newer one was bad. `existing` maps a channel
+ * to the manifest it holds now, if any; a missing one is created.
  */
 export function channelsToWrite({ version, existing = {}, force = false }) {
-  const wanted = isPrerelease(version) ? ['alpha'] : ['stable', 'alpha'];
+  const parsed = parseVersion(version);
+  if (!parsed) throw new Error(`"${version}" is not a semantic version`);
+  const wanted = parsed.pre.length === 0 ? ['stable', 'alpha', 'preview'] : parsed.major < 2 ? ['alpha'] : ['preview'];
   return wanted.filter((channel) => {
     const current = existing[channel]?.version;
     if (force || !current || !parseVersion(current)) return true;
@@ -415,7 +452,8 @@ function main() {
       return;
     }
     case 'channels': {
-      // Prints the channel files to write, one per line, for the workflow to act on.
+      // Prints the channel files to write, one per line, for the workflow to act on. The workflow runs
+      // this again just before each upload, against what the channel holds by then.
       const [version] = positional;
       if (!version) fail('Usage: channels <version> --existing <dir> [--force]');
       const existing = {};

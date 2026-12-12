@@ -48,7 +48,21 @@ relPath: string,
 /**
  * The file name without `.draftcanvas`.
  */
-name: string, mtimeMs: number, size: number, };
+name: string, mtimeMs: number, size: number,
+/**
+ * What the page last worked out of the diagram's connected sources (`sources::living_of`);
+ * absent for a diagram with none.
+ */
+living?: SourceLiving, };
+export type SourceLiving = { pending: number, uncertain: number,
+/**
+ * Something under a folder changed since the page last noted it, or it never did.
+ */
+stale: boolean,
+/**
+ * A folder is not where it was.
+ */
+unreachable: boolean, };
 export type Scan = { files: Array<ProjectFile>,
 /**
  * The `rel_path` (project-relative, `/`-separated) of every folder whose contents weren't fully
@@ -67,13 +81,14 @@ export type UpdateInfo = { version: string,
  * The release's section of the changelog.
  */
 notes: string | null, };
-export type Phase = { "phase": "idle" } | { "phase": "checking" } | { "phase": "up-to-date", checkedMs: number, } | { "phase": "available", info: UpdateInfo, } | { "phase": "downloading", info: UpdateInfo, received: number,
+export type Phase = { "phase": "idle" } | { "phase": "checking" } | { "phase": "up-to-date", checkedMs: number, } | { "phase": "channel-unavailable", checkedMs: number, } | { "phase": "available", info: UpdateInfo, } | { "phase": "downloading", info: UpdateInfo, received: number,
 /**
  * `None` when the server didn't say: the page shows movement, not a percentage that lies.
  */
 total: number | null, } | { "phase": "ready", info: UpdateInfo, } | { "phase": "installing", info: UpdateInfo, } | { "phase": "unavailable", reason: string, };
 export type Stage = "check" | "download" | "install";
-export type Failure = { stage: Stage, message: string,
+export type FailureKind = "verification" | "other";
+export type Failure = { stage: Stage, kind: FailureKind, message: string,
 /**
  * A person asked for this. A background check that fails isn't worth interrupting anyone for.
  */
@@ -88,87 +103,104 @@ dismissed: boolean,
  */
 held: string | null, error: Failure | null, };
 export type MenuCommand = "save" | "save-as" | "open" | "open-project" | "new-canvas" | "reveal" | "revert" | "rename" | "move" | "settings" | "about" | "shortcuts" | "undo" | "redo" | "select-all" | "canvas-settings" | "find-replace" | "commands" | "arrange";
-export type HostEvent = { "type": "open", handle: string, name: string, displayPath: string, } | { "type": "new-quick-draft" } | { "type": "menu", command: MenuCommand, } | { "type": "quit-requested" } | { "type": "update-requested" } | { "type": "update", snapshot: Snapshot, } | { "type": "window-focused" } | { "type": "disk-changed" } | { "type": "recents-changed" } | { "type": "notice", message: string, } | { "type": "agent-request", id: number, tool: string, args: unknown, context: unknown, } | { "type": "agent-file-written", id: number, handle: string | null, displayPath: string, stamp: string,
+export type HostEvent = { "type": "open", handle: string, name: string, displayPath: string, } | { "type": "new-quick-draft" } | { "type": "menu", command: MenuCommand, } | { "type": "quit-requested" } | { "type": "update-requested" } | { "type": "update", snapshot: Snapshot, } | { "type": "window-focused" } | { "type": "disk-changed", projects?: Array<string>, overflow?: boolean, } | { "type": "recents-changed" } | { "type": "notice", message: string, } | { "type": "agent-request", id: number, tool: string, args: unknown, context: unknown, } | { "type": "agent-file-written", id: number, handle: string | null, displayPath: string, stamp: string,
 /**
  * A new diagram (nothing to undo); otherwise a change to an existing one.
  */
-created: boolean, } | { "type": "agent-changed" } | { "type": "companion", run: string, event: RunEvent,
-/**
- * Monotonic within this run, for replaying live events after a recovery snapshot.
- */
-sequence?: number, } | { "type": "collab-lan-open", connId: string, } | { "type": "collab-lan-message", connId: string, text: string, } | { "type": "collab-lan-close", connId: string, reason: string, } | { "type": "collab-lan-stopped", reason: string, token: string, };
+created: boolean, } | { "type": "agent-changed" } | { "type": "collab-lan-open", connId: string, } | { "type": "collab-lan-message", connId: string, text: string, } | { "type": "collab-lan-close", connId: string, reason: string, } | { "type": "collab-lan-stopped", reason: string, token: string, } | { "type": "sources-changed", handles: Array<string>, others: boolean, };
 export type CollabLanStarted = { port: number, addresses: Array<string>, };
-export type AgentKind = "claude-code" | "codex";
-export type Selection = { nodes: Array<string>, edges: Array<string>, };
-export type ApplyMode = "proposal" | "direct";
-export type PromptRequest = {
+export type RelayPolicyRead = { "state": "none" } | { "state": "present", text: string, location: string, } | { "state": "unprotected", location: string, } | { "state": "unreadable", location: string, problem: string, };
+export type RelayShellState = { policy: RelayPolicyRead,
 /**
- * Made by the page, so events that arrive before `companion_send` returns are already its.
+ * Whether this platform has a keychain tokens can be kept in.
  */
-runId: string, diagramId: string,
+secrets: boolean, };
+export type LibraryPolicy = "full" | "namesOnly";
+export type LibraryCoverageState = "complete" | "partial" | "interrupted" | "unavailable";
+export type LibraryCoverage = { state: LibraryCoverageState, listed: number,
 /**
- * The person's words, passed on unchanged.
+ * Folders not listed to their end, project-relative (`""` is the root).
  */
-text: string, selection: Selection | null,
+truncatedDirs: Array<string>, };
+export type LibraryRootState = {
 /**
- * The room the person is in, outermost first; empty at the root.
+ * A project's handle, or `drafts`.
  */
-room: Array<string>, agent: AgentKind, mode: ApplyMode,
+root: string, name: string, generation: number, policy: LibraryPolicy, coverage: LibraryCoverage, };
+export type LibraryLocation = { root: string,
 /**
- * The page's word that the diagram is as it was when this conversation's last turn was sent,
- * so the agent can skip reading it again (a read is a round trip, and its whole answer). False
- * whenever the page can't be sure.
+ * Project-relative, `/`-separated. Absent for a draft.
  */
-unchanged?: boolean,
+relPath?: string,
 /**
- * The view as read_diagram would answer it, read by the page as the turn was sent, so the agent's
- * first call needn't be a read. JSON text; left out when it was too big or couldn't be read.
+ * A draft's recovery id, which the page already uses to open it.
  */
-snapshot?: string,
+draft?: string, };
+export type LibraryStamp = { seq: number, };
+export type LibraryTitle = { text: string, seq: number, };
+export type UserMeta = { pinned?: LibraryStamp, archived?: LibraryStamp,
 /**
- * Opaque editor revision captured at Send. Never placed in model context; the host pins it
- * on locally resolved intents so planning cannot overwrite intervening edits.
+ * Collection id → the `seq` it was added at.
  */
-revision?: string, };
-export type CodeGrant = "now" | "always";
-export type CodeFolder = { name: string, displayPath: string,
+collections?: { [key in string]: number }, manualTitle?: LibraryTitle,
 /**
- * Whether runs may read it already, and for how long; absent until the person says.
+ * Milliseconds since 1970.
  */
-allowed?: CodeGrant, };
-export type ToolStatus = "in-progress" | "completed" | "failed";
-export type StopReason = { "kind": "end-turn" } | { "kind": "cancelled" } | { "kind": "max-turns" } | { "kind": "refusal" } | { "kind": "failed", message: string, };
-export type Usage = { input: number, cached: number, output: number, };
-export type RunEvent = { "type": "started", session: string, } | { "type": "message-chunk", text: string, } | { "type": "tool-call", id: string, tool: string, status: ToolStatus, } | { "type": "tool-call-update", id: string, status: ToolStatus, error: string | null, } | { "type": "stopped", reason: StopReason, summary: string | null,
+openedAt?: number,
 /**
- * What the turn cost in millionths of a dollar, as the agent reported it.
+ * Days since 1970 (UTC) it was edited on, oldest first, the latest fourteen.
  */
-costMicroUsd: number | null,
+editedDays?: Array<number>, dismissed?: Array<string>, };
+export type LibraryDerived = { revision: string, record: unknown, };
+export type DeskEntry = { id: string,
 /**
- * The tokens the turn used, as the agent reported them.
+ * Every linked root it is under; empty when it is unavailable.
  */
-usage: Usage | null, };
-export type Availability = "installed" | "missing" | "too-old";
-export type SignIn = { loggedIn: boolean | null,
+locations: Array<LibraryLocation>,
 /**
- * The agent's own word for how it signs in (`claude.ai`, `api_key`, …).
+ * The file's name without `.draftcanvas`, or the draft's title.
  */
-method: string | null,
+name: string, mtimeMs: number, size: number,
 /**
- * Where the agent keeps its transcripts, for the person to see.
+ * What a derived record must have been made from to be current (`len:mtime_ns`); empty when
+ * nothing has been listed.
  */
-transcripts: string | null, };
-export type AgentInfo = { agent: AgentKind,
+revision: string, available: boolean, documentId?: string, meta: UserMeta, derived?: LibraryDerived, };
+export type LibrarySavedSearch = { query: string, projects: Array<string>, range: string, };
+export type LibraryCollection = { id: string, name: string, rule?: LibrarySavedSearch, };
+export type LibraryFolio = { root: string, entry?: string, cover?: string, pinned: boolean, };
+export type LibraryListing = { readOnly: boolean, epoch: number, seq: number, roots: Array<LibraryRootState>, entries: Array<DeskEntry>, collections: Array<LibraryCollection>, folios: Array<LibraryFolio>, };
+export type ScanDelta = { root: string, generation: number, coverage: LibraryCoverage, added: Array<DeskEntry>,
 /**
- * How the companion names it: the page has no list of agents of its own.
+ * Listed with another length or time than before: worth reading again.
  */
-name: string, availability: Availability, version: string | null, signIn: SignIn, };
-export type RunSnapshot = { runId: string, diagramId: string, agent: AgentKind,
+changed: Array<string>, unavailable: Array<string>, };
+export type LibraryReadOutcome = "ok" | "oversize" | "unreadable" | "gone" | "namesOnly" | "stale";
+export type LibraryRebound = { from: string, to: string, };
+export type LibraryReplaced = { old: string, new: string, };
+export type LibraryReadItem = {
 /**
- * What the person typed.
+ * The id that was asked about.
  */
-prompt: string, events: Array<RunEvent>,
+id: string, outcome: LibraryReadOutcome, text?: string, revision?: string,
 /**
- * Last live event included, even when adjacent message chunks were coalesced for recovery.
+ * A move was recognised: the text is `to`'s, and `from` (never seen before this read) is gone.
  */
-sequence?: number, };
+rebound?: LibraryRebound,
+/**
+ * Another document took the place: `old` is unavailable, the text is `new`'s.
+ */
+replaced?: LibraryReplaced, };
+export type LibraryCacheRecord = { id: string, revision: string, record: unknown, };
+export type LibraryCachePut = { stored: number,
+/**
+ * The root's generation or the cache's epoch moved on since the job began: nothing was kept.
+ */
+stale: boolean, };
+export type LibraryPatch = { "op": "pin", entry: string, } | { "op": "unpin", entry: string, } | { "op": "archive", entry: string, } | { "op": "unarchive", entry: string, } | { "op": "addTo", entry: string, collection: string, } | { "op": "removeFrom", entry: string, collection: string, } | { "op": "setTitle", entry: string, text: string | null, } | { "op": "opened", entry: string, } | { "op": "edited", entry: string, } | { "op": "dismiss", entry: string, key: string, } | { "op": "createCollection", id: string, name: string,
+/**
+ * A saved search (`SavedSearch`), when the collection is one.
+ */
+rule?: LibrarySavedSearch, } | { "op": "renameCollection", id: string, name: string, } | { "op": "deleteCollection", id: string, } | { "op": "setFolio", root: string, entry?: string | null, cover?: string | null, pinned?: boolean, };
+export type LibraryMetaUpdated = { seq: number, readOnly: boolean, };
+export type LibraryCleared = { epoch: number, };

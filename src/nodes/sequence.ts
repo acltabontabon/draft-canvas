@@ -558,12 +558,3 @@ export function describeSequence(node: DraftNode, ctx: DescribeContext, kit: Seq
 
   return shapes;
 }
-
-/** The text styles a sequence is set in, for an inline editor to match. */
-export const SEQUENCE_FONTS = {
-  message: FONTS.sequenceMessage,
-  guard: FONTS.sequenceGuard,
-  note: FONTS.sequenceNote,
-  title: FONTS.groupTitle,
-  participant: FONTS.nodeLabel,
-} as const;

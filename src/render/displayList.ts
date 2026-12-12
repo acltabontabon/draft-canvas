@@ -25,6 +25,13 @@ export interface Stroke {
   /** Dash pattern in user units. */
   dash?: number[];
   linecap?: 'butt' | 'round';
+  /**
+   * How the colour is laid down, when not as a solid line: `hatch` paints the stroke with the
+   * hatching that marks something proposed (a proposed connector's sleeve, `edges/proposed.ts`),
+   * in `color`. `color` stays a real colour either way: only an emitter turns this into its own
+   * kind of paint (an SVG pattern, `render/svg/markers.ts`'s `hatchRef`).
+   */
+  pattern?: 'hatch';
 }
 
 export type TextAlign = 'start' | 'middle' | 'end';
@@ -132,7 +139,8 @@ export interface GroupShape {
   children: Shape[];
   /** Native SVG description, for a visual whose identifying text is intentionally not drawn. */
   title?: string;
-  clip?: { x: number; y: number; w: number; h: number; r?: number };
+  /** A rectangle, or the outlines of the shapes a drawing's fill covers (`paths`, their union). */
+  clip?: { x: number; y: number; w: number; h: number; r?: number } | { paths: string[] };
   opacity?: number;
   /** Applied after `scale`: a point `p` in the group lands at `scale * p + translate`. */
   translate?: { x: number; y: number };

@@ -9,6 +9,8 @@
  * tag the relay assigned. Once the peers are connected, nothing more goes through it.
  */
 
+import { assertPeerToPeerAllowed } from '../relayPolicy';
+
 export type RelayRole = 'host' | 'guest';
 
 export type RelayState = 'connecting' | 'open' | 'closed';
@@ -48,6 +50,8 @@ const ROOM = /^[A-Za-z0-9_-]{22}$/;
  * can't take the owner's place while the owner's connection is down.
  */
 export function openRelay(base: string, room: string, role: RelayRole, hostSecret?: string): RelayChannel {
+  // The relay that introduces people for peer-to-peer sessions: not to be used where those are forbidden.
+  assertPeerToPeerAllowed();
   if (!ROOM.test(room)) throw new Error('Not a room id.');
   if (role === 'host' && !(hostSecret && /^[A-Za-z0-9_-]{43}$/.test(hostSecret))) throw new Error('A host needs its secret.');
   const url = new URL(`r/${room}`, base.endsWith('/') ? base : `${base}/`);

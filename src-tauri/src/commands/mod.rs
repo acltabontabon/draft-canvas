@@ -5,17 +5,20 @@
 
 pub mod agent;
 pub mod collab;
-pub mod companion;
 pub mod docs;
 pub mod documents;
 pub mod explorer;
 pub mod history;
 pub mod host;
+pub mod library;
+pub mod originals;
 pub mod peek;
 pub mod projects;
 pub mod raw;
 pub mod recents;
 pub mod recovery;
+pub mod relay;
+pub mod sources;
 pub mod updates;
 
 use crate::errors::AppError;

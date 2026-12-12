@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { connectAndOpen, create, newCanvas, nextFrames } from './canvas';
+import { cameraAtRest, connectAndOpen, create, newCanvas, nextFrames, revealedHandle } from './canvas';
 
 /**
  * Intent Continuation, driven through the real UI: the ghost that appears beside a node with an
@@ -22,9 +22,7 @@ async function chooseInspectorOption(page: Page, ariaLabel: string, optionLabel:
 /** Drags from a node's right-hand handle to a screen point (another node's centre, or empty canvas). */
 async function dragHandleTo(page: Page, fromIndex: number, to: { x: number; y: number }) {
   const source = page.locator('.dc-node').nth(fromIndex);
-  await page.mouse.move(1, 1); // WebKit refreshes hover only on real movement (see e2e/canvas.ts)
-  await source.hover();
-  const handle = (await source.locator('.dc-handle').nth(1).boundingBox())!;
+  const handle = await revealedHandle(page, source);
   await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
   await page.mouse.down();
   await page.mouse.move(to.x, to.y, { steps: 12 });
@@ -302,8 +300,13 @@ test.describe('Intent Continuation', () => {
     const ghostBoxBefore = (await page.locator('.dc-ghost-node').boundingBox())!;
     const ratioBefore = ghostBoxBefore.width / topicBox.width;
 
+    await page.locator('.dc-zoom-value').click();
     const zoomOut = page.getByRole('button', { name: 'Zoom out' });
     for (let i = 0; i < 6; i++) await zoomOut.click();
+    await page.keyboard.press('Escape');
+    // Each step is an eased camera move. The two boxes below are read one after the other, so read
+    // them mid-move and the node and its ghost are caught at different zooms (Firefox, in CI).
+    await cameraAtRest(page);
     await expect(page.locator('.dc-ghost')).toHaveCount(1);
 
     const topicBoxAfter = (await page.locator('.dc-node').nth(1).boundingBox())!;

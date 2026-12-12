@@ -64,10 +64,14 @@ export const ELEMENT_TYPES: Record<string, NativeShape & { summary: string }> = 
   module: { type: 'component', componentKind: 'module', summary: 'A module or package.' },
   adapter: { type: 'component', componentKind: 'adapter', summary: 'An adapter (hexagonal architecture).' },
   port: { type: 'component', componentKind: 'port', summary: 'A port (hexagonal architecture).' },
-  file: { type: 'artifact', artifactKind: 'file', summary: 'A file that matters to the story (an image, a schema, an export). Read or written, never called.' },
+  file: { type: 'artifact', artifactKind: 'file', summary: 'A file that matters to the story (an export, a report, a Dockerfile). Read or written, never called.' },
   config: { type: 'artifact', artifactKind: 'config', summary: 'Configuration a service starts with or reloads (a YAML file, env vars, feature flags).' },
   secret: { type: 'artifact', artifactKind: 'secret', summary: 'A secret a service is handed (an API key, a token, a private key).' },
   certificate: { type: 'artifact', artifactKind: 'certificate', summary: 'A certificate a service presents or trusts (TLS, mTLS, a CA).' },
+  package: { type: 'artifact', artifactKind: 'package', summary: 'Code built once and shipped into what depends on it (a shared library, an SDK, a container image). Not a module inside one service.' },
+  schema: { type: 'artifact', artifactKind: 'schema', summary: 'The agreed shape of an API or a message (an OpenAPI description, a protobuf file, an event schema). One side defines it, the others conform.' },
+  policy: { type: 'artifact', artifactKind: 'policy', summary: 'A rule that grants or denies (an IAM role, an RBAC rule, a network policy). Governs what it is attached to.' },
+  model: { type: 'artifact', artifactKind: 'model', summary: 'A trained model that is loaded and run (a classifier, an embedding model, model weights). A hosted model you call is an external-system; one that acts on its own is an ai-agent.' },
   junction: { type: 'ellipse', summary: 'A small routing point where connectors meet or split; with a link, one point drawn in several places, which people travel between.' },
 };
 
@@ -98,6 +102,21 @@ const ALIASES: Record<string, string> = {
   key: 'secret',
   credential: 'secret',
   cert: 'certificate',
+  library: 'package',
+  sdk: 'package',
+  'container-image': 'package',
+  'docker-image': 'package',
+  contract: 'schema',
+  'api-spec': 'schema',
+  openapi: 'schema',
+  protobuf: 'schema',
+  'iam-role': 'policy',
+  'iam-policy': 'policy',
+  rbac: 'policy',
+  'network-policy': 'policy',
+  'ml-model': 'model',
+  'embedding-model': 'model',
+  weights: 'model',
   'api-gateway': 'gateway',
   external: 'external-system',
   'external-service': 'external-system',
@@ -133,6 +152,24 @@ const ALIASES: Record<string, string> = {
   bot: 'ai-agent',
   chatbot: 'ai-agent',
   llm: 'ai-agent',
+  // What a part is called by people who have not seen this list: each read as the nearest thing here.
+  mobile: 'service',
+  web: 'service',
+  website: 'service',
+  client: 'service',
+  browser: 'service',
+  ui: 'service',
+  server: 'service',
+  monolith: 'service',
+  serverless: 'worker',
+  pubsub: 'topic',
+  'event-bus': 'topic',
+  storage: 'object-storage',
+  warehouse: 'sql-database',
+  customer: 'person',
+  admin: 'person',
+  'identity-provider': 'external-system',
+  idp: 'external-system',
 };
 
 export const ELEMENT_TYPE_NAMES = Object.keys(ELEMENT_TYPES);
@@ -140,10 +177,32 @@ export const ELEMENT_TYPE_NAMES = Object.keys(ELEMENT_TYPES);
 /** Other words an agent may use for a type; `resolveType` accepts them, the schema's enum does not list them. */
 export const ELEMENT_TYPE_ALIASES: readonly string[] = Object.keys(ALIASES);
 
-export function resolveType(word: string): NativeShape | undefined {
-  const key = word.trim().toLowerCase().replace(/[\s_]+/g, '-');
+/** The real type a word names outright: its own name, or one of the other words for it. */
+function namedType(key: string): string | undefined {
   // Own keys only: "constructor" or "__proto__" from an agent is not a type.
-  const named = Object.hasOwn(ELEMENT_TYPES, key) ? key : Object.hasOwn(ALIASES, key) ? ALIASES[key]! : undefined;
+  return Object.hasOwn(ELEMENT_TYPES, key) ? key : Object.hasOwn(ALIASES, key) ? ALIASES[key] : undefined;
+}
+
+/**
+ * The type a word names, as `typeNameOf` reads it: outright, or by the noun it ends in. An agent
+ * that has not looked the types up writes what the thing is called where it comes from
+ * ("mobile-app", "orders-db", "payments-api", "notification worker"), and the last word of that is
+ * nearly always a type or another word for one. Refusing it cost a round trip to learn that a
+ * mobile app is a service; the longest ending that is a type is what it is drawn as.
+ */
+export function typeNameOf(word: string): string | undefined {
+  const parts = word.trim().toLowerCase().replace(/[\s_]+/g, '-').split('-').filter(Boolean);
+  for (let from = 0; from < parts.length; from += 1) {
+    const named = namedType(parts.slice(from).join('-'));
+    if (named) return named;
+    // "external-api", "third-party-crm": whatever it ends in, it is somebody else's system first.
+    if (from === 0 && parts.length > 1 && (parts[0] === 'external' || (parts[0] === 'third' && parts[1] === 'party'))) return 'external-system';
+  }
+  return undefined;
+}
+
+export function resolveType(word: string): NativeShape | undefined {
+  const named = typeNameOf(word);
   const direct = named === undefined ? undefined : ELEMENT_TYPES[named];
   if (!direct) return undefined;
   const { summary: _summary, ...shape } = direct;

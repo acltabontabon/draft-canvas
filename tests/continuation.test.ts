@@ -228,7 +228,8 @@ const CASES: Case[] = [
     doc: graph([service('s'), stream('st'), service('c')], [['s', 'st'], ['st', 'c']]),
     anchor: 'c',
     select: [],
-    drop: ['stream-consumer-dead-letter'],
+    // Queue → Worker is the one thing a Service is offered in the picker: asked for, never quiet.
+    drop: ['stream-consumer-dead-letter', 'service-queue-worker'],
   },
   {
     name: 'Stream consumer already parking its dead letters — the DLQ offer is gone; the asked-for index stays',
@@ -277,7 +278,8 @@ const CASES: Case[] = [
     doc: graph([service('api', { serviceKind: 'api' }), service('s'), database('db')], [['api', 's'], ['s', 'db']]),
     anchor: 's',
     select: [],
-    drop: [],
+    // Nothing unprompted; the picker still offers the one thing a Service is offered there.
+    drop: ['service-queue-worker'],
   },
   {
     name: 'Data Store anchor — nothing to continue',
@@ -427,7 +429,8 @@ describe('continuationsFor — rule tables', () => {
     };
     for (const [label, doc] of Object.entries(bareCategoryDocs)) {
       expect(ids(doc, 't', 'select'), `${label} (select)`).toEqual([]);
-      expect(ids(doc, 't', 'drop'), `${label} (drop)`).toEqual([]);
+      // A plain Service is offered one thing in the picker, and only there or when asked: Queue → Worker.
+      expect(ids(doc, 't', 'drop'), `${label} (drop)`).toEqual(label === 'plain service' ? ['service-queue-worker'] : []);
     }
   });
 
@@ -485,6 +488,7 @@ const RULE_ANCHORS: Record<string, DraftDocument> = {
   'service-service': graph([service('t')], []),
   'service-cache': graph([service('t')], []),
   'service-external': graph([service('t')], []),
+  'service-queue-worker': graph([service('t')], []),
   'service-search-index': reword(graph([service('t'), database('db')], [['t', 'db']]), 't', 'db', 'writes'),
   'actor-gateway': graph([actor('t')], []),
   'actor-api': graph([actor('t')], []),
@@ -1472,10 +1476,10 @@ describe('commands: Add <label> (suggested)', () => {
 /* ------------------------------------------------------------------ */
 
 describe('ranking — asked-for alternatives', () => {
-  it('a plain Service is silent unprompted and in the picker, but has a short list when asked', () => {
+  it('a plain Service is silent unprompted, offers only Queue → Worker in the picker, and has a short list when asked', () => {
     const doc = graph([service('s')], []);
     expect(ids(doc, 's', 'select')).toEqual([]);
-    expect(ids(doc, 's', 'drop')).toEqual([]);
+    expect(ids(doc, 's', 'drop')).toEqual(['service-queue-worker']);
     expect(ids(doc, 's', 'invoke')).toEqual([
       'service-data-store',
       'service-topic',
@@ -1483,6 +1487,7 @@ describe('ranking — asked-for alternatives', () => {
       'service-service',
       'service-cache',
       'service-external',
+      'service-queue-worker',
     ]);
   });
 
@@ -1571,11 +1576,12 @@ describe('ranking — asked-for alternatives', () => {
 });
 
 describe('a Service asks its neighborhood what comes next', () => {
-  // The same six alternatives every time — what changes is which one `]` lands on first.
+  // The same six alternatives every time, and Queue → Worker after them — what changes is which one
+  // `]` lands on first.
   const SIX = ['service-data-store', 'service-topic', 'service-queue', 'service-service', 'service-cache', 'service-external'];
 
   it('alone on the canvas, keeps the authored order: nothing points at it, so there is nothing to read', () => {
-    expect(ids(graph([service('s')], []), 's', 'invoke')).toEqual(SIX);
+    expect(ids(graph([service('s')], []), 's', 'invoke')).toEqual([...SIX, 'service-queue-worker']);
   });
 
   it('behind a Gateway, leads with its own data, then what keeps those reads fast', () => {
@@ -1587,6 +1593,7 @@ describe('a Service asks its neighborhood what comes next', () => {
       'service-topic',
       'service-queue',
       'service-external',
+      'service-queue-worker',
     ]);
   });
 
@@ -1605,6 +1612,7 @@ describe('a Service asks its neighborhood what comes next', () => {
       'service-queue',
       'service-service',
       'service-cache',
+      'service-queue-worker',
     ]);
   });
 
@@ -1643,14 +1651,14 @@ describe('a Service asks its neighborhood what comes next', () => {
     expect(order.at(-1)).toBe('service-data-store');
   });
 
-  it('stays silent unprompted and in the picker, whatever its neighborhood says', () => {
+  it('stays silent unprompted, and offers only Queue → Worker in the picker, whatever its neighborhood says', () => {
     for (const doc of [
       graph([gateway('gw'), service('s')], [['gw', 's']]),
       graph([queue('q'), service('s')], [['q', 's']]),
       graph([scheduler('cron'), service('s')], [['cron', 's']]),
     ]) {
       expect(ids(doc, 's', 'select')).toEqual([]);
-      expect(ids(doc, 's', 'drop')).toEqual([]);
+      expect(ids(doc, 's', 'drop')).toEqual(['service-queue-worker']);
     }
   });
 });
@@ -1682,7 +1690,7 @@ describe('a Search Index is the one Service row that has to be earned', () => {
   it('never appears unprompted, and never turns a plain Service into a ghost', () => {
     const doc = reword(graph([service('s'), database('db')], [['s', 'db']]), 's', 'db', 'writes');
     expect(ids(doc, 's', 'select')).toEqual([]);
-    expect(ids(doc, 's', 'drop')).toEqual([]);
+    expect(ids(doc, 's', 'drop')).not.toContain('service-search-index');
   });
 
   it('leaves a Worker to the Worker rule, so the same shape is never listed twice', () => {
@@ -1942,7 +1950,7 @@ describe('connecting to what is already drawn', () => {
 
   it('is never offered in the drop picker, and Escape at the anchor hides it like anything else', () => {
     const doc = orderDoc();
-    expect(continuationsFor(doc, 'svc', 'drop')).toEqual([]);
+    expect(continuationsFor(doc, 'svc', 'drop').filter((c) => c.ruleId === 'connect-existing')).toEqual([]);
     const [best] = continuationsFor(doc, 'svc', 'select');
     const dismissed = new Set([dismissalKey('svc', '*', best!.neighborhoodKey)]);
     expect(continuationsFor(doc, 'svc', 'select', { dismissed })).toEqual([]);
@@ -2163,7 +2171,7 @@ describe('what a view is showing changes what comes next', () => {
 
   // The Customer calling the Platform is what orders this list — a system someone talks to leads
   // with its own data and a cache (`role.ts`). The level's job is which rows exist, not their order.
-  const WHOLE_VOCABULARY = ['Data Store', 'Cache', 'Service', 'Topic', 'Queue', 'External System'];
+  const WHOLE_VOCABULARY = ['Data Store', 'Cache', 'Service', 'Topic', 'Queue', 'External System', 'Queue → Worker'];
 
   it.each([undefined, 'none'] as const)('is exactly what it always was when the view says %s', (level) => {
     const { doc, platform, customer } = customerAndSystem();

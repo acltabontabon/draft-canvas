@@ -6,6 +6,12 @@ export type ShareStage = 'preparing' | 'compressing' | 'protecting' | 'copying';
 export interface ShareOptions {
   signal?: AbortSignal;
   onProgress?: (stage: ShareStage) => void;
+  /**
+   * Whether the link carries the diagram's source references: the evidence its shapes and
+   * connectors cite, and its list of connected sources. Off unless the person chose it for this
+   * link: a link is the diagram, to whoever holds it, and where its code lives is not the diagram.
+   */
+  sources?: boolean;
 }
 type Compressed = { bytes: Uint8Array<ArrayBuffer>; start?: ShareStart };
 type WorkerReply = { stage: 'compressing' } | { bytes: ArrayBuffer; start?: ShareStart } | { error: true };

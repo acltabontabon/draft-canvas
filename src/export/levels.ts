@@ -8,6 +8,7 @@
  * rasterized by `rasterizeSvg`, exactly as one image would be, so the two exports cannot drift.
  */
 
+import { proposedIn } from '../document/proposed';
 import { displayNameFor } from '../document/factory';
 import type { DraftDocument } from '../document/types';
 import { rasterizeSvg } from '../render/png/rasterize';
@@ -79,7 +80,8 @@ export function roomIdScope(path: readonly string[], within?: string): string | 
 export async function renderEveryLevel(document: DraftDocument, options: EveryLevelOptions): Promise<ZipEntry[]> {
   const { format, scale, ...rest } = options;
   // A selection belongs to the room it was made in; the point of this export is every room.
-  const roomOptions: ExportOptions = { ...rest, only: undefined };
+  // Whether a connector is drawn as proposed is the file's to say: one room can depend on another.
+  const roomOptions: ExportOptions = { ...rest, only: undefined, proposedEdges: proposedIn(document).edges };
   const entries: ZipEntry[] = [];
   for (const level of collectLevels(document)) {
     await loadTechnologyIcons(level.room.document.nodes);

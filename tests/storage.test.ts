@@ -1536,7 +1536,7 @@ it('preserves v4 development diagrams without using their obsolete file links', 
   const doc = createDocument('Linked');
   await repo.save(doc);
   const db = await new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open('draft-canvas', 4);
+    const request = indexedDB.open('draft-canvas', 5);
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
   });

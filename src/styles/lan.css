@@ -36,7 +36,7 @@
   border-radius: var(--dc-radius-pill);
   background: var(--dc-surface-raised);
   cursor: pointer;
-  transition: background-color 160ms var(--dc-ease-out), border-color 160ms var(--dc-ease-out);
+  transition: background-color var(--dc-dur) var(--dc-ease-out), border-color var(--dc-dur) var(--dc-ease-out);
 }
 
 .dc-lan-thumb {
@@ -47,7 +47,7 @@
   height: 14px;
   border-radius: 50%;
   background: var(--dc-text-muted);
-  transition: transform 160ms var(--dc-ease-out), background-color 160ms var(--dc-ease-out);
+  transition: transform var(--dc-dur) var(--dc-ease-out), background-color var(--dc-dur) var(--dc-ease-out);
 }
 
 .dc-lan-switch[aria-checked='true'] {

@@ -1,0 +1,1058 @@
+{
+  "schema": "draftcanvas.discovery/1",
+  "source": {
+    "id": "cli_a93347c4c23ccae1",
+    "name": "online-store"
+  },
+  "scope": "",
+  "providers": [
+    {
+      "id": "asyncapi",
+      "version": 1
+    },
+    {
+      "id": "compose",
+      "version": 1
+    },
+    {
+      "id": "manifest",
+      "version": 1
+    },
+    {
+      "id": "openapi",
+      "version": 1
+    },
+    {
+      "id": "spring",
+      "version": 2
+    }
+  ],
+  "revision": {
+    "content": "261fa888bd81c1aa5395dfdecbf64d9c03c4607bb4a55a4ef9ce86dc000e187f"
+  },
+  "listing": {
+    "complete": true,
+    "files": 18
+  },
+  "units": [
+    {
+      "path": "build.gradle.kts",
+      "provider": "manifest",
+      "state": "scanned"
+    },
+    {
+      "path": "build.gradle.kts",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "orders/build.gradle.kts",
+      "provider": "manifest",
+      "state": "scanned"
+    },
+    {
+      "path": "orders/build.gradle.kts",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "orders/src/main/java/com/store/orders/Order.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "orders/src/main/java/com/store/orders/OrderEvents.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "orders/src/main/java/com/store/orders/OrderRepository.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "orders/src/main/java/com/store/orders/OrdersApplication.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "orders/src/main/java/com/store/orders/OrdersController.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "orders/src/main/resources/application.yml",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "payments/build.gradle.kts",
+      "provider": "manifest",
+      "state": "scanned"
+    },
+    {
+      "path": "payments/build.gradle.kts",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "payments/src/main/java/com/store/payments/Charges.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "payments/src/main/java/com/store/payments/PaymentsApplication.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "payments/src/main/resources/application.properties",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "settings.gradle.kts",
+      "provider": "manifest",
+      "state": "scanned"
+    },
+    {
+      "path": "settings.gradle.kts",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "shipping/build.gradle.kts",
+      "provider": "manifest",
+      "state": "scanned"
+    },
+    {
+      "path": "shipping/build.gradle.kts",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "shipping/src/main/java/com/store/shipping/Dispatch.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "shipping/src/main/java/com/store/shipping/ShippingApplication.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "shipping/src/main/resources/application.properties",
+      "provider": "spring",
+      "state": "scanned"
+    }
+  ],
+  "facts": [
+    {
+      "id": "f_087f510c7659fdc1",
+      "kind": "channel",
+      "name": "order-events",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "orders/src/main/java/com/store/orders/OrderEvents.java",
+          "line": 16,
+          "symbol": "OrderEvents#placed"
+        },
+        {
+          "path": "payments/src/main/java/com/store/payments/Charges.java",
+          "line": 10,
+          "symbol": "Charges#charge"
+        },
+        {
+          "path": "shipping/src/main/java/com/store/shipping/Dispatch.java",
+          "line": 10,
+          "symbol": "Dispatch#send"
+        }
+      ],
+      "attrs": {
+        "broker": "kafka",
+        "via": "kafka"
+      }
+    },
+    {
+      "id": "f_1029ab6383b61097",
+      "kind": "component",
+      "name": "OrderRepository",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_6ba4da79ce2d1215",
+      "refs": [
+        {
+          "path": "orders/src/main/java/com/store/orders/OrderRepository.java",
+          "line": 5,
+          "symbol": "OrderRepository"
+        }
+      ],
+      "attrs": {
+        "entity": "Order",
+        "stereotype": "repository"
+      }
+    },
+    {
+      "id": "f_14308d87c90232c7",
+      "kind": "consumer",
+      "name": "Charges.charge",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_ae7ca2cdb5e4bd5b",
+      "refs": [
+        {
+          "path": "payments/src/main/java/com/store/payments/Charges.java",
+          "line": 10,
+          "symbol": "Charges#charge"
+        }
+      ],
+      "attrs": {
+        "via": "kafka"
+      }
+    },
+    {
+      "id": "f_1a8110d643c22f73",
+      "kind": "consumer",
+      "name": "Dispatch.send",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_6eb1f54c829be765",
+      "refs": [
+        {
+          "path": "shipping/src/main/java/com/store/shipping/Dispatch.java",
+          "line": 10,
+          "symbol": "Dispatch#send"
+        }
+      ],
+      "attrs": {
+        "via": "kafka"
+      }
+    },
+    {
+      "id": "f_234b208e052cb093",
+      "kind": "component",
+      "name": "Dispatch",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_6eb1f54c829be765",
+      "refs": [
+        {
+          "path": "shipping/src/main/java/com/store/shipping/Dispatch.java",
+          "line": 7,
+          "symbol": "Dispatch"
+        }
+      ],
+      "attrs": {
+        "stereotype": "service"
+      }
+    },
+    {
+      "id": "f_253dd0ddcfffac82",
+      "kind": "module",
+      "name": "orders",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_e186996b8b6b8eb8",
+      "refs": [
+        {
+          "path": "orders/build.gradle.kts"
+        },
+        {
+          "path": "settings.gradle.kts",
+          "line": 3
+        }
+      ],
+      "attrs": {
+        "project": "gradle"
+      }
+    },
+    {
+      "id": "f_474ffdd1b81f5817",
+      "kind": "broker",
+      "name": "kafka",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "orders/src/main/java/com/store/orders/OrdersApplication.java",
+          "line": 7,
+          "symbol": "OrdersApplication"
+        },
+        {
+          "path": "orders/src/main/resources/application.yml",
+          "line": 8,
+          "symbol": "spring.kafka.bootstrap-servers"
+        },
+        {
+          "path": "payments/src/main/java/com/store/payments/PaymentsApplication.java",
+          "line": 7,
+          "symbol": "PaymentsApplication"
+        },
+        {
+          "path": "payments/src/main/resources/application.properties",
+          "line": 3,
+          "symbol": "spring.kafka.bootstrap-servers"
+        },
+        {
+          "path": "shipping/src/main/java/com/store/shipping/ShippingApplication.java",
+          "line": 7,
+          "symbol": "ShippingApplication"
+        },
+        {
+          "path": "shipping/src/main/resources/application.properties",
+          "line": 3,
+          "symbol": "spring.kafka.bootstrap-servers"
+        }
+      ],
+      "attrs": {
+        "hostsAreKeys": false,
+        "technology": "Kafka",
+        "via": "kafka"
+      },
+      "why": "Declared by spring.kafka.bootstrap-servers in the default configuration."
+    },
+    {
+      "id": "f_4c666344b6e20fdf",
+      "kind": "store",
+      "name": "shipping-db",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "shipping/build.gradle.kts",
+          "line": 8,
+          "symbol": "spring-boot-starter-data-jpa"
+        },
+        {
+          "path": "shipping/src/main/java/com/store/shipping/ShippingApplication.java",
+          "line": 7,
+          "symbol": "ShippingApplication"
+        },
+        {
+          "path": "shipping/src/main/resources/application.properties",
+          "line": 2,
+          "symbol": "spring.datasource.url"
+        }
+      ],
+      "attrs": {
+        "port": 5432,
+        "technology": "PostgreSQL"
+      },
+      "why": "Declared by spring.datasource.url in the default configuration; the product is read from the scheme of the address."
+    },
+    {
+      "id": "f_64d8a8a0719b5c9f",
+      "kind": "module",
+      "name": "orders",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "manifest",
+      "within": "f_935a34ae09cc1ab2",
+      "refs": [
+        {
+          "path": "orders/build.gradle.kts"
+        }
+      ],
+      "attrs": {
+        "project": "gradle"
+      }
+    },
+    {
+      "id": "f_66baee63c6fbd5d1",
+      "kind": "store",
+      "name": "payments-db",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "payments/build.gradle.kts",
+          "line": 8,
+          "symbol": "spring-boot-starter-data-mongodb"
+        },
+        {
+          "path": "payments/src/main/java/com/store/payments/PaymentsApplication.java",
+          "line": 7,
+          "symbol": "PaymentsApplication"
+        },
+        {
+          "path": "payments/src/main/resources/application.properties",
+          "line": 2,
+          "symbol": "spring.data.mongodb.uri"
+        }
+      ],
+      "attrs": {
+        "port": 27017,
+        "technology": "MongoDB"
+      },
+      "why": "Declared by spring.data.mongodb.uri in the default configuration."
+    },
+    {
+      "id": "f_6996eadfea470fa1",
+      "kind": "entry-point",
+      "name": "GET /orders/{id}",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_b5001cbee9f33ca0",
+      "refs": [
+        {
+          "path": "orders/src/main/java/com/store/orders/OrdersController.java",
+          "line": 30,
+          "symbol": "OrdersController#one"
+        }
+      ]
+    },
+    {
+      "id": "f_6ba4da79ce2d1215",
+      "kind": "application",
+      "name": "orders",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "orders/src/main/java/com/store/orders/OrdersApplication.java",
+          "line": 7,
+          "symbol": "OrdersApplication"
+        },
+        {
+          "path": "orders/src/main/resources/application.yml",
+          "line": 3,
+          "symbol": "spring.application.name"
+        }
+      ],
+      "attrs": {
+        "basePackage": "com.store.orders"
+      },
+      "why": "Named by spring.application.name in its default configuration."
+    },
+    {
+      "id": "f_6cf97dc407d70e3d",
+      "kind": "entry-point",
+      "name": "POST /orders",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_b5001cbee9f33ca0",
+      "refs": [
+        {
+          "path": "orders/src/main/java/com/store/orders/OrdersController.java",
+          "line": 23,
+          "symbol": "OrdersController#place"
+        }
+      ]
+    },
+    {
+      "id": "f_6eb1f54c829be765",
+      "kind": "application",
+      "name": "shipping",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "shipping/src/main/java/com/store/shipping/ShippingApplication.java",
+          "line": 7,
+          "symbol": "ShippingApplication"
+        },
+        {
+          "path": "shipping/src/main/resources/application.properties",
+          "line": 1,
+          "symbol": "spring.application.name"
+        }
+      ],
+      "attrs": {
+        "basePackage": "com.store.shipping"
+      },
+      "why": "Named by spring.application.name in its default configuration."
+    },
+    {
+      "id": "f_817a4e67419965b9",
+      "kind": "module",
+      "name": "payments",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_e186996b8b6b8eb8",
+      "refs": [
+        {
+          "path": "payments/build.gradle.kts"
+        },
+        {
+          "path": "settings.gradle.kts",
+          "line": 4
+        }
+      ],
+      "attrs": {
+        "project": "gradle"
+      }
+    },
+    {
+      "id": "f_836d126016f3fe6c",
+      "kind": "component",
+      "name": "OrderEvents",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_6ba4da79ce2d1215",
+      "refs": [
+        {
+          "path": "orders/src/main/java/com/store/orders/OrderEvents.java",
+          "line": 7,
+          "symbol": "OrderEvents"
+        }
+      ],
+      "attrs": {
+        "stereotype": "component"
+      }
+    },
+    {
+      "id": "f_935a34ae09cc1ab2",
+      "kind": "module",
+      "name": "online-store",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "manifest",
+      "refs": [
+        {
+          "path": "build.gradle.kts"
+        },
+        {
+          "path": "settings.gradle.kts"
+        }
+      ],
+      "attrs": {
+        "project": "gradle"
+      }
+    },
+    {
+      "id": "f_9361c27d1a6e2d67",
+      "kind": "module",
+      "name": "shipping",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "manifest",
+      "within": "f_935a34ae09cc1ab2",
+      "refs": [
+        {
+          "path": "shipping/build.gradle.kts"
+        }
+      ],
+      "attrs": {
+        "project": "gradle"
+      }
+    },
+    {
+      "id": "f_9b7831e81fdeb89b",
+      "kind": "module",
+      "name": "shipping",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_e186996b8b6b8eb8",
+      "refs": [
+        {
+          "path": "settings.gradle.kts",
+          "line": 5
+        },
+        {
+          "path": "shipping/build.gradle.kts"
+        }
+      ],
+      "attrs": {
+        "project": "gradle"
+      }
+    },
+    {
+      "id": "f_ae7ca2cdb5e4bd5b",
+      "kind": "application",
+      "name": "payments",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "payments/src/main/java/com/store/payments/PaymentsApplication.java",
+          "line": 7,
+          "symbol": "PaymentsApplication"
+        },
+        {
+          "path": "payments/src/main/resources/application.properties",
+          "line": 1,
+          "symbol": "spring.application.name"
+        }
+      ],
+      "attrs": {
+        "basePackage": "com.store.payments"
+      },
+      "why": "Named by spring.application.name in its default configuration."
+    },
+    {
+      "id": "f_b5001cbee9f33ca0",
+      "kind": "entry-point",
+      "name": "OrdersController",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_6ba4da79ce2d1215",
+      "refs": [
+        {
+          "path": "orders/src/main/java/com/store/orders/OrdersController.java",
+          "line": 12,
+          "symbol": "OrdersController"
+        }
+      ],
+      "attrs": {
+        "stereotype": "rest-controller"
+      }
+    },
+    {
+      "id": "f_d7195401bc52f769",
+      "kind": "component",
+      "name": "Charges",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_ae7ca2cdb5e4bd5b",
+      "refs": [
+        {
+          "path": "payments/src/main/java/com/store/payments/Charges.java",
+          "line": 7,
+          "symbol": "Charges"
+        }
+      ],
+      "attrs": {
+        "stereotype": "service"
+      }
+    },
+    {
+      "id": "f_e057f83c04620ac5",
+      "kind": "store",
+      "name": "orders-db",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "orders/build.gradle.kts",
+          "line": 8,
+          "symbol": "spring-boot-starter-data-jpa"
+        },
+        {
+          "path": "orders/src/main/java/com/store/orders/OrdersApplication.java",
+          "line": 7,
+          "symbol": "OrdersApplication"
+        },
+        {
+          "path": "orders/src/main/resources/application.yml",
+          "line": 5,
+          "symbol": "spring.datasource.url"
+        }
+      ],
+      "attrs": {
+        "port": 5432,
+        "technology": "PostgreSQL"
+      },
+      "why": "Declared by spring.datasource.url in the default configuration; the product is read from the scheme of the address."
+    },
+    {
+      "id": "f_e186996b8b6b8eb8",
+      "kind": "module",
+      "name": "online-store",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "build.gradle.kts"
+        },
+        {
+          "path": "settings.gradle.kts",
+          "line": 1
+        }
+      ],
+      "attrs": {
+        "project": "gradle"
+      }
+    },
+    {
+      "id": "f_e677b625454a4e5c",
+      "kind": "module",
+      "name": "payments",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "manifest",
+      "within": "f_935a34ae09cc1ab2",
+      "refs": [
+        {
+          "path": "payments/build.gradle.kts"
+        }
+      ],
+      "attrs": {
+        "project": "gradle"
+      }
+    },
+    {
+      "id": "f_f94fbfb6dab3f352",
+      "kind": "producer",
+      "name": "OrderEvents.placed",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_6ba4da79ce2d1215",
+      "refs": [
+        {
+          "path": "orders/src/main/java/com/store/orders/OrderEvents.java",
+          "line": 16,
+          "symbol": "OrderEvents#placed"
+        }
+      ],
+      "attrs": {
+        "via": "kafka"
+      }
+    }
+  ],
+  "links": [
+    {
+      "id": "l_121d896f981bafe0",
+      "kind": "publishes",
+      "from": "f_6ba4da79ce2d1215",
+      "to": "f_087f510c7659fdc1",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "orders/src/main/java/com/store/orders/OrderEvents.java",
+          "line": 16,
+          "symbol": "OrderEvents#placed"
+        }
+      ],
+      "why": "Declared in a class within this application's reach."
+    },
+    {
+      "id": "l_17df3a5b38b4a78c",
+      "kind": "contains",
+      "from": "f_817a4e67419965b9",
+      "to": "f_ae7ca2cdb5e4bd5b",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "payments/src/main/java/com/store/payments/PaymentsApplication.java",
+          "line": 7,
+          "symbol": "PaymentsApplication"
+        }
+      ]
+    },
+    {
+      "id": "l_1f5ea0c256293764",
+      "kind": "consumes",
+      "from": "f_ae7ca2cdb5e4bd5b",
+      "to": "f_087f510c7659fdc1",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "payments/src/main/java/com/store/payments/Charges.java",
+          "line": 10,
+          "symbol": "Charges#charge"
+        }
+      ],
+      "why": "Declared in a class within this application's reach."
+    },
+    {
+      "id": "l_582c80452234b09b",
+      "kind": "depends",
+      "from": "f_6eb1f54c829be765",
+      "to": "f_4c666344b6e20fdf",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "shipping/build.gradle.kts",
+          "line": 8,
+          "symbol": "spring-boot-starter-data-jpa"
+        },
+        {
+          "path": "shipping/src/main/java/com/store/shipping/ShippingApplication.java",
+          "line": 7,
+          "symbol": "ShippingApplication"
+        },
+        {
+          "path": "shipping/src/main/resources/application.properties",
+          "line": 2,
+          "symbol": "spring.datasource.url"
+        }
+      ],
+      "why": "Declared in this application's configuration or build; nothing read says what it reads or writes."
+    },
+    {
+      "id": "l_97415fa414f35982",
+      "kind": "depends",
+      "from": "f_b5001cbee9f33ca0",
+      "to": "f_1029ab6383b61097",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "orders/src/main/java/com/store/orders/OrdersController.java",
+          "line": 17,
+          "symbol": "OrdersController"
+        }
+      ]
+    },
+    {
+      "id": "l_9fa3ec54c4d89374",
+      "kind": "contains",
+      "from": "f_253dd0ddcfffac82",
+      "to": "f_6ba4da79ce2d1215",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "orders/src/main/java/com/store/orders/OrdersApplication.java",
+          "line": 7,
+          "symbol": "OrdersApplication"
+        }
+      ]
+    },
+    {
+      "id": "l_a2e04b91d4b20b15",
+      "kind": "consumes",
+      "from": "f_1a8110d643c22f73",
+      "to": "f_087f510c7659fdc1",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "shipping/src/main/java/com/store/shipping/Dispatch.java",
+          "line": 10,
+          "symbol": "Dispatch#send"
+        }
+      ]
+    },
+    {
+      "id": "l_aacf7914c4fd6309",
+      "kind": "contains",
+      "from": "f_9b7831e81fdeb89b",
+      "to": "f_6eb1f54c829be765",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "shipping/src/main/java/com/store/shipping/ShippingApplication.java",
+          "line": 7,
+          "symbol": "ShippingApplication"
+        }
+      ]
+    },
+    {
+      "id": "l_b6c2a5a071cc1bf8",
+      "kind": "depends",
+      "from": "f_ae7ca2cdb5e4bd5b",
+      "to": "f_474ffdd1b81f5817",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "payments/src/main/java/com/store/payments/PaymentsApplication.java",
+          "line": 7,
+          "symbol": "PaymentsApplication"
+        },
+        {
+          "path": "payments/src/main/resources/application.properties",
+          "line": 3,
+          "symbol": "spring.kafka.bootstrap-servers"
+        }
+      ],
+      "why": "Set against these brokers by spring.kafka.bootstrap-servers in its default configuration."
+    },
+    {
+      "id": "l_c68cbb6dcf64736b",
+      "kind": "consumes",
+      "from": "f_6eb1f54c829be765",
+      "to": "f_087f510c7659fdc1",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "shipping/src/main/java/com/store/shipping/Dispatch.java",
+          "line": 10,
+          "symbol": "Dispatch#send"
+        }
+      ],
+      "why": "Declared in a class within this application's reach."
+    },
+    {
+      "id": "l_d94cc0d3ffe1a67f",
+      "kind": "consumes",
+      "from": "f_14308d87c90232c7",
+      "to": "f_087f510c7659fdc1",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "payments/src/main/java/com/store/payments/Charges.java",
+          "line": 10,
+          "symbol": "Charges#charge"
+        }
+      ]
+    },
+    {
+      "id": "l_db56ecf49edc8363",
+      "kind": "depends",
+      "from": "f_b5001cbee9f33ca0",
+      "to": "f_836d126016f3fe6c",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "orders/src/main/java/com/store/orders/OrdersController.java",
+          "line": 17,
+          "symbol": "OrdersController"
+        }
+      ]
+    },
+    {
+      "id": "l_dc8c2cc9d60f06c3",
+      "kind": "publishes",
+      "from": "f_f94fbfb6dab3f352",
+      "to": "f_087f510c7659fdc1",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "orders/src/main/java/com/store/orders/OrderEvents.java",
+          "line": 16,
+          "symbol": "OrderEvents#placed"
+        }
+      ]
+    },
+    {
+      "id": "l_dfb3c06549a8d740",
+      "kind": "depends",
+      "from": "f_ae7ca2cdb5e4bd5b",
+      "to": "f_66baee63c6fbd5d1",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "payments/build.gradle.kts",
+          "line": 8,
+          "symbol": "spring-boot-starter-data-mongodb"
+        },
+        {
+          "path": "payments/src/main/java/com/store/payments/PaymentsApplication.java",
+          "line": 7,
+          "symbol": "PaymentsApplication"
+        },
+        {
+          "path": "payments/src/main/resources/application.properties",
+          "line": 2,
+          "symbol": "spring.data.mongodb.uri"
+        }
+      ],
+      "why": "Declared in this application's configuration or build; nothing read says what it reads or writes."
+    },
+    {
+      "id": "l_e0516956248bedcf",
+      "kind": "depends",
+      "from": "f_6ba4da79ce2d1215",
+      "to": "f_474ffdd1b81f5817",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "orders/src/main/java/com/store/orders/OrdersApplication.java",
+          "line": 7,
+          "symbol": "OrdersApplication"
+        },
+        {
+          "path": "orders/src/main/resources/application.yml",
+          "line": 8,
+          "symbol": "spring.kafka.bootstrap-servers"
+        }
+      ],
+      "why": "Set against these brokers by spring.kafka.bootstrap-servers in its default configuration."
+    },
+    {
+      "id": "l_e8f01102418e3020",
+      "kind": "depends",
+      "from": "f_6eb1f54c829be765",
+      "to": "f_474ffdd1b81f5817",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "shipping/src/main/java/com/store/shipping/ShippingApplication.java",
+          "line": 7,
+          "symbol": "ShippingApplication"
+        },
+        {
+          "path": "shipping/src/main/resources/application.properties",
+          "line": 3,
+          "symbol": "spring.kafka.bootstrap-servers"
+        }
+      ],
+      "why": "Set against these brokers by spring.kafka.bootstrap-servers in its default configuration."
+    },
+    {
+      "id": "l_f07ffd37e24ab59d",
+      "kind": "depends",
+      "from": "f_6ba4da79ce2d1215",
+      "to": "f_e057f83c04620ac5",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "orders/build.gradle.kts",
+          "line": 8,
+          "symbol": "spring-boot-starter-data-jpa"
+        },
+        {
+          "path": "orders/src/main/java/com/store/orders/OrdersApplication.java",
+          "line": 7,
+          "symbol": "OrdersApplication"
+        },
+        {
+          "path": "orders/src/main/resources/application.yml",
+          "line": 5,
+          "symbol": "spring.datasource.url"
+        }
+      ],
+      "why": "Declared in this application's configuration or build; nothing read says what it reads or writes."
+    }
+  ],
+  "taken": {
+    "at": "2026-12-10T01:44:58.643Z",
+    "ms": 19
+  }
+}

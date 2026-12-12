@@ -19,11 +19,21 @@ const isDesktop = (path) => /^(?:src|src-tauri)\//.test(path)
   || /^scripts\/(?:check-desktop-version|build-sidecar|desktop-[^/]+|ci-plan|ci-reuse|verify-source)\.mjs$/.test(path)
   || /^tests\/ci-(?:plan|reuse)\.test\.ts$/.test(path);
 
+// The relay's own checks (Rust, image, charts) for changes to it, its deployments, the client code
+// that speaks its protocol, or the CI that runs it. Its binary is built on every full run anyway:
+// the browser suites need it.
+const isRelay = (path) => /^(?:relay|deploy|src\/collab|tests\/relay-conformance)\//.test(path)
+  || /^\.github\/(?:workflows\/|dependabot\.yml$)/.test(path)
+  || /^scripts\/(?:ci-plan|ci-reuse|verify-source|third-party-licenses|check-desktop-version)\.mjs$/.test(path)
+  || /^scripts\/dependency-audit\.ts$/.test(path)
+  || /^tests\/ci-(?:plan|reuse)\.test\.ts$/.test(path);
+
 try {
   const revision = process.env.SOURCE_REVISION;
   if (!sha.test(revision ?? '')) throw new Error('An exact source revision is required.');
   let full = true;
   let desktop = true;
+  let relay = true;
   // Reusable release verification and manual runs always perform all checks, even for docs tags.
   if (process.env.FORCE_FULL !== 'true') {
     try {
@@ -39,6 +49,7 @@ try {
           .split('\0').filter(Boolean);
         full = paths.length === 0 || !paths.every(isDocumentation);
         desktop = paths.length === 0 || paths.some(isDesktop);
+        relay = paths.length === 0 || paths.some(isRelay);
       }
     } catch (error) {
       // Missing history or event metadata must never accidentally bypass app verification.
@@ -46,7 +57,9 @@ try {
     }
   }
 
-  appendFileSync(process.env.GITHUB_OUTPUT, `full=${full}\ndesktop=${desktop}\n`);
+  // Relay checks run within full CI only, like every other code check.
+  relay &&= full;
+  appendFileSync(process.env.GITHUB_OUTPUT, `full=${full}\ndesktop=${desktop}\nrelay=${relay}\n`);
   console.log(`CI scope: ${full ? 'all checks' : 'documentation checks'}`);
 } catch (error) {
   console.error(error.message);

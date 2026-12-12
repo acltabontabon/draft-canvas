@@ -25,6 +25,10 @@ const PATHS = {
   close: 'M6 6l12 12 M18 6L6 18',
   keyboard: 'M3 7h18v10H3z M7 11h.01 M11 11h.01 M15 11h.01 M8 14h8',
   lock: 'M6 11h12v9H6z M9 11V8a3 3 0 0 1 6 0v3',
+  // The same padlock with its shackle swung open: a position lock that is off.
+  unlock: 'M6 11h12v9H6z M9 11V8a3 3 0 0 1 5.7-1.3',
+  // A custom relay: two stacked server units, each with its light.
+  relay: 'M5 4h14a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z M5 14h14a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1z M8 7h.01 M8 17h.01',
   play: 'M7 4l12 8-12 8z',
   pause: 'M8 5v14 M16 5v14',
   layers: 'M12 3l9 5-9 5-9-5z M3 12l9 5 9-5 M3 16l9 5 9-5',
@@ -36,6 +40,10 @@ const PATHS = {
   alignCenter: 'M4 6h16 M7 12h10 M5.5 18h13',
   alignRight: 'M4 6h16 M10 12h10 M7 18h13',
   more: 'M6 12h.01 M12 12h.01 M18 12h.01',
+  // The window, out to the screen's corners and back. Arrows, because the four corners alone are
+  // already Overview's (`overview`): that one is about the camera, this one about the window.
+  fullscreen: 'M14 4h6v6 M20 4l-7 7 M10 20H4v-6 M4 20l7-7',
+  fullscreenExit: 'M19 11h-6V5 M13 11l7-7 M5 13h6v6 M11 13l-7 7',
   // A Text element's format bar.
   listBullet: 'M9.5 6H20 M9.5 12H20 M9.5 18H20 M4.5 6h.01 M4.5 12h.01 M4.5 18h.01',
   listNumber: 'M10 6h10 M10 12h10 M10 18h10 M4 4.5l1.5-1v5 M3.8 13.5c0-1.8 3-1.8 3 0 0 1-3 2-3 3.5h3',
@@ -84,6 +92,13 @@ const PATHS = {
   // Presentation's Overview: four corner marks — the register marks a room's sheet already uses —
   // around the whole picture, rather than a generic "expand" arrow pair.
   overview: 'M4 9V4h5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5',
+  // The Library's own: its sidebar and how it is shown, the places in it, and the order of a list.
+  sidebar: 'M4 5h16v14H4z M9.5 5v14',
+  grid: 'M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z',
+  rows: 'M4 6h16 M4 12h16 M4 18h16',
+  pin: 'M9 4h6l-1 6 3 3H7l3-3z M12 13v7',
+  archive: 'M4 5h16v4H4z M6 9v10h12V9 M10 13h4',
+  sort: 'M7 5v14 M4 16l3 3 3-3 M17 19V5 M14 8l3-3 3 3',
   // Presentation's pointer: a ring with a point at its centre.
   pointer: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 12h.01',
   // Arranging a multi-selection: a guide line and the two shapes lined up against it, or the

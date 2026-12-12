@@ -35,7 +35,8 @@ export function identityOf(node: DraftNode & { type: SeqParticipantType }): Omit
   if (node.type === 'actor') identity.actorKind = node.actorKind ?? 'human';
   if (node.type === 'component') identity.componentKind = node.componentKind ?? 'generic';
   if (node.technology) identity.technology = node.technology;
-  if (node.technology && node.kindOrigin) identity.kindOrigin = node.kindOrigin;
+  // A sequence participant follows a technology's kind; an inferred one is the diagram's own business.
+  if (node.technology && node.kindOrigin === 'technology') identity.kindOrigin = node.kindOrigin;
   if (node.accent) identity.accent = node.accent;
   return identity;
 }

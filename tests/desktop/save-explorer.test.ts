@@ -21,7 +21,8 @@ describe('the Save As explorer', () => {
     expect(store.getSnapshot().explorerSave).toBe(request);
     await request.save('session', 'folder', 'Copy', 'original');
     await expect(result).resolves.toEqual(saved);
-    expect(write).toHaveBeenLastCalledWith('session', 'folder', 'Copy', bytes, 'original');
+    // No draft is named: this save is of a file, and the shell has nothing to carry.
+    expect(write).toHaveBeenLastCalledWith('session', 'folder', 'Copy', bytes, 'original', undefined);
     expect(store.getSnapshot().explorerMode).toBeNull();
     expect(store.getSnapshot().explorerSave).toBeNull();
   });

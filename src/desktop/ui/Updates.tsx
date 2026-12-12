@@ -79,6 +79,7 @@ export function UpdatePanel() {
           </div>
         )}
 
+        {view.notice && <p className="dc-update-notice">{view.notice}</p>}
         {view.detail && <p className="dc-update-detail">{view.detail}</p>}
         {view.problem && (
           <p className="dc-update-problem" role="alert">

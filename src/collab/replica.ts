@@ -14,7 +14,7 @@
  * reported rather than papered over.
  */
 import type { DraftDocument } from '../document/types';
-import { applyChanges } from './apply';
+import { applyChanges, type ApplyOptions } from './apply';
 import type { Change } from './changes';
 import { diffFile } from './diff';
 import { repairReferences } from './repair';
@@ -33,8 +33,8 @@ export interface PendingPatch {
 export type CommitOutcome = 'applied' | 'duplicate' | 'gap' | 'invalid';
 
 /** A collaborator's patch as the owner applies it — and so as the collaborator must, to agree. */
-export function applyPatch(file: DraftDocument, changes: readonly Change[]): DraftDocument {
-  return repairReferences(applyChanges(file, changes));
+export function applyPatch(file: DraftDocument, changes: readonly Change[], options?: ApplyOptions): DraftDocument {
+  return repairReferences(applyChanges(file, changes, options));
 }
 
 export class Replica {

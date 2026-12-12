@@ -9,7 +9,7 @@
  */
 import { pathKey, type DepthPath } from '../depth/tree';
 import type { DraftDocument, DraftNode } from '../document/types';
-import { junctionIndex } from '../junctions/groups';
+import { junctionIndex, type JunctionMember } from '../junctions/groups';
 
 interface FileState {
   document: DraftDocument;
@@ -46,6 +46,26 @@ function elsewhere(state: FileState): ReadonlyMap<string, number> {
   const counts = countElsewhere(state.outer, state.path);
   elsewhereCache.set(state.outer.nodes, { key, counts });
   return counts;
+}
+
+const NOWHERE: readonly JunctionMember[] = Object.freeze([]);
+
+/**
+ * The Junctions that share `link` in views other than the one on screen: in the rooms inside it,
+ * and in the rest of the file. For saying where a flow told here carries on
+ * (`junctions/narration.ts`); asked once a step, never per shape.
+ */
+export function junctionsElsewhere(state: FileState, link: string | undefined): readonly JunctionMember[] {
+  if (!link) return NOWHERE;
+  const inside = (junctionIndex(state.document).groups.get(link) ?? NOWHERE).filter((member) => member.path.length > 0);
+  if (state.path.length === 0 || !state.outer) return inside;
+  const { path } = state;
+  // `outer` holds the room on screen as it was when it was entered: that room and the rooms inside
+  // it are read from the live document, above.
+  const beyond = (junctionIndex(state.outer).groups.get(link) ?? NOWHERE).filter(
+    (member) => !(member.path.length >= path.length && path.every((id, index) => member.path[index] === id)),
+  );
+  return beyond.length === 0 ? inside : [...inside, ...beyond];
 }
 
 /**

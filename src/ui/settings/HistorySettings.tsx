@@ -2,11 +2,14 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { downloadBlob } from '../../export/download';
 import { fileNameFor } from '../../export/project';
+import { formatBytes } from '../../lib/formatBytes';
 import { readPreference, removePreference, writePreference } from '../../lib/preferences';
 import { HISTORY_PREFS, historyEnabled, historyService } from '../../store/evolution/bridge';
 import { useEvolutionStore } from '../../store/evolution/evolutionStore';
 import { Button } from '../common/Button';
 import { ChoiceRow, SettingRow, SettingsPage, SettingsSection } from './layout';
+import { ConfirmAction } from './ConfirmAction';
+import { OriginalsSetting } from './OriginalsSetting';
 import '../Editor/history/history.css';
 
 /**
@@ -24,12 +27,6 @@ const INTERVALS: { label: string; seconds: number }[] = [
   { label: '2 minutes', seconds: 120 },
   { label: '5 minutes', seconds: 300 },
 ];
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} bytes`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-}
 
 function IntervalSelect({ prefKey, fallback, label }: { prefKey: string; fallback: number; label: string }) {
   const [value, setValue] = useState(() => Number(readPreference(prefKey)) || fallback);
@@ -74,41 +71,11 @@ function TextPref({ prefKey, label, placeholder }: { prefKey: string; label: str
   );
 }
 
-/** A destructive action asked twice, with what it does and does not do said before the second press. */
-function ConfirmAction({ label, confirmLabel, warning, onConfirm, disabled }: { label: string; confirmLabel: string; warning: ReactNode; onConfirm: () => Promise<void> | void; disabled?: boolean }) {
-  const [asking, setAsking] = useState(false);
-  const cancel = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (asking) cancel.current?.focus();
-  }, [asking]);
-  if (!asking) {
-    return (
-      <Button variant="quiet" disabled={disabled} onClick={() => setAsking(true)}>
-        {label}
-      </Button>
-    );
-  }
-  return (
-    <span className="dc-history-confirm" role="group" aria-label={label}>
-      <span className="dc-prefs-description">{warning}</span>
-      <Button
-        variant="danger"
-        onClick={() => {
-          setAsking(false);
-          void onConfirm();
-        }}
-      >
-        {confirmLabel}
-      </Button>
-      <Button ref={cancel} variant="quiet" onClick={() => setAsking(false)}>
-        Cancel
-      </Button>
-    </span>
-  );
-}
-
-/** `children`: sections only one platform has (the desktop's publishing), placed before Storage. */
-export function HistorySettings({ children }: { children?: ReactNode } = {}) {
+/**
+ * `children`: sections only one platform has (the desktop's publishing), placed before Storage.
+ * `storage`: rows only one platform has, at the end of Storage (the desktop's copies from before 2.0).
+ */
+export function HistorySettings({ children, storage }: { children?: ReactNode; storage?: ReactNode } = {}) {
   const [enabled, setEnabled] = useState(historyEnabled);
   const [usage, setUsage] = useState<number | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -294,6 +261,9 @@ export function HistorySettings({ children }: { children?: ReactNode } = {}) {
           }
           control={<span className="dc-muted">{usage === null ? '—' : formatBytes(usage)}</span>}
         />
+        {storage}
+        {/* The browser's own library only: the desktop keeps its copies in its data folder. */}
+        {!__DESKTOP__ && <OriginalsSetting />}
       </SettingsSection>
     </SettingsPage>
   );

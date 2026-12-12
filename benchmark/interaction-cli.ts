@@ -7,6 +7,8 @@
  *       [--uncap-frames]                    lift Chromium's frame-rate cap (a laptop on low battery is capped
  *                                           to 30 Hz, and every gesture would "miss" 60 Hz because of it)
  *       [--profile /path/to/dir]            CPU-profile the first measured iteration of each scenario
+ *       [--proposed 0.5]                    mark that share of each fixture's connectors as proposed (evenly
+ *                                           spread, the same ones every run), to measure their sleeves
  *       [--against /path/to/dist] [--against-label baseline]
  *                                           measure another build *interleaved* with this one, scenario
  *                                           by scenario (order alternating), so a before and an after
@@ -31,6 +33,7 @@ import { SCENARIO_IDS } from './interaction/scenarios';
 import { startBenchServer } from './server';
 import { buildScaleDocument, SCALE_NAMES, SCALE_SPECS, type ScaleName } from './workloads/scale';
 import { buildDepthDocument } from './workloads/depth';
+import { buildLivingWorkload, type LivingWorkload } from './workloads/living';
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_OUT = join(REPO_ROOT, 'benchmark/results/interaction.json');
@@ -68,6 +71,8 @@ async function main(): Promise<void> {
   const headed = has('headed');
 
   const server = await startBenchServer({ port: PORT, skipBuild: has('skip-build'), distDir: flag('dist') });
+  const proposedShare = Number(flag('proposed') ?? 0);
+  if (!(proposedShare >= 0 && proposedShare <= 1)) throw new Error('--proposed takes a share from 0 to 1');
   const againstDist = flag('against');
   const against = againstDist ? await startBenchServer({ port: PORT + 1, distDir: againstDist }) : undefined;
   const againstLabel = flag('against-label') ?? 'baseline';
@@ -90,9 +95,10 @@ async function main(): Promise<void> {
     const summaries: InteractionResult['scenarios'] = [];
     const againstSummaries: InteractionResult['scenarios'] = [];
     let turn = 0;
+    const livingBySize: Partial<Record<ScaleName, LivingWorkload>> = {};
 
     for (const size of sizes) {
-      const { document, manifest } = buildScaleDocument(SCALE_SPECS[size]);
+      const { document, manifest } = withProposedShare(buildScaleDocument(SCALE_SPECS[size]), proposedShare);
       fixtures[size] = manifest;
       const fixture = Buffer.from(JSON.stringify(document));
       console.log(
@@ -102,11 +108,13 @@ async function main(): Promise<void> {
         const scenario = scenarioById(id);
         const workload = id.startsWith('depth-') ? buildDepthDocument(SCALE_SPECS[size]) : { document, manifest };
         if (id.startsWith('depth-')) fixtures[`${size}-depth`] = workload.manifest;
-        const scenarioFixture = id.startsWith('depth-') ? Buffer.from(JSON.stringify(workload.document)) : fixture;
+        // A review needs a connected source that reads differently: the shop, drawn beside the fixture.
+        const living = id.startsWith('review-') ? (livingBySize[size] ??= await buildLivingWorkload(document)) : undefined;
+        const scenarioFixture = living ? Buffer.from(JSON.stringify(living.document)) : id.startsWith('depth-') ? Buffer.from(JSON.stringify(workload.document)) : fixture;
         process.stdout.write(`   ${id} … `);
         try {
           const measure = (url: string, profile?: string) =>
-            runScenario(browser, url, scenarioFixture, workload.manifest, scenario, iterations, warmup, profile);
+            runScenario(browser, url, scenarioFixture, workload.manifest, scenario, iterations, warmup, profile, living ? { reviewed: living.reviewed, current: living.current } : undefined);
           let summary: Awaited<ReturnType<typeof measure>>;
           if (against) {
             // Alternate who goes first, so neither build always gets the machine at its freshest.
@@ -175,3 +183,20 @@ main().catch((error: unknown) => {
   console.error(error);
   process.exit(1);
 });
+
+/**
+ * The fixture with `share` of its connectors marked proposed, spread evenly through the list so a
+ * gesture meets them wherever it is, and the same ones on every run and either side of `--against`.
+ */
+function withProposedShare<T extends { document: { edges: { proposed?: boolean }[] }; manifest: object }>(built: T, share: number): T {
+  if (share <= 0) return built;
+  let carried = 0;
+  const edges = built.document.edges.map((edge) => {
+    carried += share;
+    if (carried < 1) return edge;
+    carried -= 1;
+    return { ...edge, proposed: true };
+  });
+  const marked = edges.filter((edge) => edge.proposed).length;
+  return { ...built, document: { ...built.document, edges }, manifest: { ...built.manifest, proposed: marked } };
+}

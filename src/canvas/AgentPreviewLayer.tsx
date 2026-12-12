@@ -1,5 +1,8 @@
-import { memo, useMemo, useRef, useState } from 'react';
-import { pathKey } from '../depth/tree';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { useReactFlow } from '@xyflow/react';
+import { CAMERA_MS } from '../camera/moves';
+import { motionMs } from '../lib/motion';
+import { pathKey, viewOf } from '../depth/tree';
 import type { DraftEdge, DraftNode } from '../document/types';
 import { useEditorStore } from '../store/editorStore';
 import { useUiStore } from '../store/uiStore';
@@ -95,7 +98,137 @@ export const ArrangePreviewLayer = memo(function ArrangePreviewLayer() {
   return <PreviewBody preview={source} source="tidy" label="Arrange preview" sheet trails={preview?.show === 'moves' ? 'all' : 'picked'} marked={marked} />;
 });
 
-type PreviewOrigin = 'live' | 'proposal' | 'tidy';
+/**
+ * What one gesture would compose (`uiStore.composePreview`, set by `commands/standIn.ts` and cleared
+ * by `ComposeBar`): the new shape, its connectors and any Boundary made or grown for it, as ghosts
+ * where applying would put them. No tracing sheet: nothing already drawn moves, so the drawing
+ * stays as it is and only what would be added is shown. Only over the room it was worked out from.
+ */
+export const ComposePreviewLayer = memo(function ComposePreviewLayer() {
+  const preview = useUiStore((state) => state.composePreview);
+  const path = useEditorStore((state) => state.path);
+  const current = useEditorStore((state) => preview !== null && state.document === preview.base);
+  const source = useMemo(
+    () => (preview?.view ? { path: preview.path, nodes: preview.view.nodes, edges: preview.view.edges, base: { nodes: preview.base.nodes, edges: preview.base.edges } } : null),
+    [preview],
+  );
+  // What would be added, with what it is added for: the pair is what the person is judging.
+  const extent = useMemo(() => {
+    if (!preview?.view) return null;
+    const before = new Set(preview.base.nodes.map((node) => node.id));
+    const shown = preview.view.nodes.filter((node) => !before.has(node.id) || preview.of.includes(node.id));
+    if (shown.length === 0) return null;
+    return {
+      minX: Math.min(...shown.map((node) => node.x)),
+      minY: Math.min(...shown.map((node) => node.y)),
+      maxX: Math.max(...shown.map((node) => node.x + node.width)),
+      maxY: Math.max(...shown.map((node) => node.y + node.height)),
+    };
+  }, [preview]);
+  useBringIntoView(extent);
+  // The tag names what is new, so it sits on it: on the shape, or on the failure domain made for
+  // it. Over the whole change it landed on the shape it was added for, which read as that shape's.
+  const tagAt = useMemo(() => {
+    if (!preview?.view) return undefined;
+    const before = new Set(preview.base.nodes.map((node) => node.id));
+    const byId = new Map(preview.view.nodes.map((node) => [node.id, node]));
+    const made = preview.nodes.map((id) => byId.get(id)).filter((node) => node !== undefined);
+    const outermost = made.map((node) => {
+      let at = node;
+      while (at.parentId && !before.has(at.parentId) && byId.has(at.parentId)) at = byId.get(at.parentId)!;
+      return at;
+    });
+    if (outermost.length === 0) return undefined;
+    return { x: Math.min(...outermost.map((node) => node.x)), y: Math.min(...outermost.map((node) => node.y)) };
+  }, [preview]);
+  if (!preview || !source || !current || pathKey(source.path as string[]) !== pathKey(path)) return null;
+  return <PreviewBody preview={source} source="proposal" label={preview.as === 'replica' ? 'Replica' : preview.as === 'standby' ? 'Standby' : 'Peer'} tagAt={tagAt} />;
+});
+
+/** Room kept clear of the toolbar above and the preview's bar below. */
+const VIEW_TOP = 76;
+const VIEW_BOTTOM = 132;
+const VIEW_SIDE = 48;
+
+/**
+ * Moves the camera only as far as it takes to show `extent`, and only when part of it is out of
+ * view: what a gesture would add is no use shown off screen, and a camera that moved when it did
+ * not have to would take the person's place away. Never closer than they already were.
+ */
+function useBringIntoView(extent: { minX: number; minY: number; maxX: number; maxY: number } | null) {
+  const { getViewport, setViewport } = useReactFlow();
+  useEffect(() => {
+    if (!extent) return;
+    const frame = requestAnimationFrame(() => {
+      const pane = window.document.querySelector('.dc-canvas')?.getBoundingClientRect();
+      if (!pane) return;
+      const { x, y, zoom } = getViewport();
+      const left = x + extent.minX * zoom;
+      const top = y + extent.minY * zoom;
+      const right = x + extent.maxX * zoom;
+      const bottom = y + extent.maxY * zoom;
+      if (left >= VIEW_SIDE && top >= VIEW_TOP && right <= pane.width - VIEW_SIDE && bottom <= pane.height - VIEW_BOTTOM) return;
+      const width = extent.maxX - extent.minX;
+      const height = extent.maxY - extent.minY;
+      const next = Math.max(0.1, Math.min(zoom, (pane.width - VIEW_SIDE * 2) / width, (pane.height - VIEW_TOP - VIEW_BOTTOM) / height));
+      // At the zoom it has, slid by the least that shows all of it; zoomed out only if it must be.
+      const slide = (at: number, size: number, low: number, high: number) => (size * next > high - low ? low + (high - low - size * next) / 2 : Math.min(Math.max(at, low), high - size * next));
+      const scaled = (origin: number, point: number) => origin + point * next;
+      void setViewport(
+        {
+          x: slide(scaled(x, extent.minX), width, VIEW_SIDE, pane.width - VIEW_SIDE) - extent.minX * next,
+          y: slide(scaled(y, extent.minY), height, VIEW_TOP, pane.height - VIEW_BOTTOM) - extent.minY * next,
+          zoom: next,
+        },
+        { duration: motionMs(CAMERA_MS.seek) },
+      );
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [extent, getViewport, setViewport]);
+}
+
+/**
+ * What adding a person's choice from a connected source would put in this view
+ * (`uiStore.sourcePreview`, set by the Sources panel and cleared by its bar): the new shapes and
+ * connectors as ghosts, where Add would put them. Only over the diagram it was worked out from, and
+ * only in the view it goes into.
+ */
+export const SourcePreviewLayer = memo(function SourcePreviewLayer() {
+  const preview = useUiStore((state) => state.sourcePreview);
+  const path = useEditorStore((state) => state.path);
+  const current = useEditorStore((state) => preview !== null && state.revision === preview.revision);
+  // The view the preview opened on, or another the person has looked into since: what is added may
+  // go inside shapes, and each view shows its own part of it. A view the addition does not reach
+  // reads the same before and after, and shows nothing.
+  const shown = useMemo(() => {
+    if (!preview) return null;
+    if (pathKey(preview.path as string[]) === pathKey(path)) return preview;
+    const view = viewOf(preview.after, path);
+    return view ? { path, nodes: view.nodes, edges: view.edges } : null;
+  }, [preview, path]);
+  if (!preview || !current || !shown) return null;
+  return <PreviewBody preview={shown} source="proposal" label={`From ${preview.sourceName}`} />;
+});
+
+/**
+ * The change read from a connected source that is being reviewed (`uiStore.livingPreview`, set by
+ * the review bar): in "proposed", what is new as ghosts and what is no longer found under a quiet
+ * wash where it stands, with a renamed label shown beside the one drawn; in "result", the view as
+ * it would be, on the tracing sheet. Only over the revision and the view it was worked out on.
+ */
+export const LivingPreviewLayer = memo(function LivingPreviewLayer() {
+  const preview = useUiStore((state) => state.livingPreview);
+  const show = useUiStore((state) => state.livingReview?.show ?? 'existing');
+  const path = useEditorStore((state) => state.path);
+  const current = useEditorStore((state) => preview !== null && state.revision === preview.revision);
+  const renamed = useMemo(() => new Set((preview?.renames ?? []).map((rename) => rename.id)), [preview]);
+  if (!preview || !current || show === 'existing' || pathKey(preview.path as string[]) !== pathKey(path)) return null;
+  return (
+    <PreviewBody preview={preview} source="living" label="From source" sheet={show === 'result'} marked={renamed} renames={show === 'proposed' ? preview.renames : undefined} uncertain={preview.uncertain} />
+  );
+});
+
+type PreviewOrigin = 'live' | 'proposal' | 'tidy' | 'living';
 
 /** Which moved shapes trail back to where they stand now: every one, or only those picked out. */
 type Trails = 'all' | 'picked';
@@ -107,14 +240,23 @@ function PreviewBody({
   sheet = false,
   trails = 'all',
   marked,
+  renames,
+  uncertain = false,
+  tagAt,
 }: {
   preview: PreviewSource;
   source: PreviewOrigin;
   label: string;
+  /** Where the tag sits, when the change is about one new thing: its top-left corner. Else over the whole change. */
+  tagAt?: { x: number; y: number };
   sheet?: boolean;
   trails?: Trails;
   /** Shapes and connectors to ink as changed whatever the diff says of them. */
   marked?: ReadonlySet<string>;
+  /** Labels the change would rewrite: the drawn one and the one it would read, shown above the shape. */
+  renames?: readonly { id: string; before: string; after: string }[];
+  /** The change rests on a pairing or a reader that changed: drawn so it reads as a question. */
+  uncertain?: boolean;
 }) {
   const theme = useThemeValue();
   const diagramStyle = useDiagramStyle();
@@ -128,7 +270,10 @@ function PreviewBody({
 
   const diff = useMemo(() => agentGhostDiff({ nodes, edges }, { nodes: preview.nodes, edges: preview.edges }), [nodes, edges, preview]);
   const changedGroups = useMemo(() => [...diff.addedGroups, ...diff.modifiedGroups], [diff]);
-  const changedNodes = useMemo(() => [...diff.addedNodes, ...diff.modifiedNodes], [diff]);
+  // A label the change rewrites is told by its before → after tag, not by a ghost of the shape over
+  // the one drawn there, whose two labels would read over each other.
+  const renamed = useMemo(() => new Set((renames ?? []).map((rename) => rename.id)), [renames]);
+  const changedNodes = useMemo(() => [...diff.addedNodes, ...diff.modifiedNodes].filter((node) => !renamed.has(node.id)), [diff, renamed]);
   const changedEdges = useMemo(() => [...diff.addedEdges, ...diff.modifiedEdges], [diff]);
   const removedShapes = useMemo(() => [...diff.removedNodes, ...diff.removedGroups], [diff]);
 
@@ -146,9 +291,21 @@ function PreviewBody({
   }
 
   return (
-    <div className="dc-ghost dc-agent-preview" data-source={source} aria-hidden="true">
+    <div className="dc-ghost dc-agent-preview" data-source={source} data-uncertain={uncertain ? 'true' : undefined} aria-hidden="true">
+      {renames?.map((rename) => {
+        const node = preview.nodes.find((entry) => entry.id === rename.id);
+        return (
+          node && (
+            <div key={`rename-${rename.id}`} className="dc-living-rename" style={{ transform: `translate(${node.x}px, ${node.y - 26}px)` }}>
+              <s>{rename.before}</s>
+              <span aria-hidden="true">→</span>
+              <span>{rename.after}</span>
+            </div>
+          )
+        );
+      })}
       {bounds && (
-        <div className="dc-agent-preview-tag" style={{ transform: `translate(${bounds.x}px, ${bounds.y - 28}px)` }}>
+        <div className="dc-agent-preview-tag" style={{ transform: `translate(${(tagAt ?? bounds).x}px, ${(tagAt ?? bounds).y - 28}px)` }}>
           {label}
         </div>
       )}

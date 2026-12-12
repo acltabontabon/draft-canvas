@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDocument, createNode } from '../src/document/factory';
 import type { DraftDocument } from '../src/document/types';
 import { useEditorStore } from '../src/store/editorStore';
-import { useUiStore } from '../src/store/uiStore';
+import { useUiStore, viewingIn } from '../src/store/uiStore';
+import { veilOnScreen } from '../src/store/openingCover';
 import { useDocumentSession, type DocumentSession } from '../src/store/useDocumentSession';
 import { __setRepository, QuotaExceededError, type DraftRepository } from '../src/storage';
 import { setFileSaver } from '../src/export/download';
@@ -105,8 +106,10 @@ describe('protected shared diagram lifecycle', () => {
     await act(async () => { expect(await session().sharedLink!.unlock('separate copper river phrase')).toBeNull(); });
     expect(session().sharedLink?.locked).toBe(false);
     expect(useEditorStore.getState().document.nodes[0]?.text).toBe('Private orders');
-    expect(useEditorStore.getState().mode).toBe('present');
+    // Read in the viewer, which is not a presentation: the diagram is locked by its access alone.
+    expect(useEditorStore.getState().mode).toBe('edit');
     expect(useUiStore.getState().readOnly).not.toBeNull();
+    expect(viewingIn(useUiStore.getState())).toBe(true);
     expect(save).not.toHaveBeenCalled();
     act(() => session().sharedLink!.lock());
     expect(session().sharedLink?.locked).toBe(true);
@@ -960,8 +963,8 @@ describe('useDocumentSession — newDocument', () => {
       await session().newDocument();
     });
 
-    expect(saved[0]!.metadata.title).toBe('Order processing');
-    expect(saved[0]!.nodes).toHaveLength(4);
+    expect(saved[0]!.metadata.title).toBe('Online store');
+    expect(saved[0]!.nodes).toHaveLength(6);
     expect(saved[0]!.flows).toHaveLength(1);
     expect(useUiStore.getState().exampleDocumentId).toBe(saved[0]!.metadata.id);
     expect(saved[1]!.metadata.title).toBe('Untitled diagram');
@@ -1022,6 +1025,73 @@ describe('useDocumentSession — opening viewport fit request', () => {
       await session().openDocument(doc.metadata.id);
     });
     expect(useUiStore.getState().openFitDocumentId).toBeNull();
+  });
+});
+
+describe('useDocumentSession — leaving the screen behind the opening veil', () => {
+  let veilGone = () => {};
+  beforeEach(() => {
+    useUiStore.setState({ opening: null });
+    // As in the app, where the veil is mounted beside the screens: an open waits for it to cover.
+    veilGone = veilOnScreen();
+  });
+  afterEach(() => veilGone());
+
+  it('raises the veil first, and replaces the screen only once it covers', async () => {
+    const doc = createDocument('Existing');
+    const repository = stubRepository({ load: async (id) => (id === doc.metadata.id ? doc : null) });
+    const session = renderSession(repository);
+    await waitFor(() => expect(session().ready).toBe(true));
+
+    let opened: Promise<void> = Promise.resolve();
+    await act(async () => {
+      opened = session().openDocument(doc.metadata.id);
+      await waitFor(() => expect(useUiStore.getState().opening).toEqual({ id: doc.metadata.id, title: 'Existing' }));
+    });
+    // Home is still what is on screen, fading under the veil: a swap now would be the cut.
+    expect(session().openId).toBeNull();
+
+    await act(async () => {
+      await opened;
+    });
+    expect(session().openId).toBe(doc.metadata.id);
+    // Still up: only the canvas, once drawn, lowers it.
+    expect(useUiStore.getState().opening?.id).toBe(doc.metadata.id);
+  });
+
+  it('lowers the veil again when going home overtakes the open', async () => {
+    const doc = createDocument('Existing');
+    const repository = stubRepository({ load: async (id) => (id === doc.metadata.id ? doc : null) });
+    const session = renderSession(repository);
+    await waitFor(() => expect(session().ready).toBe(true));
+
+    let opened: Promise<void> = Promise.resolve();
+    await act(async () => {
+      opened = session().openDocument(doc.metadata.id);
+      await waitFor(() => expect(useUiStore.getState().opening?.id).toBe(doc.metadata.id));
+    });
+    await act(async () => {
+      await session().closeDocument();
+      await opened;
+    });
+    expect(session().openId).toBeNull();
+    expect(useUiStore.getState().opening).toBeNull();
+  });
+
+  it('does not cover the canvas already on screen when it takes a newer copy of itself', async () => {
+    const doc = createDocument('Existing');
+    const repository = stubRepository({ load: async (id) => (id === doc.metadata.id ? doc : null) });
+    const session = renderSession(repository);
+    await waitFor(() => expect(session().ready).toBe(true));
+    await act(async () => {
+      await session().openDocument(doc.metadata.id);
+    });
+    useUiStore.setState({ opening: null });
+
+    await act(async () => {
+      await session().openDocument(doc.metadata.id);
+    });
+    expect(useUiStore.getState().opening).toBeNull();
   });
 });
 

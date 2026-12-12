@@ -43,8 +43,8 @@ export function Toolbar({
     if (!header || !editor) return;
     // Wrapped names grow the header. Extend the dotted sheet beneath its actual height too;
     // a fixed bar-height left a blank strip behind the title's second line.
-    // Also on the page root: toasts live outside the editor, and below 720px the toolbar is two rows
-    // (title, then the create rail) — a toast placed under one bar-height covered the rail.
+    // Also on the page root: toasts live outside the editor, and a toast placed under one bar-height
+    // covered whatever a taller header (a title that wrapped) had put there.
     const root = window.document.documentElement;
     const update = (height: number) => {
       editor.style.setProperty('--dc-toolbar-height', `${height}px`);

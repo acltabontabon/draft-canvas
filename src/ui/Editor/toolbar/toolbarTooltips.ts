@@ -1,5 +1,5 @@
 import type { PrimitiveTooltipContent } from '../../../lib/presets';
-import { shortcutFor } from '../../../commands/shortcutLookup';
+import { keysFor } from '../../../commands/keymap';
 import { MOD_SYMBOL } from '../../../lib/platform';
 
 /**
@@ -50,6 +50,8 @@ const SPECS = {
   zoomOut: { title: 'Zoom out', commandId: 'zoom-out' },
   zoomIn: { title: 'Zoom in', commandId: 'zoom-in' },
   zoomFit: { title: 'Fit to view', commandId: 'fit' },
+  zoomReset: { title: 'Zoom to 100%', commandId: 'zoom-reset' },
+  zoomFitSelection: { title: 'Fit selection', commandId: 'fit-selection' },
   export: { title: 'Export', commandId: 'export' },
   arrange: { title: 'Arrange diagram', commandId: 'arrange' },
   findReplace: { title: 'Find and replace…', commandId: 'find-replace' },
@@ -83,7 +85,7 @@ export function toolbarTooltip(id: ToolbarTooltipId): PrimitiveTooltipContent {
     title: spec.title,
     description: spec.description,
     usageHint: spec.usageHint,
-    shortcut: spec.commandId ? shortcutFor(spec.commandId) : spec.literalShortcut,
+    shortcut: spec.commandId ? keysFor(spec.commandId) : spec.literalShortcut,
   };
 }
 

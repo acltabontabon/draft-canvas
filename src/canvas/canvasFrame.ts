@@ -35,3 +35,28 @@ export function canvasBounds(): { right: number; bottom: number } {
   const rect = canvasRect();
   return rect && rect.width > 0 ? { right: rect.right, bottom: rect.bottom } : { right: window.innerWidth, bottom: window.innerHeight };
 }
+
+/** The room every canvas editor keeps from the edges of the canvas. */
+export const OVERLAY_MARGIN = 12;
+/** The toolbar's own height plus a small margin, for the frame before `.dc-toolbar` is measured. */
+const TOOLBAR_FALLBACK = 56;
+
+/**
+ * Where a canvas editor may sit, in window pixels: the canvas, inset by `OVERLAY_MARGIN`, and below
+ * the toolbar (whose band the drawing shows through, but an editor must never sit behind).
+ */
+export function overlayBounds(root: { left: number; top: number; right: number; bottom: number }, toolbarHeight: number | null): {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+} {
+  const top = Math.max(root.top + OVERLAY_MARGIN, toolbarHeight ? toolbarHeight + 10 : TOOLBAR_FALLBACK);
+  const left = root.left + OVERLAY_MARGIN;
+  return {
+    x: left,
+    y: top,
+    width: Math.max(0, root.right - OVERLAY_MARGIN - left),
+    height: Math.max(0, root.bottom - OVERLAY_MARGIN - top),
+  };
+}

@@ -66,6 +66,8 @@ pub enum Subject<'a> {
     RecoveryCopy,
     Preferences,
     History,
+    /// The copies of 1.x documents kept before 2.x replaced them (`originals.rs`).
+    Originals,
 }
 
 impl Subject<'_> {
@@ -75,6 +77,7 @@ impl Subject<'_> {
             Subject::RecoveryCopy => "a recovery copy".to_string(),
             Subject::Preferences => "your settings".to_string(),
             Subject::History => "this diagram's history".to_string(),
+            Subject::Originals => "the copies from before 2.0".to_string(),
         }
     }
 

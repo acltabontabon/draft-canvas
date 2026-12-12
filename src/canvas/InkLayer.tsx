@@ -23,7 +23,6 @@ import { INK_DRAG_THRESHOLD_PX } from './gestureThresholds';
 export const InkLayer = memo(function InkLayer({ theme, selectable }: { theme: ThemeName; selectable: boolean }) {
   const ink = useEditorStore((state) => state.document.ink);
   const selection = useUiStore((state) => state.inkSelection);
-  const resolving = useUiStore((state) => state.inkResolving);
   const { optionsStore, viewportStore } = useReactFlowStoreApi();
   const layerRef = useRef<SVGSVGElement>(null);
   const selected = selection.length > 0 ? new Set(selection) : null;
@@ -136,13 +135,6 @@ export const InkLayer = memo(function InkLayer({ theme, selectable }: { theme: T
             onContextMenu={onStrokeContextMenu}
           />
         ))}
-        {resolving && (
-          <g key={resolving.token} className="dc-ink-resolving">
-            {resolving.strokes.map((stroke) => (
-              <InkStroke key={stroke.id} stroke={stroke} theme={theme} selected={false} selectable={false} />
-            ))}
-          </g>
-        )}
         <path ref={registerLive} className="dc-ink-live" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
     </ViewportLayer>

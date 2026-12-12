@@ -1,4 +1,4 @@
-import { PRODUCT } from '../../product';
+import { APP_TITLE, PREVIEW, PRODUCT } from '../../product';
 import { useUiStore } from '../../store/uiStore';
 import { BrandMark } from '../common/BrandMark';
 import { Icon } from '../common/Icon';
@@ -13,16 +13,22 @@ export function LibraryBrand() {
   const setAboutOpen = useUiStore((state) => state.setAboutOpen);
   const updateReady = useUiStore((state) => state.updateReady);
   const hasUnreadNotes = useUnreadReleaseNotes();
-  const aboutLabel = updateReady
-    ? 'About Draft Canvas — update ready'
-    : hasUnreadNotes
-      ? "About Draft Canvas — what’s new"
-      : 'About Draft Canvas';
+  const about = `About ${APP_TITLE}`;
+  const aboutLabel = updateReady ? `${about} — update ready` : hasUnreadNotes ? `${about} — what’s new` : about;
 
   return (
     <div className="dc-brand">
       <BrandMark />
-      <h1>{PRODUCT.name}</h1>
+      <h1>
+        {PRODUCT.name}
+        {PREVIEW && (
+          <>
+            {/* Read as "Draft Canvas Preview"; the dot is only for the eye. */}
+            <span className="dc-brand-channel-dot" aria-hidden="true">·</span>
+            <span className="dc-brand-channel"> Preview</span>
+          </>
+        )}
+      </h1>
       <span className="dc-badge-anchor">
         <button
           type="button"

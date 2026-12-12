@@ -57,7 +57,7 @@ const GAP = 6;
  * The toolbar's overflow menu — Canvas settings, documentation, shortcuts, About and web diagnostics.
  *
  * Structurally modelled on `canvas/ContextMenu.tsx` rather than extracted into a shared generic
- * Menu, following the precedent `MoveToProjectMenu` set: the two menus want the same keyboard and
+ * Menu: the two menus want the same keyboard and
  * dismissal behaviour but different rows (this one has badge dots and key caps, which a
  * canvas right-click never needs), and a shared abstraction would have to grow both.
  */

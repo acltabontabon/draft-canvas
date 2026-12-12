@@ -20,3 +20,16 @@ export function contrast(a: string, b: string): number {
   const lb = luminance(b);
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
 }
+
+/**
+ * `a` taken `t` of the way to `b` (0 is `a`, 1 is `b`), as `#rrggbb`. A colour that is not `#rrggbb`
+ * is returned as it is: a mix that cannot be worked out leaves the colour alone rather than
+ * guessing at one.
+ */
+export function mix(a: string, b: string, t: number): string {
+  const hex = /^#[0-9a-f]{6}$/i;
+  if (!hex.test(a) || !hex.test(b)) return a;
+  const x = channels(a);
+  const y = channels(b);
+  return `#${x.map((value, index) => Math.round(value + (y[index]! - value) * t).toString(16).padStart(2, '0')).join('')}`;
+}

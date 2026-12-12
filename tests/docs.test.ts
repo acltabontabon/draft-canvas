@@ -96,3 +96,22 @@ describe('documentation links', () => {
     expect(offenders).toEqual([]);
   });
 });
+
+describe('the README', () => {
+  /**
+   * While a major version is being built, the README describes it and says so in a note between
+   * `in-development` markers. The note is true until that version is released and false the moment
+   * it is: left in, the front page would tell people the release they just installed is not out.
+   */
+  it('says a version is in development only until that version is released', () => {
+    const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
+    const note = /<!-- in-development:start -->([\s\S]*?)<!-- in-development:end -->/.exec(readme);
+    if (!note) return;
+    const named = /Draft Canvas (\d+)\.0 is in development/.exec(note[1]!);
+    expect(named, 'the note names the version it is about').not.toBeNull();
+    const { version } = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { version: string };
+    const stable = /^(\d+)\.\d+\.\d+$/.exec(version);
+    // A prerelease of that version is still not the release: the note stands through a beta.
+    if (stable) expect(Number(stable[1]), `package.json is ${version}: remove the README's in-development note`).toBeLessThan(Number(named![1]));
+  });
+});

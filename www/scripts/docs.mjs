@@ -394,10 +394,10 @@ ${contents.map((a) => `          <li><a href="#${a.id}">${escape(a.text)}</a></l
       <div class="drawing-width drawing-bar">
         <span>Draft Canvas</span>
         <nav aria-label="Resources">
-          <a href="${root}#examples">Architecture examples</a>
+          <a href="${root}#stories">What it does</a>
           <a href="../privacy/">Privacy and security</a>
           <a href="https://github.com/acltabontabon/draft-canvas">GitHub</a>
-          <a href="https://ko-fi.com/aclt_attic">Support</a>
+          <a href="https://paypal.me/acltabontabon">Support</a>
         </nav>
       </div>
     </footer>

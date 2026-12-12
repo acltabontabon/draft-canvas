@@ -47,12 +47,57 @@ export function roomToClose(doc: Pick<DraftDocument, 'nodes'>, axis: RoomAxis, a
   return Number.isFinite(room) ? room : 0;
 }
 
+/**
+ * `delta` cut back to what the position-locked shapes allow. A locked shape stays put, so to the
+ * shapes that do move it is a wall: one in the same row or column is pushed up to it and no
+ * further, in either direction, and a shape inside a locked boundary is not pushed out of its
+ * frame, nor a boundary off a locked shape it holds. The push is one distance for everything past
+ * the line, so the nearest wall decides it.
+ * `delta` itself when nothing is locked.
+ */
+function aroundLocked(doc: DraftDocument, axis: RoomAxis, at: number, delta: number): number {
+  const locked = doc.nodes.filter((node) => node.held === true);
+  if (locked.length === 0 || delta === 0) return delta;
+  const across: RoomAxis = axis === 'x' ? 'y' : 'x';
+  const byId = new Map(locked.map((node) => [node.id, node]));
+  // Boundaries with a locked shape somewhere inside them: pushed along, one would leave it behind.
+  const all = new Map(doc.nodes.map((node) => [node.id, node]));
+  const holding = new Set<string>();
+  for (const node of locked) {
+    for (let up = node.parentId; up !== undefined && !holding.has(up); up = all.get(up)?.parentId) holding.add(up);
+  }
+  let room = Math.abs(delta);
+  for (const node of doc.nodes) {
+    if (node.held === true || startOf(node, axis) < at) continue;
+    if (holding.has(node.id)) return 0;
+    const start = startOf(node, axis);
+    const end = start + sizeOf(node, axis);
+    const frame = node.parentId ? byId.get(node.parentId) : undefined;
+    if (frame) {
+      const within = delta > 0 ? startOf(frame, axis) + sizeOf(frame, axis) - end : start - startOf(frame, axis);
+      room = Math.min(room, Math.max(0, within));
+    }
+    for (const wall of locked) {
+      if (wall === frame || wall.type === 'group') continue;
+      // Only what it would run into: a locked shape in another row is passed, not met.
+      if (startOf(wall, across) >= startOf(node, across) + sizeOf(node, across) || startOf(wall, across) + sizeOf(wall, across) <= startOf(node, across)) continue;
+      const wallStart = startOf(wall, axis);
+      const wallEnd = wallStart + sizeOf(wall, axis);
+      if (delta > 0 && wallStart >= end) room = Math.min(room, wallStart - end);
+      else if (delta < 0 && wallEnd <= start) room = Math.min(room, start - wallEnd);
+    }
+  }
+  return Math.sign(delta) * Math.floor(room);
+}
+
 export function makeRoom(doc: DraftDocument, push: RoomPush): DraftDocument {
   const { axis, at } = push;
-  const delta = Math.round(Math.max(push.delta, -roomToClose(doc, axis, at)));
+  const delta = aroundLocked(doc, axis, at, Math.round(Math.max(push.delta, -roomToClose(doc, axis, at))));
   if (delta === 0) return doc;
   let changed = false;
   const nodes = doc.nodes.map((node) => {
+    // A position-locked shape stays where it is; the rest of the diagram opens up around it.
+    if (node.held === true) return node;
     const start = startOf(node, axis);
     if (start >= at) {
       const moved = onCanvas(start + delta);

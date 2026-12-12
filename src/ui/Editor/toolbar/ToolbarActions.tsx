@@ -2,6 +2,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { flowIsPlayable } from '../../../document/flow';
 import { count } from '../../../lib/plural';
 import { WALK_OF_DIAGRAM, WALK_OF_SELECTION, walkOfDiagram, walkOfSelection } from '../../../presentation/walk';
+import { presentable } from '../../../presentation/presentable';
 import { useEditorStore } from '../../../store/editorStore';
 import { useUiStore } from '../../../store/uiStore';
 import { Button } from '../../common/Button';
@@ -33,6 +34,12 @@ export function ToolbarActions({ onPresent, onExport }: ToolbarActionsProps) {
   const readOnly = useUiStore((state) => Boolean(state.readOnly));
   const collaborative = useUiStore((state) => state.readOnly?.collaborative === true);
   const flowPanelOpen = useUiStore((state) => state.flowPanelOpen);
+  // Present appears once there is something to present (`presentation/presentable.ts`) and recedes
+  // when there no longer is: an undo back to an empty canvas, the last shape deleted, another room.
+  // It stays while the Flows panel is open, since its caret is where that panel hands focus back.
+  // Share sits after it at the end of the bar, so it never moves either way.
+  const canPresent = useEditorStore((state) => presentable(state.document));
+  const storyShown = canPresent || flowPanelOpen;
   const setFlowPanelOpen = useUiStore((state) => state.setFlowPanelOpen);
   const activeFlowTitle = useEditorStore((state) =>
     state.selectedFlowId ? state.document.flows.find((flow) => flow.id === state.selectedFlowId)?.title : undefined,
@@ -120,7 +127,15 @@ export function ToolbarActions({ onPresent, onExport }: ToolbarActionsProps) {
           everything else it could walk, with the Flows panel last. A flow glyph used to sit there
           and open the panel alone, which asked a newcomer to know what a flow was before they
           could find one. Present is momentary, so it has no active state to fake. */}
-      <div className="dc-toolbar-modes dc-story" role="group" aria-label="Flows and presenting">
+      <div
+        className="dc-toolbar-modes dc-story"
+        role="group"
+        aria-label="Flows and presenting"
+        data-receded={storyShown ? undefined : 'true'}
+        // Receded is out of reach as well as out of sight: no Tab stop, nothing a screen reader lists.
+        inert={!storyShown}
+        aria-hidden={storyShown ? undefined : true}
+      >
         <Tooltip content={presentsSelection ? { ...toolbarTooltip('present'), title: 'Present selection' } : toolbarTooltip('present')}>
           {(tip) => (
             <Button

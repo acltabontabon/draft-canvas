@@ -10,6 +10,7 @@
  */
 
 import type { Page } from '@playwright/test';
+import { chooseFlowOnce, enterPresentation, exitPresentation, measurePresent, presentationAtRest, stepCount } from './presenting';
 import { nextFrame, settle } from './recorder';
 import { distribution } from './stats';
 
@@ -20,6 +21,8 @@ export interface ScenarioContext {
   /** Ids of the free-floating notes the fixture places on open canvas. */
   looseNoteIds: string[];
   depthOwnerId?: string;
+  /** Two readings of the fixture's connected source, as snapshot files: the review scenarios import them. */
+  living?: { reviewed: string; current: string };
 }
 
 export type Notes = Record<string, number | string>;
@@ -131,6 +134,23 @@ async function pickContainer(context: ScenarioContext): Promise<Box> {
   );
   if (!chosen) throw new Error('No container boundary on screen to pick.');
   return chosen;
+}
+
+/**
+ * Presses `key` and follows it until the canvas shows every shape selected, or none, and two frames
+ * have passed since. The second frame can start only once the first has been committed, so the wait
+ * takes in the painting a bulk selection causes and not only its script.
+ */
+async function pressAndSee(page: Page, key: string, selected: boolean): Promise<number> {
+  const started = Date.now();
+  await page.keyboard.press(key);
+  await page.waitForFunction(
+    `(document.querySelector('.dc-node[data-selected="true"]') !== null) === ${selected}`,
+    undefined,
+    { timeout: 120_000 },
+  );
+  await settle(page, 2);
+  return Date.now() - started;
 }
 
 const STEPS = 90;
@@ -278,6 +298,108 @@ async function readDrop(page: Page): Promise<Notes> {
   };
 }
 
+/**
+ * Puts the page in a review of what the connected source reads differently, with its ghosts over
+ * the diagram, the way a person gets there: both readings brought in through the Sources panel's
+ * "Import a snapshot…" (the first becomes what was reviewed, the second what is compared with it),
+ * then "Review changes from source". Nothing is put into the page's stores. Unmeasured, and a
+ * review already open is left as it is.
+ *
+ * `ghosts` chooses what the review shows: "Proposed" (the change drawn over the diagram) or
+ * "Existing" (the diagram as it is, with the review still open). The two are the same fixture at
+ * the same camera, which the review chose, so a scenario and its `-off` twin differ by the ghosts
+ * alone. A plain `pan-drag` is no baseline for them: it opens on another camera, with another
+ * number of shapes on screen.
+ */
+async function enterReview({ page, living }: ScenarioContext, ghosts: boolean): Promise<void> {
+  if (!living) throw new Error('Review scenarios need the living workload.');
+  const palette = async (command: string): Promise<void> => {
+    await page.keyboard.press('ControlOrMeta+k');
+    await page.keyboard.type(command);
+    await page.waitForTimeout(250);
+    await page.keyboard.press('Enter');
+  };
+  if ((await page.locator('.dc-living-bar').count()) === 0) {
+    const imported = await page.evaluate(`document.querySelector('[data-bench-living]') !== null`);
+    if (!imported) {
+      await palette('Sources');
+      const input = page.locator('.dc-sources input[type="file"]').first();
+      await input.waitFor({ state: 'attached' });
+      for (const [name, text] of [['reviewed.json', living.reviewed], ['current.json', living.current]] as const) {
+        await input.setInputFiles({ name, mimeType: 'application/json', buffer: Buffer.from(text) });
+        // Each is read, kept and compared before the next: the first has to be the baseline.
+        await page.waitForTimeout(2500);
+      }
+      await page.keyboard.press('Escape');
+      // Remembered on the page itself, so a later iteration does not bring them in again.
+      await page.evaluate(`document.body.setAttribute('data-bench-living', '')`);
+    }
+    await palette('Review changes from source');
+    await page.locator('.dc-living-bar').waitFor();
+  }
+  // The preview is worked out and the camera settles on it before anything is measured.
+  await page.locator('.dc-living-bar').getByRole('button', { name: 'Proposed' }).click();
+  await page.locator('.dc-agent-preview[data-source="living"]').first().waitFor({ state: 'attached' });
+  await page.waitForTimeout(900);
+  if (!ghosts) {
+    await page.locator('.dc-living-bar').getByRole('button', { name: 'Existing' }).click();
+    await page.locator('.dc-agent-preview[data-source="living"]').first().waitFor({ state: 'detached' });
+  }
+  // The pointer leaves the bar, so no tooltip of it is part of what is measured.
+  await page.mouse.move(8, 8);
+  await page.waitForTimeout(300);
+}
+
+const ghostCount = (page: Page): Promise<number> => page.locator('.dc-agent-preview[data-source="living"]').count();
+
+/** Pan by dragging while a change from source is reviewed, with its ghosts shown or not. */
+function reviewPan(ghosts: boolean): Scenario {
+  return {
+    id: ghosts ? 'review-pan' : 'review-pan-off',
+    title: ghosts ? 'Pan while a change from source is reviewed (ghosts shown)' : 'The same pan, the review showing the diagram as it is (no ghosts)',
+    tailMs: 1600,
+    async prepare(context) {
+      await enterReview(context, ghosts);
+      return {};
+    },
+    async run({ page, area }) {
+      const start = centreOf(area);
+      const far = { x: start.x - 540, y: start.y - 315 };
+      const shown = await ghostCount(page);
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down({ button: 'middle' });
+      await glide(page, start, far, STEPS);
+      await glide(page, far, start, STEPS);
+      await page.mouse.up({ button: 'middle' });
+      return { steps: STEPS * 2, ghosts: shown };
+    },
+  };
+}
+
+/** Drag one shape while a change from source is reviewed, with its ghosts shown or not. */
+function reviewDrag(ghosts: boolean): Scenario {
+  return {
+    id: ghosts ? 'review-drag' : 'review-drag-off',
+    title: ghosts ? 'Drag one shape while a change from source is reviewed (ghosts shown)' : 'The same drag, the review showing the diagram as it is (no ghosts)',
+    tailMs: 1600,
+    async prepare(context) {
+      await enterReview(context, ghosts);
+      return { node: await pickLeaf(context) };
+    },
+    async run({ page }, { node }) {
+      const from = centre(node as Box);
+      const shown = await ghostCount(page);
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await glide(page, from, { x: from.x + 220, y: from.y + 110 }, STEPS);
+      await page.mouse.up();
+      return { node: (node as Box).id, ghosts: shown };
+    },
+    // The move is taken back, and the review works its preview out again on the diagram as it was.
+    restore: ({ page }) => undo(page),
+  };
+}
+
 export const SCENARIOS: Scenario[] = [
   {
     id: 'depth-enter',
@@ -322,6 +444,10 @@ export const SCENARIOS: Scenario[] = [
       return { steps: STEPS * 2 };
     },
   },
+  reviewPan(true),
+  reviewPan(false),
+  reviewDrag(true),
+  reviewDrag(false),
   {
     id: 'pan-wheel',
     title: 'Pan with the scroll wheel, then back',
@@ -554,6 +680,23 @@ export const SCENARIOS: Scenario[] = [
     restore: ({ page }) => page.keyboard.press('Escape'),
   },
   {
+    id: 'select-all',
+    title: 'Select everything, then clear the selection (bulk selection)',
+    tailMs: 600,
+    async prepare({ page }) {
+      await page.locator('.dc-canvas').first().focus();
+      return {};
+    },
+    // Every shape shows its ring, resize handles and twelve connection handles at once, and every
+    // connector its halo and end handles: the cost is what the browser draws, far more than script,
+    // so each key is timed to the frame that shows it (`pressAndSee`).
+    async run({ page }) {
+      const selectMs = await pressAndSee(page, 'ControlOrMeta+a', true);
+      const clearMs = await pressAndSee(page, 'Escape', false);
+      return { selectMs, clearMs };
+    },
+  },
+  {
     id: 'type-label',
     title: 'Rename a shape: type 30 characters, then commit',
     tailMs: 1200,
@@ -593,6 +736,55 @@ export const SCENARIOS: Scenario[] = [
         await settle(page, 4);
       }
       return { rounds: 3 };
+    },
+  },
+  // Presenting. Three gestures a presenter makes in front of a room, each on the fixture's first
+  // flow: into the presentation, through its steps, and back out. See `presenting.ts`.
+  {
+    id: 'present-enter',
+    title: 'Present a flow: from the shortcut to its opening at rest',
+    tailMs: 800,
+    async prepare({ page }) {
+      await chooseFlowOnce(page);
+      return {};
+    },
+    async run({ page }) {
+      await enterPresentation(page);
+      return {};
+    },
+    restore: ({ page }) => exitPresentation(page),
+  },
+  {
+    id: 'present-steps',
+    title: 'Step through a presented flow, each step coming to rest',
+    tailMs: 800,
+    async prepare({ page }) {
+      await chooseFlowOnce(page);
+      await enterPresentation(page);
+      return { steps: Math.min(8, await stepCount(page)) };
+    },
+    async run({ page }, { steps }) {
+      return measurePresent(page, steps as number);
+    },
+    restore: ({ page }) => exitPresentation(page),
+  },
+  {
+    id: 'present-exit',
+    title: 'Leave a presentation mid-flow, back to the editor at rest',
+    tailMs: 1000,
+    async prepare({ page }) {
+      await chooseFlowOnce(page);
+      await enterPresentation(page);
+      const steps = Math.min(3, await stepCount(page));
+      for (let step = 0; step < steps; step += 1) {
+        await page.keyboard.press('ArrowRight');
+        await presentationAtRest(page);
+      }
+      return {};
+    },
+    async run({ page }) {
+      await exitPresentation(page);
+      return {};
     },
   },
 ];

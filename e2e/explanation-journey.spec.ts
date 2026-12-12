@@ -5,8 +5,8 @@ async function example(page: Page) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
   await page.getByRole('button', { name: 'Try an example', exact: true }).click();
-  await expect(page.getByLabel('Diagram title')).toHaveValue('Order processing');
-  await expect(page.locator('.dc-node')).toHaveCount(4);
+  await expect(page.getByLabel('Diagram title')).toHaveValue('Online store');
+  await expect(page.locator('.dc-node')).toHaveCount(6);
 }
 
 async function command(page: Page, name: string) {
@@ -57,7 +57,7 @@ test('tracing works from the Outline and Escape discards the preview', async ({ 
   await command(page, 'Trace a flow');
   const trace = page.getByRole('region', { name: 'Trace a flow' });
   await trace.getByRole('button', { name: 'Outline', exact: true }).click();
-  const edge = page.getByRole('treeitem').filter({ hasText: 'sends command' }).last();
+  const edge = page.getByRole('treeitem').filter({ hasText: 'publishes to' }).last();
   await edge.focus();
   await page.keyboard.press('Enter');
   await expect(trace.getByText('1 step', { exact: true })).toBeVisible();
@@ -83,8 +83,9 @@ test('Sharing a read-only link opens the chosen flow introduction', async ({ pag
   await reader.emulateMedia({ reducedMotion: 'reduce' });
   await reader.goto(url);
   await reader.bringToFront();
-  await expect(reader.locator('.dc-editor')).toHaveAttribute('data-mode', 'present');
-  // Polled: the editor can enter present mode a moment before the flow's opening stage is set, and a
+  // Read in the viewer. It is not a presentation and does not pass for one.
+  await expect(reader.locator('.dc-editor.dc-shared-reader')).toHaveAttribute('data-mode', 'edit');
+  // Polled: the viewer can be on screen a moment before the flow's opening stage is set, and a
   // slow runner (WebKit in CI) read it in between.
   await expect
     .poll(() => reader.evaluate(async () => (await import('/src/store/editorStore.ts')).useEditorStore.getState().flowPlayback.stage))
@@ -98,19 +99,22 @@ test('Sharing a read-only link opens the chosen flow introduction', async ({ pag
   await expect(reader.getByRole('region', { name: 'Walkthrough steps' })).toBeVisible();
   await reader.locator('.dc-reader-steps button').first().click();
   await expect(reader.getByRole('region', { name: 'Walkthrough steps' })).toHaveCount(0);
-  await expect(reader.locator('.dc-reader-position')).toHaveText('1 / 3');
+  await expect(reader.locator('.dc-reader-position')).toHaveText('1 / 5');
   await expect(reader.getByRole('button', { name: /Play flow|Pause/ })).toHaveCount(0);
   await reader.waitForTimeout(3500); // Past the retired autoplay interval: steps only move on input.
-  await expect(reader.locator('.dc-reader-position')).toHaveText('1 / 3');
+  await expect(reader.locator('.dc-reader-position')).toHaveText('1 / 5');
   await reader.getByRole('button', { name: 'Next', exact: true }).click();
-  await expect(reader.locator('.dc-reader-position')).toHaveText('2 / 3');
+  await expect(reader.locator('.dc-reader-position')).toHaveText('2 / 5');
   await reader.screenshot({ path: testInfo.outputPath('guided-reader-flow.png') });
-  await reader.getByRole('button', { name: 'Next', exact: true }).click();
-  await expect(reader.locator('.dc-reader-position')).toHaveText('3 / 3');
+  // A reader stays in the view it was sent: the step that goes inside a shape is a step like any other here.
+  for (const at of [3, 4, 5]) {
+    await reader.getByRole('button', { name: 'Next', exact: true }).click();
+    await expect(reader.locator('.dc-reader-position')).toHaveText(`${at} / 5`);
+  }
   await reader.getByRole('button', { name: 'Finish', exact: true }).click();
   await expect(reader.getByRole('heading', { name: 'Walkthrough complete', exact: true })).toBeVisible();
   await reader.getByRole('button', { name: 'Start again', exact: true }).click();
-  await expect(reader.locator('.dc-reader-position')).toHaveText('1 / 3');
+  await expect(reader.locator('.dc-reader-position')).toHaveText('1 / 5');
   await reader.getByRole('button', { name: 'Back', exact: true }).click();
   await expect(reader.getByRole('button', { name: 'Start walkthrough', exact: true })).toBeVisible();
   await reader.close();
@@ -148,7 +152,7 @@ test('a nested flow link opens its room and lets the reader return to the overvi
   });
   const reader = await context.newPage();
   await reader.goto(shared.url);
-  await expect(reader.locator('.dc-editor')).toHaveAttribute('data-mode', 'present');
+  await expect(reader.locator('.dc-editor.dc-shared-reader')).toHaveAttribute('data-mode', 'edit');
   await expect(reader.locator('.dc-shared-reader')).toHaveAttribute('data-reading-mode', 'guided');
   expect(await reader.evaluate(async () => (await import('/src/store/editorStore.ts')).useEditorStore.getState().path.length)).toBe(1);
   await expect(reader.getByRole('navigation', { name: 'Current level' })).toContainText('Order system');
@@ -165,7 +169,7 @@ test('a nested flow link opens its room and lets the reader return to the overvi
   await expect(reader.getByRole('region', { name: 'Flow walkthrough' })).toBeVisible();
   await expect(reader.getByRole('button', { name: 'Make an editable copy' })).toHaveCount(0);
   expect(new URL(reader.url()).hash).toContain('start=');
-  expect(await page.getByLabel('Diagram title').inputValue()).toBe('Order processing');
+  expect(await page.getByLabel('Diagram title').inputValue()).toBe('Online store');
   await reader.close();
 });
 

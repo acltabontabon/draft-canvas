@@ -9,7 +9,9 @@
  *
  * Here they share one row, the same height, read from the corner inward in a fixed order:
  * technology (what the shape is), attachments (what is filed on it), open points (what is still
- * unsettled about it). The row sits wholly above the top edge, so nothing in it touches the shape's
+ * unsettled about it). The words a drawing wears (that it is proposed, the role it stands as) start
+ * the same row at the left edge, in the room the marks leave. The row sits
+ * wholly above the top edge, so nothing in it touches the shape's
  * own outline, its connectors' side anchors or the label of a connector leaving its right side.
  *
  * Pure geometry in the shape's own coordinates, so the canvas, the exporter and the agent's extent
@@ -40,12 +42,20 @@ export interface RailContents {
   attachments?: number;
   /** The shape has an unresolved open point. */
   openPoints?: boolean;
+  /** The drawing shows a proposed part (`DraftNode.proposed`): its word starts the row at the left. */
+  proposed?: boolean;
+  /** The drawing wears words at the left of the row (`nodes/describe.ts`): how much room they have. */
+  words?: boolean;
 }
 
 export interface MarkerRail {
   technology?: { x: number; y: number };
   attachments?: { x: number; y: number; width: number };
   openPoint?: { x: number; y: number };
+  /** Where the word "proposed" starts, at the rail's height: the left end of the row. */
+  proposed?: { x: number; y: number };
+  /** Where the row's words start, and the width left for them before the first mark. */
+  words?: { x: number; y: number; width: number };
 }
 
 /** A boundary's open-point tab sits inside its corner; see `openPoints/marker.ts`. */
@@ -97,5 +107,8 @@ export function markerRail(node: RailShape, contents: RailContents): MarkerRail 
         ? { x: node.width - RAIL_SIZE - BOUNDARY_TAB_INSET, y: BOUNDARY_TAB_INSET }
         : { x: take(RAIL_SIZE), y };
   }
+  // The marks read from the corner inward; the word reads from the left edge, where it is read first.
+  if (contents.proposed) rail.proposed = { x: 0, y };
+  if (contents.words) rail.words = { x: 0, y, width: Math.max(0, right) };
   return rail;
 }

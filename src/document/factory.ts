@@ -200,6 +200,10 @@ const ARTIFACT_KIND_NAMES: Record<ArtifactKind, string> = {
   config: 'Config',
   secret: 'Secret',
   certificate: 'Certificate',
+  package: 'Package',
+  schema: 'Schema',
+  policy: 'Policy',
+  model: 'Model',
 };
 /** Doubles as the fallback display name and the auto-generated label a fresh Component starts
  *  with — same one-table discipline as `SERVICE_KIND_NAMES`. */
@@ -290,8 +294,9 @@ export interface CreateNodeInput {
   /** Architecture shapes only (`C4_TEXT_TYPES`) — ignored on anything else. */
   description?: string;
   technology?: string;
-  /** With a kind the technology implied (`technologyStart`), so a later technology may move it. */
-  kindOrigin?: 'technology';
+  /** With a kind the technology implied (`technologyStart`), or a suggestion inferred from the view
+   *  around it (`'inferred'`), so a later technology may move it. */
+  kindOrigin?: 'technology' | 'inferred';
   /** Junctions only: the group it joins (`DraftNode.link`). */
   link?: string;
 }
@@ -342,8 +347,10 @@ export function createNode(input: CreateNodeInput): DraftNode {
   if ((C4_TEXT_TYPES as readonly DraftNodeType[]).includes(input.type)) {
     if (input.description?.trim()) node.description = input.description.trim();
     if (input.technology?.trim()) node.technology = input.technology.trim();
-    if (node.technology && input.kindOrigin) node.kindOrigin = input.kindOrigin;
+    if (node.technology && input.kindOrigin === 'technology') node.kindOrigin = input.kindOrigin;
   }
+  // An inferred kind is kept only on a kind that differs from the default: the default needs no origin.
+  if (input.kindOrigin === 'inferred' && !node.kindOrigin && hasChosenKind(node)) node.kindOrigin = 'inferred';
   if (input.type === 'text' && input.annotation) node.annotation = true;
   if (input.type === 'text') {
     if (input.textRole) node.textRole = input.textRole;
@@ -505,4 +512,12 @@ export function boxForKind(
     width: size.width,
     height: size.height,
   };
+}
+
+/** Whether a Service, Data Store or Queue carries a kind other than its type's default. */
+function hasChosenKind(node: DraftNode): boolean {
+  if (node.type === 'service') return node.serviceKind !== undefined && node.serviceKind !== 'generic';
+  if (node.type === 'database') return node.databaseKind !== undefined && node.databaseKind !== 'generic';
+  if (node.type === 'queue') return node.queueKind !== undefined && node.queueKind !== 'queue';
+  return false;
 }

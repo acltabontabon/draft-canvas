@@ -69,6 +69,18 @@ describe('the history bridge', { timeout: 30_000 }, () => {
     expect(useUiStore.getState().historyLens).toBe(false);
   });
 
+  it('drops a revision still being read when History closes, so the canvas is not left locked on it', async () => {
+    await start();
+    const tip = (await historyService().store!.readRef(MAIN_REF))!;
+    useEvolutionStore.setState({ timelineOpen: true });
+    // Chosen, and History closed before its picture arrives: nothing is on screen to close again.
+    const arriving = showRevision(tip);
+    setTimelineOpen(false);
+    await arriving;
+    expect(useEvolutionStore.getState().lens).toBeNull();
+    expect(useUiStore.getState().historyLens).toBe(false);
+  });
+
   it('records the person’s own pending edits under their own label before an outside change, which is the one marked external', async () => {
     const doc = await start();
     // An edit of the person's own, saved to the file but not yet in history.

@@ -23,7 +23,9 @@ test('two diagrams survive Back up → fresh storage → Restore', async ({ page
   await expect(page.locator('.dc-library-item-title')).toHaveText(['Billing', 'Orders']);
 
   const download = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Back up all diagrams' }).click();
+  // What is done to the whole library is in the page's menu, not always on screen.
+  await page.getByRole('button', { name: 'Library options' }).click();
+  await page.getByRole('menuitem', { name: 'Back up all diagrams' }).click();
   const file = await download;
   expect(file.suggestedFilename()).toMatch(/^draft-canvas-backup-\d{4}-\d{2}-\d{2}\.zip$/);
   const path = (await file.path())!;

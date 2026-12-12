@@ -40,6 +40,14 @@ describe('convertedNode', () => {
     expect(convertedNode(dlq, 'service').deliveryRole).toBeUndefined();
   });
 
+  // Was: a durable Data Store turned into a Service kept `durability`, which a Service cannot hold:
+  // the outage walk still called it durable while Details hid the field, and a reload dropped it.
+  it('drops durability on leaving a Data Store or Queue, and keeps it between the two', () => {
+    const store = { ...createNode({ type: 'database', text: 'Orders DB', x: 0, y: 0 }), durability: 'durable' as const };
+    expect(convertedNode(store, 'service').durability).toBeUndefined();
+    expect(convertedNode(store, 'queue').durability).toBe('durable');
+  });
+
   // Was: the new box was centred with no clamp, so a shape converted beside the edge of the canvas
   // sat past it until the next open moved it back.
   it('keeps a shape converted beside the edge of the canvas on it, as the next open would', () => {

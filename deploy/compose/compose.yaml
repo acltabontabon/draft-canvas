@@ -1,0 +1,42 @@
+# The Draft Canvas relay on one machine, published on loopback only: put your own reverse proxy
+# (terminating TLS) in front of 127.0.0.1:8080, or use compose.tls.yaml for a Caddy that does.
+#
+#   draft-canvas-relay token new --id team > token.txt     # or: docker run --rm IMAGE token new
+#   # put the printed [[auth.tokens]] entry in relay.toml (see relay/relay.example.toml), then:
+#   chmod 644 relay.toml                                     # read by the image's nonroot user
+#   RELAY_VERSION=X.Y.Z docker compose up -d
+#
+# relay.toml holds token hashes, never tokens. Reload it after editing with
+# `docker compose kill -s HUP relay` (tokens only; other changes need a restart).
+name: draft-canvas-relay
+
+services:
+  relay:
+    # Pin a release: images are tagged X.Y.Z, X.Y and (for stable releases) latest.
+    image: ghcr.io/acltabontabon/draft-canvas-relay:${RELAY_VERSION:?set RELAY_VERSION to a release, such as 2.0.0}
+    restart: unless-stopped
+    # The relay keeps everything in memory and writes nothing.
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    ports:
+      - 127.0.0.1:8080:8080
+    environment:
+      DCR_CONFIG: /run/secrets/relay.toml
+      # Or configure without a file, for a trusted network only:
+      # DCR_AUTH: open
+    secrets:
+      - source: relay_config
+        target: relay.toml
+    healthcheck:
+      test: [CMD, /draft-canvas-relay, healthcheck]
+      interval: 30s
+      timeout: 5s
+      start_period: 5s
+      retries: 3
+    # Longer than shutdown_grace_secs (10 s), so sockets are closed with 1012 before a kill.
+    stop_grace_period: 15s
+
+secrets:
+  relay_config:
+    file: ./relay.toml

@@ -4,7 +4,7 @@
  * Purely a rendering concern. Nothing here becomes a node, an anchor, a junction or a relationship;
  * nothing is persisted; the document is not consulted for anything but geometry. A bridge is a
  * detour in the *drawn* path only — `route.d` stays canonical, which is what keeps hit testing,
- * labels, attachment chips, step badges and the sequence exports exactly as they were. See
+ * labels, attachment chips and step badges exactly as they were. See
  * `edges/bridge.ts` for the arc itself.
  *
  * Shaped like `edges/bundles.ts`'s `routingPlan`, and for the same reason: this is a whole-document
@@ -44,6 +44,12 @@ export interface Crossing {
   ny: number;
   otherSource: string;
   otherTarget: string;
+  /**
+   * The connectors stepped over here, by id: one, or several where a bundle's members share the
+   * run being crossed. What lets a presentation that builds its picture up drop the arc while
+   * none of them is in the picture yet (`presentation/visibleEdges.ts`), without planning again.
+   */
+  over: readonly string[];
 }
 
 export interface CrossingPlan {
@@ -472,11 +478,18 @@ function compute(
       ny: normal.y,
       otherSource: other.source,
       otherTarget: other.target,
+      over: [other.edgeId],
     };
     // One foreign line crossing a bundle's shared trunk meets it once per member, at the same
     // point every time. Those are one crossing, not N stacked arcs.
-    if (!list) found.set(owner.edgeId, [entry]);
-    else if (!list.some((existing) => near(existing, entry, 0.5))) list.push(entry);
+    if (!list) {
+      found.set(owner.edgeId, [entry]);
+      return;
+    }
+    const met = list.find((existing) => near(existing, entry, 0.5));
+    if (!met) list.push(entry);
+    // Still one arc, over each of them: it stands while any of them is there to step over.
+    else if (!met.over.includes(other.edgeId)) (met.over as string[]).push(other.edgeId);
   };
 
   // Over its budget the walk stops and keeps what it has found (`MAX_CROSSING_OPS`).
@@ -530,6 +543,7 @@ function sameCrossings(a: readonly Crossing[], b: readonly Crossing[]): boolean 
     if (x.x !== y.x || x.y !== y.y || x.nx !== y.nx || x.ny !== y.ny || x.otherSource !== y.otherSource || x.otherTarget !== y.otherTarget) {
       return false;
     }
+    if (x.over.length !== y.over.length || x.over.some((id, index) => id !== y.over[index])) return false;
   }
   return true;
 }

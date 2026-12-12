@@ -34,6 +34,12 @@ export const LIMITS = {
   maxTechnologyLength: 60,
   /** The most instances a Service can be drawn with (`DraftNode.replicas`). */
   maxReplicas: 99,
+  /** A role or a failure scope ("standby", "availability zone"): a word or two drawn above a shape. */
+  maxRoleLength: 24,
+  /** A documented recovery objective ("RPO 5 min · RTO 1 h"): a line, quoted as written. */
+  maxRecoveryLength: 120,
+  /** Places in line to take over: nobody draws a tenth. */
+  maxSuccessionOrder: 9,
   maxIdLength: 128,
   /** Stacking order is clamped to ±this: an unbounded `z` is only ever a way to overflow a sort. */
   maxZ: 10_000,
@@ -52,13 +58,34 @@ export const LIMITS = {
   /** Per step, per array (`extraNodeIds`, `extraEdgeIds`) — a "frame" step spotlighting more than this is not a walkthrough anymore. */
   maxExtraMembersPerStep: 40,
   maxFlowTitleLength: 100,
+  /** What a presenter wants to remember to say at one step: a few sentences, four captions' worth.
+   *  Speaker notes, not a script, and it travels with the file to every collaborator. */
+  maxStepNoteLength: 2000,
+  /** Shapes and Boundaries one step takes down together: a scenario, not an inventory. */
+  maxStepDown: 8,
   /** A point can be raised for every connector of a busy diagram, and a meeting that raises more
    *  than this has stopped being a meeting. */
   maxOpenPoints: 200,
+  /** Sources one diagram is connected to (`DraftDocument.sources`): a system's repositories, not a registry. */
+  maxSources: 24,
+  /** What a person calls a connected source: a repository's name, a line at most. */
+  maxSourceNameLength: 80,
   /** A sentence or two of context — "Confirm sync vs async with the payments team" — not a spec. */
   maxOpenPointContextLength: 500,
   /** One point may be about this many shapes and connectors at once — a whole boundary's worth. */
   maxOpenPointTargets: 40,
+  /** Replies on one open point: a discussion, not a ticket thread. The oldest are kept. */
+  maxOpenPointReplies: 50,
+  /** One reply: a few sentences, like the point itself. */
+  maxOpenPointReplyLength: 500,
+  /** The name a reply is signed with: a display name. */
+  maxReplyByLength: 60,
+  /** Who looks after a part ("Payments team"): a few words, not an org chart. */
+  maxOwnerLength: 80,
+  /** Links on one shape: a runbook and a design note, not a bookmark list. */
+  maxNodeLinks: 5,
+  maxLinkUrlLength: 2048,
+  maxLinkTitleLength: 80,
   /** Bend points on one connector — a hand-routed line needs a handful; more is a scribble. */
   maxWaypointsPerEdge: 32,
   /**

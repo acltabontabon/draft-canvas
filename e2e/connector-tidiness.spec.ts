@@ -83,10 +83,12 @@ test('duplicate reconnect gives feedback without advertising a valid target or a
 test('a zoomed-out endpoint can be grabbed beyond its dot', async ({ page }) => {
   await open(page);
   const zoom = () => page.locator('.react-flow__viewport').evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a);
-  for (let i = 0; i < 16 && await zoom() > 0.28; i += 1) {
-    await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
-    await cameraAtRest(page);
-  }
+  // Set straight to 29% with the zoom popover's slider (it moves along the zoom's logarithm), so the
+  // test does not depend on where the opening fit happened to leave the camera.
+  await page.locator('.dc-zoom-value').click();
+  await page.getByRole('slider', { name: 'Zoom level' }).fill(String(Math.log(0.29)));
+  await page.keyboard.press('Escape');
+  await cameraAtRest(page);
   expect(await zoom()).toBeLessThan(0.3);
   const endpoint = page.locator('.dc-edge-endpoint').last();
   const hit = await endpoint.evaluate((el) => {

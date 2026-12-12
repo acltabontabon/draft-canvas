@@ -31,9 +31,13 @@ and `dist-web/app/` (the web app, the same as `dist/`) as two sites.
 
 - The hosted relay accepts only app.draftcanvas.dev and the desktop app, so people join your copy by
   direct invite.
-- To use session links, run [your own relay](../reference/website.md#the-collaboration-relay) and
-  build with `VITE_COLLAB_RELAY=wss://your-relay npm run build`.
-- `VITE_COLLAB_RELAY=` (empty) leaves the relay out.
+- To keep whole sessions on your infrastructure, [run your own relay](relay.md) and add your copy's
+  address to its `allowed_origins`. People then choose it in **Collaborate**; no rebuild is needed.
+- To use session links for peer-to-peer sessions, run a relay that speaks
+  [protocol version 1](../reference/website.md#the-collaboration-relay) and build with
+  `VITE_COLLAB_RELAY=wss://your-relay npm run build`. `VITE_COLLAB_RELAY=` (empty) leaves it out.
+- `VITE_COLLAB_POLICY=./policy.json` builds in an [organization policy](relay.md#organization-policy):
+  for example, only your relays, and no peer-to-peer.
 
 ## Storage and updates
 

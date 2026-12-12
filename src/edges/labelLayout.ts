@@ -124,17 +124,28 @@ export function fittedConnectorCaption(text: string, measurer?: TextMeasurer, ro
   return room !== undefined && layout.width > room + CAPTION_OVERHANG ? null : layout;
 }
 
+/**
+ * The box a connector's words take, as both renderers draw them: its label chip when it shows one
+ * (two lines at most, then an ellipsis), else its relationship caption (one line), with the chip's
+ * padding either way. The one measure of it: routing keeps the words clear of shapes with this box,
+ * and a layout makes the gap between two shapes long enough for it. A layout that measured the
+ * words its own way (every line of a long label, a caption at a label's width) made gaps for text
+ * nobody draws.
+ */
+export function connectorWordsSize(label: string | undefined, caption: string | undefined, measurer?: TextMeasurer): { width: number; height: number } {
+  const layout = label ? layoutEdgeLabel(label, measurer) : caption ? layoutConnectorCaption(caption, measurer) : undefined;
+  return layout ? { width: layout.width + LABEL_PADDING_X * 2, height: layout.height + LABEL_PADDING_Y * 2 } : { width: 0, height: 0 };
+}
+
 /** A relationship caption's box as routing measures words: its unfitted text plus a chip's padding,
  *  so a caption and a label chip are kept clear of the same things by the same rule. */
 export function connectorCaptionSize(text: string): { width: number; height: number } {
-  const layout = layoutConnectorCaption(text);
-  return { width: layout.width + LABEL_PADDING_X * 2, height: layout.height + LABEL_PADDING_Y * 2 };
+  return connectorWordsSize(undefined, text);
 }
 
 /** Measured chip bounds, including the same padding used by both renderers. */
 export function edgeLabelSize(text: string): { width: number; height: number } {
-  const layout = layoutEdgeLabel(text);
-  return { width: layout.width + LABEL_PADDING_X * 2, height: layout.height + LABEL_PADDING_Y * 2 };
+  return connectorWordsSize(text, undefined);
 }
 
 /** The quieter reply label: one line, same width. */

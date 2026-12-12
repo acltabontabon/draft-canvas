@@ -10,8 +10,12 @@
 import { isRecord } from '../lib/isRecord';
 import { LIMITS } from '../document/limits';
 
-/** 2: per-collaborator epochs (`Resend`) and resume proofs. A copy speaking another is refused at the hello. */
-export const PROTOCOL_VERSION = 2;
+/**
+ * 2: per-collaborator epochs (`Resend`) and resume proofs. 3: a shape or connector that is already
+ * there is changed field by field (`fields`), which a copy speaking 2 reads as an unknown change
+ * and refuses, patch after patch. A copy speaking another is refused at the hello.
+ */
+export const PROTOCOL_VERSION = 3;
 
 /**
  * The largest message either end sends or accepts — the transports' own cap (`transport/chunk.ts`,
@@ -104,6 +108,12 @@ export interface FollowState {
   step: number | null;
   /** The opening or closing overview rather than a numbered step, as `flowPlayback.stage`. */
   stage?: 'opening' | 'closing';
+  /**
+   * How much of the diagram the presenter chose to keep in the picture, as `flowPlayback.staging`
+   * (absent: all of it). Only the presenter's own choice travels: a flow its author built up is
+   * read as that from each follower's own copy of the flow.
+   */
+  staging?: 'isolation' | 'unfold';
 }
 
 export type RejectReason = 'view-only' | 'malformed' | 'limits' | 'too-much';
@@ -166,12 +176,15 @@ export interface Resend {
 export type HostMessage =
   /** `key` is this collaborator's alone: peer ids are visible to everyone, so reclaiming one after a drop takes the key too. */
   /** `proof` answers a resume made by proof: the owner's `resumeProof`, so the collaborator knows it is the session they left. */
-  | ({ t: 'welcome'; v: number; session: string; peer: string; key: string; role: Role; seq: number; snapshot: unknown; peers: PeerInfo[]; proof?: string } & Resend)
+  /** `sources`: whether this session's owner shares source references (`HostOptions.shareSources`). Absent is not shared. */
+  | ({ t: 'welcome'; v: number; session: string; peer: string; key: string; role: Role; seq: number; snapshot: unknown; peers: PeerInfo[]; proof?: string; sources?: boolean } & Resend)
   | ({ t: 'snapshot'; seq: number; snapshot: unknown } & Resend)
   | { t: 'commit'; seq: number; changes: unknown; origin: string; clientSeq?: number }
   | { t: 'ack'; clientSeq: number; rejected?: RejectReason }
   | { t: 'peers'; peers: PeerInfo[] }
   | { t: 'role'; role: Role }
+  /** The owner changed whether source references are shared. What follows, or no longer follows, is the owner's to send. */
+  | { t: 'sources'; shared: boolean }
   | { t: 'presence'; peer: string; presence: Presence | null }
   | { t: 'follow'; state: FollowState | null }
   | { t: 'ping'; n: number }
@@ -294,6 +307,9 @@ function readFollow(value: unknown): FollowState | null {
   if ((!sequenceNodeId && value.flowId !== null && flowId === null) || step === undefined) return null;
   if (value.stage !== undefined && value.stage !== 'opening' && value.stage !== 'closing') return null;
   const stage = value.stage;
+  // A way of staging this copy does not know is shown as all of the diagram, which every copy can
+  // do: the step and the camera are still the presenter's, and refusing them would lose both.
+  const staging = value.staging === 'isolation' || value.staging === 'unfold' ? value.staging : undefined;
   let view: FollowState['view'];
   if (value.view !== undefined) {
     if (!isRecord(value.view) || !isFiniteNumber(value.view.width) || !isFiniteNumber(value.view.height)) return null;
@@ -313,6 +329,7 @@ function readFollow(value: unknown): FollowState | null {
     ...(sequenceNodeId ? { sequenceNodeId } : {}),
     step,
     ...(stage ? { stage } : {}),
+    ...(staging ? { staging } : {}),
   };
 }
 
@@ -383,7 +400,8 @@ export function readHostMessage(value: unknown): HostMessage | null {
       const resend = readResend(value);
       const proof = value.proof === undefined ? undefined : readProof(value.proof);
       if (!isInt(value.v, 1) || !session || !peer || !key || !role || !isInt(value.seq) || !peers || !isRecord(value.snapshot) || !resend || proof === null) return null;
-      return { t: 'welcome', v: value.v, session, peer, key, role, seq: value.seq, snapshot: value.snapshot, peers, ...resend, ...(proof === undefined ? {} : { proof }) };
+      if (value.sources !== undefined && typeof value.sources !== 'boolean') return null;
+      return { t: 'welcome', v: value.v, session, peer, key, role, seq: value.seq, snapshot: value.snapshot, peers, ...resend, ...(proof === undefined ? {} : { proof }), ...(value.sources === undefined ? {} : { sources: value.sources }) };
     }
     case 'snapshot': {
       const resend = readResend(value);
@@ -416,6 +434,8 @@ export function readHostMessage(value: unknown): HostMessage | null {
       const role = readRole(value.role);
       return role ? { t: 'role', role } : null;
     }
+    case 'sources':
+      return typeof value.shared === 'boolean' ? { t: 'sources', shared: value.shared } : null;
     case 'presence': {
       const peer = readId(value.peer);
       if (!peer) return null;

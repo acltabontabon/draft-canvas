@@ -11,15 +11,18 @@ import { idsUnique, withinLimits } from '../collab/limits';
 import { GuestSession, type GuestStatus } from '../collab/guestSession';
 import { HostSession } from '../collab/hostSession';
 import { withLocalView } from '../collab/localView';
+import { changeKeys } from '../collab/selective';
 import type { EndReason, FollowState, PeerView, Presence, RejectReason, Role } from '../collab/protocol';
 import type { CollabTransport } from '../collab/connect';
+import { assertPeerToPeerAllowed, onPolicyChange, peerToPeerAllowed, PolicyRefusal, vetRelay } from '../collab/relayPolicy';
+import { keepHeldEverywhere } from '../depth/held';
 import type { DraftDocument } from '../document/types';
 import { announce } from '../lib/announce';
 import { logDiagnostic } from '../lib/diagnostics';
 import { PRODUCT } from '../product';
 import { captureNow as requestSessionCapture, setHistoryAttribution } from './evolution/bridge';
 import type { Attribution } from './evolution/service';
-import { COLLAB_AT_REST, useCollabStore, type SessionStatus } from './collabStore';
+import { COLLAB_AT_REST, useCollabStore, type SessionRelay } from './collabStore';
 import { documentLoadCount, fileOf, isInteracting, useEditorStore } from './editorStore';
 import { useUiStore } from './uiStore';
 
@@ -169,6 +172,13 @@ function setPresenceOf(peerId: string, presence: Presence | null): void {
 export interface HostOptions {
   /** The owner's name as collaborators see it. */
   name: string;
+  /**
+   * Whether collaborators are sent the diagram's source references. Off unless the owner chose it
+   * for this session; never remembered for the next one.
+   */
+  shareSources?: boolean;
+  /** The custom relay that carries this session, when one does. */
+  relay?: SessionRelay | null;
 }
 
 /** Starts sharing the canvas on screen. Idempotent while a session is running. */
@@ -177,6 +187,13 @@ export function startHosting(options: HostOptions): HostSession {
   if (guest) throw new Error('Leave the session you joined before sharing a canvas of your own.');
   // Nobody's file: everyone could edit it, and nothing would be saved.
   if (useUiStore.getState().readOnly) throw new Error('A read-only copy can’t be shared live. Make an editable copy first.');
+  // Asked when the session starts, not when its dialog was drawn: the policy may have changed since.
+  if (options.relay) {
+    const verdict = vetRelay(options.relay.endpoint);
+    if (!verdict.ok) throw new PolicyRefusal(verdict.message);
+  } else {
+    assertPeerToPeerAllowed();
+  }
   const editor = useEditorStore.getState();
   sharedDocumentId = editor.document.metadata.id;
   sharedCanvasOpen = true;
@@ -203,11 +220,23 @@ export function startHosting(options: HostOptions): HostSession {
       }),
     },
     { name: options.name },
+    undefined,
+    { shareSources: options.shareSources === true },
   );
-  useCollabStore.setState({ ...COLLAB_AT_REST, role: 'host', status: 'live', access: 'owner', selfId: HOST_ORIGIN, selfName: options.name });
+  useCollabStore.setState({
+    ...COLLAB_AT_REST,
+    role: 'host',
+    status: 'live',
+    access: 'owner',
+    selfId: HOST_ORIGIN,
+    selfName: options.name,
+    sharesSources: options.shareSources === true,
+    relay: options.relay ?? null,
+  });
   const session = host;
-  // History is the owner's alone, captured from this canvas; it learns who contributed what.
-  frozenTouches = null;
+  // History is the owner's alone, captured from this canvas; it learns who contributed what. A new
+  // session on a canvas starts its credit afresh; what another canvas is still owed is kept.
+  if (frozen?.documentId === sharedDocumentId) frozen = null;
   setHistoryAttribution(historyAttribution);
   stopWatching = watchEdits(
     () => session.commitLocal(),
@@ -221,9 +250,13 @@ export function stopHosting(reason: EndReason = 'ended'): void {
   if (!host) return;
   const session = host;
   // A session ending is a safe boundary: record what it changed, with who contributed, before the
-  // record of who touched what goes with it.
-  frozenTouches = collaboratorTouches();
-  frozenSeq = session.seq;
+  // record of who touched what goes with it. Read from the session, not from what is on screen:
+  // ended by another canvas opening, that one is already there, nothing can be recorded now, and
+  // the shared canvas's last edits were recorded with nobody's name when it next opened. Unless
+  // what took its place carries its very id (an import, a share link): then no later revision
+  // can be told to be this file's, and the credit is dropped rather than given to the other.
+  const twin = !onSharedCanvas() && useEditorStore.getState().document.metadata.id === sharedDocumentId;
+  frozen = sharedDocumentId !== null && !twin ? { documentId: sharedDocumentId, touches: touchesOf(session), seq: session.seq } : null;
   requestSessionCapture();
   host = null;
   session.end(reason);
@@ -231,28 +264,43 @@ export function stopHosting(reason: EndReason = 'ended'): void {
   useCollabStore.setState(COLLAB_AT_REST);
 }
 
+/**
+ * The owner's: whether collaborators are sent the diagram's source references, from now on. What
+ * was already sent stays sent; the owner's file is not changed either way.
+ */
+export function setSessionSharesSources(share: boolean): void {
+  if (!host || host.isEnded) return;
+  host.setShareSources(share);
+  useCollabStore.setState({ sharesSources: share });
+}
+
 export function hostSession(): HostSession | null {
   return host && !host.isEnded ? host : null;
 }
 
-let frozenTouches: { key: string; by: string }[] | null = null;
-let frozenSeq: number | undefined;
+/**
+ * What the last session knew of who touched what, kept for the one revision of the canvas it shared
+ * that is still to be recorded, and for no other canvas's.
+ */
+let frozen: { documentId: string; touches: { key: string; by: string }[]; seq: number } | null = null;
 
 /**
  * Who a revision credits: the people whose changes to the elements it records are still in the
  * snapshot — not everyone who was connected, and not someone whose changes were all undone. Names
  * are as the session gave them, unverified, and labelled so in the revision.
+ *
+ * History records the diagram on screen (`HistoryService.capture` records nothing of one that has
+ * been left), so that is the diagram asked about: a session's credit is never given to another's.
  */
 export function historyAttribution(changedKeys: string[]): Attribution {
   const live = hostSession();
-  const touches = live ? collaboratorTouches() : (frozenTouches ?? []);
+  const left = !live && frozen?.documentId === useEditorStore.getState().document.metadata.id ? frozen : null;
+  const touches = live ? collaboratorTouches() : (left?.touches ?? []);
   const changed = new Set(changedKeys);
   const contributors = [...new Set(touches.filter((touch) => changed.has(touch.key)).map((touch) => touch.by))].sort();
-  const seq = live ? live.seq : frozenSeq;
-  if (!live) {
-    frozenTouches = null;
-    frozenSeq = undefined;
-  }
+  const seq = live ? live.seq : left?.seq;
+  // Said once: the revisions after it are the owner's own work.
+  if (left) frozen = null;
   return { contributors, agents: [], ...(seq !== undefined ? { collabSeq: seq } : {}) };
 }
 
@@ -260,6 +308,10 @@ export function historyAttribution(changedKeys: string[]): Attribution {
 export function collaboratorTouches(): { key: string; by: string }[] {
   const session = hostSession();
   if (!session || !onSharedCanvas()) return [];
+  return touchesOf(session);
+}
+
+function touchesOf(session: HostSession): { key: string; by: string }[] {
   const { authors } = useCollabStore.getState();
   return session.authorship.touches().map(({ key, person }) => ({ key, by: authors[person] ?? person }));
 }
@@ -296,12 +348,16 @@ export function undoChangesOf(peerId: string, name: string): UndoChangesOutcome 
   const current = readFile();
   const result = host.authorship.revert(peerId, current);
   if (result.file === current) return result.blocked ? 'blocked' : 'nothing';
-  const reverted = result.file;
+  // A shape locked since they moved it stays where it is (`keepHeld`): taking their move back is
+  // still a move. With nothing else of theirs to take back, there is nothing to do.
+  const reverted = keepHeldEverywhere(current, result.file);
+  const lockKept = reverted !== result.file;
+  if (lockKept && changeKeys(current, reverted).length === 0) return 'nothing';
   // Bringing back what they deleted, after others have added their own, could pass the limits —
   // the same check every collaborator's patch gets.
   if (!withinLimits(reverted) || !idsUnique(reverted)) return 'too-large';
-  if (!useEditorStore.getState().applyToFile(`Undo ${name}’s changes`, (file) => withLocalView(reverted, file))) return 'nothing';
-  return result.partial || result.kept ? 'partial' : 'done';
+  if (!useEditorStore.getState().applyToFile(`Undo ${name}’s changes`, (file) => withLocalView(reverted, file), undefined, { asGiven: true })) return 'nothing';
+  return result.partial || result.kept || lockKept ? 'partial' : 'done';
 }
 
 /**
@@ -360,6 +416,8 @@ export interface JoinOptions {
    * and stopped when the session ends or is left, so it can never pick up a later one.
    */
   keeper?: SessionKeeper;
+  /** The custom relay that carries this session, when one does: shown, never a reason to trust it. */
+  relay?: SessionRelay | null;
 }
 
 export interface SessionKeeper {
@@ -392,6 +450,7 @@ export function joinSession(transport: CollabTransport, options: JoinOptions): G
   leaveSession();
   const ui = useUiStore.getState();
   let title = '';
+  let connectionStatus: GuestStatus = 'joining';
   const setAccess = (access: Role) => {
     const before = useCollabStore.getState().access;
     if (before !== access && useCollabStore.getState().status === 'live') announce(access === 'editor' ? 'The owner let you edit.' : 'The owner made you view-only.');
@@ -451,6 +510,7 @@ export function joinSession(transport: CollabTransport, options: JoinOptions): G
           setAccess(session.role);
           // Commits that arrived while the canvas was opening waited for it.
           session.drainHeld();
+          if (guest === session && connectionStatus === 'live') useCollabStore.setState({ status: 'live' });
         })();
       },
       setAccess,
@@ -458,12 +518,13 @@ export function joinSession(transport: CollabTransport, options: JoinOptions): G
     {
       status(status: GuestStatus, reason?: EndReason) {
         const before = useCollabStore.getState();
-        const was = before.status;
-        const mapped: SessionStatus = status;
+        const was = connectionStatus;
+        connectionStatus = status;
         // Read before `peers` is cleared below; a second "ended" keeps the name the first one read.
         const owner = before.peers.find((peer) => peer.role === 'owner');
         useCollabStore.setState({
-          status: mapped,
+          // The welcome can arrive while the desktop is still asking whether to save the open file.
+          status: status === 'live' && !sharedCanvasOpen ? before.status : status,
           endReason: reason ?? null,
           ...(status === 'ended' ? { peers: [], presence: {}, presenter: null, following: false, endedOwner: owner ? { name: owner.name, color: owner.color } : before.endedOwner } : {}),
         });
@@ -491,6 +552,12 @@ export function joinSession(transport: CollabTransport, options: JoinOptions): G
       presenter: (state: FollowState | null) => useCollabStore.setState({ presenter: state }),
       rejected: (reason: RejectReason) => ui.notify(REJECTIONS[reason], 'error'),
       unconfirmed: (count: number) => useCollabStore.setState({ unconfirmed: count }),
+      // Told on joining and whenever the owner changes it.
+      sources: (shared: boolean) => useCollabStore.setState({ sharesSources: shared }),
+      // An edit of theirs to a reference, in a session that does not carry them: not taken, and said.
+      // In a session that does carry them, the same event means the list of sources, which is the owner's alone.
+      referencesNotShared: () =>
+        ui.notify(useCollabStore.getState().sharesSources ? 'The list of connected sources is the owner’s. That change was not kept.' : 'The owner is not sharing source references. That change was not kept.'),
       tooLarge: () => ui.notify('That change is too large to share live, so it was undone. Smaller edits still go through.', 'error'),
       backlogFull: () => ui.notify('Too many edits are waiting to be shared, so that change was undone. Wait for the connection to catch up before editing more.', 'error'),
       refusedLink: () => {
@@ -503,7 +570,7 @@ export function joinSession(transport: CollabTransport, options: JoinOptions): G
   guest = session;
   joinedVia = options.via ?? null;
   replaceKeeper(options.keeper ?? null);
-  useCollabStore.setState({ ...COLLAB_AT_REST, role: 'guest', status: 'joining', access: 'viewer', selfName: options.name });
+  useCollabStore.setState({ ...COLLAB_AT_REST, role: 'guest', status: 'joining', access: 'viewer', selfName: options.name, relay: options.relay ?? null });
   removePageListener = onPageLeave(() => leaveSession());
   session.connect(transport);
   return session;
@@ -575,6 +642,30 @@ export function __resetCollabBridge(): void {
   host?.end('ended');
   guest?.leave();
   host = guest = null;
+  frozen = null;
   cleanUp();
   useCollabStore.setState(COLLAB_AT_REST);
 }
+
+/* ---------------------------------------------------------------- policy -- */
+
+/**
+ * A session the organization's policy no longer allows ends at once, whichever side this is: its
+ * connections stop, nothing goes to the relay any more, and the diagram stays on screen — the owner's
+ * file is theirs as always, and a collaborator can keep a copy. Nothing is tried anywhere else instead.
+ */
+function enforcePolicy(): void {
+  const { role, status, relay } = useCollabStore.getState();
+  if (role === 'off' || status === 'ended') return;
+  const allowed = relay ? vetRelay(relay.endpoint).ok : peerToPeerAllowed();
+  if (allowed) return;
+  const message = relay ? 'Your organization no longer allows this session’s relay, so the session ended.' : 'Your organization no longer allows peer-to-peer sessions, so the session ended.';
+  if (role === 'host') {
+    stopHosting('ended');
+    useUiStore.getState().notify(`${message} Your diagram is unchanged.`, 'error');
+  } else {
+    leaveSessionKeepingView({ message: `${message} Keep a copy to carry on with what you see.`, tone: 'error' });
+  }
+}
+
+onPolicyChange(enforcePolicy);

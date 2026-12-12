@@ -6,12 +6,13 @@ use super::raw::raw_request;
 use super::{last_dir, recents_changed, remember_file, remember_project, run_blocking};
 use crate::dialogs;
 use crate::docio::{create_new_atomic, ensure_document_size, move_atomic, unique_name};
-use crate::errors::AppError;
-use crate::grants::Handle;
-use crate::paths::{display_path, sanitize_stem, DOC_EXT};
+use crate::errors::{AppError, ErrorKind, Subject, Verb};
+use crate::grants::{resolve_in_root, Handle};
+use crate::paths::{display_path, file_name, sanitize_stem, DOC_EXT};
 use crate::project::{scan, Limits, Scan};
 use crate::state::AppState;
 use serde::{Deserialize, Serialize};
+use std::fs;
 use std::path::{Path, PathBuf};
 use tauri::ipc::Request;
 use tauri::AppHandle;
@@ -94,6 +95,8 @@ fn forget_project(state: &AppState, handle: &str) -> Result<(), AppError> {
     if let Some(watches) = crate::util::lock(&state.watches).as_mut() {
         watches.remove_under(&root);
     }
+    // What the library derived from it goes; its entries and what was decided about them stay.
+    let _ = state.library.forget_root(&path);
     Ok(())
 }
 
@@ -106,7 +109,8 @@ pub async fn project_forget(app: AppHandle, handle: String) -> Result<(), AppErr
 pub async fn project_scan(app: AppHandle, handle: String) -> Result<Scan, AppError> {
     run_blocking(&app, move |_, state| {
         let root = state.project(&handle)?.root;
-        let result = scan(&root, &Limits::default())?;
+        let mut result = scan(&root, &Limits::default())?;
+        crate::sources::living_of(state, &root, &mut result.files);
         if let Some(watches) = crate::util::lock(&state.watches).as_mut() {
             let mut folders: Vec<PathBuf> = Vec::new();
             for file in &result.files {
@@ -180,7 +184,7 @@ pub struct MovedFile {
 /// "Move to Project…": moves a file into a project's top folder, keeping its name. A name already
 /// taken there is refused (`AlreadyExists`) so the page can ask; `keep_both` answers that question
 /// with the next free name ("Checkout 2"). Never an overwrite, never a touch of the document's title.
-fn move_file_now(
+pub(crate) fn move_file_now(
     state: &AppState,
     handle: &str,
     project_handle: &str,
@@ -202,6 +206,10 @@ fn move_file_now(
     let new_handle = state.grant_file(&target)?;
     state.retire_file_handle(handle, &new_handle);
     let new_grant = state.file(&new_handle)?;
+    // The same document in another folder: what it was connected to stays connected.
+    crate::sources::file_moved(state, &grant.path, &new_grant.path);
+    // The library's entry goes with it. Best effort, as for Recent below: the move itself is done.
+    let _ = state.library.file_moved(&grant.path, &new_grant.path);
     // A Recent entry is best-effort. The caller still needs the new handle after a successful move.
     let _ = state
         .recents
@@ -228,11 +236,74 @@ pub async fn project_move_file(
     .await
 }
 
+/// The file `rel_path` names in a project, for deleting: a plain relative path to a `.draftcanvas`
+/// inside the root (`resolve_in_root`), with no link anywhere on the way (what is named is exactly
+/// what goes), and a regular file. `send` moves it away; the system's Trash outside tests.
+fn trash_in_project(
+    state: &AppState,
+    project_handle: &str,
+    rel_path: &str,
+    send: impl FnOnce(&Path) -> Result<(), AppError>,
+) -> Result<PathBuf, AppError> {
+    let root = state.project(project_handle)?.root;
+    let path = resolve_in_root(&root, rel_path)?;
+    if !path.components().eq(root.join(rel_path).components()) {
+        return Err(AppError::invalid_path(
+            "That file is reached through a link, so Draft Canvas won't delete it.",
+        ));
+    }
+    let meta = fs::symlink_metadata(&path)
+        .map_err(|e| AppError::from_io(&e, Verb::Save, Subject::Path(&path)))?;
+    if !meta.file_type().is_file() {
+        return Err(AppError::not_a_document(&path));
+    }
+    send(&path)?;
+    Ok(path)
+}
+
+fn to_system_trash(path: &Path) -> Result<(), AppError> {
+    #[allow(unused_mut)]
+    let mut context = trash::TrashContext::new();
+    #[cfg(target_os = "macos")]
+    {
+        use trash::macos::{DeleteMethod, TrashContextExtMacos};
+        // The system's own call. Asking Finder through a script would need permission to control it.
+        context.set_delete_method(DeleteMethod::NsFileManager);
+    }
+    context.delete(path).map_err(|_| {
+        AppError::new(
+            ErrorKind::Io,
+            format!("{} couldn't be moved to the Trash.", file_name(path)),
+        )
+        .at(Some(display_path(path)))
+    })
+}
+
+#[tauri::command]
+pub async fn project_trash_file(
+    app: AppHandle,
+    project_handle: String,
+    rel_path: String,
+) -> Result<(), AppError> {
+    run_blocking(&app, move |app, state| {
+        let path = trash_in_project(state, &project_handle, &rel_path, to_system_trash)?;
+        // Best effort: the file is in the Trash either way. The library's next scan finds it gone and
+        // keeps what was decided about it; its connections stay for a file put back where it was.
+        let _ = state.recents.remove(&path);
+        recents_changed(app);
+        Ok(())
+    })
+    .await
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct NewInProjectMeta {
     project_handle: Handle,
     name: String,
+    /// The draft this save is of, when it is one (`SaveAsMeta::draft`).
+    #[serde(default)]
+    draft: Option<String>,
 }
 
 /// Creates a new document in the project folder under the first free name ("Untitled canvas",
@@ -265,6 +336,12 @@ pub async fn project_save_new(app: AppHandle, request: Request<'_>) -> Result<Sa
     let bytes = bytes.to_vec();
     run_blocking(&app, move |app, state| {
         let saved = create_in_project(state, &meta.project_handle, &meta.name, &bytes)?;
+        if let Some(draft) = meta.draft.as_deref() {
+            let path = state.file(&saved.handle)?.path;
+            crate::sources::draft_saved(state, draft, &path);
+            // The draft's library entry is the file's now; best effort, the save is done.
+            let _ = state.library.draft_saved(draft, &path);
+        }
         recents_changed(app);
         Ok(saved)
     })
@@ -362,6 +439,40 @@ mod tests {
             ErrorKind::InvalidPath
         );
         assert!(state.recents.list().unwrap().items.is_empty());
+    }
+
+    /// Moved into a project by the app: the same document, still connected to its sources.
+    #[test]
+    fn a_moved_file_keeps_what_it_was_connected_to() {
+        use crate::sources::{connect, resolve, DocRef};
+        let (dir, state) = test_state();
+        // Named as a source can be: the default name begins with a dot, which no source does.
+        let source = tempfile::Builder::new()
+            .prefix("source-")
+            .tempdir()
+            .unwrap();
+        fs::write(source.path().join("pom.xml"), "<project/>").unwrap();
+        let diagram = r#"{"format":"draft-canvas","version":15,"metadata":{"id":"d_checkout","title":"x"},"nodes":[],"edges":[]}"#;
+        let path = doc(&dir, "inbox/checkout.draftcanvas", diagram);
+        fs::create_dir(dir.path().join("Payments")).unwrap();
+        let project = open_project_at(&state, &dir.path().join("Payments")).unwrap();
+        let handle = state.grant_file(&path).unwrap();
+        let connected = connect(
+            &state,
+            &DocRef::Handle(handle.clone()),
+            "src_a",
+            source.path(),
+        )
+        .unwrap();
+
+        let moved = move_file_now(&state, &handle, &project.handle, false).unwrap();
+        let after = DocRef::Handle(moved.handle);
+        assert_eq!(
+            resolve(&state, &after, "src_a").unwrap().unwrap().handle,
+            connected.handle
+        );
+        assert!(resolve(&state, &DocRef::Handle(handle), "src_a").is_err());
+        assert_eq!(state.settings.get().sources.len(), 1);
     }
 
     #[test]
@@ -628,5 +739,79 @@ mod tests {
             (meta.project_handle.as_str(), meta.name.as_str()),
             ("h_2", "Untitled canvas")
         );
+    }
+
+    #[test]
+    fn only_a_plain_diagram_file_inside_the_project_is_sent_to_the_trash() {
+        let (dir, state) = test_state();
+        let folder = dir.path().join("Payments");
+        fs::create_dir(&folder).unwrap();
+        let project = open_project_at(&state, &folder).unwrap().handle;
+        doc(&dir, "Payments/flows/checkout.draftcanvas", "{}");
+        doc(&dir, "Payments/notes.txt", "x");
+        doc(&dir, "outside.draftcanvas", "{}");
+        fs::create_dir(folder.join("folder.draftcanvas")).unwrap();
+
+        let sent = std::cell::RefCell::new(Vec::new());
+        let attempt = |rel: &str| {
+            trash_in_project(&state, &project, rel, |p| {
+                sent.borrow_mut().push(p.to_path_buf());
+                Ok(())
+            })
+        };
+        let kind = |rel: &str| attempt(rel).err().unwrap().kind;
+
+        assert_eq!(kind("../outside.draftcanvas"), ErrorKind::InvalidPath);
+        assert_eq!(
+            kind("flows/../../outside.draftcanvas"),
+            ErrorKind::InvalidPath
+        );
+        assert_eq!(
+            kind(dir.path().join("outside.draftcanvas").to_str().unwrap()),
+            ErrorKind::InvalidPath
+        );
+        assert_eq!(kind("notes.txt"), ErrorKind::InvalidPath);
+        assert_eq!(kind(""), ErrorKind::InvalidPath);
+        assert_eq!(kind("missing.draftcanvas"), ErrorKind::NotFound);
+        assert_eq!(kind("folder.draftcanvas"), ErrorKind::NotADocument);
+        assert_eq!(
+            trash_in_project(&state, "h_forged", "flows/checkout.draftcanvas", |_| Ok(()))
+                .err()
+                .unwrap()
+                .kind,
+            ErrorKind::InvalidHandle
+        );
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(
+                dir.path().join("outside.draftcanvas"),
+                folder.join("link.draftcanvas"),
+            )
+            .unwrap();
+            std::os::unix::fs::symlink(folder.join("flows"), folder.join("linked")).unwrap();
+            assert_eq!(kind("link.draftcanvas"), ErrorKind::InvalidPath);
+            assert_eq!(kind("linked/checkout.draftcanvas"), ErrorKind::InvalidPath);
+            std::os::unix::fs::symlink(
+                folder.join("flows/checkout.draftcanvas"),
+                folder.join("inner.draftcanvas"),
+            )
+            .unwrap();
+            assert_eq!(
+                kind("inner.draftcanvas"),
+                ErrorKind::InvalidPath,
+                "a link to a diagram inside the project is still a link"
+            );
+        }
+        assert!(
+            sent.borrow().is_empty(),
+            "nothing refused reached the Trash"
+        );
+
+        let path = attempt("flows/checkout.draftcanvas").unwrap();
+        assert_eq!(
+            *sent.borrow(),
+            [dunce::canonicalize(folder.join("flows/checkout.draftcanvas")).unwrap()]
+        );
+        assert_eq!(path, sent.borrow()[0]);
     }
 }

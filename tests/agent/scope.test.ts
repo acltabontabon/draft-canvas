@@ -223,11 +223,11 @@ describe('update_diagram and what the person set', () => {
     const file = held(base({ flow: false }), 'api');
     const scoped = applyUpdate(file, [], [{ op: 'arrange', scope: { group: 'sys' } }], undefined);
     expect(scoped.file).toBe(file);
-    expect(scoped.advisories.join('\n')).toMatch(/Nothing was arranged: "api" is held in place by the person/);
+    expect(scoped.advisories.join('\n')).toMatch(/Nothing was arranged: "api" is position-locked by the person/);
     const everything = { ...file, nodes: file.nodes.map((n) => ({ ...n, held: true })) };
     const whole = applyUpdate(everything, [], [{ op: 'arrange' }], undefined);
     expect(whole.file).toBe(everything);
-    expect(whole.advisories.join('\n')).toMatch(/Nothing was arranged: "sys", "api", "db", "user" are held in place/);
+    expect(whole.advisories.join('\n')).toMatch(/Nothing was arranged: "sys", "api", "db", "user" are position-locked/);
     const read = readDiagram(file, {}, 'r1', 'd') as { elements: { id: string; held?: true }[]; groups: { id: string; held?: true }[] };
     expect(read.elements.filter((element) => element.held).map((element) => element.id)).toEqual(['api']);
     expect(read.groups.some((group) => group.held)).toBe(false);

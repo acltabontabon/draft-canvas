@@ -7,6 +7,7 @@ import { useInternalNode, useNodesStore } from '@xyflow/react';
 import { useEditorStore } from '../store/editorStore';
 import { selectNode, selectSequenceMessage } from '../store/selectors';
 import { useUiStore, type AttachmentDetail } from '../store/uiStore';
+import { useAuthoring } from '../store/authoring';
 import { rectOfInternal } from './edgeGeometry';
 import { AttachmentChipRow, type AttachmentActions } from './AttachmentPresentation';
 import {
@@ -49,6 +50,7 @@ export function AttachmentPopover() {
   // `hostId`, so it simply goes false the same way it would on an outside click.
   const openDetail = useUiStore((state) => state.openAttachmentDetail);
   const presenting = useEditorStore((state) => state.mode === 'present');
+  const authoring = useAuthoring();
   const detail = (!presenting || openDetail?.hostKind === 'message') && (openDetail?.hostKind === 'node' || openDetail?.hostKind === 'message') ? openDetail : null;
   const hostId = detail?.hostId ?? null;
   const hasAttachments = useEditorStore((state) => {
@@ -74,7 +76,7 @@ export function AttachmentPopover() {
   const { mounted, closing } = usePopoverPresence(open, POPOVER_EXIT_MS);
   const shown = useLastPresent(open ? detail : null);
   if (!mounted || !shown) return null;
-  return <AttachmentPopoverBody detail={shown} closing={closing} listening={hostId !== null} editable={!presenting} />;
+  return <AttachmentPopoverBody detail={shown} closing={closing} listening={hostId !== null} editable={authoring} />;
 }
 
 function AttachmentPopoverBody({ detail, closing, listening, editable }: { detail: AttachmentDetail; closing: boolean; listening: boolean; editable: boolean }) {

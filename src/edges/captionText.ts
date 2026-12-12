@@ -12,7 +12,7 @@ import { compensationActionCaption } from './compensationMarker';
  * `unusual` marks an architecturally unusual pairing, which the caption flags with a leading `▲`.
  */
 export function connectorCaptionText(
-  edge: Pick<DraftEdge, 'semantic' | 'hasResponse' | 'deliveryAttempts' | 'compensationFor' | 'compensationName'>,
+  edge: Pick<DraftEdge, 'semantic' | 'hasResponse' | 'deliveryAttempts' | 'replicationMode' | 'compensationFor' | 'compensationName'>,
   source: NodeCategory | undefined,
   target: NodeCategory | undefined,
 ): { text: string; unusual: boolean } | null {
@@ -22,6 +22,7 @@ export function connectorCaptionText(
   const caption = compensationActionCaption(edge.compensationFor ? edge.compensationName : undefined, relationshipCaptionLabel(edge.semantic, {
     hasResponse: edge.hasResponse,
     deliveryAttempts: edge.deliveryAttempts,
+    replicationMode: edge.replicationMode,
     source,
     target,
   }));

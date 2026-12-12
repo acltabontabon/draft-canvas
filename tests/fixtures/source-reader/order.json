@@ -1,0 +1,22 @@
+{
+  "//": "Names outside the Basic Multilingual Plane, at a limit. Every reader orders names by UTF-16 code units (how the snapshot contract sorts), so where a limit cuts a listing short they all keep the same files. By code points the two after `a.txt` would be the other way round.",
+  "files": [
+    "a.txt",
+    "\uff5e.txt",
+    "\ud83d\ude00.txt",
+    "\ud83d\ude00/b.txt",
+    "\uff5e/b.txt"
+  ],
+  "listed": [
+    "a.txt",
+    "\ud83d\ude00.txt",
+    "\ud83d\ude00/b.txt",
+    "\uff5e.txt",
+    "\uff5e/b.txt"
+  ],
+  "maxFiles": 2,
+  "kept": [
+    "a.txt",
+    "\ud83d\ude00.txt"
+  ]
+}

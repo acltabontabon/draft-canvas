@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { create, newCanvas } from './canvas';
+import { openGallery } from './library';
 
 /**
  * Canvas Evolution, end to end in the browser: history is recorded with no step from the person,
@@ -19,7 +20,7 @@ async function recorded(page: Page) {
 
 async function openTimeline(page: Page) {
   await clock(page).click();
-  await page.getByRole('button', { name: 'Open timeline' }).click();
+  await page.getByRole('button', { name: 'Explore timeline' }).click();
   await expect(page.getByRole('region', { name: 'Timeline' })).toBeVisible();
 }
 
@@ -67,5 +68,37 @@ test('compares a revision with now, restores it as one undo step', async ({ page
   await expect(page.locator('.react-flow__node')).toHaveCount(1);
   await page.locator('.dc-canvas').focus();
   await page.keyboard.press('ControlOrMeta+z');
+  await expect(page.locator('.react-flow__node')).toHaveCount(2);
+});
+
+test('the Library shows a diagram’s saved versions in Quick Look, and opens one as a copy without changing it', async ({ page }) => {
+  await newCanvas(page, 'Versioned');
+  await create(page, 'Service', { x: 300, y: 200 });
+  await recorded(page);
+  await create(page, 'Queue', { x: 600, y: 200 });
+  await recorded(page);
+  await page.getByRole('button', { name: 'Back to your diagrams' }).click();
+  await openGallery(page);
+
+  await page.locator('.dc-ws-card-open', { hasText: 'Versioned' }).focus();
+  await page.keyboard.press('Space');
+  const look = page.getByRole('dialog', { name: 'Quick Look: Versioned' });
+  await look.getByRole('button', { name: 'Versions' }).click();
+  const versions = look.getByRole('complementary', { name: 'Saved versions' });
+  await expect(versions.getByRole('button')).not.toHaveCount(0);
+  expect(await versions.getByRole('button').count()).toBeGreaterThanOrEqual(3);
+  // The oldest: drawn as it was, read-only.
+  await versions.getByRole('button').last().click();
+  await expect(look.getByRole('img', { name: /Versioned as it was/ })).toBeVisible();
+  await look.getByRole('button', { name: 'Open this version as a copy' }).click();
+  await expect(page.locator('.dc-editor')).toBeVisible();
+  await expect(page.getByLabel('Diagram title')).toHaveValue(/^Versioned \(as of \d{1,2} \w{3}\)$/);
+  await expect(page.locator('.react-flow__node')).toHaveCount(1);
+
+  // The diagram it came from is as it was: both shapes.
+  await page.getByRole('button', { name: 'Back to your diagrams' }).click();
+  await openGallery(page);
+  await expect(page.locator('.dc-ws-card')).toHaveCount(2);
+  await page.locator('.dc-ws-card-title', { hasText: /^Versioned$/ }).click();
   await expect(page.locator('.react-flow__node')).toHaveCount(2);
 });

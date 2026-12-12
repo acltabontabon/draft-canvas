@@ -8,7 +8,7 @@ use crate::quit::{self, QuitDecision};
 use crate::settings::{DesktopSettings, SettingsPatch};
 use crate::state::{AppState, HostEvent};
 use crate::util::lock;
-use crate::window::{apply_state, show_main, Platform, ReportedState};
+use crate::window::{apply_state, main_window, show_main, Platform, ReportedState};
 use serde::Serialize;
 use std::path::Path;
 use std::sync::atomic::Ordering;
@@ -53,6 +53,8 @@ pub async fn host_ready(
     }
     run_blocking(&app, move |app, state| {
         state.attach_page(on_event);
+        // A change to a connected folder that came while no page was there to hear it.
+        state.living.page_attached(state);
         let boot = HostBoot {
             version: app.package_info().version.to_string(),
             platform: Platform::current(),
@@ -99,6 +101,31 @@ pub async fn report_state(app: AppHandle, state: ReportedState) -> Result<(), Ap
     .await
 }
 
+/// The window made the whole screen for a presentation, or given back; with no `on`, only asked
+/// how it is. Answers with how the window is afterwards. The page's own Fullscreen API is the
+/// webview's, not the window's, so a presentation asks here instead (`src/lib/fullscreen.ts`).
+///
+/// It takes a yes or a no and nothing else: no window is named, sized or moved by the page.
+#[tauri::command]
+pub async fn window_fullscreen(app: AppHandle, on: Option<bool>) -> bool {
+    let Some(window) = main_window(&app) else {
+        return false;
+    };
+    let now = window.is_fullscreen().unwrap_or(false);
+    match on {
+        // Entering and leaving are animated where the system animates them, and the window says
+        // it has changed only once that is over: what was asked for and accepted is the answer.
+        // Leaving is passed on even while the window still says it is not fullscreen: that is
+        // the enter animation, and the page asks to leave during it (`src/lib/fullscreen.ts`);
+        // dropped here, the window went on into fullscreen after the presentation had ended.
+        Some(on) if on != now || !on => match window.set_fullscreen(on) {
+            Ok(()) => on,
+            Err(_) => now,
+        },
+        _ => now,
+    }
+}
+
 #[tauri::command]
 pub async fn quit_ack(app: AppHandle, decision: QuitDecision) -> Result<(), AppError> {
     quit::acknowledge(&app, decision);
@@ -111,8 +138,27 @@ pub async fn settings_set(
     patch: SettingsPatch,
 ) -> Result<DesktopSettings, AppError> {
     let turned_on = patch.auto_check_updates == Some(true);
-    let settings = run_blocking(&app, move |_, state| {
-        Ok(state.settings.apply(patch)?.public())
+    let settings = run_blocking(&app, move |app, state| {
+        let editor = patch.source_editor;
+        let mut settings = state.settings.apply(patch)?;
+        // Which program a source's files open in is the person's to say, to the app itself: the
+        // page asking is only a request. Naming a program, or another one, waits for their answer
+        // in a dialog raised here; saying no leaves the setting as it was, and the page reads
+        // which from what comes back.
+        if let Some(wanted) = editor {
+            let now = crate::sources::set_editor(state, wanted, |question| {
+                let buttons = [
+                    format!("Use {}", wanted.program().unwrap_or("it")),
+                    "Cancel".to_string(),
+                ];
+                matches!(
+                    crate::dialogs::ask(app, "Open source files in an editor", question, &buttons),
+                    Ok(0)
+                )
+            })?;
+            settings.source_editor = now;
+        }
+        Ok(settings.public())
     })
     .await?;
     // Checking was switched back on: look now rather than tomorrow.
@@ -163,6 +209,7 @@ mod tests {
             settings: DesktopSettings {
                 close_behavior: crate::settings::CloseBehavior::Ask,
                 auto_check_updates: true,
+                source_editor: crate::sources::editor::SourceEditor::None,
             },
             projects: vec![ProjectInfo {
                 handle: "h_1".into(),
@@ -176,7 +223,7 @@ mod tests {
             json!({
                 "version": "1.10.0",
                 "platform": "macos",
-                "settings": {"closeBehavior": "ask", "autoCheckUpdates": true},
+                "settings": {"closeBehavior": "ask", "autoCheckUpdates": true, "sourceEditor": "none"},
                 "projects": [{"handle": "h_1", "name": "P", "displayPath": "~/P"}],
                 "tray": true
             })

@@ -11,6 +11,7 @@
 import type { Browser, CDPSession, Page } from '@playwright/test';
 import { buildScaleDocument, SCALE_SPECS, type ScaleManifest, type ScaleName } from '../workloads/scale';
 import { forceGC } from '../browser';
+import { enterPresentation, exitPresentation, presentationAtRest, stepCount } from './presenting';
 import {
   installRecorder,
   nextFrame,
@@ -122,10 +123,28 @@ export async function measureExport(page: Page, kind: 'svg' | 'png'): Promise<Ex
 
 export interface LibraryResult {
   diagrams: number;
-  /** From the page starting to load to every row being on screen. */
+  /** From the page starting to load to the Library listing every diagram, its first rows drawn. */
   readyMs: number;
   longestTaskMs: number;
   rows: number;
+}
+
+/**
+ * The Library, with every diagram listed. Since 2.0 the app opens on Home, and leaving a diagram
+ * returns there: a shelf of recent work, with **View all** leading to the Library. These journeys
+ * waited for the Library's cards on a screen that no longer shows them, and timed out.
+ */
+async function showLibrary(page: Page): Promise<void> {
+  await page.locator('.dc-home, .dc-ws').first().waitFor();
+  const all = page.getByRole('button', { name: /^View all/ });
+  if ((await page.locator('.dc-home').isVisible()) && (await all.isVisible())) await all.click();
+  await page.locator('.dc-ws').waitFor();
+}
+
+/** Out of the open diagram and to the Library. */
+async function backToLibrary(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Back to your diagrams' }).click();
+  await showLibrary(page);
 }
 
 /**
@@ -147,23 +166,29 @@ export async function measureLibrary(browser: Browser, baseUrl: string, count: n
       buffer: Buffer.from(JSON.stringify(copy)),
     });
     await page.locator('.dc-editor').first().waitFor();
-    await page.getByRole('button', { name: 'Back to your diagrams' }).click();
+    await backToLibrary(page);
     await page.locator('.dc-library-item').first().waitFor();
   }
 
   // A fresh navigation: everything the Library does on the way in is inside the window.
   const t0 = Date.now();
   await page.goto(`${baseUrl}/?bench=1&again=${Date.now()}`);
-  await page.waitForFunction((n) => document.querySelectorAll('.dc-library-item').length >= n, count, {
-    timeout: 60_000,
-  });
+  await showLibrary(page);
+  // The Library draws only the rows in view (`ui/Library/workspace/Cards.tsx`), so every diagram is
+  // never in the page at once: this waited for a hundred cards and timed out. Listed is the page's
+  // own count saying all of them, with the first window of cards drawn.
+  const listed = (n: number) => {
+    const said = /(\d[\d,]*) diagrams?/.exec(document.querySelector('.dc-ws-facts')?.textContent ?? '');
+    return said !== null && Number(said[1]!.replace(/,/g, '')) >= n && document.querySelectorAll('.dc-library-item').length > 0;
+  };
+  await page.waitForFunction(listed, count, { timeout: 60_000 });
   await settle(page, 2);
   const readyMs = Date.now() - t0;
   // The observers need a moment: the recorder starts with the page, the window is the whole load.
   await startRecording(page);
   await nextFrame(page);
   const raw = await stopRecording(page);
-  const rows = await page.locator('.dc-library-item').count();
+  const rows = await page.evaluate(() => Number((/(\d[\d,]*) diagrams?/.exec(document.querySelector('.dc-ws-facts')?.textContent ?? '')?.[1] ?? '0').replace(/,/g, '')));
   await context.close();
   return { diagrams: count, readyMs, longestTaskMs: longest(raw), rows };
 }
@@ -250,7 +275,7 @@ export async function soakSwitching(
     await page.keyboard.press('ControlOrMeta+z');
     await settle(page, 4);
 
-    await page.getByRole('button', { name: 'Back to your diagrams' }).click();
+    await backToLibrary(page);
     await page.locator('.dc-library-item', { hasText: titles[cycle % 2]! }).first().click();
     await page.locator('.dc-editor').first().waitFor();
     await page.waitForFunction((n) => document.querySelectorAll('.dc-node').length >= n, 1);
@@ -304,4 +329,35 @@ export async function soakEditing(
   }
   await page.context().close();
   return summarizeSoak(`drag out and back × ${cycles} (${size})`, samples, warmup);
+}
+
+/**
+ * Present a flow from its opening to its end and leave, `cycles` times on one canvas. A
+ * presentation mounts chrome, stylesheets, observers and per-step lookups that all belong to it:
+ * this is what shows whether they are let go of when it ends.
+ */
+export async function soakPresenting(
+  browser: Browser,
+  baseUrl: string,
+  size: ScaleName,
+  cycles: number,
+  warmup: number,
+): Promise<SoakResult> {
+  const { document: seed, manifest } = buildScaleDocument(SCALE_SPECS[size]);
+  const { page, cdp } = await openFixture(browser, baseUrl, Buffer.from(JSON.stringify(seed)), manifest);
+  const samples: SoakSample[] = [];
+  for (let cycle = 0; cycle < cycles; cycle += 1) {
+    await enterPresentation(page);
+    // One press past the last step is the closing.
+    const presses = (await stepCount(page)) + 1;
+    for (let press = 0; press < presses; press += 1) {
+      await page.keyboard.press('ArrowRight');
+      await presentationAtRest(page);
+    }
+    await exitPresentation(page);
+    await settle(page, 4);
+    samples.push(await sample(cdp, cycle));
+  }
+  await page.context().close();
+  return summarizeSoak(`present a flow to its end × ${cycles} (${size})`, samples, warmup);
 }

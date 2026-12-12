@@ -7,45 +7,24 @@
  *
  * The decisions are made elsewhere and are pure: what surrounds a Junction (`junctions/destination`),
  * where the camera stops and how it gets there (`junctions/journey`), where you have been
- * (`junctions/trail`). This file only reads the stores and moves the camera. It changes no
- * document: following, going back and going forward are navigation, never an edit.
+ * (`depth/history`). The journey itself (the room entered, the camera flown, the arrival lit, the
+ * place left on the trail) and the way back along it are `travel.ts`, shared with every other way
+ * of going to a shape. This file only reads the stores and asks for the journey. It changes no
+ * document: following a Junction is navigation, never an edit.
  */
 import { displayNameFor } from '../document/factory';
-import { playbackFlowOf } from '../document/sequenceFlow';
-import type { DraftDocument, DraftNode, DraftViewport } from '../document/types';
-import { resolvePath, samePath, viewOf, type DepthPath } from '../depth/tree';
+import type { DraftDocument, DraftNode } from '../document/types';
+import { currentStop, EMPTY_PLACES } from '../depth/history';
+import { samePath, viewOf, type DepthPath } from '../depth/tree';
 import { contextSentence, junctionContext, type JunctionContext } from '../junctions/destination';
 import { counterpartsOf, groupLabel, junctionGroups, junctionOf, membersOf, sameLabelJunctions, type JunctionMember } from '../junctions/groups';
-import { arrivalFrame, journeyOf, type Insets, type Journey } from '../junctions/journey';
-import { canGoBack, canGoForward, EMPTY_TRAIL, peekStop, step, travel, withoutStop, type TrailStop } from '../junctions/trail';
 import { announce } from '../lib/announce';
-import { motionMs } from '../lib/motion';
 import { count } from '../lib/plural';
-import { PRESENTATION_INSETS } from '../presentation/useFlowPlayback';
-import { fileOf, useEditorStore, type EditorStore, type FlowPlaybackState } from '../store/editorStore';
+import { fileOf, useEditorStore } from '../store/editorStore';
 import { useUiStore } from '../store/uiStore';
-import { navigateToRoom } from './depthNavigation';
+import { authoringIn } from '../store/authoring';
+import { fresh, stepTrail, trailState, travelTo } from './travel';
 import type { Command, CommandContext, CommandOption, CommandStage } from './types';
-
-/** Room the editor's own chrome needs: the toolbar above, the status bar and the trail below. */
-const EDIT_INSETS: Insets = { top: 64, right: 56, bottom: 88, left: 56 };
-/** `FlowPanel`'s footprint while it is open (`canvas/canvasFrame.ts`): 12 + 300 + 12. */
-const FLOW_PANEL = 324;
-
-/** How far into the journey the arrival ring starts, so it is opening as the camera settles. */
-const ARRIVAL_LEAD = 0.72;
-/** How long the arrival stays lit. Matches `dc-junction-arrive` in `canvas.css`. */
-export const ARRIVAL_MS = 1100;
-
-function insetsFor(ctx: CommandContext): Insets {
-  if (ctx.editor.mode === 'present') return PRESENTATION_INSETS;
-  return ctx.ui.flowPanelOpen ? { ...EDIT_INSETS, right: FLOW_PANEL } : EDIT_INSETS;
-}
-
-/** The context as it is now: a command's own `ctx` is a snapshot from before any room change. */
-function fresh(ctx: CommandContext): CommandContext {
-  return { ...ctx, editor: useEditorStore.getState(), ui: useUiStore.getState() };
-}
 
 /** The room a member is drawn in, as a graph to read its surroundings from. */
 function roomOf(file: DraftDocument, path: DepthPath): DraftDocument | undefined {
@@ -92,92 +71,6 @@ function stopLabel(member: JunctionMember, context: JunctionContext | undefined)
 }
 
 /**
- * What was being presented in a place a journey left, kept with that place on the trail. A flow is
- * told in its own room: stepping into another lets its playback go, since nothing of it is there to
- * show. Coming back by the trail carries it on from the step it was on, as the guide promises; it
- * used to end there, flow bar and all. As transient as the trail: never saved, undone or shared.
- */
-interface Telling {
-  path: DepthPath;
-  playback: Pick<FlowPlaybackState, 'flowId' | 'sequenceNodeId' | 'walk' | 'step' | 'stage'>;
-  selectedFlowId: string | null;
-}
-
-const toldAt = new WeakMap<TrailStop, Telling>();
-
-/** The presentation under way, if one is being told, to carry on with on the way back. */
-function tellingOf(editor: EditorStore): Telling | undefined {
-  const { mode, flowPlayback, selectedFlowId, path } = editor;
-  if (mode !== 'present' || !flowPlayback.active || flowPlayback.flowId === null) return undefined;
-  const { flowId, sequenceNodeId, walk, step: at, stage } = flowPlayback;
-  return { path, playback: { flowId, sequenceNodeId, walk, step: at, stage }, selectedFlowId };
-}
-
-/** Carries on with what was being told at `stop`, once back in its room, while presenting and if it is still there. */
-function resumeTelling(stop: TrailStop): void {
-  const told = toldAt.get(stop);
-  if (!told) return;
-  toldAt.delete(stop);
-  const editor = useEditorStore.getState();
-  if (editor.mode !== 'present' || editor.flowPlayback.active || !samePath(editor.path, told.path)) return;
-  const { flowId, sequenceNodeId, walk } = told.playback;
-  if (!playbackFlowOf(editor.document, flowId, sequenceNodeId, walk)) return;
-  editor.setFlowPlayback({ active: true, ...told.playback });
-  if (told.selectedFlowId !== null && editor.document.flows.some((flow) => flow.id === told.selectedFlowId)) editor.setSelectedFlowId(told.selectedFlowId);
-}
-
-let arrivalTimer: ReturnType<typeof setTimeout> | null = null;
-let flashTimer: ReturnType<typeof setTimeout> | null = null;
-
-/**
- * Lights a Junction as the camera settles on it. One arrival at a time: a second journey started
- * before the first has landed takes the ring with it rather than leaving two.
- */
-function lightArrival(id: string, journey: Journey): void {
-  if (arrivalTimer) clearTimeout(arrivalTimer);
-  if (flashTimer) clearTimeout(flashTimer);
-  const ui = useUiStore.getState();
-  ui.setJumpFlashId(null);
-  arrivalTimer = setTimeout(
-    () => {
-      arrivalTimer = null;
-      useUiStore.getState().setJumpFlashId(id);
-      flashTimer = setTimeout(() => {
-        flashTimer = null;
-        if (useUiStore.getState().jumpFlashId === id) useUiStore.getState().setJumpFlashId(null);
-      }, ARRIVAL_MS);
-    },
-    // The journey as the camera takes it: under reduced motion the camera jumps at once (`calm`), and
-    // a delay worked out from the full journey lit the ring up to 600 ms after the jump.
-    Math.round(motionMs(journey.duration) * ARRIVAL_LEAD),
-  );
-}
-
-/** Moves the camera along `journey`. A presenter's guided framing steps aside: this is their move. */
-function fly(ctx: CommandContext, to: DraftViewport, journey: Journey): void {
-  if (journey.kind === 'none') return;
-  if (ctx.editor.mode === 'present' && ctx.ui.presentation.framing !== 'manual') ctx.ui.setPresentation({ framing: 'manual' });
-  void ctx.camera.setViewport(to, { duration: journey.duration, interpolate: journey.interpolate, ease: journey.ease });
-}
-
-/** Two frames: long enough for the canvas to have drawn the room just entered and set its camera. */
-function nextPaint(): Promise<void> {
-  return new Promise((resolve) => {
-    if (typeof requestAnimationFrame !== 'function') resolve();
-    else requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-  });
-}
-
-/** Stands in `path`, and says where the camera is once there. `null` when the room refused. */
-async function enter(ctx: CommandContext, path: DepthPath): Promise<CommandContext | null> {
-  if (samePath(ctx.editor.path, path)) return ctx;
-  if (!(await navigateToRoom(path))) return null;
-  // The room's own arrival (fit to view, and the picture of stepping in) sets the camera first.
-  await nextPaint();
-  return fresh(ctx);
-}
-
-/**
  * Goes to a Junction, wherever in the file it is.
  *
  * `fromId` is the Junction this was followed from, when it was: it is what Back returns to and
@@ -191,44 +84,21 @@ export async function goToJunction(ctx: CommandContext, target: { id: string; pa
   if (!destination) return false;
   const origin = fromId ? junctionOf(file, fromId) : undefined;
   const originRoom = origin ? roomOf(file, origin.path) : undefined;
-  const here: TrailStop = {
-    path: start.editor.path,
-    camera: start.camera.getViewport(),
-    ...(origin ? { junctionId: origin.node.id } : {}),
-    label: origin ? stopLabel(origin, originRoom ? junctionContext(originRoom, origin.node.id) : undefined) : 'Where you were',
-  };
-  start.ui.setJunctionPeek(null);
-  if (start.ui.contextMenu) start.ui.setContextMenu(null);
-  const telling = samePath(start.editor.path, destination.path) ? undefined : tellingOf(start.editor);
-
-  const there = await enter(start, destination.path);
-  if (!there) return false;
-  const context = junctionContext(there.editor.document, target.id);
-  // Deleted while the room was being entered, by this person's undo or somebody else's edit.
-  if (!context) return false;
-
-  const view = { width: there.camera.viewWidth, height: there.camera.viewHeight };
-  const camera = there.camera.getViewport();
-  const arrival = arrivalFrame(context.bounds, context.node, camera, view, insetsFor(there));
-  const journey = journeyOf(camera, arrival.camera, view);
-  fly(there, arrival.camera, journey);
-
-  const documentId = there.editor.document.metadata.id;
-  const member = { ...destination, node: context.node };
-  there.ui.setJunctionTrail(
-    travel(there.ui.junctionTrail, documentId, here, { path: destination.path, camera: arrival.camera, junctionId: target.id, label: stopLabel(member, context) }),
+  // The journey itself is the one every way of going somewhere takes (`travel.ts`); what a Junction
+  // adds is how the places at either end are put in words.
+  return travelTo(
+    start,
+    { id: target.id, path: destination.path, label: stopLabel(destination, undefined) },
+    {
+      from: origin ? { id: origin.node.id, label: stopLabel(origin, originRoom ? junctionContext(originRoom, origin.node.id) : undefined) } : undefined,
+      arrived: (context) => {
+        const member = { ...destination, node: context.node };
+        const where = whereOf(member, context);
+        const sentence = contextSentence(context);
+        return { label: stopLabel(member, context), says: [`${junctionName(context.node)}${where ? `, ${where}` : ''}`, sentence].filter(Boolean).join('. ') };
+      },
+    },
   );
-  if (telling) toldAt.set(here, telling);
-  // Nothing is left selected: what was selected is off screen now, where Delete must not find it,
-  // and selecting the destination would put its inspector over the place just arrived at. The Go
-  // key carries on from here all the same (`junctionKey`).
-  if (there.editor.selection.nodes.length > 0 || there.editor.selection.edges.length > 0) there.editor.setSelection({ nodes: [], edges: [] });
-  lightArrival(target.id, journey);
-
-  const where = whereOf(member, context);
-  const sentence = contextSentence(context);
-  announce([`${junctionName(context.node)}${where ? `, ${where}` : ''}`, sentence].filter(Boolean).join('. '));
-  return true;
 }
 
 /**
@@ -253,44 +123,6 @@ export async function followJunction(ctx: CommandContext, fromId: string, toId?:
   return goToJunction(now, { id: target.node.id, path: target.path }, fromId);
 }
 
-/**
- * One place back or forward along the trail. The camera returns to exactly where it was, in the
- * room it was in, and the Junction that was followed there is pointed out. `false` at either end.
- */
-export async function stepTrail(ctx: CommandContext, direction: -1 | 1): Promise<boolean> {
-  const start = fresh(ctx);
-  const documentId = start.editor.document.metadata.id;
-  const moved = step(start.ui.junctionTrail, documentId, direction, { path: start.editor.path, camera: start.camera.getViewport() });
-  if (!moved) return false;
-  const file = fileOf(start.editor);
-  if (resolvePath(file, moved.stop.path).length !== moved.stop.path.length) {
-    // The shape whose inside it was in has been deleted since.
-    start.ui.setJunctionTrail(withoutStop(start.ui.junctionTrail, moved.stop));
-    start.ui.notify('That part of the diagram is no longer there.');
-    return false;
-  }
-  start.ui.setJunctionPeek(null);
-  const leaving = !samePath(start.editor.path, moved.stop.path);
-  const telling = leaving ? tellingOf(start.editor) : undefined;
-  const there = await enter(start, moved.stop.path);
-  if (!there) return false;
-  there.ui.setJunctionTrail(moved.trail);
-  // Kept with the place being left as the trail now holds it (`step` writes the camera on it).
-  const left = moved.trail.stops[start.ui.junctionTrail.index];
-  if (telling && left) toldAt.set(left, telling);
-
-  const view = { width: there.camera.viewWidth, height: there.camera.viewHeight };
-  const journey = journeyOf(there.camera.getViewport(), moved.stop.camera, view);
-  fly(there, moved.stop.camera, journey);
-  if (leaving) resumeTelling(moved.stop);
-
-  if (there.editor.selection.nodes.length > 0 || there.editor.selection.edges.length > 0) there.editor.setSelection({ nodes: [], edges: [] });
-  const junction = moved.stop.junctionId ? there.editor.document.nodes.find((node) => node.id === moved.stop.junctionId) : undefined;
-  if (junction) lightArrival(junction.id, journey);
-  announce(`${direction < 0 ? 'Back to' : 'Forward to'} ${moved.stop.label}`);
-  return true;
-}
-
 export type JunctionKeyAction = 'follow' | 'back' | 'forward';
 
 /**
@@ -306,14 +138,13 @@ export function junctionKey(ctx: CommandContext, action: JunctionKeyAction): boo
   }
   const { nodes, edges } = ctx.editor.selection;
   const documentId = ctx.editor.document?.metadata?.id;
-  const trail = ctx.ui.junctionTrail ?? EMPTY_TRAIL;
   // The Junction whose places are showing, else the one selected, else — with nothing selected —
   // the one just arrived at, so a chain of Junctions is followed one press at a time.
-  const arrived = nodes.length + edges.length === 0 && trail.documentId === documentId ? trail.stops[trail.index] : undefined;
+  const arrived = nodes.length + edges.length === 0 && documentId ? currentStop(ctx.ui.places ?? EMPTY_PLACES, documentId) : undefined;
   const id =
     ctx.ui.junctionPeek?.id ??
     (nodes.length === 1 && edges.length === 0 ? nodes[0] : undefined) ??
-    (arrived && samePath(arrived.path, ctx.editor.path) ? arrived.junctionId : undefined);
+    (arrived && samePath(arrived.path, ctx.editor.path) ? arrived.focusId : undefined);
   const node = id ? ctx.editor.document.nodes.find((candidate) => candidate.id === id) : undefined;
   if (!node?.link || counterpartsOf(fileOf(ctx.editor), node.id).length === 0) return false;
   void followJunction(ctx, node.id);
@@ -323,7 +154,7 @@ export function junctionKey(ctx: CommandContext, action: JunctionKeyAction): boo
 /** Starts placing a counterpart of `sourceId`: the next click on the canvas puts it down. */
 export function beginCounterpart(ctx: CommandContext, sourceId: string): void {
   const now = fresh(ctx);
-  if (now.ui.readOnly || now.editor.mode !== 'edit') return;
+  if (!authoringIn(now.editor, now.ui)) return;
   now.ui.setJunctionPlacing({ sourceId });
   announce('Click where the linked junction goes. Escape cancels.');
 }
@@ -349,54 +180,13 @@ export function placeCounterpart(center: { x: number; y: number }): boolean {
   return true;
 }
 
-/** Whether Back and Forward have somewhere to go, and what they would say. */
-export function trailState(ctx: Pick<CommandContext, 'editor' | 'ui'>): { back: TrailStop | undefined; forward: TrailStop | undefined } {
-  // Both guarded: the shortcut sheet builds its catalogue from a stand-in context with neither.
-  const documentId = ctx.editor.document?.metadata?.id;
-  const trail = ctx.ui.junctionTrail ?? EMPTY_TRAIL;
-  if (!documentId) return { back: undefined, forward: undefined };
-  return {
-    back: canGoBack(trail, documentId) ? peekStop(trail, documentId, -1) : undefined,
-    forward: canGoForward(trail, documentId) ? peekStop(trail, documentId, 1) : undefined,
-  };
-}
-
-/** Back and Forward, wherever commands are listed — while editing, reading or presenting. */
-export function trailCommands(ctx: CommandContext): Command[] {
-  const { back, forward } = trailState(ctx);
-  const commands: Command[] = [];
-  if (back) {
-    commands.push({
-      id: 'junction-back',
-      title: 'Go back',
-      group: 'view',
-      hint: back.label,
-      keywords: ['junction', 'previous', 'return', 'history', 'navigate'],
-      shortcut: 'Shift G',
-      run: (inner) => void stepTrail(inner, -1),
-    });
-  }
-  if (forward) {
-    commands.push({
-      id: 'junction-forward',
-      title: 'Go forward',
-      group: 'view',
-      hint: forward.label,
-      keywords: ['junction', 'next', 'history', 'navigate'],
-      shortcut: 'Alt G',
-      run: (inner) => void stepTrail(inner, 1),
-    });
-  }
-  return commands;
-}
-
 /**
  * Every linked Junction in the file as a "Jump to" row: "Junction A", said with where it is and
  * what it leads to, so three places all called A can be told apart. Picking one travels there the
  * way following a Junction does. Built here rather than in `search.ts`, which lists every other
  * shape: these rows need the journey, and that module must not come to depend on this one.
  */
-export function junctionJumpCommands(file: DraftDocument): Command[] {
+export function junctionJumpCommands(file: DraftDocument, here?: DepthPath): Command[] {
   const commands: Command[] = [];
   for (const group of junctionGroups(file)) {
     for (const member of membersOf(file, group.link)) {
@@ -408,6 +198,9 @@ export function junctionJumpCommands(file: DraftDocument): Command[] {
         id: `jump-junction:${member.node.id}`,
         title: junctionName(member.node),
         group: 'jump',
+        // Without the view on screen to compare with, a place is somewhere else in the file.
+        destination: here !== undefined && samePath(member.path, here) ? 'view' : 'elsewhere',
+        glyph: 'ellipse',
         keywords: ['junction', 'linked', ...(context?.section ? [displayNameFor(context.section)] : []), ...member.owners.map(displayNameFor), ...(context?.neighbours.map(displayNameFor) ?? [])],
         // The title already says it is a Junction; the hint is where, and what it leads to.
         hint: [where, sentence].filter(Boolean).join(' · ') || 'Junction',
@@ -443,7 +236,7 @@ export function junctionCommands(ctx: CommandContext, node: DraftNode): Command[
   const file = fileOf(ctx.editor);
   const commands: Command[] = [];
   const counterparts = node.link ? counterpartsOf(file, node.id) : [];
-  const editing = ctx.editor.mode === 'edit' && !ctx.ui.readOnly;
+  const editing = authoringIn(ctx.editor, ctx.ui);
 
   if (counterparts.length > 0) {
     const single = counterparts.length === 1 ? counterparts[0]! : null;
@@ -509,7 +302,7 @@ export function junctionCommands(ctx: CommandContext, node: DraftNode): Command[
 
 /** With two or more Junctions selected and nothing else: make them one group. */
 export function junctionSelectionCommands(ctx: CommandContext): Command[] {
-  if (ctx.editor.mode !== 'edit' || ctx.ui.readOnly) return [];
+  if (!authoringIn(ctx.editor, ctx.ui)) return [];
   const { nodes, edges } = ctx.editor.selection;
   if (nodes.length < 2 || edges.length > 0) return [];
   const selected = nodes.map((id) => ctx.editor.document.nodes.find((node) => node.id === id));

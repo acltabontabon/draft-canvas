@@ -1,6 +1,7 @@
 import type { DraftDocument } from '../document/types';
 import { encodeShareLink, type ShareStart } from './link';
 import { hostKind } from '../host/hostInfo';
+import { desktopChannel, webAppFor } from '../lib/channel';
 import { PRODUCT } from '../product';
 import { checkShareCancelled, type ShareOptions } from './compress';
 
@@ -42,7 +43,7 @@ export async function copyShareLink(
 ): Promise<boolean> {
   let result: Awaited<ReturnType<typeof encodeShareLink>>;
   try {
-    result = await encodeShareLink(file, hostKind() ? PRODUCT.web.app : undefined, start, passphrase, options);
+    result = await encodeShareLink(file, hostKind() ? webAppFor(desktopChannel(PRODUCT.version)) : undefined, start, passphrase, options);
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') return false;
     notify('A share link could not be made on this device. Export the file instead.', 'error');

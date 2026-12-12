@@ -61,7 +61,9 @@ export function drawnConnectors(
     const group = groups.groupFor(edge.id);
     let chip: Rect | null = null;
     if (edge.label?.trim()) {
-      const layout = layoutEdgeLabel(edge.label);
+      // Fitted to the room its own line leaves, as the canvas and the export lay it out; a group's
+      // shared label sits at the group's point, where this line's room means nothing.
+      const layout = layoutEdgeLabel(edge.label, undefined, group ? undefined : request.labelRoom);
       const [w, h] = [layout.width + LABEL_PADDING_X * 2, layout.height + LABEL_PADDING_Y * 2];
       if (group) {
         if (group.members[0] === edge.id) chip = labelChipBox(group.side, group.x, group.y, w, h);

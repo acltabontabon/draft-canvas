@@ -1,0 +1,216 @@
+/*
+ * The story's own motion and quiet: in the page only while the editor is presenting
+ * (`canvas/StoryStyles.tsx`), which is why it is a sheet of its own. Its rules reach into every
+ * shape and connector from the canvas's root, and the browser keeps such rules answered on every
+ * canvas change for as long as they exist; out of the page they cost an edit nothing. A reader of
+ * a shared diagram and a collaborator following along keep the canvas's plain signal
+ * (`canvas.css`), which this only varies.
+ *
+ * Everything here plays once and ends still. Nothing loops: a connector that keeps moving says
+ * something is flowing now, and nothing drawn knows that. With motion reduced nothing travels at
+ * all, and the step is carried by what is lit.
+ */
+
+/* ------------------------------------------------------------- the room --- */
+
+/* The grid is a ruler for drawing with. While a story is told it steps back, and the picture is
+   the shapes. */
+.dc-canvas[data-story] .react-flow__background {
+  opacity: 0.4;
+  transition: opacity var(--dc-dur-slow) var(--dc-ease-out);
+}
+
+/* --------------------------------------------- one signal, by what it is --- */
+
+/*
+ * The one stroke that travels the step's connector (`.dc-signal`, `canvas.css`), told apart by what
+ * the connector says it is (`presentation/interaction.ts`, `data-signal`). Each is the same stroke
+ * on the same drawn path, differing in its length and weight and in what happens where it lands
+ * (`data-arrival` on the shape, below). They illustrate what is drawn: none says a rate, a latency
+ * or that anything was delivered.
+ *
+ *   request   a call made and waited on: the stroke as it always was.
+ *   response  the answer, back along the reply line: shorter and lighter.
+ *   event     something let go of: a short, heavy packet.
+ *   write     data put into a store: a long stroke, and the store answers as it lands.
+ *   handoff   through a Junction: the stroke thins out at the Junction's end, where the line
+ *             carries on somewhere else, and nothing lands there.
+ *   trace     only a direction is known, or the connector is only proposed: a thin line with no
+ *             glow, which says which way and nothing about what goes.
+ */
+.dc-canvas[data-story] .dc-signal[data-signal='response'] {
+  --dc-signal-dash-here: 0.18;
+}
+
+.dc-canvas[data-story] .dc-signal[data-signal='response'] .dc-signal-stroke {
+  stroke-width: 2.4;
+}
+
+.dc-canvas[data-story] .dc-signal[data-signal='event'] {
+  --dc-signal-dash-here: 0.07;
+}
+
+.dc-canvas[data-story] .dc-signal[data-signal='event'] .dc-signal-stroke {
+  stroke-width: 5;
+}
+
+.dc-canvas[data-story] .dc-signal[data-signal='event'] .dc-signal-glow {
+  stroke-width: 13;
+}
+
+.dc-canvas[data-story] .dc-signal[data-signal='write'] {
+  --dc-signal-dash-here: 0.38;
+}
+
+.dc-canvas[data-story] .dc-signal[data-signal='trace'] .dc-signal-stroke {
+  stroke-width: 1.8;
+}
+
+.dc-canvas[data-story] .dc-signal[data-signal='trace'] .dc-signal-glow {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dc-canvas[data-story] .dc-signal[data-signal='handoff'][data-via='target'] .dc-signal-stroke,
+  .dc-canvas[data-story] .dc-signal[data-signal='handoff'][data-via='both'] .dc-signal-stroke {
+    animation:
+      dc-signal-travel var(--dc-signal-ms) var(--dc-ease-in-out) both,
+      dc-story-handoff-out var(--dc-signal-ms) linear both;
+  }
+
+  .dc-canvas[data-story] .dc-signal[data-signal='handoff'][data-via='source'] .dc-signal-stroke {
+    animation:
+      dc-signal-travel var(--dc-signal-ms) var(--dc-ease-in-out) both,
+      dc-story-handoff-in var(--dc-signal-ms) linear both;
+  }
+
+  /* Gone before it gets there: the Junction is not where this was going. */
+  @keyframes dc-story-handoff-out {
+    0%,
+    55% {
+      opacity: 1;
+    }
+
+    100% {
+      opacity: 0;
+    }
+  }
+
+  /* And picked up on the far side, already under way. */
+  @keyframes dc-story-handoff-in {
+    0% {
+      opacity: 0;
+    }
+
+    45%,
+    100% {
+      opacity: 1;
+    }
+  }
+}
+
+/* ------------------------------------------------------ where it lands --- */
+
+/*
+ * The shape a signal arrives at swells once as it lands (`.dc-emphasis`, `canvas.css`). Something
+ * let go of or put into a store lands harder, once; a line that goes into a Junction, or one that
+ * claims nothing but a direction, does not land at all (`arrivalFor`).
+ */
+@media (prefers-reduced-motion: no-preference) {
+  .dc-canvas[data-story] .dc-emphasis[data-arrival='pulse'] {
+    animation:
+      dc-emphasis-in var(--dc-dur-slow) var(--dc-ease-out) both,
+      dc-story-arrive-pulse var(--dc-arrival-ms) var(--dc-ease-out) calc(var(--dc-signal-ms) * 0.82) both;
+  }
+
+  .dc-canvas[data-story] .dc-emphasis[data-arrival='none'] {
+    animation: dc-emphasis-in var(--dc-dur-slow) var(--dc-ease-out) both;
+  }
+
+  @keyframes dc-story-arrive-pulse {
+    0%,
+    100% {
+      filter: drop-shadow(0 0 3px color-mix(in srgb, var(--dc-emphasis-color, var(--dc-selection)) 60%, transparent));
+    }
+
+    30% {
+      filter: drop-shadow(0 0 13px color-mix(in srgb, var(--dc-emphasis-color, var(--dc-selection)) 95%, transparent));
+    }
+  }
+}
+
+/* ----------------------------------------------------------- the trail --- */
+
+/*
+ * What has been told keeps a trace of the story's colour: the steps behind the one being told, and
+ * at the closing the whole path, over a diagram given back in full. A soft edge on the connector's
+ * own line and nothing more; it does not move.
+ */
+.dc-canvas[data-story][data-explain='on'] .dc-edge[data-shown='true'] .dc-edge-line,
+.dc-canvas[data-story][data-beat='resolve'] .dc-edge[data-shown='true'] .dc-edge-line {
+  filter: drop-shadow(0 0 2px color-mix(in srgb, var(--dc-explain-accent, var(--dc-selection)) 42%, transparent));
+}
+
+/* ------------------------------------------------- what an event goes through --- */
+
+/*
+ * An event let go of into a queue, a topic or a stream, or taken from one, by what that shape says
+ * it is (`data-channel`, `data-leg`; `presentation/interaction.ts`'s `messagingOf`). The kind is
+ * the shape's own, which a technology assigned to it fixes: Kafka on a Queue is a stream.
+ *
+ *   queue, topic   the packet as above: handed over.
+ *   stream, taken  a longer, lighter stroke: a stretch of the log being read, where nothing is
+ *                  handed over and nothing is used up.
+ */
+.dc-canvas[data-story] .dc-signal[data-signal='event'][data-channel='stream'][data-leg='deliver'] {
+  --dc-signal-dash-here: 0.2;
+}
+
+.dc-canvas[data-story] .dc-signal[data-signal='event'][data-channel='stream'][data-leg='deliver'] .dc-signal-stroke {
+  stroke-width: 2.8;
+}
+
+.dc-canvas[data-story] .dc-signal[data-signal='event'][data-channel='stream'][data-leg='deliver'] .dc-signal-glow {
+  stroke-width: 9;
+}
+
+/* ------------------------------------------------- one after another, in one step --- */
+
+/*
+ * Where two connectors of one step meet at a queue, a topic or a stream, the one that leaves it
+ * waits for the one that arrives (`data-wait`, `--dc-signal-wait`; `waitsOf`): the packet lands,
+ * the shape answers, and after a rest (`--dc-signal-hold-ms`) it is taken on. A delay on the same
+ * one stroke: until its turn the dash sits before the start of its path, where it does not show.
+ * It says an order, which the drawing has, and no length of time, which it has not.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  .dc-canvas[data-story] .dc-signal[data-wait] :is(.dc-signal-stroke, .dc-signal-glow) {
+    animation-delay: calc(var(--dc-signal-wait, 0) * (var(--dc-signal-ms) + var(--dc-signal-hold-ms)));
+  }
+
+  /* The answer where a waiting connector lands waits with it; the fade in of the halo does not. */
+  .dc-canvas[data-story] .dc-emphasis[data-wait] {
+    animation-delay: 0s, calc(var(--dc-signal-ms) * 0.82 + var(--dc-signal-wait, 0) * (var(--dc-signal-ms) + var(--dc-signal-hold-ms)));
+  }
+}
+
+/* ------------------------------------------------------- tied to source --- */
+
+/* The mark of a connector that cites source (`EvidenceMark`) comes in as its signal lands, and
+   then holds still. Drawn from its own attributes, so without this sheet it is simply there. */
+@media (prefers-reduced-motion: no-preference) {
+  .dc-canvas[data-story] .dc-edge-evidence {
+    animation: dc-story-evidence-in var(--dc-dur-slow) var(--dc-ease-out) calc(var(--dc-signal-ms) * 0.82) both;
+  }
+
+  /* On a connector that waits its turn in the step (`data-wait`, above), as its own signal lands. */
+  .dc-canvas[data-story] .dc-edge-evidence[data-wait] {
+    animation-delay: calc(var(--dc-signal-ms) * 0.82 + var(--dc-signal-wait, 0) * (var(--dc-signal-ms) + var(--dc-signal-hold-ms)));
+  }
+
+  @keyframes dc-story-evidence-in {
+    from {
+      opacity: 0;
+    }
+  }
+}

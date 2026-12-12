@@ -173,6 +173,22 @@ describe('text patches to a node', () => {
   });
 });
 
+describe('a text style turned off', () => {
+  it('is the field gone, as a load keeps it, never `false`', () => {
+    const words = { ...createNode({ id: 'n_words', type: 'text', text: 'Heading', x: 0, y: 0 }), textBold: true, textItalic: true };
+    const doc = addNodes(createDocument(), [words]);
+    // What every "Toggle bold" writes when bold is on: `!node.textBold`.
+    const off = updateNode(doc, 'n_words', { textBold: !words.textBold, textItalic: !words.textItalic });
+    expect('textBold' in off.nodes[0]!).toBe(false);
+    expect('textItalic' in off.nodes[0]!).toBe(false);
+    const reopened = parseDocument(JSON.parse(serializeDocument(off)));
+    expect(reopened.ok && reopened.document.nodes[0]).toEqual(off.nodes[0]);
+    // Off again changes nothing, so it is no undo step and nothing to send anybody.
+    expect(updateNode(off, 'n_words', { textBold: false })).toBe(off);
+    expect(updateNode(off, 'n_words', { textBold: true }).nodes[0]!.textBold).toBe(true);
+  });
+});
+
 describe('titles', () => {
   it('follow one rule wherever they come from: control characters out, trimmed, then cut', () => {
     expect(cleanTitle('  Orders\u0007 platform  ')).toBe('Orders platform');
@@ -196,7 +212,7 @@ describe('titles', () => {
     if (!loaded.ok) return;
     expect(loaded.document.metadata.title).toBe(renamed);
     const { sanitizeChanges } = await import('../src/collab/sanitize');
-    const shared = sanitizeChanges([{ kind: 'title', value: messy }]);
+    const shared = sanitizeChanges([{ kind: 'title', value: messy }], createDocument());
     expect(shared).toEqual({ ok: true, changes: [{ kind: 'title', value: renamed }] });
     expect(renamed).toHaveLength(LIMITS.maxTitleLength);
   });

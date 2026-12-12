@@ -7,13 +7,28 @@
  *
  * Pure bytes and strings in and out, like `render/png/phys.ts`, and nothing here depends on the
  * clock: the same document in the same picture is the same file twice.
+ *
+ * A picture goes where a file does not: into a README, a wiki, a chat. So the diagram inside it
+ * leaves out its source references (the evidence its elements cite, its connected sources) unless
+ * the person asked for them in this picture (`EditableOptions.sources`). The diagram it was made
+ * from is never changed.
  */
 
 import type { DraftDocument } from '../document/types';
 import { parseDocument, type NormalizeResult } from '../document/validate';
 import { crc32 } from '../render/png/phys';
 import { escapeXmlText } from '../render/svg/element';
-import { serializeDocument } from './project';
+import { serializeDocument, serializeWithoutSources } from './project';
+
+export interface EditableOptions {
+  /** Whether the diagram inside the picture keeps its source references. Off unless the person chose it for this picture. */
+  sources?: boolean;
+}
+
+/** The diagram as a picture carries it. */
+function embedded(document: DraftDocument, options: EditableOptions): string {
+  return options.sources === true ? serializeDocument(document) : serializeWithoutSources(document);
+}
 
 /** The `id` of the SVG element and the keyword of the PNG chunk — what a reader looks for. */
 const EDITABLE_KEY = 'draftcanvas';
@@ -26,13 +41,13 @@ const EDITABLE_KEY = 'draftcanvas';
  * CDATA section early, and escaping has no such sequence. Any earlier copy is replaced, so
  * embedding twice never doubles the file.
  */
-export function withDocumentMetadata(svg: string, document: DraftDocument): string {
+export function withDocumentMetadata(svg: string, document: DraftDocument, options: EditableOptions = {}): string {
   const found = findMetadata(svg);
   const stripped = found ? `${svg.slice(0, found.start)}${svg.slice(found.end)}` : svg;
   const open = stripped.match(/<svg\b[^>]*>/);
   if (!open || open.index === undefined) return stripped;
   const at = open.index + open[0].length;
-  const element = `<metadata id="${EDITABLE_KEY}">${escapeXmlText(serializeDocument(document))}</metadata>`;
+  const element = `<metadata id="${EDITABLE_KEY}">${escapeXmlText(embedded(document, options))}</metadata>`;
   return `${stripped.slice(0, at)}${element}${stripped.slice(at)}`;
 }
 
@@ -108,8 +123,8 @@ function typeOf(bytes: Uint8Array, chunkOffset: number): string {
  * (both 0: uncompressed — the document is small beside the pixels, and a reader then needs no
  * inflater), an empty language tag and translated keyword, then the text as UTF-8.
  */
-export function documentChunk(document: DraftDocument): Uint8Array<ArrayBuffer> {
-  const text = encoder.encode(serializeDocument(document));
+export function documentChunk(document: DraftDocument, options: EditableOptions = {}): Uint8Array<ArrayBuffer> {
+  const text = encoder.encode(embedded(document, options));
   const keyword = encoder.encode(EDITABLE_KEY);
   const data = new Uint8Array(keyword.length + 1 + 1 + 1 + 1 + 1 + text.length);
   let at = 0;
@@ -136,11 +151,11 @@ export function documentChunk(document: DraftDocument): Uint8Array<ArrayBuffer> 
  * `png` with the document chunk inserted right after IHDR, any earlier `draftcanvas` chunk dropped.
  * Anything that is not a PNG is handed back untouched.
  */
-export function withDocumentChunk(png: Uint8Array<ArrayBuffer>, document: DraftDocument): Uint8Array<ArrayBuffer> {
+export function withDocumentChunk(png: Uint8Array<ArrayBuffer>, document: DraftDocument, options: EditableOptions = {}): Uint8Array<ArrayBuffer> {
   if (!isPng(png)) return png;
   const stripped = withoutDocumentChunks(png);
   const splitAt = SIGNATURE_LENGTH + IHDR_CHUNK_LENGTH;
-  const chunk = documentChunk(document);
+  const chunk = documentChunk(document, options);
   const out = new Uint8Array(stripped.length + chunk.length);
   out.set(stripped.subarray(0, splitAt), 0);
   out.set(chunk, splitAt);

@@ -8,6 +8,7 @@ import { useCollabStore } from '../../store/collabStore';
 import { useUiStore } from '../../store/uiStore';
 import { readConnectionPreferences } from './collabCopy';
 import { logDiagnostic } from '../../lib/diagnostics';
+import { desktopChannel, webAppFor } from '../../lib/channel';
 
 /**
  * The invite the owner is in the middle of: made, sent, waiting for the reply code to be pasted.
@@ -32,9 +33,9 @@ let offer: HostOffer | null = null;
 /** Each create bumps this, so a slow one finishing after a newer one (or a cancel) is ignored. */
 let generation = 0;
 
-/** Where the invite link points: the app this page came from, or the public one from the desktop app. */
+/** Where the invite link points: the app this page came from, or the desktop app's channel's public one. */
 function inviteBase(): string {
-  if (__DESKTOP__ || hostKind() === 'desktop') return PRODUCT.web.app;
+  if (__DESKTOP__ || hostKind() === 'desktop') return webAppFor(desktopChannel(PRODUCT.version));
   const here = new URL(window.location.href);
   here.hash = '';
   return here.toString();

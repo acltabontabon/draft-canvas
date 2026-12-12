@@ -1,0 +1,242 @@
+{
+  "schema": "draftcanvas.discovery/1",
+  "source": {
+    "id": "cli_008ad27e40cd3175",
+    "name": "payments"
+  },
+  "scope": "",
+  "providers": [
+    {
+      "id": "asyncapi",
+      "version": 1
+    },
+    {
+      "id": "compose",
+      "version": 1
+    },
+    {
+      "id": "manifest",
+      "version": 1
+    },
+    {
+      "id": "openapi",
+      "version": 1
+    },
+    {
+      "id": "spring",
+      "version": 2
+    }
+  ],
+  "revision": {
+    "content": "59a94e86a017c8c6902bc258510e4bf9c69f4a6e4068ec3cee09b11645cd4572"
+  },
+  "listing": {
+    "complete": true,
+    "files": 6
+  },
+  "units": [
+    {
+      "path": "build.gradle.kts",
+      "provider": "manifest",
+      "state": "scanned"
+    },
+    {
+      "path": "build.gradle.kts",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "openapi.yaml",
+      "provider": "manifest",
+      "state": "scanned"
+    },
+    {
+      "path": "openapi.yaml",
+      "provider": "openapi",
+      "state": "scanned"
+    },
+    {
+      "path": "settings.gradle.kts",
+      "provider": "manifest",
+      "state": "scanned"
+    },
+    {
+      "path": "settings.gradle.kts",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "src/main/java/com/shop/payments/PaymentsApplication.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "src/main/java/com/shop/payments/api/PaymentsController.java",
+      "provider": "spring",
+      "state": "scanned"
+    },
+    {
+      "path": "src/main/resources/application.properties",
+      "provider": "spring",
+      "state": "scanned"
+    }
+  ],
+  "facts": [
+    {
+      "id": "f_00007e3e40004664",
+      "kind": "entry-point",
+      "name": "POST /payments/{orderId}",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_b85a6e2766e5d215",
+      "refs": [
+        {
+          "path": "src/main/java/com/shop/payments/api/PaymentsController.java",
+          "line": 13,
+          "symbol": "PaymentsController#charge"
+        }
+      ]
+    },
+    {
+      "id": "f_013688884c917678",
+      "kind": "application",
+      "name": "payments-service",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "openapi",
+      "refs": [
+        {
+          "path": "openapi.yaml",
+          "line": 3,
+          "symbol": "payments-service"
+        }
+      ],
+      "attrs": {
+        "host": "payments.internal",
+        "port": 8080,
+        "servers": 1,
+        "serversComplete": true
+      }
+    },
+    {
+      "id": "f_0684beaca2c4ba07",
+      "kind": "entry-point",
+      "name": "POST /payments/{orderId}",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "openapi",
+      "within": "f_013688884c917678",
+      "refs": [
+        {
+          "path": "openapi.yaml",
+          "line": 9,
+          "symbol": "chargeOrder"
+        }
+      ],
+      "attrs": {
+        "operationId": "chargeOrder"
+      }
+    },
+    {
+      "id": "f_14e47985bf27f78f",
+      "kind": "application",
+      "name": "payments-service",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "refs": [
+        {
+          "path": "src/main/java/com/shop/payments/PaymentsApplication.java",
+          "line": 7,
+          "symbol": "PaymentsApplication"
+        },
+        {
+          "path": "src/main/resources/application.properties",
+          "line": 1,
+          "symbol": "spring.application.name"
+        }
+      ],
+      "attrs": {
+        "basePackage": "com.shop.payments"
+      },
+      "why": "Named by spring.application.name in its default configuration."
+    },
+    {
+      "id": "f_9011872f427d695c",
+      "kind": "module",
+      "name": "payments",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "manifest",
+      "refs": [
+        {
+          "path": "openapi.yaml"
+        }
+      ],
+      "attrs": {
+        "project": "openapi"
+      }
+    },
+    {
+      "id": "f_935a34ae09cc1ab2",
+      "kind": "module",
+      "name": "payments",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "manifest",
+      "refs": [
+        {
+          "path": "build.gradle.kts"
+        },
+        {
+          "path": "settings.gradle.kts"
+        }
+      ],
+      "attrs": {
+        "project": "gradle"
+      }
+    },
+    {
+      "id": "f_9d32da567739f497",
+      "kind": "module",
+      "name": "api",
+      "origin": "inferred",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_14e47985bf27f78f",
+      "refs": [
+        {
+          "path": "src/main/java/com/shop/payments/api/PaymentsController.java",
+          "line": 1,
+          "symbol": "com.shop.payments.api"
+        }
+      ],
+      "why": "A package directly under the application's base package; a naming convention, not a declared boundary."
+    },
+    {
+      "id": "f_b85a6e2766e5d215",
+      "kind": "entry-point",
+      "name": "PaymentsController",
+      "origin": "found",
+      "resolution": "resolved",
+      "by": "spring",
+      "within": "f_9d32da567739f497",
+      "refs": [
+        {
+          "path": "src/main/java/com/shop/payments/api/PaymentsController.java",
+          "line": 10,
+          "symbol": "PaymentsController"
+        }
+      ],
+      "attrs": {
+        "stereotype": "rest-controller"
+      }
+    }
+  ],
+  "links": [],
+  "taken": {
+    "at": "2026-11-29T02:22:19.535Z",
+    "ms": 15
+  }
+}

@@ -1,4 +1,5 @@
 import { registerSW } from 'virtual:pwa-register';
+import { shellActivatedHere } from './shellFence';
 
 /** A long-lived tab still hears about a deploy: the browser otherwise only checks on navigation. */
 const UPDATE_CHECK_MS = 60 * 60 * 1000;
@@ -17,7 +18,7 @@ export interface ServiceWorkerCallbacks {
 /**
  * Registers the offline app-shell Service Worker and reports back once a new version has finished
  * downloading, without ever activating it itself. The returned function is the only thing that
- * does — see `AboutDialog.tsx`'s update action — and it reloads only the tab it was called from,
+ * does — see About's update action, `ui/About/parts.tsx` — and it reloads only the tab it was called from,
  * after that tab's saves have landed. Every other open tab is told, and keeps its work on screen.
  *
  * Best-effort like the rest of `src/lib/`: unsupported browsers and registration failures are
@@ -40,7 +41,9 @@ export function initServiceWorker(
       // of them activates it — mid-edit, undo history and all.
       onNeedReload: () => {
         if (requestedHere) window.location.reload();
-        else callbacks.onUpdatedElsewhere();
+        // This tab took the shell over itself, right after opening storage at its new version: the
+        // page is that build already, so there is nothing to tell it.
+        else if (!shellActivatedHere()) callbacks.onUpdatedElsewhere();
       },
       onRegisteredSW: (_url, registration) => {
         if (!registration) return;

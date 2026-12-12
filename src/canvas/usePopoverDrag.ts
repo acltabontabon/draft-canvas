@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 
-/** Keeps a moved canvas popup where the person leaves it, inside the visible canvas. */
-export function usePopoverDrag(ref: RefObject<HTMLElement | null>, owner: string) {
+/**
+ * Keeps a moved canvas popup where the person leaves it, inside the visible canvas.
+ *
+ * With `onDrop`, the move is handed back as a preference instead: the offset it ended at is given to
+ * the caller, which places the popup there itself from then on (and keeps it clear of what it must
+ * not cover) — the popup is not frozen, and `moved` stays false.
+ */
+export function usePopoverDrag(ref: RefObject<HTMLElement | null>, owner: string, onDrop?: (offset: { x: number; y: number }) => void) {
   const [moved, setMoved] = useState(false);
   const drag = useRef<{ x: number; y: number; left: number; top: number; right: number; bottom: number; startX: number; startY: number } | null>(null);
   const offset = useRef({ x: 0, y: 0 });
@@ -33,7 +39,7 @@ export function usePopoverDrag(ref: RefObject<HTMLElement | null>, owner: string
       startY: offset.current.y,
     };
     event.currentTarget.setPointerCapture(event.pointerId);
-    setMoved(true);
+    if (!onDrop) setMoved(true);
   };
 
   const onPointerMove = (event: ReactPointerEvent<HTMLElement>) => {
@@ -45,7 +51,16 @@ export function usePopoverDrag(ref: RefObject<HTMLElement | null>, owner: string
     ref.current.style.translate = `${offset.current.x}px ${offset.current.y}px`;
   };
 
-  const onPointerUp = () => { drag.current = null; };
+  const onPointerUp = () => {
+    if (drag.current && onDrop) {
+      const moved = { ...offset.current };
+      offset.current = { x: 0, y: 0 };
+      if (ref.current) ref.current.style.translate = '';
+      // After the offset is cleared: the caller places the popup where it was left, at once.
+      onDrop(moved);
+    }
+    drag.current = null;
+  };
   const pin = () => {
     const panel = ref.current;
     const canvas = panel?.closest('.react-flow');

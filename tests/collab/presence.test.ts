@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PeerView, Presence } from '../../src/collab/protocol';
 import { COLLAB_AT_REST, useCollabStore } from '../../src/store/collabStore';
-import { decodeFollowViewport, encodeFollowViewport, followMotion, roomRoute } from '../../src/ui/collab/presence/follow';
+import { createDocument, createEdge, createNode } from '../../src/document/factory';
+import { narrativeFootprint, PRESENTATION_INSETS } from '../../src/presentation/insets';
+import { regionFor } from '../../src/presentation/narrativePlacement';
+import { decodeFollowViewport, encodeFollowViewport, followedRegion, followedTold, followMotion, roomRoute } from '../../src/ui/collab/presence/follow';
 import {
   MAX_SHARED_SELECTION,
   holdingsOf,
@@ -218,6 +221,10 @@ describe('following the presenter', () => {
     const camera = { x: 0, y: 0, zoom: 1 };
     expect(followMotion(camera, { x: 0.2, y: 0, zoom: 1 }, view)).toBeNull();
     expect(followMotion(camera, { x: 40, y: 10, zoom: 1.1 }, view)).toMatchObject({ interpolate: 'linear', easeOut: true });
+    // One length whatever the distance: updates arrive ten a second, and a glide that shortened with a
+    // small move ran out before a late update arrived, leaving the follower's camera standing.
+    expect(followMotion(camera, { x: 4, y: 0, zoom: 1 }, view)!.duration).toBe(220);
+    expect(followMotion(camera, { x: 400, y: 300, zoom: 1 }, view)!.duration).toBe(220);
     expect(followMotion(camera, { x: 2000, y: 0, zoom: 1 }, view)).toMatchObject({ interpolate: 'smooth' });
     expect(followMotion(camera, { x: 0, y: 0, zoom: 2 }, view)).toMatchObject({ interpolate: 'smooth' });
   });
@@ -229,11 +236,38 @@ describe('following the presenter', () => {
     expect(roomRoute(['a'], ['a'])).toEqual({ exitTo: null, enter: [] });
   });
 
+  it('seats the step’s words clear of the step it shows, under the presenter’s camera', () => {
+    // The words were never placed for a follower: nothing but the presenter's framing worked out
+    // what a step's words keep off, so they stayed bottom left, over the step when it was there.
+    const document = {
+      ...createDocument('Followed'),
+      nodes: [createNode({ id: 'a', type: 'service', x: 0, y: 600, text: 'A' }), createNode({ id: 'b', type: 'service', x: 300, y: 600, text: 'B' })],
+      edges: [createEdge({ id: 'ab', source: 'a', target: 'b' })],
+      flows: [{ id: 'f', title: 'F', steps: [{ id: 's1', edgeId: 'ab' }] }],
+    };
+    const view = { width: 1200, height: 800 };
+    // The step low on the left of the follower's window.
+    const camera = { x: 60, y: -40, zoom: 1 };
+    const shown = { flowId: 'f', sequenceNodeId: undefined, step: 1, stage: undefined, staging: undefined };
+    const followed = followedTold(shown, document);
+    expect(followed?.told.shapes).toHaveLength(2);
+    const region = followedRegion(followed, camera, view, 'bottom-left');
+    expect(region).toBe(regionFor(followed!.told, camera, view, PRESENTATION_INSETS, narrativeFootprint(view), 'bottom-left'));
+    expect(region).not.toBe('bottom-left');
+    // The opening and the closing have no step's words to seat; nor has nothing shown.
+    expect(followedTold({ ...shown, stage: 'opening', step: 0 }, document)).toBeNull();
+    expect(followedTold({ ...shown, stage: 'closing' }, document)).toBeNull();
+    expect(followedTold(null, document)).toBeNull();
+    expect(followedRegion(null, camera, view, 'top-left')).toBe('top-left');
+  });
+
   it('compares presenter states by value', () => {
     const state = { path: ['a'], viewport: { x: 1, y: 2, zoom: 1 }, presenting: true, flowId: 'f', step: 0 };
     expect(sameFollow(state, { ...state, path: ['a'] })).toBe(true);
     expect(sameFollow(state, { ...state, step: 1 })).toBe(false);
     expect(sameFollow(state, { ...state, stage: 'opening' })).toBe(false);
+    expect(sameFollow(state, { ...state, staging: 'isolation' })).toBe(false);
+    expect(sameFollow({ ...state, staging: 'unfold' }, { ...state, staging: 'unfold' })).toBe(true);
     expect(sameFollow(state, null)).toBe(false);
   });
 });

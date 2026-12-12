@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { DocumentSession } from '../../store/useDocumentSession';
-import { PRODUCT } from '../../product';
+import { APP_TITLE, PRODUCT } from '../../product';
 import { Button } from '../common/Button';
 import { BrandMark } from '../common/BrandMark';
 import { Icon } from '../common/Icon';
@@ -12,9 +12,9 @@ export function SharedUnlockScreen({ link, ready }: { link: NonNullable<Document
   const running = useRef(false);
   const mounted = useRef(true);
   useEffect(() => {
-    document.title = `Protected diagram — ${PRODUCT.name}`;
+    document.title = `Protected diagram — ${APP_TITLE}`;
     mounted.current = true;
-    return () => { mounted.current = false; document.title = PRODUCT.name; };
+    return () => { mounted.current = false; document.title = APP_TITLE; };
   }, []);
   const unlock = async () => {
     if (running.current || !passphrase) return;

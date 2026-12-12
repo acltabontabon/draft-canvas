@@ -1,0 +1,113 @@
+/* Bring to Stable, on both sides — see `BringToStable.tsx` and `FromPreview.tsx`. The app's own modal,
+   a plain list and plain words: a copy between two of your own tabs, nothing more dramatic. */
+
+.dc-transfer-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.dc-transfer-lede {
+  margin: 0;
+  color: var(--dc-text);
+}
+
+.dc-transfer-note {
+  margin: 0;
+  color: var(--dc-text-muted);
+  font-size: 12px;
+}
+
+.dc-transfer-problem {
+  color: var(--dc-danger);
+}
+
+.dc-transfer-list-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-top: 4px;
+  color: var(--dc-text-muted);
+  font-size: 12px;
+}
+
+.dc-transfer-toggle-all {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dc-text-muted);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.dc-transfer-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 240px;
+  margin: 0;
+  padding: 6px 8px;
+  overflow: auto;
+  list-style: none;
+  border: 1px solid var(--dc-border);
+  border-radius: var(--dc-radius-md, 8px);
+  background: var(--dc-canvas);
+}
+
+.dc-transfer-list .dc-check {
+  padding: 4px 2px;
+}
+
+.dc-transfer-list .dc-check span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dc-transfer-options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dc-transfer-options .dc-transfer-note {
+  margin-left: 24px;
+}
+
+.dc-transfer-groups,
+.dc-transfer-outcome {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dc-transfer-outcome ul,
+.dc-transfer-groups ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  color: var(--dc-text-muted);
+}
+
+.dc-transfer-outcome-label,
+.dc-transfer-group-label {
+  color: var(--dc-text);
+  font-weight: 600;
+}
+
+.dc-transfer-reason {
+  color: var(--dc-text-muted);
+}
+
+.dc-transfer-link {
+  margin-right: auto;
+  color: var(--dc-text-muted);
+  font-size: 13px;
+  text-underline-offset: 3px;
+}

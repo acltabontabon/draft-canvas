@@ -29,11 +29,13 @@
  * closed, reopened or the app restarts; only a change left unsaved carries the editor's revision.
  */
 
+import { proposedIn } from '../document/proposed';
 import { validateToolInput } from '../agent/contract';
 import { renderFocus } from '../agent/focus';
 import { diffForPreview } from '../agent/proposal';
 import { holdPreview, readPreview, clearPreviews } from './agentPreviews';
 import { capabilities } from '../agent/capabilities';
+import { constrainedHint } from '../agent/advice';
 import { advisoriesReceipt, gate, gateChange, legibilityReceipt, qualityReceipt } from '../agent/compile';
 import { AgentError, toAgentError } from '../agent/errors';
 import { HistoryToolError, historyTool, type HistoryToolArgs } from '../store/evolution/agentTool';
@@ -52,11 +54,7 @@ import { readSelectionContext } from '../agent/selection';
 import { viewOf } from '../depth/tree';
 import type { DraftDocument } from '../document/types';
 import { deserializeDocument } from '../export/project';
-import { countPlayableFlows, playableCount, sequenceSourceFor, type SequenceFormat } from '../export/sequence';
-import { c4PlantUmlSource } from '../export/source/c4plantuml';
-import { aliasTable, collectRooms, edgesBetween, isArchitecture, isBoundary } from '../export/source/shared';
-import { buildSequenceModel } from '../sequence';
-import type { SequenceElement } from '../sequence/types';
+import { realRepairs } from '../document/validate';
 import type { AgentEditorReply, AgentEditorRequest } from '../host/agentBridge';
 import { fittedScale, rasterizeSvg } from '../render/png/rasterize';
 import { renderDocumentSvg } from '../render/svg/document';
@@ -169,6 +167,35 @@ class AppliedButFailed extends Error {
   }
 }
 
+/** The largest picture a create sends back with its receipt: past it, the agent asks for a render. */
+export const CREATE_PICTURE_MAX_BYTES = 1024 * 1024;
+
+/**
+ * A new diagram's top view as a PNG, for its receipt.
+ *
+ * An agent used to get numbers back and no picture unless it asked for one in a second call, which
+ * most did not: a diagram was reported done that nobody, the agent included, had looked at. Drawn
+ * on the page by the renderer the app exports with, as `render_diagram` is, in the light theme at
+ * scale 1. Never a reason for a create to fail: a view too big for the canvas, or a PNG over a
+ * megabyte, comes back without one, and the agent can still render it, focused or as SVG.
+ */
+async function pictureOf(text: string): Promise<{ mimeType: 'image/png'; data: string; width: number; height: number; bytes: number } | undefined> {
+  try {
+    const parsed = deserializeDocument(text);
+    if (!parsed.ok) return undefined;
+    const view = parsed.document;
+    await loadTechnologyIcons(view.nodes);
+    const rendered = renderDocumentSvg(view, { theme: 'light', preset: deviceHand(), deviceStyle: deviceStyle() });
+    if (fittedScale(rendered.width, rendered.height, 1) < 1) return undefined;
+    const blob = await rasterizeSvg(rendered.svg, { width: rendered.width, height: rendered.height, scale: 1, background: themeFor('light').canvas });
+    const png = new Uint8Array(await blob.arrayBuffer());
+    if (png.byteLength > CREATE_PICTURE_MAX_BYTES) return undefined;
+    return { mimeType: 'image/png', data: toBase64(png), width: Math.round(rendered.width), height: Math.round(rendered.height), bytes: png.byteLength };
+  } catch {
+    return undefined;
+  }
+}
+
 function composed(result: JobResult) {
   if (result.kind !== 'compose') throw new AgentError('INTERNAL', 'The diagram could not be composed.');
   return result.composed;
@@ -196,9 +223,25 @@ async function requestedStarter(args: Record<string, unknown>): Promise<AgentSta
   return id ? (await downloadedStarters(id))[0] : undefined;
 }
 
+/**
+ * Read formats contract 4 took out: the diagram written as another tool's text. An agent that
+ * learned an older contract still asks for one, so the refusal says what to read instead.
+ */
+const REMOVED_READ_FORMATS: readonly unknown[] = ['mermaid', 'plantuml', 'c4'];
+const REMOVED_READ_FORMAT_HINT =
+  'This read format was removed. Use "draft" for the architecture (elements, relationships, flows, and each native sequence as Mermaid text), "edit" for ids and patch syntax, or "outline" for the views. render_diagram gives a picture.';
+
 async function run(api: DesktopApi, host: AgentHost, event: Request): Promise<unknown> {
   const { args, context } = event;
-  validateToolInput(event.tool, event.tool !== 'create_diagram' && context.diagramId ? { diagramId: context.diagramId, ...args } : args, { deferUpdateSet: true });
+  try {
+    validateToolInput(event.tool, event.tool !== 'create_diagram' && context.diagramId ? { diagramId: context.diagramId, ...args } : args, { deferUpdateSet: true });
+  } catch (error) {
+    // The ordinary refusal, with the formats that remain in its hint.
+    if (event.tool === 'read_diagram' && error instanceof AgentError && REMOVED_READ_FORMATS.includes(args.format)) {
+      throw new AgentError(error.code, error.message, { hint: REMOVED_READ_FORMAT_HINT, details: error.details });
+    }
+    throw error;
+  }
   switch (event.tool) {
     case 'get_capabilities': {
       const wantsStarters = args.tool === undefined && (typeof args.starter === 'string' || !Array.isArray(args.topics) || args.topics.includes('starters'));
@@ -241,9 +284,10 @@ async function run(api: DesktopApi, host: AgentHost, event: Request): Promise<un
       const starter = await requestedStarter(args);
       const result = composed(await runOffThread({ kind: 'compose', raw: args, diagramId: context.diagramId, ...(starter ? { starter } : {}) }, progressOf(api, event.id)));
       await passGate(api, event.id);
+      const picture = args.picture === false ? undefined : await pictureOf(result.text);
       // Shown as it was made, so it opens when written (the shell's `open_created`) — unless the
       // person has since opened something else, which is then theirs and stays.
-      return { ...result, ...(reveal && host.canReveal(false) ? { openAfter: true } : {}) };
+      return { ...result, ...(picture ? { picture } : {}), ...(reveal && host.canReveal(false) ? { openAfter: true } : {}) };
     }
     case 'open_created':
       return host.inTurn(async () => {
@@ -253,7 +297,7 @@ async function run(api: DesktopApi, host: AgentHost, event: Request): Promise<un
         return { opened: true };
       });
     case 'update_diagram':
-      return host.inTurn(async () => {
+      return onceCalm(() => host.inTurn(async () => {
         if (args.rename === undefined && args.intent === undefined) return update(api, host, event);
         // Resolve locally, inside the same controller turn. The ordinary update below still checks
         // this snapshot's revision again and passes the review/commit/save gates. The broker has
@@ -265,7 +309,7 @@ async function run(api: DesktopApi, host: AgentHost, event: Request): Promise<un
         const normalized = { ...rest, ...resolved, expectedRevision: args.intent !== undefined ? args.expectedRevision : snapshot.revision };
         validateToolInput('update_diagram', { diagramId: context.diagramId, ...normalized });
         return update(api, host, { ...event, args: normalized });
-      });
+      }));
     case 'submit_proposal':
       return host.inTurn(() => submitProposal(host, event));
     default:
@@ -345,58 +389,10 @@ async function read(host: AgentHost, args: Record<string, unknown>, context: Age
   const { file, revision } = snapshot;
   if (format === 'edit') return withCollaborators(readEdit(file, args, revision, diagramId), snapshot);
   if (args.query !== undefined) return withCollaborators(readLookup(file, args, revision, diagramId), snapshot);
-  if (format === 'draft') return withCollaborators(readDiagram(file, args, revision, diagramId), snapshot);
   if (format === 'outline') return withCollaborators(readOutline(file, revision, diagramId), snapshot);
-  // The architecture itself as C4-PlantUML — the same text the Source export writes.
-  if (format === 'c4') return withCollaborators({ diagramId, title: file.metadata.title, revision, format, source: c4PlantUmlSource(file) }, snapshot);
-  // The flows as sequence-diagram source — the same text the app's own export writes, every view
-  // included, so an agent never has to walk the rooms itself.
-  return withCollaborators({
-    diagramId,
-    title: file.metadata.title,
-    revision,
-    format,
-    flows: countPlayableFlows(file),
-    source: sequenceSourceFor(file, format as SequenceFormat),
-  }, snapshot);
+  return withCollaborators(readDiagram(file, args, revision, diagramId), snapshot);
 }
 
-/** Past this, a turn's snapshot is left out and the agent reads (and pages) the view itself. */
-export const SNAPSHOT_MAX = 40_000;
-
-/**
- * What read_diagram would answer for the open diagram's view `room`, as the text a companion turn
- * carries: given up front, the agent's first call is its answer, not a read, and every call of a
- * turn resends everything so far. Read through the same path a tool call takes, so the revision in
- * it is one this host handed out and a change built on it is checked as one built on a read. Null
- * when it is too big to send whole, or can't be read.
- */
-export async function turnSnapshot(host: AgentHost, diagramId: string, room: readonly string[]): Promise<string | null> {
-  try {
-    const snapshot = await fileFor(host, { diagramId, open: true });
-    const args = room.length ? { view: { inside: [...room] } } : {};
-    const result = withCollaborators(readDiagram(snapshot.file, args, snapshot.revision, diagramId), snapshot);
-    const semanticText = JSON.stringify(result);
-    if (semanticText.length > SNAPSHOT_MAX) return null;
-    const view = room.length ? viewOf(snapshot.file, room) : snapshot.file;
-    const byId = new Map(view?.nodes.map((node) => [node.id, node]));
-    // A semantic read cannot distinguish a row from a fork. Small box tuples let a fresh session
-    // adjust spacing without replacing the arrangement. Use the same file/revision and room lens;
-    // avoid computing or sending connector paths, or making a second read just for coordinates.
-    for (const field of ['elements', 'groups', 'notes']) {
-      if (!Array.isArray(result[field])) continue;
-      result[field] = result[field].map((item: Record<string, unknown>) => {
-        const node = byId.get(String(item.id));
-        return node ? { ...item, box: [node.x, node.y, node.width, node.height].map(Math.round) } : item;
-      });
-    }
-    const text = JSON.stringify(result);
-    // Coordinates should never turn a view that already fits into another agent read round trip.
-    return text.length <= SNAPSHOT_MAX ? text : semanticText;
-  } catch {
-    return null;
-  }
-}
 
 /** Mark only content actually handed out, including attachment ids whose edits belong to their host. */
 function withCollaborators(result: Record<string, unknown>, snapshot: ReadSnapshot): Record<string, unknown> {
@@ -414,63 +410,30 @@ function withCollaborators(result: Record<string, unknown>, snapshot: ReadSnapsh
     for (const attachment of (item.attachments ?? []) as { id: string }[]) show('attachment', attachment.id, `${kind}:${item.id}`);
   };
   if (typeof result.title === 'string') show('title', result.diagramId, 'title');
-  if (typeof result.source === 'string') {
-    // Source exports cover every room and replace node ids with aliases. Use their own models so
-    // an annotation names the identifier the agent sees, including disambiguated duplicate labels.
-    const rooms = collectRooms(snapshot.file);
-    if (result.format === 'c4') {
-      const aliases = aliasTable(rooms);
-      for (const room of rooms) {
-        const nodes = room.document.nodes.filter((node) => isArchitecture(node) || isBoundary(node));
-        for (const node of nodes) show('node', aliases.get(node.id), `node:${node.id}`);
-        for (const edge of edgesBetween(room.document, new Set(nodes.filter(isArchitecture).map((node) => node.id)))) show('edge', edge.id);
-      }
-    } else {
-      for (const room of rooms) {
-        // With more than one room, each playable one is headed by its owners' names (`Room:`).
-        if (rooms.length > 1 && playableCount(room.document) > 0) for (const owner of room.owners) show('node', owner.id);
-        const model = buildSequenceModel(room.document);
-        for (const participant of model.participants) show('node', participant.alias, `node:${participant.sourceNodeId}`);
-        const visit = (elements: SequenceElement[]) => {
-          for (const element of elements) {
-            show('flow', element.sourceFlowId);
-            if (element.kind === 'group') visit(element.children);
-            else if (element.kind === 'message') for (const id of element.sourceEdgeIds) show('edge', id);
-            else {
-              if (element.sourceNodeId) show('node', element.sourceNodeId);
-              if (element.sourceEdgeId) show('edge', element.sourceEdgeId);
-            }
-          }
-        };
-        visit(model.elements);
-      }
-    }
-  } else {
-    for (const item of items('matches')) {
-      show(item.type === 'relationship' ? 'edge' : item.type === 'flow' ? 'flow' : 'node', item.id);
-      for (const end of ['from', 'to']) show('node', (item[end] as { id?: string } | undefined)?.id);
-    }
-    const view = result.view as { path: string[]; owner?: { id: string } } | undefined;
-    const edges = new Set(view && viewOf(snapshot.file, view.path)?.edges.map((edge) => edge.id));
-    for (const name of ['elements', 'groups', 'boundaries', 'outsideEndpoints']) for (const item of items(name)) showItem('node', item);
-    for (const item of items('relationships')) showItem('edge', item);
-    for (const item of items('openPoints')) show('point', item.id);
-    for (const item of items('flows')) {
-      show('flow', item.id);
-      for (const step of (item.steps ?? []) as Record<string, unknown>[]) {
-        if (typeof step.label === 'string') show('edge', step.edgeId);
-      }
-    }
-    for (const name of ['notes', 'snippets']) {
-      for (const item of items(name)) {
-        if (item.provenance === 'attached') show('attachment', item.id, `${edges.has(String(item.about)) ? 'edge' : 'node'}:${item.about}`);
-        else showItem('node', item);
-      }
-    }
-    for (const item of items('evidence')) show(edges.has(String(item.id)) ? 'edge' : 'node', item.id);
-    show('node', view?.owner?.id);
-    for (const item of items('views')) show('node', (item.owner as { id: string }).id);
+  for (const item of items('matches')) {
+    show(item.type === 'relationship' ? 'edge' : item.type === 'flow' ? 'flow' : 'node', item.id);
+    for (const end of ['from', 'to']) show('node', (item[end] as { id?: string } | undefined)?.id);
   }
+  const view = result.view as { path: string[]; owner?: { id: string } } | undefined;
+  const edges = new Set(view && viewOf(snapshot.file, view.path)?.edges.map((edge) => edge.id));
+  for (const name of ['elements', 'groups', 'boundaries', 'outsideEndpoints']) for (const item of items(name)) showItem('node', item);
+  for (const item of items('relationships')) showItem('edge', item);
+  for (const item of items('openPoints')) show('point', item.id);
+  for (const item of items('flows')) {
+    show('flow', item.id);
+    for (const step of (item.steps ?? []) as Record<string, unknown>[]) {
+      if (typeof step.label === 'string') show('edge', step.edgeId);
+    }
+  }
+  for (const name of ['notes', 'snippets']) {
+    for (const item of items(name)) {
+      if (item.provenance === 'attached') show('attachment', item.id, `${edges.has(String(item.about)) ? 'edge' : 'node'}:${item.about}`);
+      else showItem('node', item);
+    }
+  }
+  for (const item of items('evidence')) show(edges.has(String(item.id)) ? 'edge' : 'node', item.id);
+  show('node', view?.owner?.id);
+  for (const item of items('views')) show('node', (item.owner as { id: string }).id);
   const elements = snapshot.collaboratorTouches.flatMap(({ key, by }) => [...(shown.get(key)?.values() ?? [])].map((item) => ({ ...item, by })));
   return elements.length ? {
     ...result,
@@ -533,7 +496,7 @@ async function render(host: AgentHost, args: Record<string, unknown>, context: A
 
   const only = renderFocus(view, focus, selected);
   await loadTechnologyIcons(view.nodes);
-  const rendered = renderDocumentSvg(view, { theme, preset: deviceHand(), deviceStyle: deviceStyle(), only, ...(focus && typeof focus === 'object' && 'flow' in focus ? { selectedFlowId: String(focus.flow) } : {}), includeBackground: false, idScope: path.length ? `agent-${path.join('.')}` : 'agent' });
+  const rendered = renderDocumentSvg(view, { proposedEdges: proposedIn(file).edges, theme, preset: deviceHand(), deviceStyle: deviceStyle(), only, ...(focus && typeof focus === 'object' && 'flow' in focus ? { selectedFlowId: String(focus.flow) } : {}), includeBackground: false, idScope: path.length ? `agent-${path.join('.')}` : 'agent' });
   const base = { diagramId, title: file.metadata.title, revision, ...(args.previewId ? { previewId: args.previewId, provisional: true } : {}), ...(only ? { focus: [...only] } : {}), ...(path.length ? { view: { path } } : {}) };
   const tooLarge = (what: string, hint: string) =>
     new AgentError('LIMIT_EXCEEDED', `${what} Nothing was rendered.`, { hint, details: { width: rendered.width, height: rendered.height, maxBytes: RENDER_MAX_BYTES } });
@@ -643,16 +606,34 @@ function ownerOf(file: DraftDocument, path: readonly string[]) {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** A snapshot taken once the person has stopped dragging or typing — or the last one, still busy. */
-async function calmSnapshot(host: AgentHost) {
-  const until = Date.now() + agentTiming.busyWaitMs;
-  let snapshot = await host.askEditor({ kind: 'snapshot' });
-  while (snapshot.kind === 'snapshot' && snapshot.busy && Date.now() < until) {
-    await sleep(agentTiming.busyPollMs);
-    await host.flush();
-    snapshot = await host.askEditor({ kind: 'snapshot' });
+/** The person is mid-drag or mid-word: nothing was changed, and the attempt is worth making again. */
+class NotCalmYet {
+  readonly reason: string;
+  constructor(reason: string) {
+    this.reason = reason;
   }
-  return snapshot;
+}
+
+const busy = (reason: string) => new AgentError('BUSY', `${reason} Nothing changed; try again in a moment with the same requestId.`, { retryable: true });
+
+/**
+ * Makes `attempt` (one turn of the controller) again while it finds the person dragging or typing,
+ * for as long as `agentTiming.busyWaitMs`, then answers `BUSY`. The waiting is done here, between
+ * turns: done inside one, it held the controller's turn for up to eight seconds, and the person's
+ * own Home, Open and New, which take the same turn, did nothing until the agent gave up. Each
+ * attempt starts from the top, so a diagram the person left meanwhile is found gone, not changed.
+ */
+async function onceCalm<T>(attempt: () => Promise<T>): Promise<T> {
+  const until = Date.now() + agentTiming.busyWaitMs;
+  for (;;) {
+    try {
+      return await attempt();
+    } catch (error) {
+      if (!(error instanceof NotCalmYet)) throw error;
+      if (Date.now() >= until) throw busy(error.reason);
+      await sleep(agentTiming.busyPollMs);
+    }
+  }
 }
 
 function receiptCounts(result: Extract<JobResult, { kind: 'update' }>) {
@@ -663,16 +644,22 @@ function receiptCounts(result: Extract<JobResult, { kind: 'update' }>) {
     ...(result.counts.arranged ? { arranged: result.counts.arranged } : {}),
     ...advisoriesReceipt(result.advisories, 5),
     quality: qualityReceipt('touched', result.quality),
+    // The change went in, but what it added fits badly (`changeWarnings`): the arrange that fixes it.
+    ...(result.suggestedOp && !result.problems.length ? { suggestedOp: result.suggestedOp } : {}),
+    // Existing shapes slid to open a gap for a step put into a path: said, since an add otherwise moves nothing.
+    ...(result.madeRoom ? { madeRoom: result.madeRoom } : {}),
     ...(result.legibility ? { legibility: legibilityReceipt(result.legibility, result.proportion) } : {}),
   };
 }
 
 function layoutConstrained(result: Extract<JobResult, { kind: 'update' }>) {
   return new AgentError('LAYOUT_CONSTRAINED', `The change would leave the diagram unreadable: ${result.problems[0]}`, {
-    hint: result.elsewhere
-      ? `Nothing changed. ${result.elsewhere} Don't create a replacement diagram.`
-      : 'Nothing changed. Existing shapes are only moved by an arrange op: add {op:"arrange"} (for the view, or a scope) to the same request, or shorten long text. Don\'t create a replacement diagram.',
-    details: { problems: result.problems.slice(0, 10), ...(result.suggestedOp ? { suggestedOp: result.suggestedOp } : {}) },
+    hint: constrainedHint(result.elsewhere, result.arranged),
+    details: {
+      problems: result.refusal?.problems ?? result.problems.slice(0, 10),
+      ...(result.refusal?.recovery.length ? { recovery: result.refusal.recovery } : {}),
+      ...(result.suggestedOp ? { suggestedOp: result.suggestedOp } : {}),
+    },
   });
 }
 
@@ -762,11 +749,12 @@ async function update(api: DesktopApi, host: AgentHost, event: Request) {
   if (!open) throw new AgentError('NOT_FOUND', 'That diagram is not open.');
   if (open.readOnly) throw new AgentError('READ_ONLY', 'That diagram is read-only on disk.');
 
-  // 2. Where it stands now — once the person has let go of whatever they were dragging or typing.
+  // 2. Where it stands now — once the person has let go of whatever they were dragging or typing
+  // (`onceCalm`, which makes this attempt again). What a moment will not end is answered at once.
   await host.flush();
-  const snapshot = await calmSnapshot(host);
+  const snapshot = await host.askEditor({ kind: 'snapshot' });
   if (snapshot.kind !== 'snapshot') throw new AgentError('INTERNAL', 'The editor did not answer.');
-  if (snapshot.busy) throw new AgentError('BUSY', `${snapshot.busy} Nothing changed; try again in a moment with the same requestId.`, { retryable: true });
+  if (snapshot.busy) throw snapshot.busyLasts ? busy(snapshot.busy) : new NotCalmYet(snapshot.busy);
   let wasClean = host.isClean();
   const accepted = expected === snapshot.revision || (wasClean && expected === fileRevision(open.stamp));
   const path = args.previewId !== undefined && args.view === undefined
@@ -799,7 +787,6 @@ async function update(api: DesktopApi, host: AgentHost, event: Request) {
     title: snapshot.file.metadata.title,
     target: 'open',
     path,
-    ...(event.context.run ? { run: event.context.run } : {}),
     ...(startView ? { base: { nodes: startView.nodes, edges: startView.edges } } : {}),
   });
   let result = await candidateOrUpdate(event, snapshot.file, path, [handOut(host, snapshot), snapshot.revision], api);
@@ -906,13 +893,23 @@ async function updateFile(api: DesktopApi, host: AgentHost, event: Request, expe
   }
   const parsed = deserializeDocument(context.text);
   if (!parsed.ok) throw new AgentError('UNSUPPORTED', `That file can't be read as a diagram: ${parsed.error}`);
+  // Reading repaired it (a merge, a hand edit, another tool's output), and the change would be made
+  // to the repaired diagram and written over the file: what the repair dropped gone from disk, and
+  // nobody told. A person who opens it is told what was repaired, and it is saved by their edit.
+  const repairs = realRepairs(parsed.repairs);
+  if (repairs.length > 0) {
+    throw new AgentError('UNSUPPORTED', 'That file has to be repaired before it can be changed, and Draft Canvas only does that with the person watching. Nothing changed.', {
+      hint: 'Tell the person what would be repaired (details.repairs) and ask them to open the diagram in Draft Canvas: it says what it repaired and saves it with their next edit. Then read it again and retry. Don\'t create a replacement diagram.',
+      details: { repairs: repairs.slice(0, 5) },
+    });
+  }
   const current = fileRevision(context.stamp);
   if (expected !== current) throw conflict(current);
 
   const path = args.previewId !== undefined && args.view === undefined
     ? readPreview(args.previewId, context.diagramId ?? '', context.session ?? '', current).path
     : viewPathOf(parsed.document, args.view);
-  agentActivity.begin({ id: event.id, tool: 'update_diagram', title: parsed.document.metadata.title, target: 'file', path, ...(context.run ? { run: context.run } : {}) });
+  agentActivity.begin({ id: event.id, tool: 'update_diagram', title: parsed.document.metadata.title, target: 'file', path });
   const result = await candidateOrUpdate(event, parsed.document, path, current, api);
   if (result.kind !== 'update') throw new AgentError('INTERNAL', 'The edit could not be worked out.');
   if (result.problems.length) throw layoutConstrained(result);

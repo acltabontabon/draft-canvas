@@ -11,6 +11,8 @@ interface SvgSurfaceProps {
   bleed?: number;
   style?: CSSProperties;
   'data-role'?: string;
+  /** How the step's signal lands on a lit shape (`presentation/interaction.ts`), for its halo. */
+  'data-arrival'?: string;
 }
 
 /**
@@ -35,6 +37,7 @@ export const SvgSurface = memo(function SvgSurface({
   bleed = 0,
   style,
   'data-role': role,
+  'data-arrival': arrival,
 }: SvgSurfaceProps) {
   const markup = children.map(serialize).join('');
   return (
@@ -42,6 +45,7 @@ export const SvgSurface = memo(function SvgSurface({
       className={className}
       style={style}
       data-role={role}
+      data-arrival={arrival}
       width={width + bleed * 2}
       height={height + bleed * 2}
       viewBox={`${-bleed} ${-bleed} ${width + bleed * 2} ${height + bleed * 2}`}

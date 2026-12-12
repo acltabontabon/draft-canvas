@@ -1,6 +1,6 @@
 import { useUiStore } from '../store/uiStore';
 import { deviceStyle } from '../store/styleStore';
-import { isSharedEditing } from '../store/collabStore';
+import { isSharedEditing, useCollabStore } from '../store/collabStore';
 import { attachHistory, noteExternalChange, rebindHistoryCopy } from '../store/evolution/bridge';
 import type { CopyKey } from '../evolution/identity';
 import { createDocument } from '../document/factory';
@@ -11,8 +11,6 @@ import type { AgentEditorReply, AgentEditorRequest } from '../host/agentBridge';
 import type { CommandMessage, LoadMessage, ToHostMessage } from '../host/embeddedHost';
 import type { AgentHost } from './agent';
 import { agentActivity } from './agentActivity';
-import { companion } from './companion';
-import { forgetTurnSnapshot } from './turnSnapshot';
 import { dispatchCollabLanEvent, lanRelayOf } from './collabLan';
 import type { LanRelay } from '../collab/lan';
 import { confirmWrite, takeWrite, type AgentWrite } from './agentWrites';
@@ -20,6 +18,8 @@ import { DocsPublisher } from './docs';
 import type { DocsSettings } from '../export/docs/marker';
 import { picturesOf } from '../export/docs/names';
 import { logDiagnostic } from '../lib/diagnostics';
+import { claimDocument, moveDiagramSources, removeDiagramSources } from '../sources/storage';
+import { sourceKeyOf, type OpenSourceDocument } from './sources';
 import { isRecord } from '../lib/isRecord';
 import { typingInField } from '../lib/recentTyping';
 import { exampleCanvas } from '../gallery/example';
@@ -27,15 +27,11 @@ import {
   DesktopError,
   type AgentClient,
   type AgentClientSetup,
-  type AgentInfo,
   type AgentSkillSetup,
   type AgentSkillTarget,
   type AgentPatch,
   type Proposal,
   type ProposalAction,
-  type AgentKind,
-  type CodeFolder,
-  type CodeGrant,
   type DesktopApi,
   type DocsPublished,
   type DocsStatus,
@@ -48,11 +44,14 @@ import {
   type ProjectFile,
   type ProjectInfo,
   type ProjectScan,
-  type PromptRequest,
+  type SourceLiving,
   type MovedFile,
+  type InstallEvidence,
+  type OriginalsSummary,
   type RecoveryEntry,
   type RenamedFile,
   type SavedAs,
+  type SourceEditor,
   type StartLocation,
   type UpdateSnapshot,
 } from './api';
@@ -84,20 +83,6 @@ interface Clock {
   now(): number;
 }
 
-type CompanionEvent = Extract<HostEvent, { type: 'companion' }>;
-const MAX_COMPANION_RECOVERY_EVENTS = 4096;
-const MAX_COMPANION_RECOVERY_BYTES = 4 * 1024 * 1024;
-const MAX_COMPANION_RECOVERY_RUNS = 128;
-/** How long a Stop the shell didn't recognise waits for a terminal event before ending the turn here. */
-const COMPANION_CANCEL_GRACE_MS = 1500;
-
-interface CompanionRecovery {
-  events: CompanionEvent[];
-  bytes: number;
-  runs: Set<string>;
-  overflow: boolean;
-}
-
 export interface ControllerDeps {
   api: DesktopApi;
   link: HostLink;
@@ -113,6 +98,23 @@ function historyKeyOf(session: Session): CopyKey | null {
   return null;
 }
 
+/** A session as connected sources know it: `null` when nothing is open. */
+function sourceDocumentOf(session: Session): OpenSourceDocument | null {
+  const copy = historyKeyOf(session);
+  if (!copy || session.kind === 'none' || session.kind === 'guest') return null;
+  return { key: sourceKeyOf(copy), doc: session.kind === 'file' ? { handle: session.handle } : { draft: session.id } };
+}
+
+/** The id a diagram's text carries, read from the text; `null` when there is none to read. */
+function idInside(text: string): string | null {
+  try {
+    const id = (JSON.parse(text) as { metadata?: { id?: unknown } } | null)?.metadata?.id;
+    return typeof id === 'string' ? id : null;
+  } catch {
+    return null;
+  }
+}
+
 type Session =
   | { kind: 'none' }
   /** A Quick Draft has no file: its working copy is a recovery entry, and `id` is that entry's. */
@@ -124,15 +126,26 @@ type Session =
    * Quick Draft's, since until it is saved that is exactly what it is.
    */
   | { kind: 'pending'; id: string; project: Handle; relPath: string }
-  | { kind: 'file'; handle: Handle; name: string; displayPath: string; stamp: string; readOnly: boolean; recoveryId: string };
+  | { kind: 'file'; handle: Handle; name: string; displayPath: string; stamp: string; readOnly: boolean; recoveryId: string }
+  /**
+   * Someone else's diagram, joined live: the owner's file is the one that is saved. It is no file of
+   * this app's, so nothing the canvas does reaches the shell — no working copy, no recovery entry, no
+   * history, never dirty, never saved — and it is never restored on the next launch. Keeping it is an
+   * explicit "Keep a copy", which makes a Quick Draft (`newQuickDraft`).
+   */
+  | { kind: 'guest' };
 
 /** The app was last heard from this long ago is when a snapshot is taken: quiet for `SNAPSHOT_QUIET_MS`, or `SNAPSHOT_MAX_MS` into a steady stream of edits. */
 const SNAPSHOT_QUIET_MS = 1500;
 const SNAPSHOT_MAX_MS = 5000;
+/** A recovery copy that couldn't be written is tried again this often, edit or no edit, while it is owed. */
+const SNAPSHOT_RETRY_MS = 10_000;
 /** The app answers a flush as soon as its pending edits are posted; a webview that never answers mustn't hold a save or a quit. */
 const FLUSH_TIMEOUT_MS = 1000;
 /** How long an agent's question to the editor, or an open it asked for, may take. */
 const EDITOR_ANSWER_MS = 10_000;
+/** Home looks at closed diagrams' sources no more often than this, unless the shell says a folder changed. */
+const CLOSED_LOOK_GAP_MS = 60_000;
 const QUICK_DRAFT_TITLE = 'Quick Draft';
 
 const realClock: Clock = {
@@ -234,6 +247,27 @@ export function titleOf(text: string): string | null {
  * look inside a project's folders threw on `undefined.includes`. Entries that aren't a diagram's
  * listing are dropped rather than trusted.
  */
+/** How long a project's listing stands before coming into view lists it again (`visitProject`). */
+const VISIT_FRESH_MS = 20_000;
+
+/** Whether two listings name the same files, unchanged: same places, dates and sizes, in order. */
+function sameFiles(a: readonly ProjectFile[], b: readonly ProjectFile[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    const x = a[i]!;
+    const y = b[i]!;
+    if (x.relPath !== y.relPath || x.name !== y.name || x.mtimeMs !== y.mtimeMs || x.size !== y.size || x.living !== y.living) return false;
+  }
+  return true;
+}
+
+function livingOf(raw: unknown): { living?: SourceLiving } {
+  if (typeof raw !== 'object' || raw === null) return {};
+  const value = raw as Partial<Record<keyof SourceLiving, unknown>>;
+  const count = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0);
+  return { living: { pending: count(value.pending), uncertain: count(value.uncertain), stale: value.stale === true, unreachable: value.unreachable === true } };
+}
+
 function scanOf(raw: unknown): ProjectScan {
   const value = (raw ?? {}) as { files?: unknown; truncatedDirs?: unknown };
   const files = Array.isArray(value.files)
@@ -249,6 +283,9 @@ function scanOf(raw: unknown): ProjectScan {
         name: file.name,
         mtimeMs: Number.isFinite(file.mtimeMs) ? file.mtimeMs : 0,
         size: Number.isFinite(file.size) ? file.size : 0,
+        // What the diagram's connected sources last said (`ProjectFile.living`): added to the scan
+        // after this check was written, and dropped by it until then, so no project tile said it.
+        ...livingOf((file as { living?: unknown }).living),
       }))
     : [];
   const truncatedDirs = Array.isArray(value.truncatedDirs)
@@ -307,8 +344,12 @@ export class DesktopController {
   /** The recovery id this run wrote a copy of the open file's unsaved changes under, until it is
    * discarded. Undoing back to what is saved makes that copy wrong to offer after a crash. */
   private snapshotHeld: string | null = null;
+  /** The last recovery copy of what is open couldn't be written. Until one is, or nothing is unsaved. */
+  private snapshotFailing = false;
   /** The tail of the recovery writes, which `snapshotNow` keeps in order. Never rejects. */
   private snapshotWrites: Promise<void> = Promise.resolve();
+  /** When each project was last listed, for `visitProject`. */
+  private readonly listedAt = new Map<Handle, number>();
   /** Projects a change arrived for while they were being listed (`scanProjects`). */
   private readonly rescanWanted = new Set<Handle>();
   private saving: Promise<void> | null = null;
@@ -326,9 +367,6 @@ export class DesktopController {
   private rescanWhenShown = false;
   /** Anything that swaps the open document runs in turn: two requests at once (a menu pick and a tray click) mustn't interleave. */
   private turn: Promise<unknown> = Promise.resolve();
-  /** Live updates can arrive before the shell's recovery snapshot returns. */
-  private companionRecovery: CompanionRecovery | null = { events: [], bytes: 0, runs: new Set(), overflow: false };
-  private readonly companionSequences = new Map<string, number>();
 
   constructor(deps: ControllerDeps) {
     this.api = deps.api;
@@ -348,6 +386,15 @@ export class DesktopController {
     return historyKeyOf(this.session);
   }
 
+  /**
+   * The document open now, as connected sources know it (`desktop/sources.ts`): the key what this
+   * device keeps of its sources is under, and what tells the shell which document it is, the
+   * file's own handle or the draft's id. Never the id inside the file.
+   */
+  sourceDocument(): OpenSourceDocument | null {
+    return sourceDocumentOf(this.session);
+  }
+
   /** The saved file open now, for committing it into its project repository. */
   historyFile(): { handle: Handle; name: string } | null {
     return this.session.kind === 'file' ? { handle: this.session.handle, name: this.session.name } : null;
@@ -364,13 +411,66 @@ export class DesktopController {
       projects: boot.projects.map((info) => ({ info, status: 'unscanned', files: [], truncatedDirs: [] })),
     });
     const update = this.refreshUpdate();
-    // Where agent access stands, from the start: Nodi reads it, and asked only by Settings it stayed
-    // unknown after a restart, so Nodi said to turn on access that was already on.
+    // Where agent access stands, from the start: asked only by Settings it stayed unknown after a
+    // restart, and whatever read it said to turn on access that was already on.
     const agent = this.refreshAgent();
     // Each refresh reports its own failure, so Home still learns that listing is over.
-    await Promise.all([this.refreshRecents(), this.refreshRecovery(), this.restoreCompanion()]);
+    await Promise.all([this.refreshRecents(), this.refreshRecovery()]);
     this.store.update({ listed: true });
     await Promise.all([update, agent]);
+  }
+
+  /**
+   * What connected sources last said for each working copy, for Home's tiles: asked by Home while it
+   * is on screen. Loaded with the read: what the device keeps of sources is no part of Home's own code.
+   */
+  refreshAwareness(): void {
+    void import('../sources/storage')
+      .then((storage) => storage.listAwareness())
+      // Only a change is told: a store update is a render of Home, and nothing to say is no reason for one.
+      .then((awareness) => {
+        const held = this.store.getSnapshot().awareness;
+        const same = held.size === awareness.size && [...awareness].every(([key, value]) => JSON.stringify(held.get(key)) === JSON.stringify(value));
+        if (!same) this.store.update({ awareness });
+      })
+      .catch(() => undefined);
+  }
+
+  private closedLook: Promise<void> | null = null;
+  private closedLookedAt = 0;
+
+  /**
+   * Looks at closed diagrams whose connected sources changed since they were last noted, so their
+   * tiles say what is waiting without being opened (`closedSources.ts`). Only while Home is on
+   * screen, one look at a time, and no more often than `CLOSED_LOOK_GAP_MS` unless the shell just
+   * said a folder changed (`hinted`). It changes no diagram; what it learns is read back by
+   * `refreshAwareness` and the next project scan.
+   */
+  lookAtClosedSources(hinted = false): void {
+    if (this.session.kind !== 'none' || this.closedLook) return;
+    const now = Date.now();
+    if (!hinted && now - this.closedLookedAt < CLOSED_LOOK_GAP_MS) return;
+    this.closedLookedAt = now;
+    const atHome = (): boolean => this.session.kind === 'none';
+    this.closedLook = import('./closedSources')
+      .then((closed) => closed.lookAtClosedDiagrams(this.api, atHome))
+      .then(async (learned) => {
+        if (!learned || !atHome()) return;
+        this.refreshAwareness();
+        await this.refreshProjects();
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        this.closedLook = null;
+      });
+  }
+
+  private readonly diskListeners = new Set<(projects: readonly string[] | undefined, overflow: boolean | undefined) => void>();
+
+  /** Hears which projects changed on disk (`disk-changed`), as the library does. */
+  onDiskChanged(listener: (projects: readonly string[] | undefined, overflow: boolean | undefined) => void): () => void {
+    this.diskListeners.add(listener);
+    return () => this.diskListeners.delete(listener);
   }
 
   private async onHostEvent(event: HostEvent): Promise<void> {
@@ -380,8 +480,23 @@ export class DesktopController {
       case 'new-quick-draft':
         return this.newQuickDraft();
       case 'disk-changed':
+        for (const listener of this.diskListeners) listener(event.projects, event.overflow);
+        // The shell names the projects something changed under: only those are listed again. When it
+        // lost count (`overflow`) or put the change down to none of them, any of them may have changed:
+        // every folder watched while Home is up is a project's, so "none" is a path it could not place.
+        return this.onFocus(event.overflow || !event.projects || event.projects.length === 0 ? undefined : event.projects);
       case 'window-focused':
+        // Connected sources are looked at again too: a cheap observation when nothing changed.
+        if (this.session.kind !== 'none') void import('../store/living/runs').then((living) => living.windowFocused());
         return this.onFocus();
+      case 'sources-changed':
+        // A hint, with no paths: what changed is the page's to work out, and only for the open diagram.
+        if (this.session.kind !== 'none' && event.handles.length > 0) void import('../store/living/runs').then((living) => living.sourcesChanged());
+        if (event.others && this.session.kind === 'none') {
+          void this.refreshProjects();
+          this.lookAtClosedSources(true);
+        }
+        return;
       case 'recents-changed':
         return this.refreshRecents();
       case 'notice':
@@ -400,23 +515,7 @@ export class DesktopController {
         return this.onAgentFileWritten(event);
       case 'agent-changed':
         for (const listener of this.proposalListeners) listener();
-        void this.refreshCompanionProposals();
         return void this.refreshAgent();
-      case 'companion':
-        if (this.companionRecovery) {
-          const pending = this.companionRecovery;
-          if (pending.runs.size < MAX_COMPANION_RECOVERY_RUNS) pending.runs.add(event.run);
-          if (pending.overflow) return;
-          pending.bytes += JSON.stringify(event).length * 2;
-          if (pending.events.length >= MAX_COMPANION_RECOVERY_EVENTS || pending.bytes > MAX_COMPANION_RECOVERY_BYTES) {
-            pending.overflow = true;
-            pending.events = [];
-            pending.bytes = 0;
-          } else pending.events.push(event);
-          return;
-        }
-        this.applyCompanionEvent(event);
-        return;
       case 'collab-lan-open':
       case 'collab-lan-message':
       case 'collab-lan-close':
@@ -542,12 +641,11 @@ export class DesktopController {
 
   /**
    * Why opening another diagram over the one open would interrupt the person: they are typing in a
-   * field (a label, the title, Nodi's message), and replacing the canvas would close it under them,
+   * field (a label, the title), and replacing the canvas would close it under them,
    * with what they typed into it. Not part of `quietOpenRefusal`: that settles whether an agent's
    * change may be made at all, and someone typing only holds back the open, never the change to the
-   * file. Typing, as for an agent's change (`busyReason`), not a field merely holding focus: Nodi's
-   * composer takes focus when Nodi opens and keeps it after Send, and every open an agent asked for
-   * while Nodi was open was refused.
+   * file. Typing, as for an agent's change (`busyReason`), not a field merely holding focus: a
+   * composer that took focus and kept it after Send had every open an agent asked for refused.
    */
   private typingRefusal(): string | null {
     if (this.session.kind === 'none' || !typingInField()) return null;
@@ -668,8 +766,9 @@ export class DesktopController {
       case 'find-replace':
       case 'commands':
       case 'arrange':
-        // Only with a diagram open: Home has nothing for them to act on.
-        if (this.store.getSnapshot().doc.kind === 'none') return;
+        // Only with a diagram open: Home has nothing for them to act on. (A live session's copy is a
+        // canvas too, though no file of this shell's is open.)
+        if (this.session.kind === 'none') return;
         return this.ui.canvasCommand(command);
     }
   }
@@ -695,6 +794,9 @@ export class DesktopController {
         this.agentReplies.get(message.id)?.(message.reply);
         return;
       case 'draft-canvas:closed':
+        // A joined copy leaving the screen is the end of it, whatever load it followed: it came from
+        // no load of this shell's.
+        if (this.session.kind === 'guest') return this.onClosed();
         // A close of a load this has since replaced is not about what is open now. Heard anyway, the
         // close Back made, drawn slowly, emptied the session under the Quick Draft ⌘N had opened since:
         // its edits were dropped, ⌘S and Back did nothing, and quitting lost it without a word.
@@ -708,7 +810,7 @@ export class DesktopController {
   }
 
   private onChange(text: string, baseSeq: number | undefined): void {
-    if (this.session.kind === 'none') return;
+    if (this.holdsNothing) return;
     if (baseSeq !== undefined && baseSeq < this.seq) return;
     this.latestText = text;
     if (this.session.kind === 'quick' || this.session.kind === 'pending') this.edited = true;
@@ -722,6 +824,10 @@ export class DesktopController {
     this.latestText = info.text;
     if (this.expectBaseline) this.savedText = info.text;
     this.publish();
+    // A draft that is somebody's before it is touched (a copy kept of a live session's diagram) has
+    // no edit to wait for: it is the only copy of what they chose to keep, and a crash before the
+    // next edit or an orderly leave took it with it.
+    if (this.edited && (this.session.kind === 'quick' || this.session.kind === 'pending')) this.scheduleSnapshot();
   }
 
   // ─── Document state ─────────────────────────────────────────────────────────────────
@@ -750,6 +856,8 @@ export class DesktopController {
   /** Pushes what changed to Home, the status bar and the window title. */
   private publish(): void {
     const session = this.session;
+    // Nothing unsaved is nothing unprotected: the next edit starts from a copy not yet tried.
+    if (!this.dirty) this.snapshotFailing = false;
     let doc: DesktopDoc;
     let state: DocState;
     if (session.kind === 'file') {
@@ -761,12 +869,13 @@ export class DesktopController {
         dirty,
         readOnly: session.readOnly,
         ...(this.outside ? { outside: this.outside } : {}),
+        ...(dirty && this.snapshotFailing ? { recovery: 'failing' as const } : {}),
       };
       state = { kind: 'file', dirty, name: session.name, handle: session.handle };
     } else if (session.kind === 'quick' || session.kind === 'pending') {
       // A pending canvas has no file yet either, so it shows and is reported exactly like a Quick
       // Draft: the folder it remembers is an implementation detail of the next Save, not shell state.
-      doc = { kind: 'quick', dirty: this.dirty };
+      doc = { kind: 'quick', dirty: this.dirty, ...(this.dirty && this.snapshotFailing ? { recovery: 'failing' as const } : {}) };
       state = { kind: 'quick', dirty: this.dirty };
     } else {
       doc = { kind: 'none' };
@@ -788,10 +897,24 @@ export class DesktopController {
     this.savedText = null;
     this.latestText = null;
     this.outside = null;
+    this.snapshotFailing = false;
     this.snapshotFirstAt = null;
     this.clearSnapshotTimer();
+    this.claimSources(text);
     const message: LoadMessage = { type: 'draft-canvas:load', text, title, seq: this.seq };
     this.link.deliver(message);
+  }
+
+  /**
+   * Says whose this working copy's place on the device is, before the editor is given the diagram:
+   * the one whose text this is. A file can be deleted outside the app and another diagram saved
+   * where it was, and that diagram must find nothing the first one kept (`claimDocument`). The
+   * shell holds its own half of this to the id in the file on disk.
+   */
+  private claimSources(text: string): void {
+    const open = sourceDocumentOf(this.session);
+    const id = idInside(text);
+    if (open && id !== null) claimDocument(open.key, id);
   }
 
   /**
@@ -800,7 +923,7 @@ export class DesktopController {
    * pending without letting go of the field.
    */
   private flushApp({ keepFocus = false }: { keepFocus?: boolean } = {}): Promise<void> {
-    if (this.session.kind === 'none') return Promise.resolve();
+    if (this.holdsNothing) return Promise.resolve();
     const id = ++this.flushCount;
     return new Promise((resolve) => {
       const done = () => {
@@ -825,6 +948,34 @@ export class DesktopController {
   async openHandle(handle: Handle): Promise<void> {
     this.store.getSnapshot().explorerSave?.cancel();
     await this.swap('Couldn’t open the file', async () => this.switchTo(await this.api.openHandle(handle)));
+  }
+
+  /**
+   * Opens what was open last, for "When Draft Canvas opens: the last diagram": the newest of the
+   * files opened lately and the Quick Drafts. Nothing when something is open already; a file that
+   * isn't where it was is said, not an error dialog.
+   */
+  async restoreLast(): Promise<void> {
+    if (this.session.kind !== 'none') return;
+    const state = this.store.getSnapshot();
+    const recent = state.recents.filter((item) => item.kind === 'file').sort((a, b) => b.lastOpenedMs - a.lastOpenedMs)[0];
+    const draft = state.recovery.filter((entry) => entry.id.startsWith('q_')).sort((a, b) => b.updatedAt - a.updatedAt)[0];
+    if (draft && (!recent || draft.updatedAt > recent.lastOpenedMs)) {
+      await this.recover(draft.id);
+      return;
+    }
+    if (!recent) return;
+    await this.swap('Couldn’t open the file', async () => {
+      if (this.session.kind !== 'none') return;
+      let opened: OpenedDoc;
+      try {
+        opened = await this.api.openHandle(recent.handle);
+      } catch {
+        this.ui.notify(`${recent.name} isn’t where it was, so Draft Canvas opened on Home.`);
+        return;
+      }
+      await this.switchTo(opened);
+    });
   }
 
   async openProjectFile(project: Handle, relPath: string): Promise<void> {
@@ -882,7 +1033,13 @@ export class DesktopController {
             (moved ? ' The file has also changed on disk since then — saving will ask which copy to keep.' : ''),
           ['Recover', 'Discard', 'Cancel'],
         );
-        if (choice === 2) return false;
+        if (choice === 2) {
+          // Leaving was settled before this was asked, and "Don't Save" there discarded the open
+          // diagram's recovery copy. Staying after all, its unsaved changes are kept again, as
+          // `newCanvas` keeps them when its own switch stops here.
+          if (this.dirty) this.scheduleSnapshot();
+          return false;
+        }
         const copy = choice === 0 ? await this.api.recoveryRead(newest.id) : null;
         const readable = copy === null ? null : deserializeDocument(copy);
         if (readable && !readable.ok) {
@@ -991,14 +1148,19 @@ export class DesktopController {
    * diagram. Either way nothing is kept until it is drawn on: an untouched starter is one click from
    * coming back.
    */
-  async newQuickDraft(starter?: 'example' | DraftDocument): Promise<void> {
+  async newQuickDraft(starter?: 'example' | DraftDocument, options: { kept?: boolean } = {}): Promise<void> {
     this.store.getSnapshot().explorerSave?.cancel();
     await this.swap('Couldn’t start a Quick Draft', async () => {
-      if (!(await this.settleBeforeLeaving())) return;
+      if (options.kept) {
+        // The new draft already contains the guest’s local edits, including anything still unsent.
+        if (this.session.kind !== 'guest') return;
+      } else if (!(await this.settleBeforeLeaving())) return;
       const document = styled(starter === 'example' ? exampleCanvas() : starter ?? createDocument(QUICK_DRAFT_TITLE));
       if (starter === 'example') useUiStore.getState().setExampleDocumentId(document.metadata.id);
       this.session = { kind: 'quick', id: `q_${uuid()}` };
-      this.edited = false;
+      // A copy someone chose to keep (of a live session's diagram) is theirs from the start, edited or
+      // not: an untouched starter goes when it is left, and this must not.
+      this.edited = options.kept === true;
       this.load(serializeDocument(document), document.metadata.title, { baseline: true });
       this.publish();
     });
@@ -1086,8 +1248,56 @@ export class DesktopController {
       // for, and the tile staying put with no word was all a failure told them. Never the open
       // document's copy, which Home doesn't list.
       await this.api.recoveryDiscard(id);
+      if (id.startsWith('q_')) await this.forgetDraftSources(id);
     });
     await this.refreshRecovery();
+  }
+
+  /**
+   * A Quick Draft to Recently deleted (`recovery/deleted/`), kept 30 days, with Undo. Unsaved changes
+   * to a file are no draft of their own: those are asked about and discarded as before.
+   */
+  async trashDraft(id: string): Promise<void> {
+    const entry = this.store.getSnapshot().recovery.find((candidate) => candidate.id === id);
+    if (!entry) return;
+    if (!id.startsWith('q_')) return this.discardRecovery(id);
+    await this.guard('Couldn’t delete the draft', async () => {
+      await this.api.recoveryTrash(id);
+      this.ui.notify(`Moved ${entry.title} to Recently deleted`, { label: 'Undo', run: () => void this.restoreDraft(id) });
+    });
+    await this.refreshRecovery();
+  }
+
+  /** A Quick Draft back from Recently deleted, onto Home. */
+  async restoreDraft(id: string): Promise<void> {
+    await this.guard('Couldn’t restore the draft', () => this.api.recoveryRestore(id));
+    await this.refreshRecovery();
+  }
+
+  /** Home's drafts listed again: after Recently deleted took or gave one back. */
+  refreshDrafts(): Promise<void> {
+    return this.refreshRecovery();
+  }
+
+  /**
+   * A project's diagram to the system's Trash, after asking with its path. The file is the person's:
+   * moved back out of the Trash into its folder, the project shows it again.
+   */
+  async trashProjectFile(project: Handle, relPath: string): Promise<boolean> {
+    const source = this.projects.find((candidate) => candidate.info.handle === project);
+    const name = relPath.slice(relPath.lastIndexOf('/') + 1).replace(/\.draftcanvas$/, '');
+    const where = source ? `${source.info.displayPath}/${relPath}` : relPath;
+    const bin = this.store.getSnapshot().platform === 'windows' ? 'Recycle Bin' : 'Trash';
+    let moved = false;
+    await this.guard(`Couldn’t move the file to the ${bin}`, async () => {
+      const choice = await this.api.ask(`Move “${name}” to the ${bin}?`, `${where} will be moved to the ${bin}. To get it back, move it out of the ${bin} into this folder again; it shows here once it is.`, [`Move to ${bin}`, 'Cancel']);
+      if (choice !== 0) return;
+      await this.api.projectTrashFile(project, relPath);
+      moved = true;
+      this.ui.notify(`Moved ${name} to the ${bin}`);
+    });
+    if (moved) await this.scanProjects([project], { again: true });
+    return moved;
   }
 
   // ─── Saving ─────────────────────────────────────────────────────────────────────────
@@ -1122,7 +1332,7 @@ export class DesktopController {
     await this.flushApp();
     if (waitForRename) await waitForRename;
     const session = this.session;
-    if (session.kind === 'none') return;
+    if (session.kind === 'none' || session.kind === 'guest') return;
     if (session.kind === 'quick' || session.kind === 'pending') {
       // Every Cmd/Ctrl+S before the first save opens the dialog — a pending canvas's folder is only
       // ever a suggestion for it, never a reason to skip it.
@@ -1234,7 +1444,7 @@ export class DesktopController {
     const waitForRename = this.renaming;
     await this.flushApp();
     if (waitForRename) await waitForRename;
-    if (this.session.kind === 'none') return;
+    if (this.holdsNothing) return;
     await this.guard('Couldn’t save', () => this.saveAsFlow());
   }
 
@@ -1242,11 +1452,13 @@ export class DesktopController {
   private async saveAsFlow(): Promise<void> {
     const session = this.session;
     const text = this.latestText ?? this.savedText;
-    if (session.kind === 'none' || text === null) return;
+    if (session.kind === 'none' || session.kind === 'guest' || text === null) return;
     const saved = await this.api.saveAs(
       this.suggestedName(text),
       encoder.encode(text),
       session.kind === 'pending' ? { projectHandle: session.project, relPath: session.relPath } : undefined,
+      // A draft's connected sources go to the file this save makes, in the shell, with the save.
+      session.kind === 'file' ? undefined : session.id,
     );
     if (saved && this.session === session) await this.becomeFile(saved, text);
     else if (saved) this.ui.notify(`Saved ${saved.name}.draftcanvas.`);
@@ -1266,7 +1478,7 @@ export class DesktopController {
       const text = this.latestText ?? this.savedText;
       // The folder dialog above can stay open while a Save As, which runs outside the turn, makes it a file.
       if (!project || text === null || this.session.kind !== 'quick') return;
-      const saved = await this.api.projectSaveNew(project.handle, this.suggestedName(text), encoder.encode(text));
+      const saved = await this.api.projectSaveNew(project.handle, this.suggestedName(text), encoder.encode(text), this.session.id);
       await this.becomeFile(saved, text);
       await this.scanProjects([project.handle], { again: true });
     });
@@ -1293,6 +1505,15 @@ export class DesktopController {
       if (before.kind === 'file') void attachHistory(historyAfter);
       else void rebindHistoryCopy(historyBefore, historyAfter);
     }
+    // The same goes for what the draft was connected to: it is the file's now, in the shell and in
+    // what this device keeps. Before the draft's recovery entry goes, which ends a draft's
+    // connections. A file saved as another file is a new copy, connected to nothing.
+    if (before.kind === 'quick' || before.kind === 'pending') await this.carrySources(before);
+    // A file saved as another file: whatever this device kept for a file that was at that path is not its.
+    else if (before.kind === 'file') {
+      await removeDiagramSources(sourceKeyOf({ kind: 'file', path: saved.displayPath })).catch(() => undefined);
+      this.claimSources(text);
+    }
     // A chooser can stay open while an agent or another app event updates the diagram. Only the
     // captured snapshot was written; newer edits must stay dirty and gain recovery under the new file.
     this.latestText ??= text;
@@ -1305,6 +1526,33 @@ export class DesktopController {
     this.publish();
     void this.refreshRecents();
     void this.refreshRecovery();
+  }
+
+  /**
+   * A draft became a file. The shell carried what it was connected to with the save itself; what
+   * this device keeps of those sources follows here. Never stops a save.
+   */
+  private async carrySources(draft: Extract<Session, { kind: 'quick' | 'pending' }>): Promise<void> {
+    const from = sourceDocumentOf(draft);
+    const to = sourceDocumentOf(this.session);
+    try {
+      if (from && to) await moveDiagramSources(from.key, to.key);
+    } catch (error) {
+      logDiagnostic(error, { operation: 'desktop-sources-follow' });
+    }
+  }
+
+  /**
+   * For connecting a source to a draft: the shell keeps a draft's connections with its recovery
+   * copy and takes no draft it has no copy of, so there has to be one. A draft nobody has typed
+   * in has none yet.
+   */
+  async keepDraftForSources(): Promise<void> {
+    const session = this.session;
+    if (session.kind !== 'quick' && session.kind !== 'pending') return;
+    const text = this.latestText ?? this.savedText;
+    if (text === null) return;
+    await this.api.recoveryWrite(session.id, { kind: 'quick' }, titleOf(text) ?? QUICK_DRAFT_TITLE, encoder.encode(text));
   }
 
   private suggestedName(text: string): string {
@@ -1390,6 +1638,11 @@ export class DesktopController {
     return this.renameFile(this.session.handle, newStem);
   }
 
+  /** "Show in folder" from the Library, for a project's file that's only ever been listed, not opened. */
+  async revealProjectFile(project: Handle, relPath: string): Promise<void> {
+    await this.guard('Couldn’t show the file', async () => this.api.reveal(await this.api.projectGrantFile(project, relPath)));
+  }
+
   /** "Rename file…" from Find a Diagram, for a file that's only ever been scanned, not opened. */
   async renameProjectFile(project: Handle, relPath: string, newStem: string): Promise<RenamedFile> {
     const handle = await this.api.projectGrantFile(project, relPath);
@@ -1471,10 +1724,15 @@ export class DesktopController {
       }
       if (this.session.kind === 'file' && this.session.handle === handle) {
         const historyBefore = historyKeyOf(this.session);
+        const sourcesBefore = sourceDocumentOf(this.session);
         this.session = { ...this.session, handle: changed.handle, name: changed.name, displayPath: changed.displayPath };
         // Renamed or moved from here: the same diagram, so its history follows it.
         const historyAfter = historyKeyOf(this.session);
         if (historyBefore && historyAfter) void rebindHistoryCopy(historyBefore, historyAfter);
+        // The shell carried the file's connections itself when it moved it; what this device keeps
+        // of them follows here.
+        const sourcesAfter = sourceDocumentOf(this.session);
+        if (sourcesBefore && sourcesAfter) void moveDiagramSources(sourcesBefore.key, sourcesAfter.key);
         this.publish();
         // The recovery copy names the file by its old handle and path, and a crash now would offer it
         // back for a file that is no longer there. Rewritten once this change is over (it waits for it).
@@ -1504,6 +1762,9 @@ export class DesktopController {
     await this.flushApp();
     const session = this.session;
     if (session.kind === 'none') return true;
+    // A joined copy is the owner's: nothing of it is this app's to keep — but changes that haven't
+    // reached the owner yet would be lost by leaving, and that is said first.
+    if (session.kind === 'guest') return this.mayLeaveGuest();
     if (session.kind === 'quick' || session.kind === 'pending') {
       if (this.edited) await this.snapshotNow(true);
       else await this.discard(session.id);
@@ -1527,6 +1788,68 @@ export class DesktopController {
     }
     await this.discard(session.recoveryId);
     return true;
+  }
+
+  /**
+   * Makes way for a live session's copy, joined from someone else: whatever is open is settled first
+   * (a file with unsaved changes asks, as leaving it always does), then the shell holds nothing, so no
+   * edit of the joined copy can reach any file, recovery entry or history here. False when the person
+   * chose to stay with what they had (Cancel), and then nothing is opened over it.
+   *
+   * Called only when the owner's copy has arrived, not while knocking: until then the canvas on screen
+   * is still the person's own, and its edits must still be kept.
+   */
+  async enterGuest(): Promise<boolean> {
+    this.store.getSnapshot().explorerSave?.cancel();
+    let entered = false;
+    await this.swap('Couldn’t open the live session', async () => {
+      if (!(await this.settleBeforeLeaving())) return;
+      // A new number, so anything still on its way from what was open is recognised as stale.
+      this.seq += 1;
+      this.session = { kind: 'guest' };
+      this.savedText = null;
+      this.latestText = null;
+      this.edited = false;
+      this.outside = null;
+      this.clearSnapshotTimer();
+      this.snapshotFirstAt = null;
+      this.publish();
+      entered = true;
+    });
+    return entered;
+  }
+
+  /**
+   * Leaving a joined copy: asked only when changes made here haven't reached the owner — in a session
+   * still running, or one that ended with them unsent. Keep a copy keeps them.
+   */
+  async mayLeaveGuest(): Promise<boolean> {
+    const waiting = useCollabStore.getState().unconfirmed;
+    if (this.session.kind !== 'guest' || waiting <= 0) return true;
+    const choice = await this.api.ask(
+      'Leave the live session’s copy?',
+      `${waiting === 1 ? 'One change hasn’t' : `${waiting} changes haven’t`} reached the owner and will be lost. Keep a copy first to keep them.`,
+      ['Leave', 'Cancel'],
+    );
+    return choice === 0;
+  }
+
+  /**
+   * A joined copy that never made it onto the screen (the editor couldn't load, or something newer
+   * took its place) after the open file was settled: back to Home, so the canvas never shows a
+   * diagram the shell holds nothing of.
+   */
+  abandonGuest(): void {
+    if (this.session.kind !== 'guest') return;
+    const command: CommandMessage = { type: 'draft-canvas:command', command: 'close' };
+    this.link.deliver(command);
+    this.seq += 1;
+    this.onClosed();
+  }
+
+  /** Whether the canvas holds nothing of this shell's: Home, or a joined live session's copy. */
+  private get holdsNothing(): boolean {
+    return this.session.kind === 'none' || this.session.kind === 'guest';
   }
 
   /** Back to Home from the open document. */
@@ -1595,7 +1918,7 @@ export class DesktopController {
     const session = this.session;
     const id = this.recoveryId;
     const text = this.latestText;
-    if (session.kind === 'none' || !id || text === null || !this.dirty) return;
+    if (session.kind === 'none' || session.kind === 'guest' || !id || text === null || !this.dirty) return;
     try {
       const fileless = session.kind === 'quick' || session.kind === 'pending';
       await this.api.recoveryWrite(
@@ -1604,16 +1927,30 @@ export class DesktopController {
         fileless ? (titleOf(text) ?? QUICK_DRAFT_TITLE) : this.displayName,
         encoder.encode(text),
       );
+      if (this.session === session) this.setSnapshotFailing(false);
       if (!fileless) {
         this.snapshotHeld = id;
         // Undone back to what is saved while the copy was being written.
         if (this.session === session && !this.dirty) await this.discardCleanSnapshot();
       }
     } catch (error) {
+      // Said in the canvas's corner, never in a dialog, and tried again whether or not anyone edits:
+      // only logged, a full disk left a Quick Draft (which has no other copy) and a file's unsaved
+      // changes with nothing behind them, and nobody knew until a crash showed it.
+      if (this.session === session) {
+        this.setSnapshotFailing(true);
+        if (this.snapshotTimer === null) this.snapshotTimer = this.clock.setTimeout(() => void this.snapshotNow(), SNAPSHOT_RETRY_MS);
+      }
       // Background snapshots must not interrupt drawing. Before leaving a draft, the copy is required.
       if (required) throw error;
       logDiagnostic(error, { operation: 'desktop-snapshot' });
     }
+  }
+
+  private setSnapshotFailing(failing: boolean): void {
+    if (this.snapshotFailing === failing) return;
+    this.snapshotFailing = failing;
+    this.publish();
   }
 
   /** Drops the open file's recovery copy once it holds nothing the file doesn't. Quick Drafts keep
@@ -1625,20 +1962,39 @@ export class DesktopController {
   }
 
   private async discard(id: string): Promise<void> {
-    if (this.snapshotHeld === id) this.snapshotHeld = null;
+    const held = this.snapshotHeld === id;
+    if (held) this.snapshotHeld = null;
     try {
       await this.api.recoveryDiscard(id);
     } catch (error) {
       logDiagnostic(error, { operation: 'desktop-recovery-discard' });
+      // Still there, so still to be dropped the next time the file holds everything it does
+      // (`discardCleanSnapshot`). Forgotten here, a copy that outlived a save was offered as
+      // "unsaved changes" on the file's next open, older than the file. Keeping more than was
+      // asked is the safe way for this to fail, so it is not said on screen.
+      if (held && this.snapshotHeld === null && this.recoveryId === id) this.snapshotHeld = id;
     }
+    // Asked only for a draft: a file's recovery copy keeps nothing of its own, and waits for nothing.
+    if (id.startsWith('q_')) await this.forgetDraftSources(id);
+  }
+
+  /**
+   * A draft that is gone takes with it what this device kept of its connected sources: their
+   * snapshots, decisions and keys. (The shell lets go of the folders itself, with the recovery
+   * copy.) A draft saved to a file had all of it moved to the file first.
+   */
+  private async forgetDraftSources(id: string): Promise<void> {
+    if (!id.startsWith('q_')) return;
+    await removeDiagramSources(sourceKeyOf({ kind: 'draft', recoveryId: id })).catch(() => undefined);
   }
 
   // ─── Quit, focus ────────────────────────────────────────────────────────────────────
 
   /**
    * The user asked to quit, or to restart into an update. Anything unsaved is snapshotted first, so
-   * this only ever waits on a question about a named file — a Quick Draft never asks. Logging out or
-   * shutting down never reaches here: the shell doesn't get to wait then, and the snapshot is what
+   * this only ever waits on a question about a named file — a Quick Draft never asks. On macOS the
+   * Dock's Quit, logging out and shutting down arrive here as well (the shell's `terminate.rs`). A
+   * Windows shutdown never does: the shell doesn't get to wait then, and the snapshot is what
    * covers it.
    */
   private async onQuitRequested(reason: 'quit' | 'update'): Promise<void> {
@@ -1649,6 +2005,12 @@ export class DesktopController {
       await this.flushApp();
       const session = this.session;
       if (session.kind === 'none') return void (await this.api.quitAck('ready'));
+      if (session.kind === 'guest') {
+        // Nothing of the owner's diagram is this app's to keep — but changes not yet sent to the owner
+        // would be lost by quitting, and that is said before it happens.
+        if (useCollabStore.getState().unconfirmed > 0) await this.api.quitAck('prompting');
+        return void (await this.api.quitAck((await this.mayLeaveGuest()) ? 'ready' : 'cancel'));
+      }
       if (session.kind === 'quick' || session.kind === 'pending') {
         try {
           if (this.edited) await this.snapshotNow(true);
@@ -1689,8 +2051,11 @@ export class DesktopController {
     }
   }
 
-  /** Focus or a native notification: reconcile the file, or refresh the project list on Home. */
-  private async onFocus(): Promise<void> {
+  /**
+   * Focus or a native notification: reconcile the file, or refresh the project list on Home. `only`
+   * is the projects a notification named; coming back to the window names none and looks at all.
+   */
+  private async onFocus(only?: readonly Handle[]): Promise<void> {
     if (this.session.kind === 'none') {
       // Every listed project is scanned again, so not for a window in the tray or minimized, which
       // can't show the result: its watched folders kept it rescanning for every file touched there.
@@ -1708,7 +2073,7 @@ export class DesktopController {
         }
         return;
       }
-      await this.refreshProjects();
+      await this.refreshProjects(only);
       return;
     }
     try {
@@ -1809,7 +2174,7 @@ export class DesktopController {
   explorerCreateFolder(session: string, handle: Handle, name: string) { return this.api.explorerCreateFolder(session, handle, name); }
   explorerPeek(session: string, handle: Handle) { return this.api.explorerPeek(session, handle); }
   explorerClose(session: string) { return this.api.explorerClose(session); }
-  /** The same project picker from Home, the menu and Nodi's setup steps. */
+  /** The same project picker from Home and the menu. */
   addProject(): void {
     this.store.getSnapshot().explorerSave?.cancel();
     this.store.update({ explorerMode: 'project' });
@@ -1841,6 +2206,24 @@ export class DesktopController {
   /** A project chosen from somewhere (an old Recent entry, Home): first on the list, scanned. */
   async openProject(handle: Handle): Promise<void> {
     await this.guard('Couldn’t open the project', async () => this.bringForward(await this.api.openProject(handle)));
+  }
+
+  /**
+   * Takes a project off the list after asking, saying what stays: disconnecting is not deleting, and
+   * the question is where a person reads that. What the library kept about its diagrams (pins,
+   * collections) goes with the link, which is why it asks at all.
+   */
+  async disconnectProject(handle: Handle): Promise<void> {
+    const project = this.projects.find((candidate) => candidate.info.handle === handle);
+    if (!project) return;
+    const choice = await this.api
+      .ask(
+        `Disconnect “${project.info.name}”?`,
+        `Draft Canvas stops listing ${project.info.displayPath}. The folder and every diagram in it stay exactly where they are, and Add project brings it back.`,
+        ['Disconnect', 'Cancel'],
+      )
+      .catch(() => 1);
+    if (choice === 0) await this.forgetProject(handle);
   }
 
   /** Takes a project off the list. The folder and its files are left exactly as they are. */
@@ -1900,16 +2283,38 @@ export class DesktopController {
           queue.push(done);
           continue;
         }
-        this.setProjects(this.projects.map((project) => (project.info.handle === done ? { ...project, ...next } : project)));
+        this.listedAt.set(done, Date.now());
+        // A listing that found what was already known keeps the list it had, by identity: whatever
+        // follows a project's files (Home's tiles, the library's own scan) has nothing to do again.
+        this.setProjects(
+          this.projects.map((project) => (project.info.handle === done ? { ...project, ...next, files: sameFiles(project.files, next.files) ? project.files : next.files } : project)),
+        );
       }
     };
     await Promise.all([lane(), lane()]);
   }
 
-  /** Every project that has been listed, listed again: after a save, or coming back to the window. */
-  async refreshProjects(): Promise<void> {
-    const shown = this.projects.filter((project) => project.status !== 'unscanned').map((project) => project.info.handle);
+  /**
+   * Every project that has been listed, listed again: after a save, or coming back to the window.
+   * With `only` (the projects a disk change named), just those of them.
+   */
+  async refreshProjects(only?: readonly Handle[]): Promise<void> {
+    const shown = this.projects.filter((project) => project.status !== 'unscanned' && (!only || only.includes(project.info.handle))).map((project) => project.info.handle);
     await this.scanProjects(shown, { again: true });
+  }
+
+  /**
+   * A project came into view in the Library: listed again if it has not been lately. Watching covers
+   * most changes, but not every folder (a project's share of watches is bounded) nor every drive
+   * (network and cloud folders may tell nothing), so looking is what finds the rest, quietly and at
+   * most once in `VISIT_FRESH_MS`. A listing reads names and dates, never a diagram.
+   */
+  visitProject(handle: Handle): void {
+    const project = this.projects.find((candidate) => candidate.info.handle === handle);
+    if (!project || project.status === 'scanning') return;
+    if (Date.now() - (this.listedAt.get(handle) ?? 0) < VISIT_FRESH_MS) return;
+    this.listedAt.set(handle, Date.now());
+    void this.scanProjects([handle], { again: true });
   }
 
   /**
@@ -1954,8 +2359,57 @@ export class DesktopController {
     });
   }
 
-  /** Where agent access stands: asked at start, by Settings → AI agents and by Nodi when it opens,
-   *  and on the shell's `agent-changed`. */
+  /**
+   * Which editor a connected source's file opens in: one of the shell's fixed list, `none` for off.
+   * This asks; the shell decides. Naming a program, or another one, waits for the person to agree
+   * in a dialog the shell raises, and resolves once they have answered: `confirmed` when the
+   * setting is now what was asked for (turning it off always is), `declined` when it is as it was.
+   */
+  async setSourceEditor(sourceEditor: SourceEditor): Promise<'confirmed' | 'declined'> {
+    let now: SourceEditor | undefined;
+    await this.guard('Couldn’t change the editor source files open in', async () => {
+      const settings = await this.api.settingsSet({ sourceEditor });
+      this.store.update({ settings });
+      now = settings.sourceEditor;
+    });
+    return now === sourceEditor ? 'confirmed' : 'declined';
+  }
+
+  /** What an earlier build left on this computer, or `null` when the shell couldn't say. */
+  async installEvidence(): Promise<InstallEvidence | null> {
+    try {
+      return await this.api.installEvidence();
+    } catch (error) {
+      logDiagnostic(error, { operation: 'desktop-install-evidence' });
+      return null;
+    }
+  }
+
+  /** Copies from before 2.0, for Settings; `null` when they couldn't be counted. */
+  async originalsSummary(): Promise<OriginalsSummary | null> {
+    try {
+      return await this.api.originalsSummary();
+    } catch (error) {
+      logDiagnostic(error, { operation: 'desktop-originals-summary' });
+      return null;
+    }
+  }
+
+  async revealOriginals(): Promise<void> {
+    await this.guard('Couldn’t show the copies from before 2.0', () => this.api.originalsReveal());
+  }
+
+  /** Only from Settings, after the person confirmed it. Resolves to what is left. */
+  async removeOriginals(): Promise<OriginalsSummary | null> {
+    let left: OriginalsSummary | null = null;
+    await this.guard('Couldn’t remove the copies from before 2.0', async () => {
+      left = await this.api.originalsRemove();
+    });
+    return left ?? (await this.originalsSummary());
+  }
+
+  /** Where agent access stands: asked at start, by Settings → AI agents, and on the shell's
+   *  `agent-changed`. */
   async refreshAgent(): Promise<void> {
     try {
       this.store.update({ agent: await this.api.agentStatus() });
@@ -2071,228 +2525,11 @@ export class DesktopController {
   }
 
   /** Every surface that lists proposals hears of a resolution, wherever it was made: the shell doesn't
-   *  announce one, and a list resolved elsewhere (Nodi's chip, say) would otherwise keep showing it
-   *  as waiting. */
+   *  announce one, and a list resolved elsewhere would otherwise keep showing it as waiting. */
   async resolveProposal(id: string, status: 'accepted' | 'rejected' | 'dismissed'): Promise<ProposalAction> {
     const action = await this.api.agentProposalResolve(id, status);
     for (const listener of this.proposalListeners) listener();
     return action;
-  }
-
-  // ─── The agent companion (`ui/Companion.tsx`) ────────────────────────────────────────────────
-  // A turn's progress arrives as `companion` events and is folded into `companion.ts`; these only
-  // ask the shell to start, stop or forget.
-
-  /** Which agents the companion can run. Asked when it opens: finding one can start a login shell. */
-  async companionAgents(): Promise<AgentInfo[]> {
-    try {
-      return await this.api.companionAgents();
-    } catch (error) {
-      logDiagnostic(error, { operation: 'desktop-companion-agents' });
-      return [];
-    }
-  }
-
-  /** Sends one prompt. `about` is how the card names what it was about. A refusal (access off, a
-   *  folder agents can't use) ends the turn with the shell's own words. */
-  async companionSend(request: PromptRequest, about: string | null): Promise<void> {
-    companion.begin(request.diagramId, request.runId, request.text, about, request.agent);
-    try {
-      await this.api.companionSend(request);
-    } catch (error) {
-      logDiagnostic(error, { operation: 'desktop-companion-send' });
-      // The view was cached before native startup. A failed send may never have reached the
-      // agent's old session, so its retry must carry the view again.
-      forgetTurnSnapshot(request.diagramId);
-      companion.fail(request.runId, describe(error));
-    }
-  }
-
-  /** The open diagram's view as a companion turn carries it (`agent.ts`'s `turnSnapshot`). */
-  async companionSnapshot(diagramId: string, room: readonly string[]): Promise<string | null> {
-    this.agentModule ??= import('./agent');
-    const { turnSnapshot } = await this.agentModule;
-    return turnSnapshot(this.agentHost, diagramId, room);
-  }
-
-  async companionCancel(runId: string): Promise<void> {
-    // Stop can land before the agent reads its prompt, including during CLI discovery.
-    for (const conversation of companion.snapshot().values()) {
-      if (conversation.turns.some((turn) => turn.runId === runId)) {
-        forgetTurnSnapshot(conversation.diagramId);
-        break;
-      }
-    }
-    let known = true;
-    try {
-      known = await this.api.companionCancel(runId);
-    } catch (error) {
-      logDiagnostic(error, { operation: 'desktop-companion-cancel' });
-    }
-    // The shell no longer has the run, so no `stopped` is coming for a turn that is still open —
-    // it stayed "working" for good, with Send blocked and Stop doing nothing. A run that had just
-    // ended also answers false, its terminal event already on the way: give that one a moment to
-    // land so its summary and usage aren't covered by a local stop.
-    if (!known) {
-      setTimeout(() => {
-        const diagramId = companion.diagramOf(runId);
-        if (diagramId && companion.running(diagramId)?.runId === runId) {
-          companion.apply(runId, { type: 'stopped', reason: { kind: 'cancelled' }, summary: null, costMicroUsd: null, usage: null });
-        }
-      }, COMPANION_CANCEL_GRACE_MS);
-    }
-  }
-
-  /** A new conversation on `diagramId`: the card empties and the agent starts afresh next time. */
-  async companionForget(diagramId: string, agent?: AgentKind): Promise<void> {
-    companion.clear(diagramId, agent);
-    try {
-      await this.api.companionForget(diagramId, agent);
-    } catch (error) {
-      logDiagnostic(error, { operation: 'desktop-companion-forget' });
-    }
-  }
-
-  /** The project folder Nodi would read for this diagram, and whether it may; null when the shell
-   *  can't say (the diagram's folder isn't one agents may use). */
-  async companionCode(diagramId: string): Promise<CodeFolder | null> {
-    try {
-      return await this.api.companionCode(diagramId);
-    } catch (error) {
-      logDiagnostic(error, { operation: 'desktop-companion-code' });
-      return null;
-    }
-  }
-
-  /** The person's answer to Nodi asking to read the project. Null when it didn't take. */
-  async companionAllowCode(diagramId: string, grant: CodeGrant): Promise<CodeFolder | null> {
-    try {
-      const folder = await this.api.companionAllowCode(diagramId, grant);
-      void this.refreshAgent();
-      return folder;
-    } catch (error) {
-      logDiagnostic(error, { operation: 'desktop-companion-allow-code' });
-      return null;
-    }
-  }
-
-  /** Another folder for the diagram's code, from the system's own dialog; null when cancelled. */
-  async companionChooseCode(diagramId: string): Promise<CodeFolder | null> {
-    try {
-      return await this.api.companionChooseCode(diagramId);
-    } catch (error) {
-      logDiagnostic(error, { operation: 'desktop-companion-choose-code' });
-      return null;
-    }
-  }
-
-  /** The shell line that carries the diagram's conversation on in the agent's own terminal UI. */
-  async companionContinue(diagramId: string, agent: AgentKind): Promise<string | null> {
-    try {
-      return await this.api.companionContinue(diagramId, agent);
-    } catch (error) {
-      logDiagnostic(error, { operation: 'desktop-companion-continue' });
-      return null;
-    }
-  }
-
-  /** Active and recently finished runs a reloaded page recovers. */
-  private async restoreCompanion(): Promise<void> {
-    const pending = this.companionRecovery;
-    try {
-      const snapshots = await this.api.companionRuns();
-      // Existing turns were begun by this page while recovery was pending. Their buffered events
-      // have not been applied yet, so only newly restored turns may skip the snapshot's prefix.
-      for (const snapshot of snapshots) {
-        if (companion.diagramOf(snapshot.runId) === undefined && snapshot.sequence !== undefined) this.rememberCompanionSequence(snapshot.runId, snapshot.sequence);
-      }
-      companion.restore(snapshots);
-      if (pending?.overflow) {
-        for (const snapshot of snapshots) pending.runs.add(snapshot.runId);
-      }
-    } catch (error) {
-      logDiagnostic(error, { operation: 'desktop-companion-runs' });
-    } finally {
-      this.companionRecovery = null;
-      if (pending?.overflow) {
-        const message = 'Nodi sent too much while this window was recovering. Start a new turn.';
-        for (const run of pending.runs) {
-          const diagramId = companion.diagramOf(run);
-          if (diagramId) forgetTurnSnapshot(diagramId);
-          companion.fail(run, message);
-          void this.companionCancel(run);
-        }
-        this.ui.notify(message);
-      } else {
-        const byRun = new Map<string, CompanionEvent[]>();
-        for (const event of pending?.events ?? []) {
-          const events = byRun.get(event.run);
-          if (events) events.push(event);
-          else byRun.set(event.run, [event]);
-        }
-        for (const events of byRun.values()) {
-          // Cancellation can emit from a different native thread after the next sequence was
-          // recorded. Recovery has the whole batch, so put it back in the recorded order.
-          if (events.every((event) => event.sequence !== undefined)) events.sort((a, b) => a.sequence! - b.sequence!);
-          for (const event of events) this.applyCompanionEvent(event);
-        }
-      }
-    }
-  }
-
-  private rememberCompanionSequence(run: string, sequence: number): void {
-    this.companionSequences.delete(run);
-    this.companionSequences.set(run, sequence);
-    if (this.companionSequences.size > 4096) this.companionSequences.delete(this.companionSequences.keys().next().value!);
-  }
-
-  private applyCompanionEvent(event: CompanionEvent): void {
-    if (event.sequence !== undefined) {
-      if (event.sequence <= (this.companionSequences.get(event.run) ?? 0)) return;
-      this.rememberCompanionSequence(event.run, event.sequence);
-    }
-    const diagramId = companion.diagramOf(event.run);
-    companion.apply(event.run, event.event);
-    if (event.event.type === 'stopped') {
-      if (event.event.reason.kind !== 'end-turn' && diagramId) forgetTurnSnapshot(diagramId);
-      void this.refreshCompanionProposals();
-    }
-  }
-
-  /** Which of the companion's turns have a proposal waiting for review: looked up when a run stops,
-   *  when the shell says agent state changed (a proposal submitted or resolved), and when the review
-   *  panel closes. */
-  private companionProposalSeq = 0;
-  /** The newest lookup whose answer each run has taken; runs are few and short-lived. */
-  private readonly companionProposalAnswered = new Map<string, number>();
-
-  async refreshCompanionProposals(): Promise<void> {
-    // Lookups overlap and can answer out of order: an older list must not put back a proposal state
-    // a newer one has already applied. Not queued — one lookup that never answered held every later one.
-    const seq = ++this.companionProposalSeq;
-    const watched = new Map<string, string[]>();
-    for (const conversation of companion.snapshot().values()) {
-      const last = conversation.turns.at(-1);
-      if (last && last.outcome === null && (last.stop === null || last.proposalId !== null || last.steps.some((s) => s.tool === 'submit_proposal'))) {
-        watched.set(conversation.diagramId, [...(watched.get(conversation.diagramId) ?? []), last.runId]);
-      }
-    }
-    for (const [diagramId, runIds] of watched) {
-      // A lookup that failed says nothing about these runs. Taken for "no proposal", it took down the
-      // chip of a turn still waiting for review, and kept an older lookup's answer from putting it back.
-      const proposals = await this.lookUpProposals(diagramId);
-      if (!proposals) continue;
-      for (const runId of runIds) {
-        if (seq < (this.companionProposalAnswered.get(runId) ?? 0)) continue;
-        this.companionProposalAnswered.set(runId, seq);
-        const own = proposals.filter((p) => p.run === runId);
-        const waiting = own.find((p) => p.status === 'pending' || p.status === 'accepting');
-        const decided = own.find((p) => p.status === 'accepted' || p.status === 'rejected' || p.status === 'dismissed');
-        if (waiting) companion.setProposal(runId, waiting.proposalId);
-        else if (decided) companion.resolve(runId, decided.status === 'accepted' ? 'accepted' : 'rejected');
-        else companion.setProposal(runId, null);
-      }
-    }
   }
 
   /** Settings, at its AI agents page. */

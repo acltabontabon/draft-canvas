@@ -14,6 +14,10 @@
 // `####` sub-headings (Added, Fixed…) are fine inside any of them. A bullet ending in
 // `<!-- highlight -->`, and led by a **bold title**, is also shown in What's New. Sections written
 // before this format (no Shared/Desktop/Web heading) apply to every platform, as they always did.
+//
+// The intro is the release as What's New tells it: its first paragraph is the headline, any after it
+// the introduction. `<!-- illustration: name -->` on a line of its own names one of the app's own
+// drawings (`src/ui/About/illustrations.tsx`) to sit beside them. Both are optional.
 
 // Pure functions only — the app's own bundle imports `headingAnchor` from here. The command lines are
 // release-notes.mjs (GitHub release bodies) and whats-new.mjs (What's New, as each build shows it).
@@ -21,6 +25,10 @@
 export const REPO = 'acltabontabon/draft-canvas';
 export const PLATFORMS = ['shared', 'desktop', 'web'];
 export const HIGHLIGHT = '<!-- highlight -->';
+/** A release's drawing, named on a line of its own anywhere in its section. Never part of its notes. */
+const ILLUSTRATION = /^[ \t]*<!-- illustration: ([a-z][a-z0-9-]*) -->[ \t]*$/;
+/** Keep a Changelog's own headings, the only ones a count or a margin label is read from. */
+export const CATEGORIES = ['added', 'changed', 'deprecated', 'removed', 'fixed', 'security'];
 
 /** How each part is headed in generated notes. "Shared" is a writer's word; a reader wants who it's for. */
 export const LABELS = { shared: 'Web and desktop', desktop: 'Desktop', web: 'Web' };
@@ -79,6 +87,30 @@ export function changelogUrl(entry, tag) {
   return `https://github.com/${REPO}/blob/${tag}/CHANGELOG.md#${entry.anchor}`;
 }
 
+/** The tag a version's shape says it has: every prerelease before 2.0 was a desktop preview. */
+const tagByShape = (version) => (isPrerelease(version) ? `desktop-v${version}` : `v${version}`);
+
+/**
+ * The tag each version was released under, read from the compare links that end the changelog
+ * (`[2.0.0-rc.1]: …/compare/v1.22.1...v2.0.0-rc.1`). Only they say what a prerelease was: a desktop
+ * preview (`desktop-vX.Y.Z-pre`) or, from 2.0 on, a release of everything (`vX.Y.Z-pre`). A version
+ * with no link of its own, or one that names another version's tag, is taken by its shape. A link
+ * built on the wrong one of the two is a page that isn't there, in the app and on the release page.
+ */
+export function releaseTags(changelog) {
+  const written = new Map();
+  for (const line of changelog.split(/\r?\n/)) {
+    if (!line.startsWith('[')) continue;
+    const close = line.indexOf(']: ');
+    const dots = line.lastIndexOf('...');
+    if (close === -1 || dots < close) continue;
+    const version = line.slice(1, close);
+    const tag = line.slice(dots + 3).trim();
+    if (tag === `v${version}` || tag === `desktop-v${version}`) written.set(version, tag);
+  }
+  return (version) => written.get(version) ?? tagByShape(version);
+}
+
 const HEADING = /^## \[([^\]]+)\](?:\s+-\s+(\d{4}-\d{2}-\d{2}))?\s*$/;
 
 /**
@@ -121,6 +153,22 @@ function finishEntry(raw) {
   const sections = {};
   const other = [];
   let into = intro;
+  let illustration = null;
+  // Taken out before anything reads the body: a release body, an update's notes and the app's own
+  // notes all come from here, and none of them shows it.
+  raw = {
+    ...raw,
+    body: raw.body.filter((line) => {
+      const named = ILLUSTRATION.exec(line);
+      // A marker mistyped ("Outage", "illustration:outage") would otherwise stay in the notes and be
+      // read out on the release's page as words.
+      if (!named && /<!--\s*illustration\b/i.test(line)) {
+        throw new ChangelogError(`## [${raw.version}] has an illustration marker that names no drawing: "${line.trim()}". Write <!-- illustration: name --> with a lowercase name.`);
+      }
+      if (named) illustration = named[1];
+      return !named;
+    }),
+  };
   for (const line of raw.body) {
     const sub = /^### (.+?)\s*$/.exec(line);
     if (sub) {
@@ -150,6 +198,7 @@ function finishEntry(raw) {
     anchor: headingAnchor(raw.heading),
     line: raw.line,
     format,
+    illustration,
     intro: format === 'platform' ? text(intro) : '',
     // A legacy section is one undivided body, for everyone.
     sections: format === 'platform' ? trimmed : { shared: text(raw.body) },
@@ -195,15 +244,24 @@ export function platformsFor(platform) {
 export function unwrap(markdown) {
   const out = [];
   let open = null;
+  // Inside a fence every line is its own: joined, a code block became one line, and the app's
+  // reader (`releases/article.ts`) took that line for the fence and the code with it.
+  let fenced = false;
   const flush = () => {
     if (open !== null) out.push(open);
     open = null;
   };
   for (const line of markdown.split(/\r?\n/)) {
-    if (line.trim() === '') {
+    if (/^\s*```/.test(line)) {
+      flush();
+      out.push(line);
+      fenced = !fenced;
+    } else if (fenced) {
+      out.push(line);
+    } else if (line.trim() === '') {
       flush();
       out.push('');
-    } else if (line.startsWith('#') || /^\s*[-*]\s/.test(line) || /^\s*\d+\.\s/.test(line) || line.startsWith('|') || line.startsWith('```')) {
+    } else if (line.startsWith('#') || /^\s*[-*]\s/.test(line) || /^\s*\d+\.\s/.test(line) || line.startsWith('|')) {
       flush();
       open = line;
     } else if (open === null) {
@@ -306,34 +364,93 @@ function highlightOf(bullet, version) {
   return description ? { title, description } : { title };
 }
 
+/** How many changes each Keep a Changelog heading holds in a body: its top-level bullets. */
+function countsOf(body, counts) {
+  let under = null;
+  for (const line of body.split('\n')) {
+    const heading = /^#{3,6} (.+?)\s*$/.exec(line);
+    if (heading) under = CATEGORIES.find((name) => name === heading[1].toLowerCase()) ?? null;
+    else if (under && /^[-*]\s/.test(line)) counts[under] = (counts[under] ?? 0) + 1;
+  }
+  return counts;
+}
+
 /**
- * What's New for `platform`: one entry per release (a release's highlights include its
- * prereleases'), newest first, only for releases that marked something worth telling. A prerelease
- * has an entry of its own only until the release it leads to is written — a desktop preview runs its
- * own version, so it shows its own news, and then folds into that release rather than repeating it.
- * The web build never runs a prerelease, so `applicableReleases` leaves them out there.
+ * Everything the app keeps about its own releases, for `platform`: one entry per release, newest
+ * first, and each one's notes in full.
+ *
+ * A release's entry carries its headline and introduction (the section's intro paragraphs), the
+ * bullets it marked as highlights, its drawing if it names one, and how many changes each Keep a
+ * Changelog heading holds. Its notes are the parts of the changelog a person on this platform would
+ * read, in the order the release page has them, with the prereleases that led to it folded in and
+ * named. Nothing here is written a second time: it is all read out of CHANGELOG.md.
+ *
+ * A prerelease has an entry of its own only until the release it leads to is written: a desktop
+ * preview runs its own version, so it shows its own news, and then folds into that release rather
+ * than repeating it. The web build never runs a prerelease, so `applicableReleases` leaves them out.
  */
-export function whatsNew(changelog, platform) {
+export function journal(changelog, platform) {
   const entries = parseChangelog(changelog);
   const wanted = platformsFor(platform);
+  const tagOf = releaseTags(changelog);
+  // Said only where a version's shape would name the wrong tag (a prerelease of everything), so
+  // every part written before one existed reads as it did.
+  const tagged = (version) => (tagOf(version) === tagByShape(version) ? {} : { tag: tagOf(version) });
   const releases = [];
+  const notes = {};
   for (const entry of entries) {
     if (isPrerelease(entry.version) && entries.some((other) => !isPrerelease(other.version) && compareVersions(other.version, entry.version) > 0)) continue;
     const range = releaseRange(entries, entry.version);
     const highlights = range.flatMap((part) =>
       wanted.flatMap((key) => bullets(part.sections[key] ?? '').filter((bullet) => bullet.includes(HIGHLIGHT))).map((bullet) => highlightOf(bullet, part.version)),
     );
-    if (highlights.length === 0) continue;
-    const summary = entry.intro ? plainText(entry.intro.split(/\n\s*\n/)[0]) : '';
+    // A section written before Shared/Desktop/Web is one undivided body, and stands alone: its
+    // prereleases were releases of their own then (see `releaseNotes`).
+    const legacy = entry.format === 'legacy';
+    const parts = (legacy ? ['shared'] : wanted).flatMap((key) =>
+      (legacy ? [entry] : range).flatMap((part) => {
+        const body = part.sections[key];
+        if (!body) return [];
+        return [{ ...(legacy ? {} : { platform: key }), ...(part === entry ? {} : { from: part.version }), ...tagged(part.version), body: unwrap(dropMarkers(body)) }];
+      }),
+    );
+    if (parts.length === 0 && highlights.length === 0) continue;
+    const [summary, ...rest] = entry.intro ? unwrap(entry.intro).split(/\n\s*\n/).map(plainText).filter(Boolean) : [];
+    const counts = parts.reduce((sum, part) => countsOf(part.body, sum), {});
     releases.push({
       version: entry.version,
       ...(entry.date ? { date: entry.date } : {}),
       ...(summary ? { summary } : {}),
+      ...(rest.length > 0 ? { introduction: rest.join('\n\n') } : {}),
+      ...(entry.illustration ? { illustration: entry.illustration } : {}),
       highlights,
-      changelogUrl: changelogUrl(entry, isPrerelease(entry.version) ? `desktop-v${entry.version}` : `v${entry.version}`),
+      ...(Object.keys(counts).length > 0 ? { counts } : {}),
+      changelogUrl: changelogUrl(entry, tagOf(entry.version)),
     });
+    if (parts.length > 0) notes[entry.version] = parts;
   }
-  return releases.sort((a, b) => compareVersions(b.version, a.version));
+  return { releases: releases.sort((a, b) => compareVersions(b.version, a.version)), notes };
+}
+
+/**
+ * What's New for `platform`: the releases that marked something worth telling, newest first. The
+ * same entries the app shows (`journal`), for the release page and for checking highlights before
+ * a release; one that marked none is still in the app's history, but leads nothing.
+ */
+export function whatsNew(changelog, platform) {
+  return journal(changelog, platform).releases.filter((release) => release.highlights.length > 0);
+}
+
+/**
+ * The changelog as it will read once `[Unreleased]` is cut as `version`, dated today: everything
+ * under `[Unreleased]` becomes that release's notes. For rehearsing a release before it is made
+ * (`DC_RELEASE_AS`, `vite.config.ts`); a changelog that already lists the version is left as it is.
+ */
+export function asRelease(changelog, version) {
+  if (!parseVersion(version)) throw new ChangelogError(`A rehearsed release needs a version, not "${version}".`);
+  if (parseChangelog(changelog).some((entry) => entry.version === version)) return changelog;
+  const today = new Date().toISOString().slice(0, 10);
+  return changelog.replace(/^## \[Unreleased\][^\n]*$/m, (heading) => `${heading}\n\n## [${version}] - ${today}`);
 }
 
 /** The changelog with an empty, dated `## [version]` section on top, unless it has one — for previews. */

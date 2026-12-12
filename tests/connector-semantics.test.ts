@@ -274,7 +274,7 @@ describe('capabilityFor — the capability matrix', () => {
     const cap = capabilityFor('service', 'service')!;
     expect(cap.defaultRelation).toBe('calls');
     expect(cap.relations).toEqual(['calls', 'http', 'grpc', 'command', 'query', 'event', 'compensates', 'dependsOn']);
-    expect(cap.behaviors).toEqual(['sync', 'async', 'callback', 'conditional', 'retry', 'failure', 'fallback']);
+    expect(cap.behaviors).toEqual(['sync', 'async', 'callback', 'conditional', 'retry', 'failure', 'fallback', 'failover']);
     expect(cap.behaviors).not.toContain('event');
   });
 
@@ -290,7 +290,7 @@ describe('capabilityFor — the capability matrix', () => {
     expect(cap.defaultRelation).toBe('calls');
     expect(cap.relations).toContain('event');
     expect(cap.relations).toContain('compensates');
-    expect(cap.behaviors).toEqual(['sync', 'async', 'callback', 'conditional', 'retry', 'failure', 'fallback']);
+    expect(cap.behaviors).toEqual(['sync', 'async', 'callback', 'conditional', 'retry', 'failure', 'fallback', 'failover']);
   });
 
   it('external falls back to being treated as a service for every other pairing', () => {

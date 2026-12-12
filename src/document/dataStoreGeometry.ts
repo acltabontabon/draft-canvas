@@ -37,10 +37,11 @@ const DS_CAPTION_RESERVE = 64;
 const DS_MARK_RESERVE = 25;
 
 /**
- * The scale a Service or a Component glyph is drawn at in its default box, and in any box that is
- * only as big as its words need: a wider Gateway is the same Gateway with more words under it. It
- * also keeps such a shape near the size of the card it replaced, which is what the layouts around
- * it were drawn for. A box with room to spare beyond its words gives it to the glyph (`standingOf`).
+ * The scale a glyph is drawn at in its default box, and in any box that is only as big as its words
+ * need: a wider Gateway is the same Gateway with more words under it, and a store with a sentence
+ * under it the same store (but see `standsFree`). For a Service or a Component it also keeps the
+ * shape near the size of the card it replaced, which is what the layouts around it were drawn for.
+ * A box with room to spare beyond its words gives it to the glyph (`standingOf`).
  */
 const SERVICE_GLYPH_SCALE = 114 / DS_UNIT_HEIGHT;
 
@@ -78,10 +79,14 @@ function glyphUnitWidth(node: Kinded): number {
   return DS_GLYPH_WIDTH;
 }
 
-/** The scale a box asks for before any growth: the older rule, which saved diagrams depend on. */
-function unitScale(node: Sized): number {
+/**
+ * The scale a box asks for before any growth: no more than a default box draws its glyph at, however
+ * big the box. `free` is the older rule for a Data Store and an Artifact, which had no such limit
+ * (`standsFree`).
+ */
+function unitScale(node: Sized, free = false): number {
   const scale = Math.max(1, Math.min(node.width / DS_UNIT_WIDTH, node.height / DS_UNIT_HEIGHT));
-  return node.type === 'service' || node.type === 'component' ? Math.min(scale, SERVICE_GLYPH_SCALE) : scale;
+  return free ? scale : Math.min(scale, SERVICE_GLYPH_SCALE);
 }
 
 /**
@@ -89,8 +94,8 @@ function unitScale(node: Sized): number {
  * enlarged past both thresholds. The limits reserve space for the caption, C4 detail and a possible
  * technology mark beside the glyph.
  */
-function establishedScale(node: Sized): number {
-  const original = unitScale(node);
+function establishedScale(node: Sized, free = false): number {
+  const original = unitScale(node, free);
   const growth = Math.min(Math.max(0, node.width - 250), Math.max(0, node.height - 200)) / 45;
   if (growth === 0) return original;
   return Math.max(original, Math.min(
@@ -100,7 +105,7 @@ function establishedScale(node: Sized): number {
   ));
 }
 
-/** The words under a glyph, which is all of them: what the room for it is measured against. */
+
 type Worded = { text?: string; technology?: string; description?: string; databaseKind?: string; artifactKind?: string };
 
 /** The line heights the words under a glyph are set at (`render/text/fonts.ts`: 14, 9, 10 and 11
@@ -205,6 +210,30 @@ const SPARE_KEPT_STORE = 8;
 const SPARE_TAKEN = 12;
 
 /**
+ * Whether a Data Store or an Artifact is still drawn by the rule it was sized under: as big as the
+ * smaller of its box's two growths allows, with no limit.
+ *
+ * A box is made wider and taller for the words under a glyph, so under that rule the glyph grew with
+ * its caption: a store with two sentences under it was drawn at twice the size of the store beside
+ * it, as if it were twice the database, and beside a Worker (which had a limit) it looked like
+ * another drawing hand. Every glyph now keeps its size in a box only as big as its words need
+ * (`unitScale`).
+ *
+ * But a box that was sized for the bigger glyph has it, its words, and the connectors laid against
+ * where that glyph stands. Drawn smaller in the same box, every line into it would step. So a box
+ * that holds the glyph at the older scale with its words under it keeps exactly that drawing, and
+ * the limit is met only by boxes too small for it: the ones made from now on, sized for a glyph
+ * that stays as it is. (The technology is left out of the words: it is drawn as a mark, and the
+ * boxes this is about were sized without a line for it.)
+ */
+function standsFree(node: Sized & Kinded & Worded): boolean {
+  if (node.type === 'service' || node.type === 'component') return false;
+  const scale = unitScale(node, true);
+  if (scale <= SERVICE_GLYPH_SCALE) return false;
+  return (DS_GLYPH_TOP + DS_GLYPH_HEIGHT) * scale + wordsAtMost({ ...node, technology: undefined }) <= node.height;
+}
+
+/**
  * How a glyph stands in its box: the scale it is drawn at and how far down its top is.
  *
  * It used to stand at the top at a scale read from the box alone, with whatever the box had left
@@ -219,10 +248,11 @@ const SPARE_TAKEN = 12;
  * any size. A box that is only as big as its words need draws exactly as it did.
  */
 function standingOf(node: Sized & Kinded & Worded): { scale: number; top: number } {
-  const original = unitScale(node);
+  const free = standsFree(node);
+  const original = unitScale(node, free);
   const words = wordsAtMost(node);
   const topAt = (scale: number) => Math.max(DS_GLYPH_TOP, DS_GLYPH_TOP * original - (scale - original) * 5);
-  const was = establishedScale(node);
+  const was = establishedScale(node, free);
   const wasTop = topAt(was);
   const spare = node.height - wasTop - DS_GLYPH_HEIGHT * was - words - footOf(hasKindWord(node));
   const kept = node.type === 'service' || node.type === 'component' ? SPARE_KEPT : SPARE_KEPT_STORE;
@@ -276,6 +306,14 @@ export function dataStoreGlyphBounds(node: { x: number; y: number; width: number
 /** An Artifact's sheet is narrower than any Data Store glyph: a connector has to reach it, not the
  *  width a cylinder would have had. */
 export const ARTIFACT_GLYPH_WIDTH = 36;
+
+/**
+ * How far back a Package's carton goes, across and up, at its normal size: the two corners of the
+ * glyph's box the drawing does not fill. Small on purpose. The glyph's anchor points are spread
+ * along its box (`anchorBandOf`), and a deeper carton would leave the outer top one in the air.
+ */
+export const PARCEL_DEPTH_X = 7;
+export const PARCEL_DEPTH_Y = 8;
 
 /** An Artifact's glyph: a Data Store's arrangement (same top, height and scale), at its own width. */
 export function artifactGlyphBounds(node: { x: number; y: number; width: number; height: number } & Kinded & Worded): DataStoreGlyphBounds {

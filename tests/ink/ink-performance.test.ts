@@ -1,14 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { addInk, inkAbsolutePoints, inkRound, translateInk } from '../../src/document/ink';
+import { addInk, inkRound, translateInk } from '../../src/document/ink';
 import { createDocument } from '../../src/document/factory';
 import { LIMITS } from '../../src/document/limits';
 import type { DraftInk } from '../../src/document/types';
 import { buildStroke, simplifyIndices, simplifyWork, type InkSample } from '../../src/ink/capture';
-import { recognize } from '../../src/ink/recognize';
 import { inkPaint } from '../../src/render/ink';
 import { renderDocumentSvg } from '../../src/render/svg/document';
 import { diffFile } from '../../src/collab/diff';
-import { rng } from './corpus';
 
 /** A canvas at the stroke limit, each stroke a hand-length scribble of 120 points. */
 function crowded(): DraftInk[] {
@@ -55,8 +53,20 @@ describe('a canvas full of sketches', () => {
   });
 });
 
+/** A seeded generator (mulberry32): the same scribble every run, so a failure repeats. */
+function rng(seed: number): () => number {
+  let state = seed >>> 0 || 1;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 /** A hand going back and forth inside 600 × 400 for as long as asked, one sample every ~3 units. */
-function scribble(count: number, seed = 1, spread = 1): InkSample[] {
+function scribble(count: number, seed = 1): InkSample[] {
   const random = rng(seed);
   const out: InkSample[] = [];
   let x = 300;
@@ -68,41 +78,14 @@ function scribble(count: number, seed = 1, spread = 1): InkSample[] {
     y += Math.sin(heading) * 3;
     if (x < 0 || x > 600) heading = Math.PI - heading;
     if (y < 0 || y > 400) heading = -heading;
-    out.push({ x: x * spread, y: y * spread, pressure: 0.3 + 0.4 * random() });
+    out.push({ x, y, pressure: 0.3 + 0.4 * random() });
   }
   return out;
 }
 
 const pen = { tool: 'pen', color: 'graphite', size: 3 } as const;
 
-/*
- * Smart Ink reads a drawing in screen pixels, resampled every few of them, and finding where a
- * one-stroke outline closes compares the start of the stroke with its end, point by point. A
- * stroke long on screen (scribbled for minutes, or read zoomed in) took time with the square of
- * its length: 19 s for 100,000 points, and 56 s for "Convert to shape" on a stored stroke at zoom 4.
- */
 describe('a long stroke', () => {
-  it('is read in bounded time, however long it is on screen', () => {
-    const stroke = scribble(100_000);
-    const started = performance.now();
-    const reading = recognize([stroke], { scale: 1 });
-    expect(performance.now() - started).toBeLessThan(500);
-    expect(reading.confidence).toBeLessThan(0.38);
-  });
-
-  it('is converted later at any zoom in bounded time', () => {
-    // Drawn zoomed out (0.1) and thinned to the file's limit, then read with "Convert to shape"
-    // zoomed in four times further than 1.
-    const stored = buildStroke(scribble(4_000, 3, 10), pen, { zoom: 0.1, pressure: false })!;
-    expect(stored.points.length / 2).toBeGreaterThan(1_000);
-    const points = inkAbsolutePoints(stored);
-    for (const scale of [1, 4]) {
-      const started = performance.now();
-      recognize([points], { scale });
-      expect(performance.now() - started, `at zoom ${scale}`).toBeLessThan(500);
-    }
-  });
-
   it('is kept at pen-up in bounded time, and exactly as simplifying again for each epsilon kept it', () => {
     // What `buildStroke` used to do: simplify the whole stroke again at every larger epsilon, then
     // keep each point as a rounded offset from the first. (These samples are 3 apart, so none is

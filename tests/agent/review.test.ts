@@ -47,7 +47,7 @@ describe('no-dead-letter', () => {
       {
         code: 'no-dead-letter',
         ids: ['q', 'w'],
-        message: 'Queue "Orders" has a consumer ("Billing Worker") but no dead-letter path: a message that keeps failing has nowhere to go.',
+        message: 'Queue "Orders" has a consumer ("Billing Worker") but no dead-letter path is drawn for a message that keeps failing.',
       },
     ]);
   });
@@ -226,7 +226,7 @@ describe('shared-database', () => {
   it('names a database two services write', () => {
     const nodes = [api('a', 'Orders API'), worker('w', 'Billing Worker'), db('d', 'Orders DB')];
     expect(review(nodes, [said('x', 'a', 'd', 'readsWrites'), said('y', 'w', 'd', 'writes')])).toEqual([
-      { code: 'shared-database', ids: ['d', 'a', 'w'], message: 'Database "Orders DB" has no single owner: "Orders API" and "Billing Worker" both write to it.' },
+      { code: 'shared-database', ids: ['d', 'a', 'w'], message: '"Orders API" and "Billing Worker" both write to database "Orders DB".' },
     ]);
   });
 
@@ -246,7 +246,7 @@ describe('call-cycle', () => {
 
   it('names two services calling each other, with both connectors', () => {
     expect(review(pair(), [said('ab', 'a', 'b', 'calls'), inferred('ba', 'b', 'a', 'calls')])).toEqual([
-      { code: 'call-cycle', ids: ['a', 'b', 'ab', 'ba'], message: '"Orders API" and "Payments API" call each other: a call cycle, so neither can change or fail on its own.' },
+      { code: 'call-cycle', ids: ['a', 'b', 'ab', 'ba'], message: '"Orders API" and "Payments API" call each other, as drawn.' },
     ]);
   });
 

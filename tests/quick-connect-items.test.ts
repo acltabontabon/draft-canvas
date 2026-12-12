@@ -33,9 +33,10 @@ describe('quickConnectItems', () => {
     ]);
   });
 
-  it('is presets only for a picker with no source, and for a source with nothing to suggest', () => {
+  it('is presets only for a picker with no source; a Service adds only Queue → Worker, after them', () => {
     expect(quickConnectItems(topicDoc(), drop()).map((r) => r.kind)).toEqual(['preset', 'preset', 'preset', 'preset']);
-    expect(quickConnectItems(topicDoc(), drop('pub')).map((r) => r.label)).toEqual(['Service', 'Data Store', 'Queue', 'Actor']);
+    // A pattern of several shapes never leads: Enter on a fresh drag still adds one shape.
+    expect(quickConnectItems(topicDoc(), drop('pub')).map((r) => r.label)).toEqual(['Service', 'Data Store', 'Queue', 'Actor', 'Queue → Worker']);
   });
 });
 
@@ -116,8 +117,9 @@ describe('offerFor', () => {
     expect(chain.continueFromId).toBe(chain.nodes[1]!.id);
   });
 
-  it('never lists keyboard-only alternatives: a Service source is still presets only', () => {
-    expect(quickConnectItems(topicDoc(), drop('pub')).every((r) => r.kind === 'preset')).toBe(true);
+  it('never lists keyboard-only alternatives: a Service source gets Queue → Worker and the presets', () => {
+    const rows = quickConnectItems(topicDoc(), drop('pub'));
+    expect(rows.filter((r) => r.kind !== 'preset').map((r) => (r.kind === 'continuation' ? r.continuation.ruleId : r.kind))).toEqual(['service-queue-worker']);
   });
 
   it('asked with ] rather than dropped: a row sits beside the source, not at a point nobody chose', () => {

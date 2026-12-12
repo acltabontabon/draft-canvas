@@ -376,6 +376,8 @@ test.describe('Sequence', () => {
     await expect(page.locator('.dc-explain-count')).toContainText('Step 1 / 2');
     await expect(page.locator(`${SEQUENCE}[data-seq-telling="true"]`)).toHaveCount(1);
     await expect(page.locator('.dc-seq-present-lifelines path[stroke-dasharray]')).toHaveCount(3);
+    // The point that crosses with the message says what kind it is: a line drawn across is a call.
+    await expect(page.locator('.dc-seq-signal')).toHaveAttribute('data-kind', 'sync');
     // Only the message being told, and the two it is between, are drawn at full strength.
     expect(await page.locator('.dc-seq-now text').allTextContents()).toEqual(expect.arrayContaining(['1', 'GET /orders', 'Client', 'API']));
     expect(await page.locator('.dc-seq-now text').allTextContents()).not.toContain('Database');
@@ -425,18 +427,14 @@ test.describe('Sequence', () => {
     await page.keyboard.type('notify');
     await page.keyboard.press('Enter');
 
+    // All three are there, in the order they were drawn.
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: 'Share', exact: true }).click();
-    await page.getByRole('menuitem', { name: /^Export/ }).click();
-    const dialog = page.getByRole('dialog', { name: 'Export & share' });
-    await dialog.locator('[data-mode="sequence"]').click();
-    const preview = dialog.getByTestId('export-source-preview');
-    await expect(preview).toContainText('API-->>-Client: 200 OK');
-    await expect(preview).toContainText('API->>+Client: notify');
+    await page.locator(SEQUENCE).hover();
+    expect(await said(page)).toEqual(['Client to API: GET /orders', 'API to Client: 200 OK', 'API to Client: notify']);
   });
 
-  test('a Mermaid sequence diagram pasted in becomes a sequence that can be edited, and goes back out as text', async ({ page, browserName }) => {
+  test('a Mermaid sequence diagram pasted in becomes a sequence that can be edited', async ({ page, browserName }) => {
     test.skip(browserName === 'firefox', 'Firefox protects the clipboard data of synthetic paste events');
     await newCanvas(page, 'Pasted');
     const text = ['sequenceDiagram', '  actor Shopper', '  Shopper->>+Store: Place order', '  alt in stock', '    Store-->>-Shopper: Confirmed', '  else sold out', '    Store-->>Shopper: Sorry', '  end'].join('\n');
@@ -458,16 +456,11 @@ test.describe('Sequence', () => {
     await page.keyboard.type('Out of stock');
     await page.keyboard.press('Enter');
 
-    // Exported as source, it is the same diagram with the edit in it.
+    // It is the same diagram with the edit in it: the other messages and the branches as they were.
     await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: 'Share', exact: true }).click();
-    await page.getByRole('menuitem', { name: /^Export/ }).click();
-    const dialog = page.getByRole('dialog', { name: 'Export & share' });
-    await dialog.locator('[data-mode="sequence"]').click();
-    const preview = dialog.getByTestId('export-source-preview');
-    await expect(preview).toContainText('sequenceDiagram');
-    await expect(preview).toContainText('Store-->>Shopper: Out of stock');
-    await expect(preview).toContainText('alt in stock');
+    await page.locator(SEQUENCE).hover();
+    expect(await said(page)).toEqual(['Shopper to Store: Place order', 'Store to Shopper: Confirmed', 'Store to Shopper: Out of stock']);
+    await expect(page.locator(FRAME)).toHaveCount(1);
   });
 
   test('is still there, and still editable, after a reload', async ({ page }) => {
@@ -650,7 +643,7 @@ test('attaches note and code to a message, saves them, and reads them during pre
   await expect(popover).toHaveCount(0);
 });
 
-test('keeps participant shape and kind labels readable even on a narrow canvas', async ({ page }) => {
+test('keeps participant shape and kind labels readable in the narrowest window the editor has', async ({ page }) => {
   await newCanvas(page, 'Readable sequence inspector');
   await newSequence(page, ['API'], { x: 110, y: 170 });
   await page.locator(HEAD).first().click();
@@ -668,16 +661,21 @@ test('keeps participant shape and kind labels readable even on a narrow canvas',
   await ensureReadable('Shape: Service');
   await ensureReadable('Kind: Generic');
 
-  await page.setViewportSize({ width: 375, height: 740 });
+  // The smallest the editor is shown in (`capability/policy.ts`); narrower is the viewer.
+  await page.setViewportSize({ width: 713, height: 740 });
   await inspector.getByRole('button', { name: 'Shape: Service', exact: true }).click();
   await page.getByRole('option', { name: 'Data Store', exact: true }).click();
   await inspector.getByRole('button', { name: 'Kind: Generic', exact: true }).click();
   await page.getByRole('option', { name: 'Object Storage', exact: true }).click();
   await ensureReadable('Shape: Data Store');
   await ensureReadable('Kind: Object Storage');
+  // A choice that makes the popover wider is placed with the width it had until the frame that
+  // measures the new one (`useOverlayPosition`'s ResizeObserver, before anything is painted). Read
+  // inside that frame, it was 10px off the left edge.
+  await nextFrames(page);
   const box = (await inspector.boundingBox())!;
   expect(box.x).toBeGreaterThanOrEqual(0);
-  expect(box.x + box.width).toBeLessThanOrEqual(375);
+  expect(box.x + box.width).toBeLessThanOrEqual(713);
 });
 
 for (const tool of ['Note', 'Code'] as const) {

@@ -9,6 +9,7 @@ import {
 } from './DraftRepository';
 import { cleanTitle } from '../document/sanitize';
 import type { DraftDocument, DraftSummary, Project } from '../document/types';
+import type { Receipt } from './transfer/plan';
 
 /**
  * Non-durable fallback. Used when IndexedDB cannot be opened, and by tests.
@@ -27,6 +28,15 @@ export class MemoryRepository implements DraftRepository {
       .sort((a, b) => b.updatedAt - a.updatedAt);
   }
 
+  async peekBodies(ids: readonly string[]): Promise<Map<string, unknown>> {
+    const out = new Map<string, unknown>();
+    for (const id of ids) {
+      const document = this.documents.get(id);
+      if (document) out.set(id, structuredClone(document));
+    }
+    return out;
+  }
+
   async load(id: string): Promise<DraftDocument | null> {
     const found = this.documents.get(id);
     if (found) this.seen.add(id);
@@ -39,6 +49,23 @@ export class MemoryRepository implements DraftRepository {
 
   async has(id: string): Promise<boolean> {
     return this.documents.has(id);
+  }
+
+  private readonly receipts = new Map<string, Receipt>();
+
+  async transferReceipts(keys: string[]): Promise<Map<string, Receipt>> {
+    return new Map(keys.flatMap((key) => (this.receipts.has(key) ? [[key, structuredClone(this.receipts.get(key)!)] as const] : [])));
+  }
+
+  async saveTransferred(document: DraftDocument, receipt: Receipt): Promise<void> {
+    const earlier = this.receipts.get(receipt.key);
+    this.documents.set(document.metadata.id, structuredClone(document));
+    this.receipts.set(receipt.key, { ...receipt, generation: earlier ? earlier.generation + 1 : 1 });
+  }
+
+  async recordTransferredHistory(key: string, history: NonNullable<Receipt['history']>): Promise<void> {
+    const receipt = this.receipts.get(key);
+    if (receipt) this.receipts.set(key, { ...receipt, history });
   }
 
   async save(document: DraftDocument, base?: SharedMetadata, options?: SaveOptions): Promise<SharedMetadata | void> {

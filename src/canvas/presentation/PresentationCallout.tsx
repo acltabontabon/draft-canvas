@@ -1,4 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, type AnimationEvent, type CSSProperties } from 'react';
+import { LinkHost } from '../LinkHost';
+import { linkLabel, webAddress } from '../../document/partContext';
+import { openLink } from '../../host/openLink';
 import { createPortal } from 'react-dom';
 import { useInternalNode, useReactFlowStoreApi } from '@xyflow/react';
 import { displayNameFor } from '../../document/factory';
@@ -19,6 +22,7 @@ import { useThemeValue } from '../../theme/useTheme';
 import { ReadOnlyCode } from '../AttachmentPresentation';
 import { attachmentLookFor } from '../../nodes/attachmentLook';
 import { flattenPath } from '../../edges/routing';
+import { DRAWN_LABELS } from '../drawnBoxes';
 import { rectOfInternal } from '../edgeGeometry';
 import { useOverlayPosition, type OverlayFrame } from '../useOverlayPosition';
 import { edgeAnchor, nodeAnchor, type FlowAnchor } from './presentationAnchor';
@@ -32,15 +36,15 @@ const LINE_THICKNESS = 10;
 /** The shortest a docked callout is capped to — a couple of lines, scrolling past that. */
 const MIN_ROOM = 72;
 /** Everything riding on a connector that a callout would hide: labels, captions, chips. */
-const DRAWN_LABELS = '.dc-edge-label, .dc-edge-caption, .dc-edge-meta, .dc-attachment-chip-row';
 /** Must match `@keyframes dc-callout-out` in `canvas.css`, and its 140 ms there. */
 const EXIT_ANIMATION = 'dc-callout-out';
 const EXIT_MS = 140;
 
-/** The presentation chrome a callout never covers: the flow bar, the exit button, and the step's
- *  caption or the opening/closing card, in whichever corner it took. */
-const CHROME = ['.dc-explain', '.dc-present-exit', '.dc-present-caption, .dc-present-card'] as const;
-/** While editing (a peek) nothing docks; the callout keeps off the toolbar and the status bar. */
+/** The presentation chrome a callout never covers: the strip, and the step's words or the chapter's
+ *  title, wherever they sit. */
+const CHROME = ['.dc-explain', '.dc-present-caption, .dc-present-card'] as const;
+/** While editing (a peek) nothing docks; the callout keeps off the toolbar and the band the status
+ *  corners float in at the canvas's foot (`.dc-status` spans it, corner to corner). */
 const EDIT_CHROME = ['.dc-toolbar', '.dc-status'] as const;
 const NO_BOXES = new Float64Array(0);
 
@@ -127,7 +131,7 @@ export function PresentationCallout({
     // The caption changes corner without a step change (`useCaptionFollowsCamera`); a cached box
     // would keep the callout off where the caption was and let it land on where it is.
     const offUi = useUiStore.subscribe((state, previous) => {
-      if (state.presentation.captionCorner !== previous.presentation.captionCorner) chromeRef.current = null;
+      if (state.presentation.narrative !== previous.presentation.narrative) chromeRef.current = null;
     });
     return () => {
       offEditor();
@@ -221,7 +225,7 @@ export function PresentationCallout({
     (peek ? EDIT_CHROME : CHROME).forEach((selector, index) => {
       if (!chrome[index]) chrome[index] = chromeBox(selector);
     });
-    const [flowBar = null, exitButton = null, card = null] = chrome;
+    const [flowBar = null, card = null] = chrome;
     const bounds: Box = {
       x: root.left + EDGE_MARGIN,
       y: root.top + EDGE_MARGIN,
@@ -234,7 +238,7 @@ export function PresentationCallout({
       host: anchor.host ? toScreen(anchor.host) : marker,
       preferBelow: markerRef.current.below ?? anchor.preferBelow,
       avoid: anchor.avoid.map(toScreen),
-      exclusions: [flowBar, exitButton, card]
+      exclusions: [flowBar, card]
         .filter((box): box is Box => box !== null)
         .map((box) => inflate(box, CHROME_MARGIN)),
       bounds,
@@ -377,9 +381,41 @@ export function PresentationCallout({
             <CalloutLeaf key={attachment.id} attachment={attachment} index={index} />
           ))}
         </ol>
+        {/* What the part's Details say about who looks after it and where to read more: told with the
+            shape's own callout, under the same rules, and never a reason for one on its own. */}
+        {hostNode && !edge && (hostNode.owner || hostNode.links?.length) ? <CalloutContext node={hostNode} /> : null}
       </div>
     </div>,
     portalTarget,
+  );
+}
+
+/** A part's context in the callout: who looks after it, and its links, each opened only when clicked. */
+function CalloutContext({ node }: { node: DraftNode }) {
+  return (
+    <div className="dc-callout-context">
+      {node.owner && <p className="dc-callout-owner">Looked after by {node.owner}</p>}
+      {node.links && node.links.length > 0 && (
+        <ul className="dc-callout-links">
+          {node.links.map((link) => (
+            <li key={link.url}>
+              <button
+                type="button"
+                className="dc-part-link"
+                title={link.url}
+                onClick={() => {
+                  const url = webAddress(link.url);
+                  if (url) openLink(url);
+                }}
+              >
+                <span className="dc-part-link-title">{linkLabel(link)}</span>
+                <LinkHost link={link} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 

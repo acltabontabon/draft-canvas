@@ -41,6 +41,24 @@ describe('many projects', () => {
     expect(h.api.projectScan).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps what a file’s connected sources said, so its tile can say it', async () => {
+    const payments = h.addProject('payments', ['checkout.draftcanvas', 'refund.draftcanvas']);
+    h.listProjects(payments);
+    await h.controller.start();
+    const scan = h.api.projectScan.getMockImplementation()!;
+    h.api.projectScan.mockImplementationOnce(async (handle: string) => {
+      const listed = await scan(handle);
+      // The harness's listing has no `living`: the shell's does.
+      const files = [{ ...listed.files[0]!, living: { pending: 2, uncertain: 1, stale: true, unreachable: false } }, listed.files[1]!];
+      return { ...listed, files } as unknown as typeof listed;
+    });
+
+    await h.controller.scanProjects([payments]);
+    const [checkout, refund] = projects()[0]!.files;
+    expect(checkout!.living).toEqual({ pending: 2, uncertain: 1, stale: true, unreachable: false });
+    expect(refund!.living).toBeUndefined();
+  });
+
   it('lists a project once more when a change arrives while it is being listed', async () => {
     const payments = h.addProject('payments', ['checkout.draftcanvas']);
     h.listProjects(payments);
@@ -174,6 +192,76 @@ describe('many projects', () => {
     expect(names()).toEqual(['search']);
     expect(h.listedProjects()).toEqual([search]);
     expect(h.errors).toEqual([]);
+  });
+
+  it('disconnecting a project asks first, saying its files stay, and leaves it listed on Cancel', async () => {
+    const payments = h.addProject('payments', ['checkout.draftcanvas']);
+    h.listProjects(payments);
+    await h.controller.start();
+
+    await h.controller.disconnectProject(payments);
+    expect(h.asked.at(-1)).toMatchObject({ title: 'Disconnect “payments”?', buttons: ['Disconnect', 'Cancel'] });
+    expect(h.asked.at(-1)!.message).toContain('stay exactly where they are');
+    expect(names()).toEqual(['payments']);
+
+    h.answer(0);
+    await h.controller.disconnectProject(payments);
+    expect(names()).toEqual([]);
+    expect(h.listedProjects()).toEqual([]);
+    expect(h.errors).toEqual([]);
+  });
+
+  it('lists only the projects a disk change names, and all of them when the shell can’t say which', async () => {
+    const payments = h.addProject('payments', ['checkout.draftcanvas']);
+    const search = h.addProject('search', ['index.draftcanvas']);
+    h.listProjects(payments, search);
+    await h.controller.start();
+    await h.controller.scanProjects([payments, search]);
+    h.api.projectScan.mockClear();
+
+    h.hostEvent({ type: 'disk-changed', projects: [search], overflow: false });
+    await h.settle();
+    expect(h.api.projectScan.mock.calls.map(([handle]) => handle)).toEqual([search]);
+
+    // Lost count, or a change it could put down to no project: any of them may have changed.
+    for (const event of [{ projects: [], overflow: true }, { projects: [], overflow: false }]) {
+      h.api.projectScan.mockClear();
+      h.hostEvent({ type: 'disk-changed', ...event });
+      await h.settle();
+      expect(h.api.projectScan.mock.calls.map(([handle]) => handle).sort()).toEqual([payments, search].sort());
+    }
+  });
+
+  it('keeps the list it had when a listing finds nothing changed, so nothing downstream runs again', async () => {
+    const payments = h.addProject('payments', ['checkout.draftcanvas']);
+    h.listProjects(payments);
+    await h.controller.start();
+    await h.controller.scanProjects([payments]);
+    const before = projects()[0]!.files;
+
+    await h.controller.scanProjects([payments], { again: true });
+    expect(projects()[0]!.files).toBe(before);
+
+    h.setProjectFile(payments, 'refund.draftcanvas', documentText('refund'));
+    await h.controller.scanProjects([payments], { again: true });
+    expect(projects()[0]!.files).not.toBe(before);
+    expect(projects()[0]!.files.map((file) => file.relPath).sort()).toEqual(['checkout.draftcanvas', 'refund.draftcanvas']);
+  });
+
+  it('looks at a project again when it comes into view, but not one it has just listed', async () => {
+    const payments = h.addProject('payments', ['checkout.draftcanvas']);
+    h.listProjects(payments);
+    await h.controller.start();
+
+    // Never listed: coming into view lists it.
+    h.controller.visitProject(payments);
+    await h.settle();
+    expect(h.api.projectScan).toHaveBeenCalledTimes(1);
+    // Just listed: looking again would say the same.
+    h.controller.visitProject(payments);
+    h.controller.visitProject(payments);
+    await h.settle();
+    expect(h.api.projectScan).toHaveBeenCalledTimes(1);
   });
 
   it('a folder that has gone is shown as missing, not dropped, and comes back', async () => {
@@ -323,7 +411,8 @@ describe('many projects', () => {
 
     await h.controller.moveIntoProject(search);
 
-    expect(h.api.projectSaveNew).toHaveBeenCalledWith(search, expect.any(String), expect.anything());
+    // The save names the draft that became the file, so the shell carries what it was connected to.
+    expect(h.api.projectSaveNew).toHaveBeenCalledWith(search, expect.any(String), expect.anything(), expect.stringMatching(/^q_/));
     expect(h.store.getSnapshot().doc.kind).toBe('file');
     expect(projects().find((project) => project.info.handle === search)!.files).toHaveLength(1);
   });

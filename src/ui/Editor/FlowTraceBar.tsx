@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useEditorStore } from '../../store/editorStore';
 import { useUiStore } from '../../store/uiStore';
+import { authoringNow } from '../../store/authoring';
 import { isEditableTarget, isImeKeyEvent, overlayAboveCanvasIsOpen } from '../../lib/isEditableTarget';
 import { LIMITS } from '../../document/limits';
 import { displayNameFor } from '../../document/factory';
@@ -16,7 +17,7 @@ export function FlowTraceBar() {
       const current = useUiStore.getState().flowTrace;
       if (!current) return;
       const editor = useEditorStore.getState();
-      if (current.revision !== editor.revision || current.documentId !== editor.document.metadata.id || JSON.stringify(current.path) !== JSON.stringify(editor.path) || editor.mode !== 'edit') {
+      if (current.revision !== editor.revision || current.documentId !== editor.document.metadata.id || JSON.stringify(current.path) !== JSON.stringify(editor.path) || !authoringNow()) {
         useUiStore.getState().setFlowTrace(null);
         useUiStore.getState().notify('Tracing cancelled because the diagram or level changed.');
       }

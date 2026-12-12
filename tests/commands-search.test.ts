@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { rank } from '../src/commands/fuzzy';
-import { JUMP_FLASH_MS, JUMP_LIMIT, jumpCommands } from '../src/commands/search';
+import { JUMP_FLASH_MS, jumpCommands } from '../src/commands/search';
 import { createDocument } from '../src/document/factory';
 import { __resetInteraction, useEditorStore } from '../src/store/editorStore';
 import { useUiStore } from '../src/store/uiStore';
@@ -112,10 +112,41 @@ describe('jumpCommands', () => {
     expect(viewport.x + (c.x + c.width) * viewport.zoom).toBeLessThanOrEqual(1200);
   });
 
-  it('never grows past the cap once ranked', () => {
+  it('says what each row is and where it leads, so the palette can file it and tell namesakes apart', () => {
     const state = useEditorStore.getState();
-    for (let i = 0; i < 20; i += 1) state.addNode({ type: 'service', x: i * 10, y: 0, text: `Service ${i}` });
-    const rows = rank('service', jumpCommands(useEditorStore.getState().document)).slice(0, JUMP_LIMIT);
-    expect(rows).toHaveLength(JUMP_LIMIT);
+    const api = state.addNode({ type: 'service', x: 0, y: 0, text: 'Payments' });
+    const db = state.addNode({ type: 'database', x: 300, y: 0, text: 'Payments' });
+    const zone = state.addNode({ type: 'group', x: -40, y: -40, text: 'Zone' });
+    useEditorStore.getState().setNodeC4Text(api.id, { technology: 'Spring Boot' });
+    const edge = useEditorStore.getState().connect(api.id, db.id)!;
+    useEditorStore.getState().updateEdgeLabel(edge.id, 'writes');
+    const flowId = useEditorStore.getState().createFlow('Checkout')!;
+
+    const rows = new Map(jumpCommands(useEditorStore.getState().document).map((row) => [row.id, row]));
+    expect(rows.get(`jump-node:${api.id}`)).toMatchObject({ destination: 'view', glyph: 'service', hint: 'Service · Spring Boot' });
+    expect(rows.get(`jump-node:${db.id}`)).toMatchObject({ destination: 'view', glyph: 'database', hint: 'Data Store' });
+    // A Boundary's miniature is the toolbar's, which is keyed by preset, not by type.
+    expect(rows.get(`jump-node:${zone.id}`)).toMatchObject({ glyph: 'boundary' });
+    expect(rows.get(`jump-edge:${edge.id}`)).toMatchObject({ destination: 'view', hint: 'Payments → Payments' });
+    expect(rows.get(`jump-flow:${flowId}`)).toMatchObject({ destination: 'flow' });
+  });
+
+  it('a row whose target has gone since it was listed goes nowhere and says so', () => {
+    const state = useEditorStore.getState();
+    const api = state.addNode({ type: 'service', x: 0, y: 0, text: 'Payments' });
+    const other = state.addNode({ type: 'service', x: 300, y: 0, text: 'Orders' });
+    state.setSelection({ nodes: [other.id], edges: [] });
+    const row = jumpCommands(useEditorStore.getState().document).find((entry) => entry.id === `jump-node:${api.id}`)!;
+    useEditorStore.getState().setSelection({ nodes: [api.id], edges: [] });
+    useEditorStore.getState().deleteSelection();
+    useEditorStore.getState().setSelection({ nodes: [other.id], edges: [] });
+
+    const ctx = stubContext();
+    row.run(ctx);
+    // Nothing unrelated is selected or flown to in its place.
+    expect(useEditorStore.getState().selection.nodes).toEqual([other.id]);
+    expect(ctx.camera.setViewport).not.toHaveBeenCalled();
+    expect(useUiStore.getState().jumpFlashId).toBeNull();
+    expect(useUiStore.getState().toasts.at(-1)?.message).toBe('That is no longer in this diagram.');
   });
 });

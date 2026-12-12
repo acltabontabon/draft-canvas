@@ -23,14 +23,24 @@
  * knocker's key and the owner's key for that knock — and a knocker trusts no greeting whose key
  * doesn't match the link's fingerprint. Everything after the greeting rides the pair key the signed
  * greeting set up, so an impostor can't offer, refuse or end anything either.
+ *
+ * A session carried by a custom relay (`#join=3.…`, Bring Your Own Relay) knocks the same way, and the
+ * link also names the relay. The greeting then signs that relay too, and once someone is let in, the
+ * whole session runs through it under keys only the two of them hold (`Exchange.carry`, and
+ * `docs/reference/relay-protocol.md#encryption`).
  */
 import { readName } from './protocol';
+import { canonicalEndpoint } from './relayEndpoint';
 
 export const SESSION_PREFIX = '2.';
+/** A session the link's own relay carries end to end. */
+export const RELAY_SESSION_PREFIX = '3.';
 const ROOM_BYTES = 16;
 const SECRET_BYTES = 32;
 /** A sealed message larger than this is not one of ours. */
 const MAX_SEALED = 12_000;
+/** The longest relay endpoint a link may name, as base64url of its UTF-8. */
+const MAX_LINK_RELAY = 400;
 
 export interface SessionLink {
   /** 22 base64url characters: what the relay routes by. */
@@ -39,6 +49,11 @@ export interface SessionLink {
   secret: string;
   /** 43 base64url characters: the SHA-256 of the owner's signing key — who may greet knockers. */
   owner: string;
+  /**
+   * The custom relay that carries this session, as its canonical endpoint (`relayEndpoint.ts`). Absent
+   * for a peer-to-peer session, whose relay only introduces people and is the app's own.
+   */
+  relay?: string;
 }
 
 /** The owner's signing key for one session: its public half travels in greetings, its fingerprint in the link. */
@@ -74,8 +89,13 @@ export async function verifyOwner(link: SessionLink, publicKey: string, data: st
   }
 }
 
-/** What an owner's greeting signs: this room, this knocker's key, the owner's key for this knock, and the name the owner gives. */
+/**
+ * What an owner's greeting signs: this room, this knocker's key, the owner's key for this knock, and the
+ * name the owner gives — and, for a session a custom relay carries, which relay. A greeting signed for
+ * one kind of session never verifies as the other.
+ */
 export function greetingStatement(link: SessionLink, knockerKey: string, ownerExchangeKey: string, ownerName: string): string {
+  if (link.relay !== undefined) return `draft-canvas greeting v2|carry|${link.room}|${knockerKey}|${ownerExchangeKey}|${ownerName}|${link.relay}`;
   return `draft-canvas greeting v1|${link.room}|${knockerKey}|${ownerExchangeKey}|${ownerName}`;
 }
 
@@ -109,18 +129,40 @@ export function sameSecret(a: string, b: string): boolean {
   return diff === 0;
 }
 
-export function newSessionLink(owner: OwnerIdentity): SessionLink {
-  return { room: toBase64Url(randomBytes(ROOM_BYTES)), secret: toBase64Url(randomBytes(SECRET_BYTES)), owner: owner.fingerprint };
+/** A new session link; `relay` (a canonical endpoint) when a custom relay is to carry the session. */
+export function newSessionLink(owner: OwnerIdentity, relay?: string): SessionLink {
+  const link: SessionLink = { room: toBase64Url(randomBytes(ROOM_BYTES)), secret: toBase64Url(randomBytes(SECRET_BYTES)), owner: owner.fingerprint };
+  if (relay !== undefined) {
+    if (canonicalEndpoint(relay) !== relay) throw new Error('Not a canonical relay endpoint.');
+    link.relay = relay;
+  }
+  return link;
 }
 
 export function sessionPayload(link: SessionLink): string {
+  if (link.relay !== undefined) return `${RELAY_SESSION_PREFIX}${link.room}.${link.secret}.${link.owner}.${toBase64Url(ENCODER.encode(link.relay))}`;
   return `${SESSION_PREFIX}${link.room}.${link.secret}.${link.owner}`;
 }
 
-/** The session link a `#join=` payload names, or `null` when it is something else (a direct invite, a LAN link). */
+/**
+ * The session link a `#join=` payload names, or `null` when it is something else (a direct invite, a
+ * LAN link). A relay a link names must already be in canonical form: one written any other way is not
+ * a link this app made, and reading it loosely would let two spellings of one address disagree about
+ * which keys the session uses.
+ */
 export function readSessionPayload(payload: string): SessionLink | null {
   const match = /^2\.([A-Za-z0-9_-]{22})\.([A-Za-z0-9_-]{43})\.([A-Za-z0-9_-]{43})$/.exec(payload);
-  return match ? { room: match[1]!, secret: match[2]!, owner: match[3]! } : null;
+  if (match) return { room: match[1]!, secret: match[2]!, owner: match[3]! };
+  const relayed = new RegExp(`^3\\.([A-Za-z0-9_-]{22})\\.([A-Za-z0-9_-]{43})\\.([A-Za-z0-9_-]{43})\\.([A-Za-z0-9_-]{8,${MAX_LINK_RELAY}})$`).exec(payload);
+  if (!relayed) return null;
+  let relay: string;
+  try {
+    relay = new TextDecoder('utf-8', { fatal: true }).decode(fromBase64Url(relayed[4]!));
+  } catch {
+    return null;
+  }
+  if (canonicalEndpoint(relay) !== relay) return null;
+  return { room: relayed[1]!, secret: relayed[2]!, owner: relayed[3]!, relay };
 }
 
 /** Whether this page can knock or host one: sealing needs the platform's crypto, a secure context. */
@@ -151,6 +193,62 @@ export interface Exchange {
   publicKey: string;
   /** The key this side and the holder of `theirs` share. */
   pairWith(theirs: string, link: SessionLink): Promise<CryptoKey>;
+  /**
+   * The keys one carry channel's session runs under, for `side` (`docs/reference/relay-protocol.md#carry-keys`).
+   * Only for a link a custom relay carries.
+   */
+  carry(theirs: string, link: SessionLink, side: CarrySide, channel: string): Promise<CarryKeys>;
+}
+
+export type CarrySide = 'owner' | 'guest';
+
+/** The protocol version a carry transcript is bound to: a key made for one is never right for another. */
+export const CARRY_PROTOCOL_VERSION = '2';
+
+export interface CarryKeys {
+  /** Seals what this side sends. Encrypt only. */
+  send: CryptoKey;
+  /** Opens what the other side sends. Decrypt only. */
+  receive: CryptoKey;
+  /** This side's direction label, and the other's. */
+  sending: Direction;
+  receiving: Direction;
+  /** The transcript both sides confirm (SHA-256, 32 bytes). */
+  transcript: Uint8Array;
+  /** The same text at both ends, and at no other connection's: what rejoin proofs are made over. */
+  binding: string;
+}
+
+/** Each field as a 2-byte big-endian length and its UTF-8, so no two field lists encode alike. */
+function lengthPrefixed(fields: readonly string[]): Uint8Array {
+  const parts = fields.map((field) => ENCODER.encode(field));
+  const out = new Uint8Array(parts.reduce((sum, part) => sum + 2 + part.length, 0));
+  let at = 0;
+  for (const part of parts) {
+    if (part.length > 0xffff) throw new RangeError('A transcript field is too long.');
+    out[at] = part.length >> 8;
+    out[at + 1] = part.length & 0xff;
+    out.set(part, at + 2);
+    at += 2 + part.length;
+  }
+  return out;
+}
+
+/** The carry transcript `T`: everything a channel's keys are bound to. */
+export async function carryTranscript(link: SessionLink, guestKey: string, ownerKey: string, channel: string): Promise<Uint8Array> {
+  if (link.relay === undefined) throw new Error('Only a relay-carried session has carry keys.');
+  const encoded = lengthPrefixed(['draft-canvas carry v1', CARRY_PROTOCOL_VERSION, link.room, link.owner, guestKey, ownerKey, link.relay, channel]);
+  return new Uint8Array(await crypto.subtle.digest('SHA-256', encoded as BufferSource));
+}
+
+const CHANNEL = /^[A-Za-z0-9_-]{22}$/;
+
+async function importPeerKey(theirs: string): Promise<CryptoKey> {
+  if (!KEY.test(theirs)) throw new Error('Not a public key.');
+  const raw = fromBase64Url(theirs);
+  // Uncompressed points only; WebCrypto then refuses any point that isn't on the curve.
+  if (raw.length !== 65 || raw[0] !== 0x04) throw new Error('Not a public key.');
+  return crypto.subtle.importKey('raw', raw as BufferSource, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
 }
 
 export async function newExchange(): Promise<Exchange> {
@@ -173,6 +271,23 @@ export async function newExchange(): Promise<Exchange> {
         false,
         ['encrypt', 'decrypt'],
       );
+    },
+    async carry(theirs, link, side, channel) {
+      if (!CHANNEL.test(channel)) throw new Error('Not a channel id.');
+      const other = await importPeerKey(theirs);
+      const transcript = await carryTranscript(link, side === 'guest' ? publicKey : theirs, side === 'owner' ? publicKey : theirs, channel);
+      // A fresh ECDH secret per knock: no two channels, retries or reconnections ever share a key.
+      const bits = await crypto.subtle.deriveBits({ name: 'ECDH', public: other }, pair.privateKey, 256);
+      const material = await crypto.subtle.importKey('raw', bits, 'HKDF', false, ['deriveKey', 'deriveBits']);
+      const hkdf = (info: string) => ({ name: 'HKDF', hash: 'SHA-256', salt: transcript as BufferSource, info: ENCODER.encode(info) });
+      const sending: Direction = side === 'owner' ? 'to-guest' : 'to-host';
+      const receiving: Direction = side === 'owner' ? 'to-host' : 'to-guest';
+      const [send, receive, binding] = await Promise.all([
+        crypto.subtle.deriveKey(hkdf(`draft-canvas carry v1 ${sending}`), material, { name: 'AES-GCM', length: 256 }, false, ['encrypt']),
+        crypto.subtle.deriveKey(hkdf(`draft-canvas carry v1 ${receiving}`), material, { name: 'AES-GCM', length: 256 }, false, ['decrypt']),
+        crypto.subtle.deriveBits(hkdf('draft-canvas carry v1 binding'), material, 256),
+      ]);
+      return { send, receive, sending, receiving, transcript, binding: toBase64Url(new Uint8Array(binding)) };
     },
   };
 }
@@ -248,12 +363,31 @@ export interface Answer {
   box: string;
 }
 
+/**
+ * Owner → guest, for a session a custom relay carries: where their channel is and the ticket that
+ * opens its guest side (`{ channel, ticket }`), sealed again with the pair key inside, so only the
+ * person let in can read it and the relay can substitute neither.
+ */
+export interface CarryInvite {
+  t: 'carry';
+  box: string;
+}
+
 export type ToHost = Knock | Answer | { t: 'cancel' };
 /**
  * `busy`: the door is full, try again shortly. Sealed with the room key only, so not proof it came
  * from the owner — but the relay lets no one else address a guest, and it can already drop a knock.
  */
-export type ToGuest = Seen | Offer | Closed | { t: 'busy' };
+export type ToGuest = Seen | Offer | CarryInvite | Closed | { t: 'busy' };
+
+/** What a `carry` box holds, read strictly. */
+export function readCarryInvite(value: unknown): { channel: string; ticket: string } | null {
+  if (!isRecord(value)) return null;
+  const { channel, ticket } = value;
+  if (typeof channel !== 'string' || !CHANNEL.test(channel)) return null;
+  if (typeof ticket !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(ticket)) return null;
+  return { channel, ticket };
+}
 
 const KEY = /^[A-Za-z0-9_-]{87}$/;
 /** A P-256 ECDSA signature as WebCrypto writes it: 64 bytes, IEEE P1363. */
@@ -293,6 +427,7 @@ export function readToGuest(value: unknown): ToGuest | null {
     return { t: 'seen', owner, publicKey: value.publicKey, ownerKey: value.ownerKey, signature: value.signature };
   }
   if (value.t === 'offer') return typeof value.box === 'string' && BOX.test(value.box) ? { t: 'offer', box: value.box } : null;
+  if (value.t === 'carry') return typeof value.box === 'string' && BOX.test(value.box) ? { t: 'carry', box: value.box } : null;
   if (value.t === 'closed') return typeof value.box === 'string' && BOX.test(value.box) ? { t: 'closed', box: value.box } : null;
   if (value.t === 'busy') return { t: 'busy' };
   return null;

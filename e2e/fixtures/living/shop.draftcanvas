@@ -1,0 +1,1806 @@
+{
+  "format": "draft-canvas",
+  "version": 41,
+  "metadata": {
+    "id": "d_zsyrsbvttkx2",
+    "title": "Shop",
+    "createdAt": 1796368566756,
+    "updatedAt": 1796368566756
+  },
+  "nodes": [
+    {
+      "id": "s_fa6507c5910902ce",
+      "type": "queue",
+      "x": -657,
+      "y": 36,
+      "width": 140,
+      "height": 91,
+      "z": 0,
+      "text": "orders.cancelled.v1",
+      "textOrigin": "explicit",
+      "queueKind": "queue",
+      "evidence": [
+        {
+          "basis": "observed",
+          "explanation": "Named by shop.topics.order-cancelled in the default configuration.",
+          "line": 24,
+          "path": "orders-api/src/main/java/com/shop/orders/messaging/OrderEvents.java",
+          "source": "src_shop",
+          "symbol": "OrderEvents#cancelled",
+          "via": "spring/2"
+        },
+        {
+          "basis": "observed",
+          "explanation": "Named by shop.topics.order-cancelled in the default configuration.",
+          "line": 19,
+          "path": "orders-api/src/main/resources/application.yml",
+          "source": "src_shop",
+          "symbol": "shop.topics.order-cancelled",
+          "via": "spring/2"
+        },
+        {
+          "basis": "observed",
+          "explanation": "Named by shop.topics.order-cancelled in the default configuration.",
+          "line": 16,
+          "path": "payments-service/src/main/java/com/shop/payments/charge/OrderCreatedListener.java",
+          "source": "src_shop",
+          "symbol": "OrderCreatedListener#on",
+          "via": "spring/2"
+        }
+      ]
+    },
+    {
+      "id": "s_0ca43c18b2d2c280",
+      "type": "service",
+      "x": -631,
+      "y": -138,
+      "width": 176,
+      "height": 68,
+      "z": 0,
+      "text": "orders-api",
+      "textOrigin": "explicit",
+      "serviceKind": "generic",
+      "evidence": [
+        {
+          "basis": "observed",
+          "explanation": "Named by spring.application.name in its default configuration.",
+          "line": 11,
+          "path": "orders-api/src/main/java/com/shop/orders/OrdersApplication.java",
+          "source": "src_shop",
+          "symbol": "OrdersApplication",
+          "via": "spring/2"
+        },
+        {
+          "basis": "observed",
+          "explanation": "Named by spring.application.name in its default configuration.",
+          "line": 3,
+          "path": "orders-api/src/main/resources/application.yml",
+          "source": "src_shop",
+          "symbol": "spring.application.name",
+          "via": "spring/2"
+        }
+      ],
+      "inside": {
+        "nodes": [
+          {
+            "id": "s_18b3861a3ddc5d08",
+            "type": "component",
+            "x": -321,
+            "y": -141,
+            "width": 120,
+            "height": 114,
+            "z": 0,
+            "text": "web",
+            "textOrigin": "explicit",
+            "componentKind": "module",
+            "evidence": [
+              {
+                "basis": "inferred",
+                "explanation": "A package directly under the application's base package; a naming convention, not a declared boundary.",
+                "line": 1,
+                "path": "orders-api/src/main/java/com/shop/orders/web/CatalogController.java",
+                "source": "src_shop",
+                "symbol": "com.shop.orders.web",
+                "via": "spring/2"
+              }
+            ],
+            "inside": {
+              "nodes": [
+                {
+                  "id": "s_862872f9e61992d8",
+                  "type": "component",
+                  "x": -179,
+                  "y": -28,
+                  "width": 152,
+                  "height": 56,
+                  "z": 0,
+                  "text": "OrdersController",
+                  "textOrigin": "explicit",
+                  "componentKind": "generic",
+                  "evidence": [
+                    {
+                      "basis": "observed",
+                      "line": 19,
+                      "path": "orders-api/src/main/java/com/shop/orders/web/OrdersController.java",
+                      "source": "src_shop",
+                      "symbol": "OrdersController",
+                      "via": "spring/2"
+                    }
+                  ]
+                },
+                {
+                  "id": "s_d8100571cb6bdaab",
+                  "type": "component",
+                  "x": 27,
+                  "y": -28,
+                  "width": 152,
+                  "height": 56,
+                  "z": 0,
+                  "text": "CatalogController",
+                  "textOrigin": "explicit",
+                  "componentKind": "generic",
+                  "evidence": [
+                    {
+                      "basis": "observed",
+                      "line": 6,
+                      "path": "orders-api/src/main/java/com/shop/orders/web/CatalogController.java",
+                      "source": "src_shop",
+                      "symbol": "CatalogController",
+                      "via": "spring/2"
+                    }
+                  ]
+                }
+              ],
+              "edges": [],
+              "flows": [],
+              "viewport": {
+                "x": 0,
+                "y": 0,
+                "zoom": 1
+              }
+            }
+          },
+          {
+            "id": "s_69e65d59f148450a",
+            "type": "component",
+            "x": -147,
+            "y": -141,
+            "width": 120,
+            "height": 114,
+            "z": 0,
+            "text": "service",
+            "textOrigin": "explicit",
+            "componentKind": "module",
+            "evidence": [
+              {
+                "basis": "inferred",
+                "explanation": "A package directly under the application's base package; a naming convention, not a declared boundary.",
+                "line": 1,
+                "path": "orders-api/src/main/java/com/shop/orders/service/LoyaltyPoints.java",
+                "source": "src_shop",
+                "symbol": "com.shop.orders.service",
+                "via": "spring/2"
+              }
+            ]
+          },
+          {
+            "id": "s_c261c4ecffe1ebe5",
+            "type": "component",
+            "x": 27,
+            "y": -141,
+            "width": 120,
+            "height": 114,
+            "z": 0,
+            "text": "config",
+            "textOrigin": "explicit",
+            "componentKind": "module",
+            "evidence": [
+              {
+                "basis": "inferred",
+                "explanation": "A package directly under the application's base package; a naming convention, not a declared boundary.",
+                "line": 1,
+                "path": "orders-api/src/main/java/com/shop/orders/config/ClockConfig.java",
+                "source": "src_shop",
+                "symbol": "com.shop.orders.config",
+                "via": "spring/2"
+              }
+            ]
+          },
+          {
+            "id": "s_602e67df661d7577",
+            "type": "component",
+            "x": 201,
+            "y": -141,
+            "width": 120,
+            "height": 114,
+            "z": 0,
+            "text": "domain",
+            "textOrigin": "explicit",
+            "componentKind": "module",
+            "evidence": [
+              {
+                "basis": "inferred",
+                "explanation": "A package directly under the application's base package; a naming convention, not a declared boundary.",
+                "line": 1,
+                "path": "orders-domain/src/main/java/com/shop/orders/domain/OrderPricing.java",
+                "source": "src_shop",
+                "symbol": "com.shop.orders.domain",
+                "via": "spring/2"
+              }
+            ]
+          },
+          {
+            "id": "s_0169bb0276c8f3a3",
+            "type": "component",
+            "x": -321,
+            "y": 27,
+            "width": 120,
+            "height": 114,
+            "z": 0,
+            "text": "messaging",
+            "textOrigin": "explicit",
+            "componentKind": "module",
+            "evidence": [
+              {
+                "basis": "inferred",
+                "explanation": "A package directly under the application's base package; a naming convention, not a declared boundary.",
+                "line": 1,
+                "path": "orders-api/src/main/java/com/shop/orders/messaging/OrderEvents.java",
+                "source": "src_shop",
+                "symbol": "com.shop.orders.messaging",
+                "via": "spring/2"
+              }
+            ]
+          },
+          {
+            "id": "s_35656065355bb15b",
+            "type": "queue",
+            "x": -147,
+            "y": 39,
+            "width": 140,
+            "height": 91,
+            "z": 0,
+            "text": "shop.topics.refunds",
+            "textOrigin": "explicit",
+            "queueKind": "queue",
+            "evidence": [
+              {
+                "basis": "observed",
+                "explanation": "Named by shop.topics.refunds, which is not set in the files read.",
+                "line": 20,
+                "path": "orders-api/src/main/java/com/shop/orders/messaging/PaymentListener.java",
+                "source": "src_shop",
+                "symbol": "PaymentListener#refunded",
+                "via": "spring/2"
+              }
+            ]
+          },
+          {
+            "id": "s_937180faa14eafe5",
+            "type": "component",
+            "x": 47,
+            "y": 27,
+            "width": 120,
+            "height": 114,
+            "z": 0,
+            "text": "payments",
+            "textOrigin": "explicit",
+            "componentKind": "module",
+            "evidence": [
+              {
+                "basis": "inferred",
+                "explanation": "A package directly under the application's base package; a naming convention, not a declared boundary.",
+                "line": 1,
+                "path": "orders-api/src/main/java/com/shop/orders/payments/FraudClient.java",
+                "source": "src_shop",
+                "symbol": "com.shop.orders.payments",
+                "via": "spring/2"
+              }
+            ],
+            "inside": {
+              "nodes": [
+                {
+                  "id": "s_ffb2f40e1000f32d",
+                  "type": "component",
+                  "x": -179,
+                  "y": -28,
+                  "width": 152,
+                  "height": 56,
+                  "z": 0,
+                  "text": "payments-service",
+                  "textOrigin": "explicit",
+                  "componentKind": "generic",
+                  "evidence": [
+                    {
+                      "basis": "observed",
+                      "explanation": "Its address is set by payments.base-url in the default configuration.",
+                      "line": 8,
+                      "path": "orders-api/src/main/java/com/shop/orders/payments/PaymentsClient.java",
+                      "source": "src_shop",
+                      "symbol": "PaymentsClient",
+                      "via": "spring/2"
+                    },
+                    {
+                      "basis": "observed",
+                      "explanation": "Its address is set by payments.base-url in the default configuration.",
+                      "line": 14,
+                      "path": "orders-api/src/main/resources/application.yml",
+                      "source": "src_shop",
+                      "symbol": "payments.base-url",
+                      "via": "spring/2"
+                    }
+                  ]
+                },
+                {
+                  "id": "s_d27b92984638f2a0",
+                  "type": "component",
+                  "x": 27,
+                  "y": -28,
+                  "width": 152,
+                  "height": 56,
+                  "z": 0,
+                  "text": "fraud-check",
+                  "textOrigin": "explicit",
+                  "componentKind": "generic",
+                  "evidence": [
+                    {
+                      "basis": "observed",
+                      "explanation": "Its address is set by fraud.base-url, which is not set in the files read.",
+                      "line": 8,
+                      "path": "orders-api/src/main/java/com/shop/orders/payments/FraudClient.java",
+                      "source": "src_shop",
+                      "symbol": "FraudClient",
+                      "via": "spring/2"
+                    }
+                  ]
+                }
+              ],
+              "edges": [],
+              "flows": [],
+              "viewport": {
+                "x": 0,
+                "y": 0,
+                "zoom": 1
+              }
+            }
+          }
+        ],
+        "edges": [],
+        "flows": [],
+        "viewport": {
+          "x": 0,
+          "y": 0,
+          "zoom": 1
+        }
+      }
+    },
+    {
+      "id": "s_0f6157d48a6f1d78",
+      "type": "database",
+      "x": -944,
+      "y": 24,
+      "width": 180,
+      "height": 114,
+      "z": 0,
+      "text": "spring.datasource.url",
+      "technology": "PostgreSQL",
+      "kindOrigin": "technology",
+      "textOrigin": "explicit",
+      "databaseKind": "sql",
+      "evidence": [
+        {
+          "basis": "inferred",
+          "explanation": "Declared by spring.datasource.url, whose value depends on how the application is started.",
+          "line": 10,
+          "path": "orders-api/build.gradle.kts",
+          "source": "src_shop",
+          "symbol": "spring-boot-starter-data-jpa",
+          "via": "spring/2"
+        },
+        {
+          "basis": "inferred",
+          "explanation": "Declared by spring.datasource.url, whose value depends on how the application is started.",
+          "line": 11,
+          "path": "orders-api/src/main/java/com/shop/orders/OrdersApplication.java",
+          "source": "src_shop",
+          "symbol": "OrdersApplication",
+          "via": "spring/2"
+        },
+        {
+          "basis": "inferred",
+          "explanation": "Declared by spring.datasource.url, whose value depends on how the application is started.",
+          "line": 5,
+          "path": "orders-api/src/main/resources/application.yml",
+          "source": "src_shop",
+          "symbol": "spring.datasource.url",
+          "via": "spring/2"
+        }
+      ]
+    },
+    {
+      "id": "s_21f22fdf1e07702b",
+      "type": "queue",
+      "x": -274,
+      "y": 36,
+      "width": 140,
+      "height": 91,
+      "z": 0,
+      "text": "orders.created.v1",
+      "textOrigin": "explicit",
+      "queueKind": "queue",
+      "evidence": [
+        {
+          "basis": "observed",
+          "line": 10,
+          "path": "notifications/src/main/java/com/shop/notifications/email/OrderEmails.java",
+          "source": "src_shop",
+          "symbol": "OrderEmails#confirm",
+          "via": "spring/2"
+        },
+        {
+          "basis": "observed",
+          "line": 20,
+          "path": "orders-api/src/main/java/com/shop/orders/messaging/OrderEvents.java",
+          "source": "src_shop",
+          "symbol": "OrderEvents#created",
+          "via": "spring/2"
+        },
+        {
+          "basis": "observed",
+          "line": 16,
+          "path": "payments-service/src/main/java/com/shop/payments/charge/OrderCreatedListener.java",
+          "source": "src_shop",
+          "symbol": "OrderCreatedListener#on",
+          "via": "spring/2"
+        }
+      ]
+    },
+    {
+      "id": "s_6bb9b9818d695e78",
+      "type": "service",
+      "x": -139,
+      "y": -138,
+      "width": 176,
+      "height": 68,
+      "z": 0,
+      "text": "payments-service",
+      "textOrigin": "explicit",
+      "serviceKind": "generic",
+      "evidence": [
+        {
+          "basis": "observed",
+          "explanation": "Named by spring.application.name in its default configuration.",
+          "line": 7,
+          "path": "payments-service/src/main/java/com/shop/payments/PaymentsApplication.java",
+          "source": "src_shop",
+          "symbol": "PaymentsApplication",
+          "via": "spring/2"
+        },
+        {
+          "basis": "observed",
+          "explanation": "Named by spring.application.name in its default configuration.",
+          "line": 2,
+          "path": "payments-service/src/main/resources/application.properties",
+          "source": "src_shop",
+          "symbol": "spring.application.name",
+          "via": "spring/2"
+        }
+      ],
+      "inside": {
+        "nodes": [
+          {
+            "id": "s_d674b42738381b21",
+            "type": "queue",
+            "x": -157,
+            "y": -288,
+            "width": 140,
+            "height": 72,
+            "z": 0,
+            "text": "payments.ledger",
+            "textOrigin": "explicit",
+            "queueKind": "queue",
+            "evidence": [
+              {
+                "basis": "observed",
+                "line": 26,
+                "path": "payments-service/src/main/java/com/shop/payments/charge/ChargeService.java",
+                "source": "src_shop",
+                "symbol": "ChargeService#charge",
+                "via": "spring/2"
+              }
+            ]
+          },
+          {
+            "id": "s_fe569cc98f271b53",
+            "type": "component",
+            "x": -147,
+            "y": -162,
+            "width": 120,
+            "height": 114,
+            "z": 0,
+            "text": "api",
+            "textOrigin": "explicit",
+            "componentKind": "module",
+            "evidence": [
+              {
+                "basis": "inferred",
+                "explanation": "A package directly under the application's base package; a naming convention, not a declared boundary.",
+                "line": 1,
+                "path": "payments-service/src/main/java/com/shop/payments/api/ChargesController.java",
+                "source": "src_shop",
+                "symbol": "com.shop.payments.api",
+                "via": "spring/2"
+              }
+            ],
+            "inside": {
+              "nodes": [
+                {
+                  "id": "s_295a6b1a96068b3a",
+                  "type": "component",
+                  "x": -76,
+                  "y": -28,
+                  "width": 152,
+                  "height": 56,
+                  "z": 0,
+                  "text": "ChargesController",
+                  "textOrigin": "explicit",
+                  "componentKind": "generic",
+                  "evidence": [
+                    {
+                      "basis": "observed",
+                      "line": 13,
+                      "path": "payments-service/src/main/java/com/shop/payments/api/ChargesController.java",
+                      "source": "src_shop",
+                      "symbol": "ChargesController",
+                      "via": "spring/2"
+                    }
+                  ]
+                }
+              ],
+              "edges": [],
+              "flows": [],
+              "viewport": {
+                "x": 0,
+                "y": 0,
+                "zoom": 1
+              }
+            }
+          },
+          {
+            "id": "s_f524a107ed2e053d",
+            "type": "component",
+            "x": -147,
+            "y": 6,
+            "width": 120,
+            "height": 114,
+            "z": 0,
+            "text": "charge",
+            "textOrigin": "explicit",
+            "componentKind": "module",
+            "evidence": [
+              {
+                "basis": "inferred",
+                "explanation": "A package directly under the application's base package; a naming convention, not a declared boundary.",
+                "line": 1,
+                "path": "payments-service/src/main/java/com/shop/payments/charge/ChargeRepository.java",
+                "source": "src_shop",
+                "symbol": "com.shop.payments.charge",
+                "via": "spring/2"
+              }
+            ]
+          },
+          {
+            "id": "s_4777b4c030055ceb",
+            "type": "component",
+            "x": -147,
+            "y": 174,
+            "width": 120,
+            "height": 114,
+            "z": 0,
+            "text": "bank",
+            "textOrigin": "explicit",
+            "componentKind": "module",
+            "evidence": [
+              {
+                "basis": "inferred",
+                "explanation": "A package directly under the application's base package; a naming convention, not a declared boundary.",
+                "line": 1,
+                "path": "payments-service/src/main/java/com/shop/payments/bank/BankClient.java",
+                "source": "src_shop",
+                "symbol": "com.shop.payments.bank",
+                "via": "spring/2"
+              }
+            ],
+            "inside": {
+              "nodes": [
+                {
+                  "id": "s_0ccc7e3ee383f358",
+                  "type": "component",
+                  "x": -179,
+                  "y": -28,
+                  "width": 152,
+                  "height": 56,
+                  "z": 0,
+                  "text": "BankClient",
+                  "textOrigin": "explicit",
+                  "componentKind": "generic",
+                  "evidence": [
+                    {
+                      "basis": "observed",
+                      "explanation": "Its address is set by bank.api.base-url in the default configuration.",
+                      "line": 13,
+                      "path": "payments-service/src/main/java/com/shop/payments/bank/BankClient.java",
+                      "source": "src_shop",
+                      "symbol": "BankClient#BankClient",
+                      "via": "spring/2"
+                    },
+                    {
+                      "basis": "observed",
+                      "explanation": "Its address is set by bank.api.base-url in the default configuration.",
+                      "line": 7,
+                      "path": "payments-service/src/main/resources/application.properties",
+                      "source": "src_shop",
+                      "symbol": "bank.api.base-url",
+                      "via": "spring/2"
+                    }
+                  ]
+                },
+                {
+                  "id": "s_83a9eadbef04dd97",
+                  "type": "component",
+                  "x": 27,
+                  "y": -28,
+                  "width": 152,
+                  "height": 56,
+                  "z": 0,
+                  "text": "RatesApi",
+                  "textOrigin": "explicit",
+                  "componentKind": "generic",
+                  "evidence": [
+                    {
+                      "basis": "observed",
+                      "explanation": "Its address is set where the bean method BankConfig#ratesApi creates it.",
+                      "line": 14,
+                      "path": "payments-service/src/main/java/com/shop/payments/bank/BankConfig.java",
+                      "source": "src_shop",
+                      "symbol": "BankConfig#ratesApi",
+                      "via": "spring/2"
+                    },
+                    {
+                      "basis": "observed",
+                      "explanation": "Its address is set where the bean method BankConfig#ratesApi creates it.",
+                      "line": 7,
+                      "path": "payments-service/src/main/java/com/shop/payments/bank/RatesApi.java",
+                      "source": "src_shop",
+                      "symbol": "RatesApi",
+                      "via": "spring/2"
+                    }
+                  ]
+                }
+              ],
+              "edges": [],
+              "flows": [],
+              "viewport": {
+                "x": 0,
+                "y": 0,
+                "zoom": 1
+              }
+            }
+          },
+          {
+            "id": "s_687515e047d41c73",
+            "type": "component",
+            "x": 37,
+            "y": -288,
+            "width": 120,
+            "height": 114,
+            "z": 0,
+            "text": "reconcile",
+            "textOrigin": "explicit",
+            "componentKind": "module",
+            "evidence": [
+              {
+                "basis": "inferred",
+                "explanation": "A package directly under the application's base package; a naming convention, not a declared boundary.",
+                "line": 1,
+                "path": "payments-service/src/main/java/com/shop/payments/reconcile/Reconciliation.java",
+                "source": "src_shop",
+                "symbol": "com.shop.payments.reconcile",
+                "via": "spring/2"
+              }
+            ],
+            "inside": {
+              "nodes": [
+                {
+                  "id": "s_93f1e5ed8f09c5fd",
+                  "type": "component",
+                  "x": -76,
+                  "y": -28,
+                  "width": 152,
+                  "height": 56,
+                  "z": 0,
+                  "text": "Reconciliation",
+                  "textOrigin": "explicit",
+                  "componentKind": "generic",
+                  "evidence": [
+                    {
+                      "basis": "observed",
+                      "explanation": "Its address is worked out when it runs; it is not in the source as a string.",
+                      "line": 21,
+                      "path": "payments-service/src/main/java/com/shop/payments/reconcile/Reconciliation.java",
+                      "source": "src_shop",
+                      "symbol": "Reconciliation#run",
+                      "via": "spring/2"
+                    }
+                  ]
+                }
+              ],
+              "edges": [],
+              "flows": [],
+              "viewport": {
+                "x": 0,
+                "y": 0,
+                "zoom": 1
+              }
+            }
+          }
+        ],
+        "edges": [],
+        "flows": [],
+        "viewport": {
+          "x": 0,
+          "y": 0,
+          "zoom": 1
+        }
+      }
+    },
+    {
+      "id": "s_1188bc6610f02adb",
+      "type": "database",
+      "x": 428,
+      "y": 24,
+      "width": 200,
+      "height": 114,
+      "z": 0,
+      "text": "payments-mongo.internal",
+      "technology": "MongoDB",
+      "kindOrigin": "technology",
+      "textOrigin": "explicit",
+      "databaseKind": "nosql",
+      "evidence": [
+        {
+          "basis": "inferred",
+          "explanation": "Declared by spring.data.mongodb.uri in the default configuration.",
+          "line": 9,
+          "path": "payments-service/build.gradle.kts",
+          "source": "src_shop",
+          "symbol": "spring-boot-starter-data-mongodb",
+          "via": "spring/2"
+        },
+        {
+          "basis": "inferred",
+          "explanation": "Declared by spring.data.mongodb.uri in the default configuration.",
+          "line": 7,
+          "path": "payments-service/src/main/java/com/shop/payments/PaymentsApplication.java",
+          "source": "src_shop",
+          "symbol": "PaymentsApplication",
+          "via": "spring/2"
+        },
+        {
+          "basis": "inferred",
+          "explanation": "Declared by spring.data.mongodb.uri in the default configuration.",
+          "line": 3,
+          "path": "payments-service/src/main/resources/application.properties",
+          "source": "src_shop",
+          "symbol": "spring.data.mongodb.uri",
+          "via": "spring/2"
+        }
+      ]
+    },
+    {
+      "id": "s_d66b64a6fd282d9d",
+      "type": "service",
+      "x": 182,
+      "y": 47,
+      "width": 176,
+      "height": 68,
+      "z": 0,
+      "text": "rabbit.internal",
+      "technology": "RabbitMQ",
+      "textOrigin": "explicit",
+      "serviceKind": "generic",
+      "evidence": [
+        {
+          "basis": "observed",
+          "explanation": "Declared by spring.rabbitmq.host in the default configuration.",
+          "line": 7,
+          "path": "payments-service/src/main/java/com/shop/payments/PaymentsApplication.java",
+          "source": "src_shop",
+          "symbol": "PaymentsApplication",
+          "via": "spring/2"
+        },
+        {
+          "basis": "observed",
+          "explanation": "Declared by spring.rabbitmq.host in the default configuration.",
+          "line": 4,
+          "path": "payments-service/src/main/resources/application.properties",
+          "source": "src_shop",
+          "symbol": "spring.rabbitmq.host",
+          "via": "spring/2"
+        }
+      ]
+    },
+    {
+      "id": "s_2e0a5a19693df76e",
+      "type": "service",
+      "x": 768,
+      "y": -138,
+      "width": 176,
+      "height": 68,
+      "z": 0,
+      "text": "shop",
+      "textOrigin": "explicit",
+      "serviceKind": "generic",
+      "evidence": [
+        {
+          "basis": "observed",
+          "path": "build.gradle.kts",
+          "source": "src_shop",
+          "via": "manifest/1"
+        },
+        {
+          "basis": "observed",
+          "path": "settings.gradle.kts",
+          "source": "src_shop",
+          "via": "manifest/1"
+        }
+      ],
+      "inside": {
+        "nodes": [
+          {
+            "id": "s_d58cb353263278c5",
+            "type": "component",
+            "x": -361,
+            "y": -156,
+            "width": 140,
+            "height": 129,
+            "z": 0,
+            "text": "notifications",
+            "textOrigin": "explicit",
+            "componentKind": "module",
+            "evidence": [
+              {
+                "basis": "observed",
+                "path": "notifications/build.gradle.kts",
+                "source": "src_shop",
+                "via": "manifest/1"
+              }
+            ]
+          },
+          {
+            "id": "s_7a0c4f16a2d291fb",
+            "type": "component",
+            "x": -167,
+            "y": -156,
+            "width": 140,
+            "height": 129,
+            "z": 0,
+            "text": "orders-domain",
+            "textOrigin": "explicit",
+            "componentKind": "module",
+            "evidence": [
+              {
+                "basis": "observed",
+                "path": "orders-domain/build.gradle.kts",
+                "source": "src_shop",
+                "via": "manifest/1"
+              }
+            ]
+          },
+          {
+            "id": "s_e44547cf252142ec",
+            "type": "component",
+            "x": 27,
+            "y": -156,
+            "width": 140,
+            "height": 129,
+            "z": 0,
+            "text": "common",
+            "textOrigin": "explicit",
+            "componentKind": "module",
+            "evidence": [
+              {
+                "basis": "observed",
+                "path": "common/build.gradle.kts",
+                "source": "src_shop",
+                "via": "manifest/1"
+              }
+            ]
+          },
+          {
+            "id": "s_58994f72ed06080a",
+            "type": "component",
+            "x": 221,
+            "y": -156,
+            "width": 140,
+            "height": 129,
+            "z": 0,
+            "text": "payments-service",
+            "textOrigin": "explicit",
+            "componentKind": "module",
+            "evidence": [
+              {
+                "basis": "observed",
+                "path": "payments-service/build.gradle.kts",
+                "source": "src_shop",
+                "via": "manifest/1"
+              }
+            ]
+          },
+          {
+            "id": "s_ee0f2303b4e28926",
+            "type": "component",
+            "x": -361,
+            "y": 27,
+            "width": 140,
+            "height": 129,
+            "z": 0,
+            "text": "orders-api",
+            "textOrigin": "explicit",
+            "componentKind": "module",
+            "evidence": [
+              {
+                "basis": "observed",
+                "path": "orders-api/build.gradle.kts",
+                "source": "src_shop",
+                "via": "manifest/1"
+              }
+            ]
+          }
+        ],
+        "edges": [],
+        "flows": [],
+        "viewport": {
+          "x": 0,
+          "y": 0,
+          "zoom": 1
+        }
+      }
+    },
+    {
+      "id": "s_90c209b423b121e1",
+      "type": "service",
+      "x": -64,
+      "y": 47,
+      "width": 176,
+      "height": 68,
+      "z": 0,
+      "text": "kafka-1.internal",
+      "technology": "Kafka",
+      "textOrigin": "explicit",
+      "serviceKind": "generic",
+      "evidence": [
+        {
+          "basis": "observed",
+          "explanation": "Declared by spring.kafka.bootstrap-servers in the default configuration.",
+          "line": 7,
+          "path": "notifications/src/main/java/com/shop/notifications/NotificationsApplication.java",
+          "source": "src_shop",
+          "symbol": "NotificationsApplication",
+          "via": "spring/2"
+        },
+        {
+          "basis": "observed",
+          "explanation": "Declared by spring.kafka.bootstrap-servers in the default configuration.",
+          "line": 3,
+          "path": "notifications/src/main/resources/application.properties",
+          "source": "src_shop",
+          "symbol": "spring.kafka.bootstrap-servers",
+          "via": "spring/2"
+        },
+        {
+          "basis": "observed",
+          "explanation": "Declared by spring.kafka.bootstrap-servers in the default configuration.",
+          "line": 11,
+          "path": "orders-api/src/main/java/com/shop/orders/OrdersApplication.java",
+          "source": "src_shop",
+          "symbol": "OrdersApplication",
+          "via": "spring/2"
+        },
+        {
+          "basis": "observed",
+          "explanation": "Declared by spring.kafka.bootstrap-servers in the default configuration.",
+          "line": 9,
+          "path": "orders-api/src/main/resources/application.yml",
+          "source": "src_shop",
+          "symbol": "spring.kafka.bootstrap-servers",
+          "via": "spring/2"
+        },
+        {
+          "basis": "observed",
+          "explanation": "Declared by spring.kafka.bootstrap-servers in the default configuration.",
+          "line": 7,
+          "path": "payments-service/src/main/java/com/shop/payments/PaymentsApplication.java",
+          "source": "src_shop",
+          "symbol": "PaymentsApplication",
+          "via": "spring/2"
+        },
+        {
+          "basis": "observed",
+          "explanation": "Declared by spring.kafka.bootstrap-servers in the default configuration.",
+          "line": 10,
+          "path": "payments-service/src/main/resources/application.properties",
+          "source": "src_shop",
+          "symbol": "spring.kafka.bootstrap-servers",
+          "via": "spring/2"
+        }
+      ]
+    },
+    {
+      "id": "s_ac3b3fb34ff8f092",
+      "type": "queue",
+      "x": -484,
+      "y": 36,
+      "width": 140,
+      "height": 91,
+      "z": 0,
+      "text": "payments.settled",
+      "textOrigin": "explicit",
+      "queueKind": "queue",
+      "evidence": [
+        {
+          "basis": "observed",
+          "line": 15,
+          "path": "notifications/src/main/java/com/shop/notifications/email/OrderEmails.java",
+          "source": "src_shop",
+          "symbol": "OrderEmails#receipt",
+          "via": "spring/2"
+        },
+        {
+          "basis": "observed",
+          "line": 15,
+          "path": "orders-api/src/main/java/com/shop/orders/messaging/PaymentListener.java",
+          "source": "src_shop",
+          "symbol": "PaymentListener#settled",
+          "via": "spring/2"
+        },
+        {
+          "basis": "observed",
+          "line": 25,
+          "path": "payments-service/src/main/java/com/shop/payments/charge/ChargeService.java",
+          "source": "src_shop",
+          "symbol": "ChargeService#charge",
+          "via": "spring/2"
+        }
+      ]
+    },
+    {
+      "id": "s_a8d485f5169df39a",
+      "type": "service",
+      "x": 768,
+      "y": 0,
+      "width": 176,
+      "height": 68,
+      "z": 0,
+      "text": "shop",
+      "textOrigin": "explicit",
+      "serviceKind": "generic",
+      "evidence": [
+        {
+          "basis": "observed",
+          "path": "build.gradle.kts",
+          "source": "src_shop",
+          "via": "spring/2"
+        },
+        {
+          "basis": "observed",
+          "line": 1,
+          "path": "settings.gradle.kts",
+          "source": "src_shop",
+          "via": "spring/2"
+        }
+      ],
+      "inside": {
+        "nodes": [
+          {
+            "id": "s_c986d6d30f4c5b3e",
+            "type": "component",
+            "x": -361,
+            "y": -156,
+            "width": 140,
+            "height": 129,
+            "z": 0,
+            "text": "orders-api",
+            "textOrigin": "explicit",
+            "componentKind": "module",
+            "evidence": [
+              {
+                "basis": "observed",
+                "path": "orders-api/build.gradle.kts",
+                "source": "src_shop",
+                "via": "spring/2"
+              },
+              {
+                "basis": "observed",
+                "line": 3,
+                "path": "settings.gradle.kts",
+                "source": "src_shop",
+                "via": "spring/2"
+              }
+            ]
+          },
+          {
+            "id": "s_647403ba3c4d029c",
+            "type": "component",
+            "x": -167,
+            "y": -156,
+            "width": 140,
+            "height": 129,
+            "z": 0,
+            "text": "orders-domain",
+            "textOrigin": "explicit",
+            "componentKind": "module",
+            "evidence": [
+              {
+                "basis": "observed",
+                "path": "orders-domain/build.gradle.kts",
+                "source": "src_shop",
+                "via": "spring/2"
+              },
+              {
+                "basis": "observed",
+                "line": 3,
+                "path": "settings.gradle.kts",
+                "source": "src_shop",
+                "via": "spring/2"
+              }
+            ]
+          },
+          {
+            "id": "s_8843ee0c6aee76be",
+            "type": "component",
+            "x": 27,
+            "y": -156,
+            "width": 140,
+            "height": 129,
+            "z": 0,
+            "text": "payments-service",
+            "textOrigin": "explicit",
+            "componentKind": "module",
+            "evidence": [
+              {
+                "basis": "observed",
+                "path": "payments-service/build.gradle.kts",
+                "source": "src_shop",
+                "via": "spring/2"
+              },
+              {
+                "basis": "observed",
+                "line": 4,
+                "path": "settings.gradle.kts",
+                "source": "src_shop",
+                "via": "spring/2"
+              }
+            ]
+          },
+          {
+            "id": "s_81810513fb2fba7c",
+            "type": "component",
+            "x": 221,
+            "y": -156,
+            "width": 140,
+            "height": 129,
+            "z": 0,
+            "text": "notifications",
+            "textOrigin": "explicit",
+            "componentKind": "module",
+            "evidence": [
+              {
+                "basis": "observed",
+                "path": "notifications/build.gradle.kts",
+                "source": "src_shop",
+                "via": "spring/2"
+              },
+              {
+                "basis": "observed",
+                "line": 5,
+                "path": "settings.gradle.kts",
+                "source": "src_shop",
+                "via": "spring/2"
+              }
+            ]
+          },
+          {
+            "id": "s_18da4c21f0b5526a",
+            "type": "component",
+            "x": -361,
+            "y": 27,
+            "width": 140,
+            "height": 129,
+            "z": 0,
+            "text": "common",
+            "textOrigin": "explicit",
+            "componentKind": "module",
+            "evidence": [
+              {
+                "basis": "observed",
+                "path": "common/build.gradle.kts",
+                "source": "src_shop",
+                "via": "spring/2"
+              },
+              {
+                "basis": "observed",
+                "line": 6,
+                "path": "settings.gradle.kts",
+                "source": "src_shop",
+                "via": "spring/2"
+              }
+            ]
+          }
+        ],
+        "edges": [],
+        "flows": [],
+        "viewport": {
+          "x": 0,
+          "y": 0,
+          "zoom": 1
+        }
+      }
+    },
+    {
+      "id": "s_c6d400e7d6110d20",
+      "type": "service",
+      "x": -385,
+      "y": -138,
+      "width": 176,
+      "height": 68,
+      "z": 0,
+      "text": "notifications",
+      "textOrigin": "explicit",
+      "serviceKind": "generic",
+      "evidence": [
+        {
+          "basis": "observed",
+          "explanation": "Named for its build module; its default configuration sets no spring.application.name.",
+          "line": 7,
+          "path": "notifications/src/main/java/com/shop/notifications/NotificationsApplication.java",
+          "source": "src_shop",
+          "symbol": "NotificationsApplication",
+          "via": "spring/2"
+        }
+      ],
+      "inside": {
+        "nodes": [
+          {
+            "id": "s_3c32b3bae8f1eb76",
+            "type": "component",
+            "x": -60,
+            "y": -57,
+            "width": 120,
+            "height": 114,
+            "z": 0,
+            "text": "email",
+            "textOrigin": "explicit",
+            "componentKind": "module",
+            "evidence": [
+              {
+                "basis": "inferred",
+                "explanation": "A package directly under the application's base package; a naming convention, not a declared boundary.",
+                "line": 1,
+                "path": "notifications/src/main/java/com/shop/notifications/email/OrderEmails.java",
+                "source": "src_shop",
+                "symbol": "com.shop.notifications.email",
+                "via": "spring/2"
+              }
+            ]
+          }
+        ],
+        "edges": [],
+        "flows": [],
+        "viewport": {
+          "x": 0,
+          "y": 0,
+          "zoom": 1
+        }
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "r_eda356b45edd8db8",
+      "source": "s_0ca43c18b2d2c280",
+      "target": "s_ac3b3fb34ff8f092",
+      "directed": true,
+      "routing": "smoothstep",
+      "semantic": "consumes",
+      "kind": "async",
+      "async": true,
+      "sourceAnchor": {
+        "side": "right",
+        "offset": 0.75
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.25
+      },
+      "semanticsOrigin": "explicit",
+      "evidence": [
+        {
+          "basis": "inferred",
+          "explanation": "Declared in a class within this application's reach.",
+          "line": 15,
+          "path": "orders-api/src/main/java/com/shop/orders/messaging/PaymentListener.java",
+          "source": "src_shop",
+          "symbol": "PaymentListener#settled",
+          "via": "spring/2"
+        }
+      ]
+    },
+    {
+      "id": "r_f497dfd5a9ef96fe",
+      "source": "s_0ca43c18b2d2c280",
+      "target": "s_0f6157d48a6f1d78",
+      "directed": true,
+      "routing": "smoothstep",
+      "semantic": "dependsOn",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.25
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.75
+      },
+      "semanticsOrigin": "explicit",
+      "evidence": [
+        {
+          "basis": "inferred",
+          "explanation": "Declared in this application's configuration or build; nothing read says what it reads or writes.",
+          "line": 10,
+          "path": "orders-api/build.gradle.kts",
+          "source": "src_shop",
+          "symbol": "spring-boot-starter-data-jpa",
+          "via": "spring/2"
+        },
+        {
+          "basis": "inferred",
+          "explanation": "Declared in this application's configuration or build; nothing read says what it reads or writes.",
+          "line": 11,
+          "path": "orders-api/src/main/java/com/shop/orders/OrdersApplication.java",
+          "source": "src_shop",
+          "symbol": "OrdersApplication",
+          "via": "spring/2"
+        },
+        {
+          "basis": "inferred",
+          "explanation": "Declared in this application's configuration or build; nothing read says what it reads or writes.",
+          "line": 5,
+          "path": "orders-api/src/main/resources/application.yml",
+          "source": "src_shop",
+          "symbol": "spring.datasource.url",
+          "via": "spring/2"
+        }
+      ]
+    },
+    {
+      "id": "r_8ae3c70eac117a0a",
+      "source": "s_6bb9b9818d695e78",
+      "target": "s_ac3b3fb34ff8f092",
+      "directed": true,
+      "routing": "smoothstep",
+      "semantic": "publishes",
+      "kind": "async",
+      "async": true,
+      "sourceAnchor": {
+        "side": "left",
+        "offset": 0.75
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.75
+      },
+      "semanticsOrigin": "explicit",
+      "evidence": [
+        {
+          "basis": "inferred",
+          "explanation": "Declared in a class within this application's reach.",
+          "line": 25,
+          "path": "payments-service/src/main/java/com/shop/payments/charge/ChargeService.java",
+          "source": "src_shop",
+          "symbol": "ChargeService#charge",
+          "via": "spring/2"
+        }
+      ]
+    },
+    {
+      "id": "r_e8f720886a8dbdf7",
+      "source": "s_0ca43c18b2d2c280",
+      "target": "s_21f22fdf1e07702b",
+      "directed": true,
+      "routing": "smoothstep",
+      "semantic": "publishes",
+      "kind": "async",
+      "async": true,
+      "sourceAnchor": {
+        "side": "left",
+        "offset": 0.75
+      },
+      "targetAnchor": {
+        "side": "bottom",
+        "offset": 0.25
+      },
+      "semanticsOrigin": "explicit",
+      "evidence": [
+        {
+          "basis": "inferred",
+          "explanation": "Declared in a class within this application's reach.",
+          "line": 20,
+          "path": "orders-api/src/main/java/com/shop/orders/messaging/OrderEvents.java",
+          "source": "src_shop",
+          "symbol": "OrderEvents#created",
+          "via": "spring/2"
+        }
+      ]
+    },
+    {
+      "id": "r_7624cd7b2099f798",
+      "source": "s_c6d400e7d6110d20",
+      "target": "s_90c209b423b121e1",
+      "directed": true,
+      "routing": "smoothstep",
+      "semantic": "dependsOn",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.75
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "semanticsOrigin": "explicit",
+      "evidence": [
+        {
+          "basis": "inferred",
+          "explanation": "Set against these brokers by spring.kafka.bootstrap-servers in its default configuration.",
+          "line": 7,
+          "path": "notifications/src/main/java/com/shop/notifications/NotificationsApplication.java",
+          "source": "src_shop",
+          "symbol": "NotificationsApplication",
+          "via": "spring/2"
+        },
+        {
+          "basis": "inferred",
+          "explanation": "Set against these brokers by spring.kafka.bootstrap-servers in its default configuration.",
+          "line": 3,
+          "path": "notifications/src/main/resources/application.properties",
+          "source": "src_shop",
+          "symbol": "spring.kafka.bootstrap-servers",
+          "via": "spring/2"
+        }
+      ]
+    },
+    {
+      "id": "r_461954c167c02627",
+      "source": "s_6bb9b9818d695e78",
+      "target": "s_90c209b423b121e1",
+      "directed": true,
+      "routing": "smoothstep",
+      "semantic": "dependsOn",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "semanticsOrigin": "explicit",
+      "evidence": [
+        {
+          "basis": "inferred",
+          "explanation": "Set against these brokers by spring.kafka.bootstrap-servers in its default configuration.",
+          "line": 7,
+          "path": "payments-service/src/main/java/com/shop/payments/PaymentsApplication.java",
+          "source": "src_shop",
+          "symbol": "PaymentsApplication",
+          "via": "spring/2"
+        },
+        {
+          "basis": "inferred",
+          "explanation": "Set against these brokers by spring.kafka.bootstrap-servers in its default configuration.",
+          "line": 10,
+          "path": "payments-service/src/main/resources/application.properties",
+          "source": "src_shop",
+          "symbol": "spring.kafka.bootstrap-servers",
+          "via": "spring/2"
+        }
+      ]
+    },
+    {
+      "id": "r_3f7080303bf07c95",
+      "source": "s_6bb9b9818d695e78",
+      "target": "s_d66b64a6fd282d9d",
+      "directed": true,
+      "routing": "smoothstep",
+      "semantic": "dependsOn",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.75
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.25
+      },
+      "semanticsOrigin": "explicit",
+      "evidence": [
+        {
+          "basis": "inferred",
+          "explanation": "Set against these brokers by spring.rabbitmq.host in its default configuration.",
+          "line": 7,
+          "path": "payments-service/src/main/java/com/shop/payments/PaymentsApplication.java",
+          "source": "src_shop",
+          "symbol": "PaymentsApplication",
+          "via": "spring/2"
+        },
+        {
+          "basis": "inferred",
+          "explanation": "Set against these brokers by spring.rabbitmq.host in its default configuration.",
+          "line": 4,
+          "path": "payments-service/src/main/resources/application.properties",
+          "source": "src_shop",
+          "symbol": "spring.rabbitmq.host",
+          "via": "spring/2"
+        }
+      ]
+    },
+    {
+      "id": "r_81504875cf80a188",
+      "source": "s_6bb9b9818d695e78",
+      "target": "s_21f22fdf1e07702b",
+      "directed": true,
+      "routing": "smoothstep",
+      "semantic": "consumes",
+      "kind": "async",
+      "async": true,
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.25
+      },
+      "targetAnchor": {
+        "side": "right",
+        "offset": 0.25
+      },
+      "semanticsOrigin": "explicit",
+      "evidence": [
+        {
+          "basis": "inferred",
+          "explanation": "Declared in a class within this application's reach.",
+          "line": 16,
+          "path": "payments-service/src/main/java/com/shop/payments/charge/OrderCreatedListener.java",
+          "source": "src_shop",
+          "symbol": "OrderCreatedListener#on",
+          "via": "spring/2"
+        }
+      ]
+    },
+    {
+      "id": "r_e0f6b154ad99aee8",
+      "source": "s_c6d400e7d6110d20",
+      "target": "s_ac3b3fb34ff8f092",
+      "directed": true,
+      "routing": "smoothstep",
+      "semantic": "consumes",
+      "kind": "async",
+      "async": true,
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.25
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "semanticsOrigin": "explicit",
+      "evidence": [
+        {
+          "basis": "inferred",
+          "explanation": "Declared in a class within this application's reach.",
+          "line": 15,
+          "path": "notifications/src/main/java/com/shop/notifications/email/OrderEmails.java",
+          "source": "src_shop",
+          "symbol": "OrderEmails#receipt",
+          "via": "spring/2"
+        }
+      ]
+    },
+    {
+      "id": "r_b2d18dd12cff7a97",
+      "source": "s_0ca43c18b2d2c280",
+      "target": "s_fa6507c5910902ce",
+      "directed": true,
+      "routing": "smoothstep",
+      "semantic": "publishes",
+      "kind": "async",
+      "async": true,
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.25
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "semanticsOrigin": "explicit",
+      "evidence": [
+        {
+          "basis": "inferred",
+          "explanation": "Declared in a class within this application's reach.",
+          "line": 24,
+          "path": "orders-api/src/main/java/com/shop/orders/messaging/OrderEvents.java",
+          "source": "src_shop",
+          "symbol": "OrderEvents#cancelled",
+          "via": "spring/2"
+        }
+      ]
+    },
+    {
+      "id": "r_557ad0f7f4350ae6",
+      "source": "s_0ca43c18b2d2c280",
+      "target": "s_90c209b423b121e1",
+      "directed": true,
+      "routing": "smoothstep",
+      "semantic": "dependsOn",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.75
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "semanticsOrigin": "explicit",
+      "evidence": [
+        {
+          "basis": "inferred",
+          "explanation": "Set against these brokers by spring.kafka.bootstrap-servers in its default configuration.",
+          "line": 11,
+          "path": "orders-api/src/main/java/com/shop/orders/OrdersApplication.java",
+          "source": "src_shop",
+          "symbol": "OrdersApplication",
+          "via": "spring/2"
+        },
+        {
+          "basis": "inferred",
+          "explanation": "Set against these brokers by spring.kafka.bootstrap-servers in its default configuration.",
+          "line": 9,
+          "path": "orders-api/src/main/resources/application.yml",
+          "source": "src_shop",
+          "symbol": "spring.kafka.bootstrap-servers",
+          "via": "spring/2"
+        }
+      ]
+    },
+    {
+      "id": "r_30432c946552f7ba",
+      "source": "s_6bb9b9818d695e78",
+      "target": "s_fa6507c5910902ce",
+      "directed": true,
+      "routing": "smoothstep",
+      "semantic": "consumes",
+      "kind": "async",
+      "async": true,
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.25
+      },
+      "targetAnchor": {
+        "side": "right",
+        "offset": 0.25
+      },
+      "semanticsOrigin": "explicit",
+      "evidence": [
+        {
+          "basis": "inferred",
+          "explanation": "Declared in a class within this application's reach.",
+          "line": 16,
+          "path": "payments-service/src/main/java/com/shop/payments/charge/OrderCreatedListener.java",
+          "source": "src_shop",
+          "symbol": "OrderCreatedListener#on",
+          "via": "spring/2"
+        }
+      ]
+    },
+    {
+      "id": "r_c693b7965a19b47d",
+      "source": "s_c6d400e7d6110d20",
+      "target": "s_21f22fdf1e07702b",
+      "directed": true,
+      "routing": "smoothstep",
+      "semantic": "consumes",
+      "kind": "async",
+      "async": true,
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.5
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.5
+      },
+      "semanticsOrigin": "explicit",
+      "evidence": [
+        {
+          "basis": "inferred",
+          "explanation": "Declared in a class within this application's reach.",
+          "line": 10,
+          "path": "notifications/src/main/java/com/shop/notifications/email/OrderEmails.java",
+          "source": "src_shop",
+          "symbol": "OrderEmails#confirm",
+          "via": "spring/2"
+        }
+      ]
+    },
+    {
+      "id": "r_bee6f1ceed907532",
+      "source": "s_6bb9b9818d695e78",
+      "target": "s_1188bc6610f02adb",
+      "directed": true,
+      "routing": "smoothstep",
+      "semantic": "dependsOn",
+      "sourceAnchor": {
+        "side": "bottom",
+        "offset": 0.75
+      },
+      "targetAnchor": {
+        "side": "top",
+        "offset": 0.25
+      },
+      "semanticsOrigin": "explicit",
+      "evidence": [
+        {
+          "basis": "inferred",
+          "explanation": "Declared in this application's configuration or build; nothing read says what it reads or writes.",
+          "line": 9,
+          "path": "payments-service/build.gradle.kts",
+          "source": "src_shop",
+          "symbol": "spring-boot-starter-data-mongodb",
+          "via": "spring/2"
+        },
+        {
+          "basis": "inferred",
+          "explanation": "Declared in this application's configuration or build; nothing read says what it reads or writes.",
+          "line": 7,
+          "path": "payments-service/src/main/java/com/shop/payments/PaymentsApplication.java",
+          "source": "src_shop",
+          "symbol": "PaymentsApplication",
+          "via": "spring/2"
+        },
+        {
+          "basis": "inferred",
+          "explanation": "Declared in this application's configuration or build; nothing read says what it reads or writes.",
+          "line": 3,
+          "path": "payments-service/src/main/resources/application.properties",
+          "source": "src_shop",
+          "symbol": "spring.data.mongodb.uri",
+          "via": "spring/2"
+        }
+      ]
+    }
+  ],
+  "viewport": {
+    "x": 0,
+    "y": 0,
+    "zoom": 1
+  },
+  "settings": {
+    "showSequence": true,
+    "grid": "dots"
+  },
+  "flows": [],
+  "sources": [
+    {
+      "id": "src_shop",
+      "name": "shop"
+    }
+  ]
+}

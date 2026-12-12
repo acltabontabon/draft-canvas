@@ -74,7 +74,15 @@ pub enum HostEvent {
         snapshot: crate::updater::Snapshot,
     },
     WindowFocused,
-    DiskChanged,
+    /// Something a page could show changed in a watched folder (`watch.rs`). `projects`: the linked
+    /// projects it happened under; `overflow`: more changed than was kept, or a change came without a
+    /// path, so any project may have. Optional in TypeScript, so a page that ignores them is unchanged.
+    DiskChanged {
+        #[ts(as = "Option<Vec<Handle>>", optional)]
+        projects: Vec<Handle>,
+        #[ts(as = "Option<bool>", optional)]
+        overflow: bool,
+    },
     RecentsChanged,
     Notice {
         message: String,
@@ -105,15 +113,6 @@ pub enum HostEvent {
     /// Agent access was switched on or off, or its connections changed: Settings looks again. Also
     /// sent when an agent submits a proposal: the review panel lists them again.
     AgentChanged,
-    /// What a companion run (`companion/`) did, as it happens; the run's last event is `stopped`.
-    Companion {
-        run: String,
-        event: crate::companion::protocol::RunEvent,
-        /// Monotonic within this run, for replaying live events after a recovery snapshot.
-        #[serde(skip_serializing_if = "Option::is_none")]
-        #[ts(optional, type = "number")]
-        sequence: Option<u64>,
-    },
     /// A guest on the local network joined the shared canvas (`collab/`). Always before any of its
     /// messages.
     CollabLanOpen {
@@ -136,6 +135,13 @@ pub enum HostEvent {
     CollabLanStopped {
         reason: String,
         token: String,
+    },
+    /// Connected folders may read differently (`sources/watch.rs`): a hint, with no paths and no
+    /// names. `handles`: the live handles of the sources on them; `others`: a source with no
+    /// live handle is on one too (a diagram that is not open: `source_pending` says which).
+    SourcesChanged {
+        handles: Vec<Handle>,
+        others: bool,
     },
 }
 
@@ -216,12 +222,22 @@ fn extra_files_notice(extra: usize) -> Option<String> {
 pub struct AppState {
     pub watches: Mutex<Option<crate::watch::Watches>>,
     pub grants: Mutex<Grants>,
+    /// Handles for connected sources (`sources/`): apart from `grants`, whose handles name files.
+    pub sources: Mutex<crate::sources::Handles>,
+    /// What is kept and watched of connected folders (`sources/watch.rs`).
+    pub living: crate::sources::watch::Living,
     pub explorer: Mutex<crate::explorer::Explorer>,
     pub recents: Recents,
     pub settings: SettingsStore,
     pub recovery: Recovery,
     /// Canvas Evolution's diagram histories, in the local-data folder beside recovery copies.
     pub history: crate::history::History,
+    /// The library's identities, metadata and derived cache (`library/`), in the local-data folder.
+    pub library: crate::library::Library,
+    /// Where settings and Recent live, and where recovery copies, histories and kept originals do:
+    /// read by `install_evidence`, which looks without going through the stores above.
+    pub config_dir: PathBuf,
+    pub local_data_dir: PathBuf,
     pub events: EventBus,
     pub quit: Mutex<QuitMachine>,
     /// Flipped the first time the window is shown, by `host_ready` or by the fallback timer.
@@ -240,11 +256,16 @@ impl AppState {
         Self {
             watches: Mutex::new(None),
             grants: Mutex::default(),
+            sources: Mutex::default(),
+            living: crate::sources::watch::Living::new(local_data_dir.join("sources-cache")),
             explorer: Mutex::default(),
             recents: Recents::new(config_dir),
             settings: SettingsStore::new(config_dir),
             recovery: Recovery::new(local_data_dir),
             history: crate::history::History::new(local_data_dir.join("history")),
+            library: crate::library::Library::new(local_data_dir),
+            config_dir: config_dir.to_path_buf(),
+            local_data_dir: local_data_dir.to_path_buf(),
             events: EventBus::default(),
             quit: Mutex::default(),
             window_shown: AtomicBool::new(false),
@@ -417,6 +438,13 @@ mod tests {
             (HostEvent::QuitRequested, json!({"type": "quit-requested"})),
             (HostEvent::WindowFocused, json!({"type": "window-focused"})),
             (
+                HostEvent::DiskChanged {
+                    projects: vec!["h_1".into()],
+                    overflow: false,
+                },
+                json!({"type": "disk-changed", "projects": ["h_1"], "overflow": false}),
+            ),
+            (
                 HostEvent::RecentsChanged,
                 json!({"type": "recents-changed"}),
             ),
@@ -425,6 +453,13 @@ mod tests {
                     message: "hi".into(),
                 },
                 json!({"type": "notice", "message": "hi"}),
+            ),
+            (
+                HostEvent::SourcesChanged {
+                    handles: vec!["s_1".into()],
+                    others: true,
+                },
+                json!({"type": "sources-changed", "handles": ["s_1"], "others": true}),
             ),
         ];
         for (event, want) in cases {

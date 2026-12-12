@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createDocument, createEdge, createNode } from '../../src/document/factory';
-import { addNodes, updateNode } from '../../src/document/operations';
+import { addEdges, addNodes, updateNode } from '../../src/document/operations';
 import { historyText } from '../../src/evolution/snapshot';
 import { blobId } from '../../src/evolution/hash';
 import { operationRecord } from '../../src/evolution/journal';
@@ -96,6 +96,26 @@ describe('restoring', { timeout: 30_000 }, () => {
     expect(now.nodes.map((node) => node.id).sort()).toEqual(['n_api', 'n_db']);
     // The rest of the diagram is as it was: the rename stays.
     expect(now.nodes.find((node) => node.id === 'n_api')!.text).toBe('Edge');
+  });
+
+  it('brings a connector back to a restored shape it was moved off before the shape went', async () => {
+    await start();
+    await edit((file) =>
+      addEdges(addNodes(file, [createNode({ type: 'database', x: 0, y: 200, id: 'n_db', text: 'PostgreSQL' }), createNode({ type: 'database', x: 300, y: 200, id: 'n_cache', text: 'Cache' })]), [
+        createEdge({ id: 'e_reads', source: 'n_api', target: 'n_db', label: 'reads' }),
+      ]),
+    );
+    const withDb = await tipOf();
+    // The connector is still here, pointed elsewhere; the shape it used to end on is gone.
+    await edit((file) => ({ ...file, edges: file.edges.map((edge) => ({ ...edge, target: 'n_cache' })) }));
+    await edit((file) => ({ ...file, nodes: file.nodes.filter((node) => node.id !== 'n_db') }));
+    const before = readHistoryText(await historyService().store!.readSnapshot(withDb)).document;
+    const db = semanticDiff(historyContent(fileOf(useEditorStore.getState())), before).elements.find((change) => change.id === 'n_db')!;
+    expect((await restoreElements(withDb, [db])).ok).toBe(true);
+    const now = fileOf(useEditorStore.getState());
+    expect(now.nodes.map((node) => node.id).sort()).toEqual(['n_api', 'n_cache', 'n_db']);
+    // A connector that is still in the diagram, changed since, counts as one the shape needs.
+    expect(now.edges).toEqual([expect.objectContaining({ id: 'e_reads', source: 'n_api', target: 'n_db', label: 'reads' })]);
   });
 
   const viewport = { x: 0, y: 0, zoom: 1 };

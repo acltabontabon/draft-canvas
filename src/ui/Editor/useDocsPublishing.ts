@@ -137,7 +137,10 @@ export function useDocsPublishing({
   preset,
   notify,
   onFinished,
+  bundleSources,
 }: {
+  /** Whether a download carries the diagram's source references. Off unless the person chose it for this download. */
+  bundleSources?: boolean;
   active: boolean;
   file: DraftDocument | null;
   startPath: readonly string[];
@@ -368,7 +371,7 @@ export function useDocsPublishing({
       disabled: busy || judged === 'missing',
       run: () =>
         guarded(async () => {
-          await downloadDocsBundle(file, settings);
+          await downloadDocsBundle(file, settings, { sources: bundleSources === true });
           // The dialog stays open: pasting the Markdown line is the next step, and it's right here.
           setJustDone(`Downloaded ${names?.archive}`);
         }, 'Download'),

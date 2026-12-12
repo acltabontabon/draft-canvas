@@ -34,6 +34,7 @@ import {
 import { downloadText } from '../../export/download';
 import { MAX_STYLE_FILE_BYTES, readStyleFile, serializeStyleFile, STYLE_FILE_EXTENSION, STYLE_FILE_MIME, styleFileName } from '../../document/styleFile';
 import { MAX_PROFILES } from '../../storage/styleProfiles';
+import { coarsePointer } from '../../lib/pointer';
 import { useEditorStore } from '../../store/editorStore';
 import { activeStyleOf, builtinProfileStyle, useStyleStore } from '../../store/styleStore';
 import { useUiStore, type StylePanelTab } from '../../store/uiStore';
@@ -45,7 +46,7 @@ import { SegmentedControl } from '../common/SegmentedControl';
 import { ChoiceRow, CompactPrefs, SettingRow, SettingsPage, SettingsSection } from './layout';
 import { SectionHeadingLevel } from './sectionHeading';
 import { CanvasLook } from './CanvasLook';
-import { NextShapeSuggestions } from './CanvasSettings';
+import { CanvasPointer, NextShapeSuggestions } from './CanvasSettings';
 import { CORNER_ART, EDGE_COLOUR_ART, HAND_ART, HEAD_ART, SHADOW_ART, STEADY_ART, WEIGHT_ART } from './lookArt';
 import { LookTiles } from './LookTiles';
 import { ShapeArtwork } from './ShapeArtwork';
@@ -380,6 +381,7 @@ export function AppearanceSettings({ documentOpen = true, layout = 'page' }: { d
               {/* Not part of any style: how the canvas behaves on this device, whatever is drawn on it. */}
               <SettingsSection title="On this device" apart>
                 <NextShapeSuggestions />
+                {!coarsePointer() && <CanvasPointer />}
               </SettingsSection>
             </>
           )}

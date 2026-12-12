@@ -9,20 +9,38 @@ import { viewOf, type DepthPath } from '../depth/tree';
 import type { DraftDocument } from '../document/types';
 import { compose, type Composed } from './compile';
 import { applyUpdate, type PatchResult } from './patch';
+import { trustEvidence } from './input';
 import { prepareProposal, type PreparedProposal } from './proposal';
 import { silent, type Report } from './progress';
-import { elsewhereFix, smallestArrange, type QualityReport } from './quality';
+import { elsewhereFix, problemDetails, smallestArrange, type QualityReport } from './quality';
 import { planArrange, planTidy, type ArrangePlanResult, type ArrangePreset, type TidyPlanResult } from './layoutPlan';
 import { withDeadline } from './route';
 import { legibilityOf, type Legibility } from './legibility';
-import { routingAdvice } from './advice';
+import { arrangeAsked, changeWarnings, recoveryFor, routingAdvice, shapeOfView, type ArrangeAsked, type Recovery } from './advice';
+import { readingDirectionOf } from './arrange';
+import { disturbedBy, updateMetrics } from './metrics';
 import { measureContext } from './place';
 import { proportionAdvice, proportionFindings, type ProportionFinding } from './proportion';
 import type { AgentStarter } from './starter';
 
 export type Job =
   | { kind: 'compose'; raw: unknown; diagramId: string; starter?: AgentStarter }
-  | { kind: 'update'; file: DraftDocument; path: DepthPath; ops: unknown; layout: unknown; scope?: unknown }
+  | {
+      kind: 'update';
+      file: DraftDocument;
+      path: DepthPath;
+      ops: unknown;
+      layout: unknown;
+      scope?: unknown;
+      /**
+       * The ops are a request `projectDiscovery` made, sent here by the code that made it: its
+       * references may say which connected source they were read from. A job is copied on its way
+       * to the worker, so this says again what the copy cannot (`trustEvidence`). Set only where a
+       * projection is applied; a job built from a tool's arguments never carries it, and nothing
+       * in those arguments can put it here.
+       */
+      projected?: true;
+    }
   | { kind: 'proposal'; file: DraftDocument; path: DepthPath; ops: unknown; layout: unknown; scope?: unknown }
   /** The editor's Arrange: `doc` is the room on screen (see `layoutPlan.ts`), bounded by work, not by `deadline`. */
   | { kind: 'arrange'; doc: DraftDocument; selection?: string[]; preset?: ArrangePreset }
@@ -40,16 +58,23 @@ export type JobResult =
       advisories: string[];
       /** Readability problems the edit would leave, among what it touched. */
       problems: string[];
-      /** When there are problems: the smallest op that would make room (an `arrange` over a scope). */
+      /** The same problems for a refusal to list (`problemDetails`), and what to change (`recoveryFor`). */
+      refusal?: { problems: ReturnType<typeof problemDetails>; recovery: Recovery[] };
+      /** When there are problems, or what was added fits badly (`changeWarnings`): the smallest op
+       *  that would make room (an `arrange` over a scope). */
       suggestedOp?: Record<string, unknown>;
       /** When every problem is in another view, which no op of this request reaches: what to do instead. */
       elsewhere?: string;
+      /** When there are problems and the request arranged: what its arrange held fixed (`constrainedHint`). */
+      arranged?: ArrangeAsked;
       /** Errors and warnings among what the request touched — see `PatchResult['quality']`. */
       quality: QualityReport;
       /** How the edited view reads as a whole (see `legibility.ts`) — absent when nothing changed. */
       legibility?: Legibility;
       /** What reads badly in the edited view although its lines are clean (see `proportion.ts`). */
       proportion?: ProportionFinding[];
+      /** Where an add opened a gap for a step put into a path (`PatchResult['madeRoom']`). */
+      madeRoom?: PatchResult['madeRoom'];
     }
   | { kind: 'proposal'; prepared: PreparedProposal }
   | { kind: 'arrange'; result: ArrangePlanResult }
@@ -73,15 +98,26 @@ export function runJob(job: Job, deadline: number, report: Report = silent): Job
   }
   return withDeadline(deadline, () => {
     report('preparing');
-    const result = applyUpdate(job.file, job.path, job.ops, job.layout, job.scope);
+    // What is read from a source is set down beside what is drawn and never moves it: no room is made.
+    const layout = job.projected === true ? { ...(job.layout && typeof job.layout === 'object' ? job.layout : {}), makeRoom: false } : job.layout;
+    const result = applyUpdate(job.file, job.path, job.projected === true && Array.isArray(job.ops) ? trustEvidence(job.ops) : job.ops, layout, job.scope);
     const view = viewOf(result.file, job.path);
     // The edited view whole, as it would be committed: what the preview shows while it is checked.
     if (view && result.file !== job.file) report('routing', { nodes: view.nodes, edges: view.edges, flows: view.flows });
     const issues = result.quality.errors;
     // An arrange added to this request lays out this view only: one for a problem elsewhere is no help.
     const here = issues.filter((issue) => !issue.view);
-    const suggestedOp = view && here.length ? smallestArrange(view, here) : undefined;
     const legibility = view && result.file !== job.file ? legibilityOf(view.nodes, view.edges) : undefined;
+    // Where the edit left what it added, against the view as it was: a new shape set down far from
+    // its own, or on the wrong side of it, is readable and so was never an error, and never said.
+    const before = legibility ? viewOf(job.file, job.path) : undefined;
+    const reads = before ? readingDirectionOf(before) : undefined;
+    const wasEdges = new Set(before?.edges.map((edge) => edge.id));
+    const strained = view && before && reads && legibility
+      ? changeWarnings(updateMetrics(before, view, reads), disturbedBy(legibilityOf(before.nodes, before.edges), legibility, wasEdges), view, reads)
+      : [];
+    // An arrange for what does not fit, or failing that for what fits badly: the same op either way.
+    const suggestedOp = view && here.length ? smallestArrange(view, here) : view && strained.length && !issues.length ? smallestArrange(view, strained) : undefined;
     const proportion = view && legibility ? proportionFindings(view, measureContext()) : undefined;
     // Advised only about what the edit touched, and about a small overview only when the edit is what
     // made it small: the view as it was is measured for that one question.
@@ -100,11 +136,32 @@ export function runJob(job: Job, deadline: number, report: Report = silent): Job
       // How the edit's own connectors could read better comes first: it is the advice to act on now.
       advisories: [...(view && legibility ? routingAdvice(view, legibility, result.touched) : []), ...(proportion ? proportionAdvice(proportion, mine, !wasSparse) : []), ...result.advisories],
       problems: issues.map((issue) => issue.message),
+      ...(issues.length
+        ? {
+            refusal: {
+              problems: problemDetails(issues, 10),
+              // An issue without a view is in the view this request changes.
+              recovery: recoveryFor(
+                issues,
+                (at) => {
+                  const room = viewOf(result.file, at.length ? [...at] : job.path);
+                  return room && shapeOfView(room);
+                },
+                (found, at) => {
+                  const room = viewOf(result.file, at.length ? [...at] : job.path);
+                  return room ? smallestArrange(room, found) : undefined;
+                },
+              ),
+            },
+          }
+        : {}),
       ...(suggestedOp ? { suggestedOp } : {}),
       ...(issues.length && !here.length ? { elsewhere: elsewhereFix(issues) } : {}),
-      quality: result.quality,
+      ...(issues.length && arrangeAsked(job.ops) ? { arranged: arrangeAsked(job.ops) } : {}),
+      quality: strained.length ? { errors: result.quality.errors, warnings: [...result.quality.warnings, ...strained] } : result.quality,
       ...(legibility ? { legibility } : {}),
       ...(proportion ? { proportion } : {}),
+      ...(result.madeRoom ? { madeRoom: result.madeRoom } : {}),
     };
   });
 }

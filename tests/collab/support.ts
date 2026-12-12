@@ -5,8 +5,8 @@
  */
 import { HAND_PRESETS } from '../../src/document/style';
 import { embed, roomsOf, viewOf, type DepthPath } from '../../src/depth/tree';
-import { addFlow, addStepToFlow, createFlow, pruneFlowSteps } from '../../src/document/flow';
-import { addOpenPoint, createOpenPoint, removeOpenPoint } from '../../src/document/openPoints';
+import { addFlow, addSceneStep, addStepToFlow, createFlow, pruneFlowSteps, setFlowBuildUp, setStepEnter, setStepFrame, updateFlowStepNote } from '../../src/document/flow';
+import { addOpenPoint, addOpenPointReply, createOpenPoint, editOpenPointReply, removeOpenPoint, removeOpenPointReply } from '../../src/document/openPoints';
 import { addEdges, addNodes, insideHeight, removeElements, setParent, setSettings, setStyle, setTitle, updateEdge, updateNode } from '../../src/document/operations';
 import { createDocument, createEdge, createNode } from '../../src/document/factory';
 import { LIMITS } from '../../src/document/limits';
@@ -76,9 +76,50 @@ function growSequence(sequence: DraftSequence, n: number): DraftSequence {
   return n % 4 === 0 ? wrapItems(grown, [message.id], { id: `sf_${n}`, operator: 'opt', guard: `case ${n}` }) : grown;
 }
 
+/**
+ * A write no operation of the document's own makes, but an editor can: a flag turned off as `false`
+ * where a load keeps it only while it is true, text with a space left on the end of it, details
+ * emptied without being removed. Each is a value a load would change or leave off.
+ */
+function untidyEdit(file: DraftDocument, path: DepthPath, rng: Rng): DraftDocument {
+  const room = viewOf(file, path)!;
+  const node = pick(rng, room.nodes);
+  const edge = pick(rng, room.edges);
+  const flag = rng() < 0.5;
+  const nodeWrites: Partial<DraftNode>[] = [{ textBold: flag }, { textItalic: flag }, { held: flag }, { textBold: false, textItalic: false }];
+  const edgeWrites: Partial<DraftDocument['edges'][number]>[] = [
+    { async: flag },
+    { hasResponse: flag },
+    { portal: flag },
+    { condition: flag ? `when ${counter} ` : '' },
+    { cadence: ` every ${counter}` },
+    { response: flag ? ' ok ' : '' },
+    { label: ` label ${counter} ` },
+    { details: { language: 'json', code: flag ? '{}' : '' } },
+    { async: false, hasResponse: false, condition: ' ' },
+  ];
+  if (edge && (!node || rng() < 0.6)) {
+    const write = pick(rng, edgeWrites)!;
+    return inRoom(file, path, (view) => ({ ...view, edges: view.edges.map((item) => (item.id === edge.id ? { ...item, ...write } : item)) }));
+  }
+  if (!node) return file;
+  const write = pick(rng, nodeWrites)!;
+  return inRoom(file, path, (view) => ({ ...view, nodes: view.nodes.map((item) => (item.id === node.id ? { ...item, ...write } : item)) }));
+}
+
+export interface RandomEditOptions {
+  /** Now and then, write something a load would not keep as written (`untidyEdit`). */
+  untidy?: boolean;
+}
+
 /** One random edit, made with the document's own operations. Returns the file unchanged when the dice pick something impossible. */
-export function randomEdit(file: DraftDocument, rng: Rng): DraftDocument {
+export function randomEdit(file: DraftDocument, rng: Rng, options: RandomEditOptions = {}): DraftDocument {
   const path = chooseRoom(file, rng);
+  // Asked for before the dice below are thrown, and only when asked: every other seed plays as it did.
+  if (options.untidy && rng() < 0.25) {
+    counter += 1;
+    return untidyEdit(file, path, rng);
+  }
   const room = viewOf(file, path)!;
   const node = pick(rng, room.nodes);
   const other = room.nodes.length > 1 ? room.nodes.filter((candidate) => candidate !== node)[Math.floor(rng() * (room.nodes.length - 1))] : undefined;
@@ -87,7 +128,25 @@ export function randomEdit(file: DraftDocument, rng: Rng): DraftDocument {
   counter += 1;
 
   const stroke = pick(rng, inkOf(room));
-  switch (Math.floor(rng() * 23)) {
+  switch (Math.floor(rng() * 24)) {
+    // A walkthrough's own fields: a flow built up as it is told, a scene that shows a part of the
+    // room, a presenter's note, a pinned picture, and a step that goes inside a shape (one that can
+    // hold an inside, as the editor offers) to play a flow of the view in there when it has one.
+    case 23: {
+      if (!flow) return file;
+      const step = pick(rng, flow.steps);
+      const dice = rng();
+      const frame = { x: Math.round(rng() * 800) - 400, y: Math.round(rng() * 600) - 300, width: 200 + Math.round(rng() * 1000), height: 150 + Math.round(rng() * 700) };
+      if (dice < 0.2) return inRoom(file, path, (view) => setFlowBuildUp(view, flow.id, flow.buildUp !== true));
+      if (dice < 0.4) return inRoom(file, path, (view) => addSceneStep(view, flow.id, { frame, extraNodeIds: node ? [node.id] : [] }));
+      if (!step) return file;
+      if (dice < 0.6) return inRoom(file, path, (view) => updateFlowStepNote(view, flow.id, step.id, step.note && rng() < 0.3 ? '' : `Say ${counter}.\nThen go on.`));
+      if (dice < 0.8) return inRoom(file, path, (view) => setStepFrame(view, flow.id, step.id, step.frame && rng() < 0.3 ? undefined : frame));
+      const holder = pick(rng, room.nodes.filter(canHoldInside));
+      if (step.enter || !holder) return inRoom(file, path, (view) => setStepEnter(view, flow.id, step.id, undefined));
+      const told = pick(rng, holder.inside?.flows ?? []);
+      return inRoom(file, path, (view) => setStepEnter(view, flow.id, step.id, told ? { nodeId: holder.id, flowId: told.id } : { nodeId: holder.id }));
+    }
     // Linked Junctions: drawn into one of a few groups, in whichever room the edit lands in, then
     // renamed as a group, taken out of it or joined to another — the edits that touch several
     // Junctions, in several rooms, in one step.
@@ -163,6 +222,13 @@ export function randomEdit(file: DraftDocument, rng: Rng): DraftDocument {
       const target = node ? { kind: 'node' as const, id: node.id } : { kind: 'edge' as const, id: edge!.id };
       const point = createOpenPoint(pick(rng, ['tentative', 'awaiting', 'parked'] as const)!, [target], `point ${counter}`);
       if (point && rng() < 0.2 && file.openPoints.length > 0) return removeOpenPoint(file, file.openPoints[0]!.id);
+      // Replies are told one by one: write one, reword one, or take one back.
+      const answered = file.openPoints.length > 0 && rng() < 0.3 ? pick(rng, file.openPoints)! : undefined;
+      if (answered) {
+        const last = answered.replies?.at(-1);
+        if (last && rng() < 0.3) return rng() < 0.5 ? editOpenPointReply(file, answered.id, last.id, `reworded ${counter}`) : removeOpenPointReply(file, answered.id, last.id);
+        return addOpenPointReply(file, answered.id, { id: `rp_t_${counter}`, text: `reply ${counter}`, at: Date.UTC(2026, 0, 1) + counter * 1000 });
+      }
       return point ? addOpenPoint(file, point) : file;
     }
     case 12:
@@ -224,6 +290,7 @@ export function sharedContent(file: DraftDocument): unknown {
     settings: file.settings,
     openPoints: file.openPoints,
     style: file.style ?? null,
+    sources: file.sources ?? null,
     ...(graph(file) as object),
   }));
 }

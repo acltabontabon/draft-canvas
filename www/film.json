@@ -1,0 +1,11 @@
+{
+  "duration": 86.62,
+  "chapters": [
+    { "name": "Start with a thought", "label": "Freeform", "at": 0 },
+    { "name": "Ground it in your code", "label": "Grounded", "at": 17.1 },
+    { "name": "See the whole system", "label": "Aware", "at": 41.22 },
+    { "name": "Tell its story", "label": "Present", "at": 57.02 },
+    { "name": "Yours, all the way down", "label": "Yours", "at": 73.12 },
+    { "name": "Draft Canvas 2.0", "label": "2.0", "at": 80.02 }
+  ]
+}

@@ -2,6 +2,7 @@ import { viewOf, ownerAt } from '../depth/tree';
 import { flowIsPlayable } from '../document/flow';
 import { cloneDocumentAsNew } from '../document/factory';
 import { LIMITS } from '../document/limits';
+import { withoutSourceReferences } from '../document/sources';
 import { withoutAssets } from '../document/style';
 import type { DraftDocument } from '../document/types';
 import { parseDocument, type NormalizeResult } from '../document/validate';
@@ -22,6 +23,10 @@ import { decryptExportBytes, encryptExportBytes, PBKDF2_ITERATIONS, SECURE_EXPOR
  * app never sees what was shared. The flip side is spelled out in `docs/reference/privacy.md`:
  * an unprotected link is the diagram; a protected one additionally requires the separate
  * passphrase. Whatever keeps links (history, chat previews) keeps their payload too.
+ *
+ * For that reason a link leaves out the diagram's source references (the evidence its elements
+ * cite, its connected sources) unless the person asked for them in this link
+ * (`ShareOptions.sources`). The diagram itself is never changed by making a link, either way.
  *
  * `1.` is the format version. A later encoding changes the prefix, so a reader can tell the two
  * apart instead of failing on a payload it was never meant to understand.
@@ -121,11 +126,12 @@ export async function encodeShareLink(document: DraftDocument, base?: string, st
   // Let the progress UI paint before serializing the snapshot or starting its worker.
   await new Promise<void>((resolve) => setTimeout(resolve, 0));
   checkShareCancelled(options.signal);
-  const whole = await linkFor(document, base, start, passphrase, options);
+  const shared = options.sources === true ? document : withoutSourceReferences(document);
+  const whole = await linkFor(shared, base, start, passphrase, options);
   // Custom drawings are the one part of a style that can outgrow a link. The diagram is still the
   // diagram without them, so the link carries the rest and says so, where failing would not.
-  if (!('tooLarge' in whole) || !document.style?.assets) return whole;
-  const plain = await linkFor({ ...document, style: withoutAssets(document.style) }, base, start, passphrase, options);
+  if (!('tooLarge' in whole) || !shared.style?.assets) return whole;
+  const plain = await linkFor({ ...shared, style: withoutAssets(shared.style) }, base, start, passphrase, options);
   return 'tooLarge' in plain ? whole : { ...plain, withoutArtwork: true };
 }
 

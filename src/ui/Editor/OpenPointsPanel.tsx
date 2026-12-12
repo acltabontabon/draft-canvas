@@ -4,6 +4,7 @@ import { OPEN_POINT_LABELS } from '../../document/openPoints';
 import { count } from '../../lib/plural';
 import { focusCanvas } from '../../canvas/canvasFocus';
 import { OpenPointGlyph } from '../../canvas/OpenPointGlyph';
+import { OpenPointReplies } from '../../canvas/OpenPointReplies';
 import { usePopoverPresence } from '../../canvas/usePopoverPresence';
 import { isImeKeyEvent } from '../../lib/isEditableTarget';
 import { openPointsOverview, unresolvedTargetsIn, type OpenPointRow } from '../../openPoints/collect';
@@ -22,8 +23,9 @@ import { navigateToElement } from '../../commands/depthNavigation';
  * connector, wherever in the file it lives. It grows out of the status bar's count, in the corner
  * above it.
  *
- * Deliberately not a task board. No owners, no dates, no filters: a small list of what is still
- * unsettled, a way to settle each one, and the settled ones folded away underneath with a way back.
+ * Deliberately not a task board. No owners, no due dates, no filters: a small list of what is still
+ * unsettled, what was said about each since, a way to reply and to settle each one, and the settled
+ * ones folded away underneath with a way back.
  */
 
 const EXIT_MS = 140;
@@ -204,6 +206,7 @@ function OpenRow({ row, goTo }: { row: OpenPointRow; goTo: (row: OpenPointRow, t
         </Button>
       </div>
       <TargetLinks row={row} goTo={goTo} />
+      <OpenPointReplies point={point} readOnly={readOnly} field="asked" />
     </li>
   );
 }
@@ -238,6 +241,7 @@ function ResolvedRowItem({ row, goTo }: { row: OpenPointRow; goTo: (row: OpenPoi
         />
       </div>
       {row.targets.length > 0 && <TargetLinks row={row} goTo={goTo} />}
+      {point.replies && <OpenPointReplies point={point} readOnly field="asked" />}
     </li>
   );
 }

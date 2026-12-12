@@ -4,26 +4,49 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
-import { whatsNew } from './scripts/changelog.mjs';
+import { asRelease, journal } from './scripts/changelog.mjs';
+// With their extensions: the config is loaded by Node itself, which resolves no other way.
+import { endpointOrigin } from './src/collab/relayEndpoint.ts';
+import { readPolicy } from './src/collab/relayPolicy.ts';
+import { relayFor } from './src/lib/channel.ts';
 
 /**
- * About → What's New, read out of CHANGELOG.md at build time — never a second copy of the words, and
- * never a fetch at startup. `virtual:release-highlights` is this build's releases and their marked
- * highlights, already filtered to the platform it's for: the web build carries no desktop copy and
- * the desktop build no web copy. A malformed changelog fails the build, naming the line.
+ * About's releases, read out of CHANGELOG.md at build time — never a second copy of the words, and
+ * never a fetch at startup. `virtual:release-highlights` is this build's releases as What's New and
+ * Release History list them (headline, introduction, marked highlights); `virtual:release-notes` is
+ * each one's notes in full, a module of its own so About opens without them and a release's page
+ * asks for them. Both are already filtered to the platform they're for: the web build carries no
+ * desktop copy and the desktop build no web copy. A malformed changelog fails the build, naming the line.
  */
 function releaseHighlights(platform: 'desktop' | 'web'): Plugin {
-  const id = 'virtual:release-highlights';
+  const modules: Record<string, 'releases' | 'notes'> = { 'virtual:release-highlights': 'releases', 'virtual:release-notes': 'notes' };
   const changelog = fileURLToPath(new URL('./CHANGELOG.md', import.meta.url));
   return {
     name: 'draft-canvas-release-highlights',
-    resolveId: (source) => (source === id ? `\0${id}` : undefined),
+    resolveId: (source) => (source in modules ? `\0${source}` : undefined),
     load(source) {
-      if (source !== `\0${id}`) return undefined;
+      const part = source.startsWith('\0') ? modules[source.slice(1)] : undefined;
+      if (!part) return undefined;
       this.addWatchFile(changelog);
-      return `export default ${JSON.stringify(whatsNew(readFileSync(changelog, 'utf8'), platform))};`;
+      const text = readFileSync(changelog, 'utf8');
+      const rehearsed = rehearsedRelease();
+      return `export default ${JSON.stringify(journal(rehearsed ? asRelease(text, rehearsed) : text, platform)[part])};`;
     },
   };
+}
+
+/**
+ * A release rehearsed before it is cut. `DC_RELEASE_AS=2.0.0` builds this checkout as that release
+ * will be: About and What's New say that version, and the changelog's `[Unreleased]` is read as its
+ * notes, dated today. It is how a release's What's New (and a major release's welcome and edition)
+ * is looked at and tested before the version is bumped: `e2e/rehearsal/` runs against such a build.
+ * No release build sets it, and nothing it makes is published.
+ */
+function rehearsedRelease(): string | null {
+  const asked = process.env.DC_RELEASE_AS?.trim();
+  if (!asked) return null;
+  if (!/^\d+\.\d+\.\d+$/.test(asked)) throw new Error(`DC_RELEASE_AS names a release as X.Y.Z, not "${asked}".`);
+  return asked;
 }
 
 /**
@@ -33,6 +56,8 @@ function releaseHighlights(platform: 'desktop' | 'web'): Plugin {
  * on the version the installer carries, instead of naming the last release.
  */
 function appVersion(desktop: boolean): string {
+  const rehearsed = rehearsedRelease();
+  if (rehearsed) return rehearsed;
   const read = (path: string) => JSON.parse(readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8')) as { version?: string };
   const released = read('./package.json').version as string;
   if (!desktop) return released;
@@ -55,7 +80,7 @@ function appVersion(desktop: boolean): string {
  */
 function collabRelay(mode: string, command: 'serve' | 'build'): string {
   const configured = loadEnv(mode, process.cwd(), 'VITE_COLLAB_RELAY').VITE_COLLAB_RELAY;
-  const relay = (configured ?? (command === 'serve' ? 'ws://localhost:8791' : 'wss://relay.draftcanvas.dev')).trim();
+  const relay = (configured ?? (command === 'serve' ? 'ws://localhost:8791' : relayFor('stable', ''))).trim();
   if (relay === '') return '';
   let url: URL;
   try {
@@ -70,19 +95,60 @@ function collabRelay(mode: string, command: 'serve' | 'build'): string {
 }
 
 /**
+ * An organization's collaboration policy for a self-hosted web build (`__COLLAB_POLICY__`), from
+ * `VITE_COLLAB_POLICY`: the policy's JSON, or the path of a file holding it. Read with the app's own
+ * reader (`src/collab/relayPolicy.ts`), and refused here if it is invalid — a build must not ship a
+ * policy that turns collaboration off by accident. Empty means no policy.
+ */
+function collabPolicy(mode: string): string {
+  const configured = (loadEnv(mode, process.cwd(), 'VITE_COLLAB_POLICY').VITE_COLLAB_POLICY ?? '').trim();
+  if (configured === '') return '';
+  const text = configured.startsWith('{') ? configured : readFileSync(configured, 'utf8');
+  const policy = readPolicy(text, 'build');
+  if (policy.state.kind === 'invalid') throw new Error(`VITE_COLLAB_POLICY can't be used: ${policy.state.problem}`);
+  return JSON.stringify(JSON.parse(text));
+}
+
+/**
+ * Where collaboration may connect, as `connect-src` sources: the relay that introduces people for
+ * peer-to-peer sessions, by its exact origin, and custom relays (Bring Your Own Relay).
+ *
+ * A custom relay can be anywhere its organization runs it, and a page's CSP can't learn new addresses
+ * after it loads, so an app that lets people add their own relays allows `wss:` — encrypted WebSockets
+ * to any host — plus this device's loopback for local testing. Which relay a session actually uses is
+ * then checked by the app itself (`relayPolicy.ts`), not by the browser; SECURITY.md says so. A build
+ * whose policy forbids unknown relays names exactly the relays it allows instead, and that list is
+ * enforced by the browser again. Nothing else in the policy widens: no other scheme, no HTTP.
+ */
+function collabSources(relay: string, policyText: string): string[] {
+  const sources = relay ? [new URL(relay).origin] : [];
+  // One hosted build serves Stable and Preview, each with its own relay, picked at runtime by the
+  // page's origin (`src/lib/channel.ts`). A build made with a hosted relay names both.
+  const hosted = [relayFor('stable', ''), relayFor('preview', '')];
+  if (hosted.includes(relay)) sources.push(...hosted);
+  const policy = policyText ? readPolicy(policyText, 'build') : null;
+  if (policy && !policy.unknownRelays) {
+    for (const allowed of policy.relays) sources.push(endpointOrigin(allowed.endpoint));
+  } else {
+    sources.push('wss:', 'ws://localhost:*', 'ws://127.0.0.1:*');
+  }
+  return [...new Set(sources)];
+}
+
+/**
  * The privacy promise, enforced by the browser rather than by good intentions.
  *
- * `connect-src` names `'self'` and the collaboration relay, and nothing else: no fetch, XHR,
- * WebSocket or beacon can reach any other origin — if a dependency ever tried to phone home with
- * canvas content, the browser would refuse. The relay only ever carries messages the two browsers
- * have already encrypted with a key it never sees. The one same-origin exception is the offline
- * Service Worker (Phase 6): it fetches its own precached shell assets and checks for a newer build
- * of the app itself, never anything you've drawn.
+ * `connect-src` names `'self'` and collaboration's relays (`collabSources`), and nothing else: no
+ * fetch, XHR or beacon can reach any other origin, and no WebSocket any address but an encrypted one —
+ * if a dependency ever tried to phone home with canvas content over HTTP, the browser would refuse.
+ * Every relay only ever carries messages the browsers have already encrypted with keys it never sees.
+ * The one same-origin exception is the offline Service Worker (Phase 6): it fetches its own precached
+ * shell assets and checks for a newer build of the app itself, never anything you've drawn.
  *
  * It is injected only into the production build: the same directive would block
  * Vite's hot-reload socket during development.
  */
-const contentSecurityPolicyFor = (relay: string) => [
+const contentSecurityPolicyFor = (sources: string[]) => [
   "default-src 'self'",
   "script-src 'self'",
   // 'unsafe-inline' for styles stays: React Flow positions nodes, edges and its viewport through
@@ -93,14 +159,12 @@ const contentSecurityPolicyFor = (relay: string) => [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self'",
-  relay ? `connect-src 'self' ${new URL(relay).origin}` : "connect-src 'self'",
+  sources.length > 0 ? `connect-src 'self' ${sources.join(' ')}` : "connect-src 'self'",
   "form-action 'none'",
   "base-uri 'self'",
   "object-src 'none'",
 ].join('; ')
   // The opt-in starters gallery (`src/gallery/remote.ts`) reads public files from GitHub's raw host.
-  // Added here rather than in the list, which the desktop's local-network guest page reuses
-  // (`src-tauri/src/collab/server.rs`): a page served over the LAN never reaches the internet.
   .replace("connect-src 'self'", "connect-src 'self' https://raw.githubusercontent.com");
 
 /**
@@ -125,7 +189,7 @@ function thirdPartyLicenses(): Plugin {
   };
 }
 
-function contentSecurityPolicy(relay: string): Plugin {
+function contentSecurityPolicy(sources: string[]): Plugin {
   return {
     name: 'draft-canvas:csp',
     apply: 'build',
@@ -134,7 +198,7 @@ function contentSecurityPolicy(relay: string): Plugin {
       handler: (html) =>
         html.replace(
           '<head>',
-          `<head>\n    <meta http-equiv="Content-Security-Policy" content="${contentSecurityPolicyFor(relay)}" />`,
+          `<head>\n    <meta http-equiv="Content-Security-Policy" content="${contentSecurityPolicyFor(sources)}" />`,
         ),
     },
   };
@@ -182,6 +246,7 @@ function workerSafeEntities(): Plugin {
 export default defineConfig(({ mode, command }) => {
   const desktop = mode === 'desktop';
   const relay = collabRelay(mode, command);
+  const policy = collabPolicy(mode);
   return {
     base: './',
     // The dev server pre-bundles the highlighter once for the page and the agent's worker alike, and a
@@ -194,6 +259,7 @@ export default defineConfig(({ mode, command }) => {
       __DESKTOP__: JSON.stringify(desktop),
       __APP_VERSION__: JSON.stringify(appVersion(desktop)),
       __COLLAB_RELAY__: JSON.stringify(relay),
+      __COLLAB_POLICY__: JSON.stringify(policy),
     },
     plugins: [
       react(),
@@ -202,7 +268,7 @@ export default defineConfig(({ mode, command }) => {
       ...(desktop
         ? [withoutServiceWorker()]
         : [
-            contentSecurityPolicy(relay),
+            contentSecurityPolicy(collabSources(relay, policy)),
             // Offline app-shell caching (Phase 6). `generateSW` means Workbox builds
             // the whole Service Worker from this config — no hand-written SW source,
             // so the plugin stays a devDependency and no new runtime dependency is
@@ -234,6 +300,10 @@ export default defineConfig(({ mode, command }) => {
           ]),
     ],
     worker: {
+      // Every worker is started as a module (`type: 'module'`), so it is built as one: what it loads
+      // later (the library worker's renderer and technology logos) stays in chunks of its own
+      // instead of being inlined into the worker, past what the offline cache keeps.
+      format: 'es',
       plugins: () => [workerSafeEntities()],
     },
     // Dev only. By default Vite scans index.html's static imports for dependencies to pre-bundle, so a
@@ -254,6 +324,11 @@ export default defineConfig(({ mode, command }) => {
       target: 'es2022',
       outDir: desktop ? 'dist-desktop' : 'dist',
       sourcemap: !desktop,
+      // The canvas's pointers at 2x (`src/styles/cursors/*-2x.png`) stay files. Inlined, all 32 rode
+      // in the editor's stylesheet for everyone, about 64 kB, for the displays at exactly 2x that
+      // ask for one; as files each is fetched when its cursor is first shown there. The SVGs beside
+      // them are small enough to inline and do, so a pointer never waits on the network.
+      assetsInlineLimit: (file) => (/[\\/]styles[\\/]cursors[\\/].+\.png$/.test(file) ? false : undefined),
       rollupOptions: {
         output: {
           // The canvas engine and the syntax highlighter are both large and

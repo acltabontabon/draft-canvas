@@ -39,15 +39,9 @@ export function columnsFrom(left: number, count: number, width: number, gutter =
   return Array.from({ length: count }, (_, index) => Math.round(left + index * (width + gutter)));
 }
 
-/** Left, right and bottom breathing room inside a boundary. */
-export const BOUNDARY_PAD = 36;
-
-/**
- * Top breathing room inside a boundary. `nodes/describe.ts`'s `group()` draws one header row —
- * marker, title and kind caption — ending at y 27 (the Domain tab and the Deployment rule sit on
- * that line), so this leaves a clear band of air between the header and the first child.
- */
-export const BOUNDARY_HEADER = 56;
+// The room a Boundary keeps round its contents is the document's (`document/boundaryFit.ts`): the
+// editor composes into Boundaries too, and must leave the same air.
+export { BOUNDARY_HEADER, BOUNDARY_HEADER_TITLE_ONLY, BOUNDARY_PAD } from '../document/boundaryFit';
 
 /**
  * The same, for a boundary with no title of its own — only its marker and kind caption. Also the
@@ -56,17 +50,6 @@ export const BOUNDARY_HEADER = 56;
  */
 export const BOUNDARY_HEADER_CAPTION_ONLY = 48;
 
-/** The least room any child may leave under a generic boundary's top edge — its header is one
- *  title line ending near y 25, with no plate, tab or rule below it. */
-export const BOUNDARY_HEADER_PLAIN_MIN = 40;
-
-/**
- * The same, for a generic boundary (`boundaryPreset: 'boundary'`) — no marker and no kind caption
- * in `nodes/describe.ts`'s `BOUNDARY_STYLES`, just the title. Kept as its own named constant rather
- * than reused ad hoc: a boundary that wants a real title with nothing else in its header is a
- * real, nameable shape a future starter can reach for.
- */
-export const BOUNDARY_HEADER_TITLE_ONLY = 44;
 
 /**
  * The boundary title's own left inset for a kind with no marker (`nodes/describe.ts`'s `group()`

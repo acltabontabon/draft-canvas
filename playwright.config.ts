@@ -1,5 +1,11 @@
 import { defineConfig, devices } from '@playwright/test';
 
+/**
+ * The editor's dev server port. `PLAYWRIGHT_PORT` moves it, for a second checkout (a worktree) whose
+ * run must not reuse — and so test — another checkout's server already on 5180.
+ */
+const PORT = Number(process.env.PLAYWRIGHT_PORT ?? 5180);
+
 export default defineConfig({
   testDir: './e2e',
   // `offline.spec.ts` runs only against `dist/` via `playwright.dist.config.ts` (`npm run e2e:offline`) —
@@ -8,7 +14,8 @@ export default defineConfig({
   // `web-deploy.spec.ts` is about the assembled artifact — site and editor, each served
   // as it is hosted — which this config cannot produce: it serves the app alone, from `vite dev`.
   // `playwright.web.config.ts` (`npm run e2e:web`).
-  testIgnore: ['offline.spec.ts', 'web-deploy.spec.ts', '**/e2e/desktop/**'],
+  // `fence/` serves real 1.x builds beside this one from its own server: `npm run e2e:fence`.
+  testIgnore: ['offline.spec.ts', 'channels.spec.ts', 'bring-to-stable.spec.ts', 'web-deploy.spec.ts', '**/e2e/desktop/**', '**/e2e/fence/**', '**/e2e/rehearsal/**'],
   // A cold `vite dev` compiles the editor chunk on the first test's clock — see `e2e/warm.ts`.
   globalSetup: './e2e/warm.ts',
   fullyParallel: false,
@@ -17,7 +24,7 @@ export default defineConfig({
   reporter: process.env.CI ? [['github'], ['html', { open: 'never' }]] : [['list']],
   timeout: 60_000,
   use: {
-    baseURL: 'http://localhost:5180',
+    baseURL: `http://localhost:${PORT}`,
     trace: 'on-first-retry',
     // Downloads are asserted in the export tests.
     acceptDownloads: true,
@@ -39,8 +46,8 @@ export default defineConfig({
       timeout: 30_000,
     },
     {
-      command: 'npm run dev -- --port 5180 --strictPort',
-      url: 'http://localhost:5180',
+      command: `npm run dev -- --port ${PORT} --strictPort`,
+      url: `http://localhost:${PORT}`,
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,
     },

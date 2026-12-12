@@ -1,10 +1,14 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { answerInvite, CollabCodeError, peerConnectionsAvailable, relayUrl, type CollabTransport } from '../../collab/connect';
 import type { GuestSession } from '../../collab/guestSession';
-import { knock, type KnockStatus } from '../../collab/lobby';
+import { knock, type KnockStatus, type RelayAccess } from '../../collab/lobby';
 import { readName, type Role } from '../../collab/protocol';
-import { readSessionPayload, rendezvousAvailable } from '../../collab/rendezvous';
+import { endpointHost } from '../../collab/relayEndpoint';
+import { vetRelay } from '../../collab/relayPolicy';
+import { readSessionPayload, rendezvousAvailable, type SessionLink } from '../../collab/rendezvous';
+import { relayAccess, relayLabel, TOKEN_PATTERN, useRelayStore } from '../../store/relayStore';
 import { logDiagnostic } from '../../lib/diagnostics';
+import { collaborativeOpener, confirmReplacingGuest } from './guestCopy';
 import { rejoinByRelay } from './relayGuest';
 import { keepLanGuestConnected, lanTokenFromPayload, openLanGuest } from '../../collab/lan';
 import { guestSession, joinSession, leaveSession, leaveSessionKeepingView, mayResumeVia, reconnectSession, replaceKeeper } from '../../store/collabBridge';
@@ -16,7 +20,7 @@ import { Modal } from '../common/Modal';
 import { copyText } from './clipboard';
 import { NameTag } from './NameTag';
 import { SessionScene, type SeatState } from './SessionScene';
-import { END_MESSAGES, readConnectionPreferences, readDisplayName, writeDisplayName } from './collabCopy';
+import { END_MESSAGES, readConnectionPreferences, readDisplayName, RELAY_SEES, relayFailureMessage, writeDisplayName } from './collabCopy';
 
 type Stage =
   | { kind: 'form' }
@@ -25,7 +29,12 @@ type Stage =
   | { kind: 'joining' }
   /** At the owner's door, through the relay: what is happening while they decide. */
   | { kind: 'knocking'; status: KnockStatus }
+  /** A custom relay asked for an access token, or refused the one it was given. */
+  | { kind: 'token'; problem: string }
   | { kind: 'failed'; message: string };
+
+/** Relay answers a token can fix. */
+const TOKEN_PROBLEMS = new Set(['needs-token', 'unauthorized', 'token-expired']);
 
 /**
  * Joining someone's session from an invite link: say who you are, send back the reply code, and
@@ -58,6 +67,18 @@ export function JoinDialog({ session, invite }: { session: DocumentSession; invi
   // A link naming another session joins that one: "Rejoin" is only for the session this copy left.
   const via = lanToken ? `lan:${lanToken}` : sessionLink ? `room:${sessionLink.room}:${sessionLink.owner}` : null;
   const resuming = status === 'reconnecting' && mayResumeVia(via);
+  // A session a custom relay carries: the whole session goes through the relay the link names.
+  const carried = sessionLink?.relay ?? null;
+  const relayHost = carried ? endpointHost(carried) : '';
+  const verdict = carried ? vetRelay(carried) : null;
+  const knownRelay = useRelayStore((state) => carried === null || state.profiles.some((profile) => profile.endpoint === carried));
+  const tokensPersist = useRelayStore((state) => state.tokensPersist);
+  const [remember, setRemember] = useState(false);
+  const [token, setToken] = useState('');
+  const [keepToken, setKeepToken] = useState(true);
+  useEffect(() => {
+    void useRelayStore.getState().load();
+  }, []);
 
   const close = () => {
     cancelJoin.current?.();
@@ -68,16 +89,19 @@ export function JoinDialog({ session, invite }: { session: DocumentSession; invi
 
   // Joined: the canvas is open behind the dialog, so the dialog's work is done.
   useEffect(() => {
-    if ((stage.kind !== 'joining' && stage.kind !== 'knocking') || status !== 'live') return;
+    const joining = stage.kind === 'joining' || (stage.kind === 'knocking' && (lanToken !== null || rejoining.current));
+    if (!joining || status !== 'live') return;
     useUiStore.getState().setJoinInvite(null);
     // `access` is set before the session reads live, so it is already what the owner granted.
     notify(joinedMessage(rejoining.current, useCollabStore.getState().access));
-  }, [stage.kind, status, notify]);
+  }, [stage.kind, status, lanToken, notify]);
   // Turned away while joining (full, version, removed…): shown as this dialog's failure.
   const shown: Stage =
     (stage.kind === 'joining' || (stage.kind === 'knocking' && lanToken !== null)) && status === 'ended' && endReason
       ? { kind: 'failed', message: END_MESSAGES[endReason] }
-      : stage;
+      : stage.kind === 'joining' && status === 'idle'
+        ? { kind: 'failed', message: 'The live session’s canvas didn’t open.' }
+        : stage;
 
   // Whether this dialog is still the one on screen: a second invite opened over it replaces it, and an
   // attempt still being prepared then (no cancel to call yet) must not join over the newer one.
@@ -114,7 +138,7 @@ export function JoinDialog({ session, invite }: { session: DocumentSession; invi
       return reconnectSession(transport);
     }
     // The token is proved to the desktop's server when the socket opens (`openLanGuest`), never sent.
-    mine = joinSession(transport, { name: trimmed, via: `lan:${token}`, open: session.openCollaborative, keeper });
+    mine = joinSession(transport, { name: trimmed, via: `lan:${token}`, open: collaborativeOpener(session), keeper });
   };
 
   const beginKnock = async (link: NonNullable<typeof sessionLink>, trimmed: string) => {
@@ -140,7 +164,91 @@ export function JoinDialog({ session, invite }: { session: DocumentSession; invi
     setStage({ kind: 'joining' });
     if (resuming) return reconnectSession(transport);
     leaveSession();
-    joinSession(transport, { name: trimmed, via: `room:${link.room}:${link.owner}`, open: session.openCollaborative, lost: rejoinByRelay(link, relay, trimmed, stunServer) });
+    joinSession(transport, { name: trimmed, via: `room:${link.room}:${link.owner}`, open: collaborativeOpener(session), lost: rejoinByRelay(link, relay, trimmed, stunServer) });
+  };
+
+  /**
+   * Knocks on the relay a carried session's link names. The relay is used for this session only unless
+   * the person asks to remember it, and a token goes to it only when it asks for one — and only to it.
+   */
+  const beginCarried = async (link: SessionLink & { relay: string }, trimmed: string, given?: string) => {
+    if (!verdict?.ok) {
+      setStage({ kind: 'failed', message: verdict?.message ?? 'This relay can’t be used.' });
+      return;
+    }
+    if (!rendezvousAvailable()) {
+      setStage({ kind: 'failed', message: 'This page can’t join an encrypted session. Open the link over https:// in a current browser.' });
+      return;
+    }
+    const returning = resuming ? guestSession() : null;
+    const relayStore = useRelayStore.getState();
+    // Not remembered if storage refuses; joining doesn't depend on it.
+    if (remember && !knownRelay) await relayStore.keep(link.relay).catch(() => {});
+    // A token is kept only once the relay has accepted it: hearing from the room means it did.
+    let tokenKept = given === undefined || !keepToken;
+    const keepTokenOnce = () => {
+      if (tokenKept || given === undefined) return;
+      tokenKept = true;
+      // A kept token keeps its relay too, so it is listed in Settings and can be forgotten there.
+      void relayStore
+        .keep(link.relay)
+        .then(() => relayStore.setToken(link.relay, given))
+        .catch(() => useUiStore.getState().notify('The access token couldn’t be kept on this device. You’ll be asked for it next time.', 'error'));
+    };
+    const access: RelayAccess | null = given !== undefined ? { endpoint: verdict.endpoint, token: given } : await relayAccess(link.relay);
+    if (!current.current) return;
+    if (!access) {
+      setStage({ kind: 'failed', message: 'This relay can’t be used.' });
+      return;
+    }
+    setStage({ kind: 'knocking', status: { kind: 'connecting' } });
+    let pending: Awaited<ReturnType<typeof knock>>;
+    try {
+      const proof = returning?.id && returning.resumeKey ? { peer: returning.id, key: returning.resumeKey } : undefined;
+      pending = await knock(link, access, { name: trimmed, returning: proof }, '', (status) => {
+        if (!current.current) return;
+        if (status.kind === 'waiting' || status.kind === 'no-owner' || status.kind === 'joining') keepTokenOnce();
+        if (status.kind === 'unavailable' && status.problem && TOKEN_PROBLEMS.has(status.problem)) setStage({ kind: 'token', problem: status.problem });
+        else setStage({ kind: 'knocking', status });
+      });
+    } catch {
+      setStage({ kind: 'knocking', status: { kind: 'unavailable' } });
+      return;
+    }
+    if (!current.current) return pending.cancel();
+    cancelJoin.current = pending.cancel;
+    const transport = await pending.transport;
+    cancelJoin.current = null;
+    if (!transport) return;
+    if (!current.current) return transport.close('cancelled');
+    if (returning) {
+      if (guestSession() !== returning || !mayResumeVia(via)) {
+        transport.close('cancelled');
+        if (useCollabStore.getState().status !== 'live') setStage({ kind: 'failed', message: 'The previous session has ended. Open the invite again to join.' });
+        return;
+      }
+      setStage({ kind: 'joining' });
+      return reconnectSession(transport);
+    }
+    if (!(await confirmReplacingGuest())) {
+      transport.close('cancelled');
+      if (current.current) close();
+      return;
+    }
+    if (!current.current) return transport.close('cancelled');
+    if (useCollabStore.getState().role === 'host') {
+      transport.close('cancelled');
+      setStage({ kind: 'failed', message: 'You’re sharing a canvas of your own. End that session, then open this link again.' });
+      return;
+    }
+    setStage({ kind: 'joining' });
+    joinSession(transport, {
+      name: trimmed,
+      via: `room:${link.room}:${link.owner}`,
+      open: collaborativeOpener(session),
+      lost: rejoinByRelay(link, access, trimmed, ''),
+      relay: { endpoint: link.relay, host: relayHost, name: relayLabel(link.relay) },
+    });
   };
 
   const begin = async () => {
@@ -156,6 +264,7 @@ export function JoinDialog({ session, invite }: { session: DocumentSession; invi
     writeDisplayName(trimmed);
     rejoining.current = resuming;
     if (lanToken) return beginLan(lanToken, trimmed);
+    if (sessionLink?.relay !== undefined) return beginCarried(sessionLink as SessionLink & { relay: string }, trimmed);
     if (sessionLink) return beginKnock(sessionLink, trimmed);
     setStage({ kind: 'preparing' });
     let transport: Promise<CollabTransport>;
@@ -188,7 +297,7 @@ export function JoinDialog({ session, invite }: { session: DocumentSession; invi
       return;
     }
     leaveSession();
-    joinSession(connected, { name: trimmed, open: session.openCollaborative });
+    joinSession(connected, { name: trimmed, open: collaborativeOpener(session) });
   };
 
   const copy = async (text: string) => {
@@ -208,6 +317,10 @@ export function JoinDialog({ session, invite }: { session: DocumentSession; invi
                 You connect straight to the owner’s computer on this network — nothing goes through the internet. Traffic on the
                 network isn’t encrypted, so join on a network you trust.
               </span>
+            ) : carried ? (
+              <span>
+                The whole session goes through the relay at {relayHost}, encrypted end to end between you and the owner. {RELAY_SEES}
+              </span>
             ) : (
               // How to connect follows the owner's choice (`followOwner`), so there is nothing to pick — only what is asked.
               <span>
@@ -218,7 +331,57 @@ export function JoinDialog({ session, invite }: { session: DocumentSession; invi
             )
           }
         />
-        {shown.kind === 'form' || shown.kind === 'preparing' ? (
+        {carried && verdict && !verdict.ok ? (
+          <>
+            <p className="dc-collab-error" role="alert">
+              {verdict.message}
+            </p>
+            <div className="dc-collab-actions">
+              <Button variant="solid" onClick={close}>
+                Close
+              </Button>
+            </div>
+          </>
+        ) : shown.kind === 'token' ? (
+          <form
+            className="dc-collab-steps-single"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const trimmed = readName(name);
+              if (trimmed && sessionLink?.relay !== undefined && TOKEN_PATTERN.test(token.trim())) void beginCarried(sessionLink as SessionLink & { relay: string }, trimmed, token.trim());
+            }}
+          >
+            <p className={shown.problem === 'needs-token' ? 'dc-collab-lead' : 'dc-collab-error'} role={shown.problem === 'needs-token' ? undefined : 'alert'}>
+              {relayFailureMessage(shown.problem, relayHost)}
+            </p>
+            <label className="dc-collab-step-label" htmlFor={codeId}>
+              Access token for {relayHost}
+            </label>
+            <input
+              id={codeId}
+              className="dc-collab-code"
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              value={token}
+              onChange={(event) => setToken(event.target.value)}
+              aria-describedby={`${codeId}-keep`}
+              autoFocus
+            />
+            <label className="dc-collab-check" id={`${codeId}-keep`}>
+              <input type="checkbox" checked={keepToken} onChange={(event) => setKeepToken(event.target.checked)} />
+              {tokensPersist ? 'Remember this relay, with its token in this device’s keychain' : 'Remember this relay and its token until this tab closes'}
+            </label>
+            <div className="dc-collab-actions">
+              <Button variant="quiet" onClick={close}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="solid" disabled={!TOKEN_PATTERN.test(token.trim())}>
+                Ask to join
+              </Button>
+            </div>
+          </form>
+        ) : shown.kind === 'form' || shown.kind === 'preparing' ? (
           <>
             <p className="dc-collab-lead">
               {resuming
@@ -229,7 +392,19 @@ export function JoinDialog({ session, invite }: { session: DocumentSession; invi
                     ? 'You’re invited to draw together, live. Say who you are and ask to join — the owner lets you in.'
                   : 'You’re invited to draw together, live. Say who you are, then send back the code you get.'}
             </p>
-            {!lanToken && !peerConnectionsAvailable() ? (
+            {carried && !knownRelay ? (
+              <div className="dc-collab-relay-note">
+                <p>
+                  This session runs through a relay at <strong>{relayHost}</strong>, chosen by whoever invited you. Joining connects
+                  to it for this session only.
+                </p>
+                <label className="dc-collab-check">
+                  <input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} />
+                  Remember this relay
+                </label>
+              </div>
+            ) : null}
+            {!lanToken && !carried && !peerConnectionsAvailable() ? (
               <p className="dc-collab-error" role="alert">
                 This browser can’t make direct connections. Try a current Chrome, Edge, Firefox or Safari.
               </p>
@@ -265,7 +440,7 @@ export function JoinDialog({ session, invite }: { session: DocumentSession; invi
             </p>
           </div>
         ) : shown.kind === 'knocking' ? (
-          <KnockProgress status={shown.status} onCancel={close} />
+          <KnockProgress status={shown.status} onCancel={close} relayHost={carried ? relayHost : null} />
         ) : shown.kind === 'joining' ? (
           <>
             <p className="dc-collab-hint dc-collab-waiting" aria-live="polite">
@@ -290,10 +465,12 @@ export function JoinDialog({ session, invite }: { session: DocumentSession; invi
 }
 
 /** The wait at the owner's door, in words — and what to do when the door can't be reached. */
-function KnockProgress({ status, onCancel }: { status: KnockStatus; onCancel: () => void }) {
+function KnockProgress({ status, onCancel, relayHost }: { status: KnockStatus; onCancel: () => void; relayHost: string | null }) {
   const message =
     status.kind === 'connecting'
-      ? 'Knocking…'
+      ? relayHost !== null
+        ? `Connecting to ${relayHost}…`
+        : 'Knocking…'
       : status.kind === 'no-owner'
         ? 'The owner isn’t in the session right now. This page knocks again the moment they are.'
         : status.kind === 'waiting'
@@ -306,7 +483,10 @@ function KnockProgress({ status, onCancel }: { status: KnockStatus; onCancel: ()
                 ? 'That session has ended.'
                 : status.kind === 'busy'
                   ? 'Too many people are waiting to join right now. Try again in a minute.'
-                  : 'Couldn’t reach the owner automatically. Ask them for a direct invite: Collaborate → Invite one person directly.';
+                  : relayHost !== null
+                    ? // Never a direct invite: a session its owner put on their relay stays on it.
+                      relayFailureMessage(status.problem ?? 'unreachable', relayHost)
+                    : 'Couldn’t reach the owner automatically. Ask them for a direct invite: Collaborate → Invite one person directly.';
   const settled = status.kind === 'denied' || status.kind === 'ended' || status.kind === 'busy' || status.kind === 'unavailable';
   return (
     <div className="dc-collab-steps-single">

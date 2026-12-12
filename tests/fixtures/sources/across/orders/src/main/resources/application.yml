@@ -1,0 +1,8 @@
+spring:
+  application:
+    name: orders-api
+  kafka:
+    bootstrap-servers: kafka-1.internal:9092,kafka-2.internal:9092
+
+payments:
+  base-url: http://payments.internal:8080

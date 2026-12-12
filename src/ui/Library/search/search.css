@@ -1,0 +1,53 @@
+/* The library's search (`UniversalSearch.tsx`): the palette's surface, wider, with a second line
+   on every row saying why it is there. */
+.dc-search {
+  width: min(640px, 100%);
+  max-height: min(74vh, 640px);
+}
+
+.dc-search-row {
+  align-items: flex-start;
+  padding: 8px 10px;
+}
+
+.dc-search-row-icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--dc-text-muted);
+}
+
+.dc-search-row-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dc-search-row .dc-palette-title mark {
+  text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+}
+
+.dc-search-why {
+  color: var(--dc-text-muted);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dc-search-footer {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+.dc-search-footer kbd {
+  margin-left: 6px;
+}
+
+.dc-search-coverage {
+  flex-basis: 100%;
+  color: var(--dc-text-muted);
+}

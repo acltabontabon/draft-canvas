@@ -59,9 +59,38 @@ test.describe('offline availability', () => {
     // And the Library, one step back, lists it.
     await page.getByRole('button', { name: 'Back to your diagrams' }).click();
     await openGallery(page);
-    await expect(page.getByRole('heading', { name: 'Recently edited' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Everything', exact: true })).toBeVisible();
     await expect(page.locator('.dc-library-item', { hasText: 'Offline Test' })).toBeVisible();
 
     await context.setOffline(false);
+  });
+});
+
+test.describe('a first visit', () => {
+  test('shows Home without waiting for the offline shell to install', async ({ page }) => {
+    // Before opening storage the app waits for its shell only where an earlier build could answer
+    // the next load; on a first visit there is none, and Home is shown at once. It used to wait
+    // here too: about a second on a fast machine, and the shell's whole six-second allowance on a
+    // slow connection, with "Opening local storage…" on screen.
+    //
+    // The order that hides it is forced here: the shell is registered before any of the app's own
+    // code runs, as the page does on load, so storage is opened with this visit's own worker
+    // already installing; and the answer to a registration is held back, the way a slow connection
+    // holds it, so waiting for the shell would show.
+    await page.addInitScript(`
+      if ('serviceWorker' in navigator) {
+        const real = navigator.serviceWorker.register.bind(navigator.serviceWorker);
+        void real('./sw.js', { scope: './' }).catch(() => undefined);
+        navigator.serviceWorker.register = (...args) => new Promise((resolve, reject) => setTimeout(() => real(...args).then(resolve, reject), 20000));
+      }
+    `);
+    await page.goto('/');
+    await expect(page.getByRole('button', { name: 'Quick Draft' })).toBeVisible({ timeout: 3_000 });
+    // And storage is the real one: the first diagram is saved in this browser, not held in memory.
+    await page.getByRole('button', { name: 'Quick Draft' }).click();
+    await expect(page.locator('.dc-editor')).toBeVisible();
+    await page.getByLabel('Diagram title').fill('First visit');
+    await page.getByLabel('Diagram title').blur();
+    await expect(page.locator('.dc-save')).toContainText('Saved locally');
   });
 });

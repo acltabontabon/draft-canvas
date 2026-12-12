@@ -502,7 +502,7 @@ describe('Settings → Appearance', () => {
     await act(async () => fireEvent.click(within(packs).getByRole('button', { name: 'Add High seas to my styles' })));
     const [profile] = useStyleStore.getState().profiles;
     expect(profile).toMatchObject({ name: 'High seas', style: { hand: { base: 'sketch' } } });
-    expect(profile!.style.assets).toHaveLength(35);
+    expect(profile!.style.assets).toHaveLength(39);
     expect(mine(/^High seas/)).toBeChecked();
     expect(preferences.get('personality')).toBe('sketch');
     // It is theirs now: the pack says so, and changing the style does not change the pack.

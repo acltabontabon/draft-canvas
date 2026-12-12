@@ -577,38 +577,6 @@
   color: var(--dc-text-muted);
 }
 
-.dc-prefs-range {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 8px;
-}
-
-.dc-prefs-range-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.dc-prefs-range-value {
-  font-family: var(--dc-mono);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  color: var(--dc-text-muted);
-}
-
-.dc-prefs-range input {
-  width: 100%;
-  margin: 0;
-  accent-color: var(--dc-prefs-accent);
-}
-
-.dc-prefs-range input:focus-visible {
-  outline: 2px solid var(--dc-prefs-accent);
-  outline-offset: 3px;
-  border-radius: var(--dc-radius-sm);
-}
-
 /* ---- a smaller window --------------------------------------------------------- */
 
 /* The rail becomes a row of tabs above the page: every page still a click away, nothing scrolls sideways
@@ -964,7 +932,7 @@
   font-size: 12px;
   color: var(--dc-text-muted);
   cursor: pointer;
-  transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
+  transition: border-color var(--dc-dur-fast) ease, background-color var(--dc-dur-fast) ease, color var(--dc-dur-fast) ease;
 }
 
 .dc-look-tile:hover {
@@ -1031,7 +999,7 @@
   font-size: 12px;
   text-align: center;
   cursor: pointer;
-  transition: border-color 120ms ease, color 120ms ease;
+  transition: border-color var(--dc-dur-fast) ease, color var(--dc-dur-fast) ease;
 }
 
 .dc-look-palette:hover,
@@ -1184,7 +1152,7 @@
   font-size: 12px;
   color: var(--dc-text-muted);
   cursor: pointer;
-  transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
+  transition: border-color var(--dc-dur-fast) ease, background-color var(--dc-dur-fast) ease, color var(--dc-dur-fast) ease;
 }
 
 .dc-prefs-shape .dc-shape-preview {
@@ -1449,7 +1417,7 @@
   color: var(--dc-text-faint);
   vertical-align: -3px;
   cursor: help;
-  transition: color 120ms ease, background-color 120ms ease;
+  transition: color var(--dc-dur-fast) ease, background-color var(--dc-dur-fast) ease;
 }
 
 .dc-look-hint:hover,
@@ -1581,7 +1549,7 @@
   width: var(--dc-style-panel-width);
   min-height: 0;
   /* The canvas gives up the room over the same moment the sheet takes to arrive, and gets it back as it leaves. */
-  animation: dc-style-panel-room 300ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: dc-style-panel-room 300ms var(--dc-ease-out);
   /* Its own words in the editor's colours, which may be a style's and not the app's. */
   color: var(--dc-text);
 }
@@ -1604,7 +1572,7 @@
   border-left: 1px solid var(--dc-border);
   background: var(--dc-surface-raised);
   box-shadow: -24px 0 48px -36px var(--dc-shadow);
-  animation: dc-style-panel-in 300ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: dc-style-panel-in 300ms var(--dc-ease-out);
 }
 
 @keyframes dc-style-panel-room {
@@ -1773,8 +1741,8 @@
 .dc-toolbar > :not(.dc-toolbar-lead),
 .dc-depth {
   transition:
-    opacity 220ms ease,
-    transform 260ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    opacity var(--dc-dur-slow) ease,
+    transform 260ms var(--dc-ease-out),
     visibility 0s;
 }
 
@@ -1786,41 +1754,11 @@
   transform: translateY(-6px);
   transition:
     opacity 180ms ease,
-    transform 220ms ease,
+    transform var(--dc-dur-slow) ease,
     visibility 0s 220ms;
 }
 
-/* The status bar sinks away and gives its height to the canvas, and rises back the same way. A
-   ceiling is what moves: the bar has no height of its own to animate from. */
-.dc-status {
-  max-height: 72px;
-  transition:
-    max-height 280ms cubic-bezier(0.2, 0.8, 0.2, 1),
-    min-height 280ms cubic-bezier(0.2, 0.8, 0.2, 1),
-    padding 280ms cubic-bezier(0.2, 0.8, 0.2, 1),
-    opacity 220ms ease 60ms,
-    border-color 220ms ease,
-    background-color 320ms ease,
-    color 320ms ease,
-    visibility 0s;
-}
-
-.dc-editor[data-studio] .dc-status {
-  max-height: 0;
-  min-height: 0;
-  padding-block: 0;
-  overflow: hidden;
-  border-color: transparent;
-  visibility: hidden;
-  opacity: 0;
-  transition:
-    max-height 260ms cubic-bezier(0.4, 0, 0.6, 1),
-    min-height 260ms cubic-bezier(0.4, 0, 0.6, 1),
-    padding 260ms cubic-bezier(0.4, 0, 0.6, 1),
-    opacity 160ms ease,
-    border-color 160ms ease,
-    visibility 0s 260ms;
-}
+/* The status corners step back while Appearance is open: `ui/Editor/ambient/ambient.css`. */
 
 /*
  * A change of style arrives, it does not cut: the paper, the bars and the panel take their new
@@ -1837,12 +1775,12 @@
 
 .dc-editor[data-restyled='a'] .react-flow__viewport,
 .dc-editor[data-restyled='a'] .dc-canvas-backdrop {
-  animation: dc-restyle-a 420ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: dc-restyle-a 420ms var(--dc-ease-out);
 }
 
 .dc-editor[data-restyled='b'] .react-flow__viewport,
 .dc-editor[data-restyled='b'] .dc-canvas-backdrop {
-  animation: dc-restyle-b 420ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: dc-restyle-b 420ms var(--dc-ease-out);
 }
 
 @keyframes dc-restyle-a {
@@ -1867,10 +1805,8 @@
 @media (prefers-reduced-motion: reduce) {
   .dc-toolbar > :not(.dc-toolbar-lead),
   .dc-depth,
-  .dc-status,
   .dc-editor[data-studio] .dc-toolbar > :not(.dc-toolbar-lead),
-  .dc-editor[data-studio] .dc-depth,
-  .dc-editor[data-studio] .dc-status {
+  .dc-editor[data-studio] .dc-depth {
     transition: none;
     transform: none;
   }
@@ -1922,8 +1858,8 @@
   opacity: 0;
   transform: scaleX(0.4);
   transition:
-    opacity 160ms ease,
-    transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    opacity var(--dc-dur) ease,
+    transform 200ms var(--dc-ease-out);
 }
 
 .dc-look-tab:hover {
@@ -1950,7 +1886,7 @@
   flex-direction: column;
   gap: 26px;
   min-width: 0;
-  animation: dc-look-page 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: dc-look-page 240ms var(--dc-ease-out);
 }
 
 @keyframes dc-look-page {
@@ -2147,28 +2083,163 @@
   justify-self: start;
 }
 
-@media (max-width: 720px) {
-  /* No room beside the canvas: the panel sits under it, like the Outline, the diagram above. */
-  .dc-style-panel {
-    width: auto;
-    height: min(480px, 58%);
+/* ---- collaboration: relays ---------------------------------------------------------- */
+
+.dc-relay-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding-inline-start: var(--dc-prefs-inset, 14px);
+}
+
+.dc-relay-row[data-preferred] {
+  background: var(--dc-prefs-tint);
+}
+
+.dc-relay-row[data-unavailable] .dc-relay-text {
+  opacity: 0.6;
+}
+
+.dc-relay-pick {
+  flex: none;
+  margin: 3px 0 0;
+  accent-color: var(--dc-prefs-accent);
+}
+
+.dc-relay-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.dc-relay-host {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--dc-text-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.dc-relay-badge {
+  padding: 1px 7px;
+  border: 1px solid var(--dc-border);
+  border-radius: var(--dc-radius-pill);
+  color: var(--dc-text-muted);
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.dc-relay-status {
+  color: var(--dc-text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.dc-relay-status[data-tone='on'] {
+  color: var(--dc-text);
+}
+
+.dc-relay-status[data-tone='warn'] {
+  color: var(--dc-prefs-warn);
+}
+
+.dc-relay-status[data-tone='error'] {
+  color: var(--dc-danger);
+}
+
+.dc-relay-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+
+.dc-relay-rename .dc-field input {
+  width: 100%;
+  max-width: 260px;
+}
+
+.dc-relay-token {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.dc-relay-token .dc-collab-field input {
+  max-width: 240px;
+}
+
+.dc-relay-add {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.dc-relay-add > .dc-relay-connect {
+  flex: 1;
+}
+
+.dc-relay-add-button {
+  margin-top: 10px;
+}
+
+.dc-relay-import {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--dc-border-strong);
+  border-radius: 10px;
+  background: var(--dc-surface);
+}
+
+.dc-relay-address {
+  font-family: var(--dc-mono);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.dc-relay-import-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+@media (max-width: 560px) {
+  .dc-relay-row {
+    flex-wrap: wrap;
   }
 
-  .dc-style-panel,
-  .dc-style-panel[data-leaving] {
-    animation: none;
+  .dc-relay-actions {
+    margin-inline-start: 26px;
   }
+}
 
-  .dc-style-panel-sheet {
-    position: static;
-    width: auto;
-    height: 100%;
-    border-top: 1px solid var(--dc-border);
-    border-left: 0;
-    box-shadow: none;
-  }
+.dc-relay-host:empty {
+  display: none;
+}
 
-  .dc-style-cover-name {
-    font-size: 26px;
-  }
+/* Settings → Storage → "Copies from before 2.0": its two actions, and the form a download asks for. */
+.dc-originals-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.dc-originals-download {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 420px;
+  padding: 4px 0 8px;
 }

@@ -491,7 +491,7 @@ fn the_policy_is_the_web_builds_own() {
     // rendezvous relay included (a LAN guest joins by its link's token, with no knock to relay).
     const VITE: &str = include_str!("../../../vite.config.ts");
     let start = VITE
-        .find("const contentSecurityPolicyFor = (relay: string) => [")
+        .find("const contentSecurityPolicyFor = (sources: string[]) => [")
         .expect("the policy in vite.config.ts");
     let end = start + VITE[start..].find("].join('; ')").expect("its end");
     let body = &VITE[start..end];

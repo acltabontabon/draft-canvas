@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hmacSha256Hex, sha256 } from '../../src/collab/transport/sha256';
+import { hmacSha256Hex, sha256 } from '../../src/lib/sha256';
 import { PROOF_CONTEXT } from '../../src/collab/transport/socket';
 import lanProof from '../fixtures/collab/lan-proof.json';
 

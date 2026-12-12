@@ -21,11 +21,14 @@ import { parseDocument } from '../document/validate';
 import { fileNameFor, serializeDocument } from '../export/project';
 import { unzipFilesLeniently, zipFiles } from '../export/zip';
 import type { DraftRepository } from './DraftRepository';
+import { exportLibrary, importLibrary, readLibraryBackup } from './libraryStore';
 
 export { backupIsStale, LAST_BACKUP_PREFERENCE, worthBackingUp } from './backupStatus';
 
 const DOCUMENT_EXTENSION = '.draftcanvas';
 const MANIFEST_NAME = 'projects.json';
+/** What the person decided in the Library (pins, archive, collections, titles): never anything read from a diagram. */
+const LIBRARY_NAME = 'library.json';
 
 interface Manifest {
   projects: Project[];
@@ -83,7 +86,9 @@ export async function buildBackup(repository: DraftRepository): Promise<BackupRe
   const skipped: string[] = [];
   const names = new Set<string>();
   for (const summary of summaries) {
-    const document = await repository.load(summary.id).catch(() => null);
+    // Read, never load: a backup changes nothing it reads. Loading could write a migrated copy back
+    // over a diagram from before 2.0, and would change what an open editor's tab remembers about it.
+    const document = await (repository.read ? repository.read(summary.id) : repository.load(summary.id)).catch(() => null);
     if (!document) {
       skipped.push(summary.id);
       continue;
@@ -94,13 +99,20 @@ export async function buildBackup(repository: DraftRepository): Promise<BackupRe
     // the escaped name and its index is unique; the component budget leaves room for it.
     if (names.has(key(name))) name = `${name.slice(0, -DOCUMENT_EXTENSION.length)}~copy-${entries.length}${DOCUMENT_EXTENSION}`;
     names.add(key(name));
+    // A backup is the person's own store: each diagram whole, its source references and its list
+    // of connected sources included, so restoring one loses nothing.
     entries.push({ name, data: serializeDocument(document) });
     if (document.metadata.projectId) membership[document.metadata.id] = document.metadata.projectId;
   }
   const projects = await repository.listProjects();
   const manifest: Manifest = { projects, membership };
   entries.push({ name: MANIFEST_NAME, data: `${JSON.stringify(manifest, null, 2)}\n` });
-  return { bytes: zipFiles(entries), count: entries.length - 1, skipped };
+  // Optional, like the Library's own storage: a backup without it restores exactly as before.
+  const library = await exportLibrary(new Set(summaries.map((summary) => summary.id))).catch(() => null);
+  if (library && (Object.keys(library.entries).length > 0 || library.collections.length > 0)) {
+    entries.push({ name: LIBRARY_NAME, data: `${JSON.stringify(library, null, 2)}\n` });
+  }
+  return { bytes: zipFiles(entries), count: entries.filter((entry) => entry.name.endsWith(DOCUMENT_EXTENSION)).length, skipped };
 }
 
 const decoder = new TextDecoder();
@@ -182,6 +194,8 @@ export async function restoreBackup(repository: DraftRepository, bytes: Uint8Arr
     }
   }
   if (manifestFailed) result.skipped.push(MANIFEST_NAME);
+  // Each restored diagram's id in the backup → the id it has here (a copy when the id was taken).
+  const restoredIds = new Map<string, string>();
 
   for (const entry of entries) {
     if (!entry.name.endsWith(DOCUMENT_EXTENSION)) continue;
@@ -201,13 +215,25 @@ export async function restoreBackup(repository: DraftRepository, bytes: Uint8Arr
       // Taken means stored under that id, readable or not — the same question an import asks.
       const taken = await repository.has(document.metadata.id).catch(() => true);
       // A copy under the same title would be indistinguishable in the Library from the diagram it clashed with.
+      const backupId = document.metadata.id;
       if (taken) document = cloneDocumentAsNew(document, titleWithSuffix(document.metadata.title, ' copy'));
       await repository.save(document);
+      restoredIds.set(backupId, document.metadata.id);
       result.restored += 1;
       if (taken) result.renamed += 1;
     } catch {
       result.skipped.push(entry.name);
     }
+  }
+  const libraryEntry = entries.find((entry) => entry.name === LIBRARY_NAME);
+  if (libraryEntry) {
+    let library = null;
+    try {
+      library = readLibraryBackup(JSON.parse(decoder.decode(libraryEntry.data)));
+    } catch {
+      library = null;
+    }
+    if (!library || !(await importLibrary(library, restoredIds))) result.skipped.push(LIBRARY_NAME);
   }
   return result;
 }

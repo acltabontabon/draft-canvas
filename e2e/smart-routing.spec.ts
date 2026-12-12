@@ -1,5 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
-import { create, newCanvas, nextFrames } from './canvas';
+import { create, newCanvas, nextFrames, revealedHandle } from './canvas';
+
+// This has flaked in CI on the first attempt only, and the retry (the one attempt the suite
+// otherwise traces) passes. Keep the failing attempt's trace until the cause is known.
+test.use({ trace: 'retain-on-first-failure' });
 
 /**
  * Smart Routing on the live canvas.
@@ -26,9 +30,7 @@ async function ordered(page: Page): Promise<number[]> {
 
 async function connect(page: Page, fromIndex: number, toIndex: number) {
   const source = page.locator('.dc-node').nth(fromIndex);
-  await page.mouse.move(1, 1); // WebKit refreshes hover only on real movement (see e2e/canvas.ts)
-  await source.hover();
-  const handle = (await source.locator('.dc-handle').nth(1).boundingBox())!;
+  const handle = await revealedHandle(page, source);
   const target = (await page.locator('.dc-node').nth(toIndex).boundingBox())!;
   const before = await page.locator('.dc-edge').count();
   await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);

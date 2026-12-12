@@ -183,7 +183,9 @@ describe('FollowPrompt', () => {
     const document = useEditorStore.getState().document;
     const told = { ...document, flows: [{ id: 'f', title: 'Checkout', steps: [{ id: 's', edgeId: 'e' }] }] };
     const telling = { ...presenter, flowId: 'f' };
-    expect(followedPlayback({ ...telling, step: 1 }, told)).toEqual({ flowId: 'f', sequenceNodeId: undefined, step: 1, stage: undefined });
+    expect(followedPlayback({ ...telling, step: 1 }, told)).toEqual({ flowId: 'f', sequenceNodeId: undefined, step: 1, stage: undefined, staging: undefined });
+    // How much the presenter keeps in the picture is theirs to choose, and a follower's is the same.
+    expect(followedPlayback({ ...telling, step: 1, staging: 'isolation' }, told)).toMatchObject({ step: 1, staging: 'isolation' });
     expect(followedPlayback({ ...telling, step: 0, stage: 'opening' }, told)).toMatchObject({ step: 0, stage: 'opening' });
     expect(followedPlayback({ ...telling, step: 1, stage: 'closing' }, told)).toMatchObject({ step: 1, stage: 'closing' });
     // No flow chosen, a flow not here yet, or one whose connectors are not: nothing to light.
@@ -196,6 +198,14 @@ describe('FollowPrompt', () => {
     const state = { ...presenter, flowId: 'f', step: 0, stage: 'opening' };
     expect(readHostMessage({ t: 'follow', state })).toEqual({ t: 'follow', state });
     expect(readHostMessage({ t: 'follow', state: { ...state, stage: 'middle' } })).toBeNull();
+  });
+
+  it('carries how the presenter stages the flow, and shows all of the diagram for a way it does not know', () => {
+    const state = { ...presenter, flowId: 'f', step: 1, staging: 'isolation' };
+    expect(readHostMessage({ t: 'follow', state })).toEqual({ t: 'follow', state });
+    const { staging: _unknown, ...whole } = state;
+    // A newer presenter's staging: the step and the camera still arrive.
+    expect(readHostMessage({ t: 'follow', state: { ...state, staging: 'theatre' } })).toEqual({ t: 'follow', state: whole });
   });
 
   it('is never shown to the owner', () => {

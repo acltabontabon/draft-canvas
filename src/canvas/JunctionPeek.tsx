@@ -8,6 +8,7 @@ import { junctionContext } from '../junctions/destination';
 import { isImeKeyEvent, overlayAboveCanvasIsOpen } from '../lib/isEditableTarget';
 import { count } from '../lib/plural';
 import { fileOf, useEditorStore } from '../store/editorStore';
+import { proposedSetOf } from '../store/proposed';
 import { nodeIndex, selectNode } from '../store/selectors';
 import { useUiStore, type JunctionPeekState } from '../store/uiStore';
 import { useThemeValue } from '../theme/useTheme';
@@ -309,25 +310,27 @@ function JunctionPeekBody({
   }, [active]);
 
   const room = destination ? viewOf(file, destination.member.path) : undefined;
+  // Drawn as proposed as the canvas draws it: the file's answer, kept against the room on screen.
+  const proposed = proposedSetOf({ document, path, outer }).edges;
   const context = destination?.context;
   const pictureId = destination?.member.node.id;
   const themeName = theme.name;
   // One picture at a time, drawn after the card is on screen: opening never waits for it, and a
   // place already looked at (and not edited since) is shown at once.
   const [drawn, setDrawn] = useState<{ id: string; picture: JunctionPicture | null } | null>(null);
-  const ready = room && pictureId ? keptPicture(pictureId, room, style, themeName) : undefined;
+  const ready = room && pictureId ? keptPicture(pictureId, room, style, themeName, proposed) : undefined;
   useEffect(() => {
     if (!room || !context || !pictureId || ready) return;
     const timer = window.setTimeout(() => {
       try {
-        setDrawn({ id: pictureId, picture: junctionPicture(room, context, style, themeName) });
+        setDrawn({ id: pictureId, picture: junctionPicture(room, context, style, themeName, proposed) });
       } catch {
         // The words beside the frame already say where it leads; a picture that failed is left out.
         setDrawn({ id: pictureId, picture: null });
       }
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [room, context, pictureId, ready, style, themeName]);
+  }, [room, context, pictureId, ready, style, themeName, proposed]);
   const picture = ready ?? (drawn && drawn.id === pictureId ? drawn.picture : undefined);
 
   // Kept off the shapes this Junction is wired to: they are half of what is being read.

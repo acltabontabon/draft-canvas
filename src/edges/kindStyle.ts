@@ -22,7 +22,7 @@ export function dashForEdge(edge: DraftEdge): number[] | undefined {
     case 'fallback':
       return [2, 5];
     default:
-      // sync / async / callback / conditional / failure / no kind: any
+      // sync / async / callback / conditional / failure / failover / no kind: any
       // dashing comes from the existing `async` flag — `kind` doesn't
       // override or duplicate it, it only adds a distinct pattern for the
       // kinds `async` can't already express.
@@ -46,7 +46,8 @@ export const RESPONSE_DASH = [3, 3];
  *  contract — wears UML's own hollow head for exactly that, so it is told
  *  apart from the solid-headed calls beside it before its caption is read. */
 export function markerVariantForEdge(edge: DraftEdge): MarkerVariant {
-  return edge.kind === 'callback' || edge.semantic === 'implements' || edge.semantic === 'implementedBy'
+  // A path held in reserve wears it too: nothing arrives over it yet (`edges/reserve.ts`).
+  return edge.kind === 'callback' || edge.kind === 'failover' || edge.semantic === 'implements' || edge.semantic === 'implementedBy'
     ? 'open'
     : 'closed';
 }

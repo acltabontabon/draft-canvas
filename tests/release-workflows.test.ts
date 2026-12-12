@@ -36,6 +36,15 @@ describe('release workflows', () => {
     expect(pages).toContain('channel: production');
     expect(pages).not.toMatch(/secrets:/);
     expect(job(release, 'homebrew')).toContain("if: needs.channel.outputs.kind == 'stable'");
+    const preview = job(release, 'pages-preview');
+    expect(preview).toContain("if: needs.channel.outputs.preview == 'true'");
+    expect(preview).toContain('channel: preview');
+    expect(preview).not.toMatch(/secrets:/);
+    // The site's Preview link is refreshed by the default branch's own workflow, never by this tag.
+    const link = job(release, 'site-preview-link');
+    expect(link).toContain("if: needs.pages-preview.result == 'success'");
+    expect(link).toContain('gh workflow run pages-site.yml --repo "$GITHUB_REPOSITORY" --ref "$DEFAULT_BRANCH"');
+    expect(link).not.toMatch(/checkout|secrets\./);
   });
 
   it('pass Cloudflare credentials to no workflow: only the deploy job’s environment holds them', () => {

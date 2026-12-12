@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GREETING_TIMEOUT_MS, HostLobby, knock, type LobbyStatus } from '../../src/collab/lobby';
-import { newOwnerIdentity, newSessionLink } from '../../src/collab/rendezvous';
+import { newOwnerIdentity, newSessionLink, type SessionLink } from '../../src/collab/rendezvous';
 import type { CollabTransport } from '../../src/collab/transport/types';
-import { joinFromInvite } from '../../src/collab/transport/webrtc';
+import { createHostOffer, joinFromInvite } from '../../src/collab/transport/webrtc';
 
 // The real thing unless a test says otherwise: a knocker's connection is made by it.
 vi.mock('../../src/collab/transport/webrtc', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/collab/transport/webrtc')>();
-  return { ...actual, joinFromInvite: vi.fn(actual.joinFromInvite) };
+  return { ...actual, joinFromInvite: vi.fn(actual.joinFromInvite), createHostOffer: vi.fn(actual.createHostOffer) };
 });
 
 /** A WebSocket that records how it was opened and lets the test decide what happens to it. */
@@ -37,6 +37,7 @@ class FakeSocket {
 describe('the owner’s waiting room on the relay', () => {
   let statuses: LobbyStatus[];
   let lobby: HostLobby;
+  let link: SessionLink;
 
   beforeEach(async () => {
     vi.useFakeTimers();
@@ -44,7 +45,8 @@ describe('the owner’s waiting room on the relay', () => {
     vi.stubGlobal('WebSocket', FakeSocket);
     statuses = [];
     const identity = await newOwnerIdentity();
-    lobby = new HostLobby(newSessionLink(identity), identity, 'wss://relay.example', 'Olive', { localOnly: true, server: '' }, {
+    link = newSessionLink(identity);
+    lobby = new HostLobby(link, identity, 'wss://relay.example', 'Olive', { localOnly: true, server: '' }, {
       status: (status) => statuses.push(status),
       knocks: () => {},
       admitted: () => {},
@@ -79,6 +81,25 @@ describe('the owner’s waiting room on the relay', () => {
     expect(second.protocols).toEqual(first.protocols);
     second.fire('open');
     expect(statuses.at(-1)).toBe('open');
+  });
+
+  it('closes the connection it was making for someone let in, when the session ends before they answer', async () => {
+    const rendezvous = await import('../../src/collab/rendezvous');
+    const cancel = vi.fn();
+    vi.mocked(createHostOffer).mockResolvedValueOnce({ invitePayload: '1.AAAA', expiresAt: Date.now() + 60_000, acceptReply: vi.fn(), cancel });
+    const socket = FakeSocket.made[0]!;
+    socket.fire('open');
+    socket.fire('message', { data: JSON.stringify({ event: 'ready' }) });
+    const knocker = await rendezvous.newExchange();
+    const knocked = await rendezvous.seal(await rendezvous.roomKey(link), 'to-host', { t: 'knock', name: 'Gus', publicKey: knocker.publicKey });
+    socket.fire('message', { data: JSON.stringify({ from: 'g1', data: knocked }) });
+    await vi.waitFor(() => expect(lobby.list()).toHaveLength(1));
+    await lobby.allow(lobby.list()[0]!.id, 'editor');
+    expect(createHostOffer).toHaveBeenCalledTimes(1);
+    expect(cancel).not.toHaveBeenCalled();
+    // Their answer never comes: the owner stops sharing. The offer's peer connection goes with it.
+    await lobby.close();
+    expect(cancel).toHaveBeenCalledTimes(1);
   });
 
   it('offers direct invites at once when the relay can’t be reached, and keeps trying', async () => {

@@ -1,0 +1,9 @@
+rootProject.name = 'warehouse'
+
+include 'inventory'
+include ':receiving', ':dispatch'
+
+// Every folder under services is a module: worked out when the script runs.
+file('services').eachDir { dir ->
+    include "services:${dir.name}"
+}

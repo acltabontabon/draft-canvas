@@ -29,9 +29,21 @@ export async function startBenchServer(opts: {
 
   // Vite's own entry under this Node, not `npm run preview`: `spawn('npm')` finds no executable on
   // Windows (it is `npm.cmd` there), and one process is also one thing to stop.
+  //
+  // `--bypass-lock`: Vite refuses a second preview of one project, and a before/after run is
+  // exactly that, two builds served side by side from this checkout. The second server exited at
+  // once and the run waited out its whole timeout for it. Each has its own port, held strictly.
   const child: ChildProcess = spawn(
     process.execPath,
-    [join(REPO_ROOT, 'node_modules', 'vite', 'bin', 'vite.js'), 'preview', '--port', String(opts.port), '--strictPort', ...(opts.distDir ? ['--outDir', opts.distDir] : [])],
+    [
+      join(REPO_ROOT, 'node_modules', 'vite', 'bin', 'vite.js'),
+      'preview',
+      '--port',
+      String(opts.port),
+      '--strictPort',
+      '--bypass-lock',
+      ...(opts.distDir ? ['--outDir', opts.distDir] : []),
+    ],
     { cwd: REPO_ROOT, stdio: 'pipe', detached: process.platform !== 'win32' },
   );
 

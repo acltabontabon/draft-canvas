@@ -6,6 +6,8 @@ import type { FlowPlaybackController } from '../presentation/useFlowPlayback';
 import { flowFitViewNodes, hasSomethingToFit, useEditorStore } from '../store/editorStore';
 import { useUiStore } from '../store/uiStore';
 import type { CommandContext } from './types';
+import { headingTo, settle } from '../canvas/liveCamera';
+import { JUMP_MS } from '../camera/moves';
 import { motionMs } from '../lib/motion';
 
 export interface UseCommandContextParams {
@@ -36,15 +38,33 @@ export function useCommandContext({ createAt, createAtPointer, playback, onPrese
         ui: useUiStore.getState(),
         camera: {
           // Every command's camera move honours reduced motion here, once, rather than per command.
-          fitView: (options) =>
-            hasSomethingToFit(editor)
-              ? fitView({ ...calm(options), nodes: options?.nodes ?? flowFitViewNodes(editor) })
-              : Promise.resolve(false),
-          zoomIn: (options) => zoomIn(calm(options)),
-          zoomOut: (options) => zoomOut(calm(options)),
-          zoomTo: (zoomLevel, options) => zoomTo(zoomLevel, calm(options)),
+          // A fit or a zoom ends where React Flow works out, which nothing here knows: whatever move
+          // was under way is no longer where the camera is going (`canvas/liveCamera.ts`).
+          fitView: (options) => {
+            if (!hasSomethingToFit(editor)) return Promise.resolve(false);
+            settle();
+            return fitView({ ...calm(options), nodes: options?.nodes ?? flowFitViewNodes(editor) });
+          },
+          zoomIn: (options) => {
+            settle();
+            return zoomIn(calm(options));
+          },
+          zoomOut: (options) => {
+            settle();
+            return zoomOut(calm(options));
+          },
+          zoomTo: (zoomLevel, options) => {
+            settle();
+            return zoomTo(zoomLevel, calm(options));
+          },
           screenToFlowPosition,
-          setViewport: (viewport, options) => setViewport(viewport, calm(options)),
+          // A move to a camera that is known is where the camera is from now, for anything that
+          // records it before it lands.
+          setViewport: (viewport, options) => {
+            const calmed = calm(options);
+            headingTo(viewport, calmed?.duration ?? 0);
+            return setViewport(viewport, calmed);
+          },
           // Where the camera really is: a jump is never persisted (`persistViewport` hears only
           // gestures), so the store's own viewport can be a move or two behind.
           getViewport,
@@ -84,5 +104,5 @@ export function useCommandContext({ createAt, createAtPointer, playback, onPrese
  */
 function calm<T extends { duration?: number }>(options: T | undefined): T | undefined {
   if (options?.duration === undefined) return options;
-  return { ...options, duration: options.duration > 0 ? Math.max(1, motionMs(options.duration)) : 0 };
+  return { ...options, duration: options.duration > 0 ? Math.max(JUMP_MS, motionMs(options.duration)) : 0 };
 }

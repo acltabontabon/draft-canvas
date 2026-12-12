@@ -59,7 +59,7 @@ describe('shapes held in place', () => {
   });
 
   it('are named in the bar, so nobody wonders why one shape did not move', () => {
-    expect(layoutNotes({ held: 1, scoped: false }, 'arrange')).toEqual(['1 held shape stays where it is.']);
-    expect(layoutNotes({ held: 3, scoped: false }, 'tidy')).toEqual(['3 held shapes stay where they are.']);
+    expect(layoutNotes({ held: 1, scoped: false }, 'arrange')).toEqual(['1 locked shape stays where it is.']);
+    expect(layoutNotes({ held: 3, scoped: false }, 'tidy')).toEqual(['3 locked shapes stay where they are.']);
   });
 });

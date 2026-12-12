@@ -6,7 +6,9 @@
  * cost is the same on a diagram of five shapes and one of five thousand. Pictures are kept for the
  * last few places looked at and thrown away the moment the room they were drawn from changes: a
  * room's shape and connector lists get new identities when anything in it is edited, by this person
- * or anyone else, so comparing them is the whole invalidation.
+ * or anyone else, so comparing them is the whole invalidation. Whether a connector is drawn as
+ * proposed can depend on another room (`proposedIn(file)`), so the picture also keeps which of its
+ * few connectors were, and is drawn again when that changes.
  */
 import type { DraftDocument, DraftNode } from '../document/types';
 import type { JunctionContext } from '../junctions/destination';
@@ -27,6 +29,9 @@ interface Kept {
   edges: DraftDocument['edges'];
   style: ResolvedStyle;
   theme: ThemeName;
+  /** The picture's connectors, and which of them were drawn as proposed. */
+  edgeIds: readonly string[];
+  proposed: string | null;
   picture: JunctionPicture;
 }
 
@@ -37,24 +42,30 @@ const PADDING = 18;
 /** Insertion order is age: the first key is the one looked at longest ago. */
 const kept = new Map<string, Kept>();
 
-function current(entry: Kept | undefined, room: DraftDocument, style: ResolvedStyle, theme: ThemeName): entry is Kept {
-  return entry !== undefined && entry.nodes === room.nodes && entry.edges === room.edges && entry.style === style && entry.theme === theme;
+/** Absent, the picture's own shapes answer, as for a room drawn on its own. */
+const proposedKey = (edgeIds: readonly string[], proposed: ReadonlySet<string> | undefined) => (proposed ? edgeIds.filter((id) => proposed.has(id)).join(' ') : null);
+
+function current(entry: Kept | undefined, room: DraftDocument, style: ResolvedStyle, theme: ThemeName, proposed: ReadonlySet<string> | undefined): entry is Kept {
+  return entry !== undefined && entry.nodes === room.nodes && entry.edges === room.edges && entry.style === style && entry.theme === theme && entry.proposed === proposedKey(entry.edgeIds, proposed);
 }
 
-/** The picture already drawn for this Junction, if the room has not changed since. */
-export function keptPicture(id: string, room: DraftDocument, style: ResolvedStyle, theme: ThemeName): JunctionPicture | undefined {
+/**
+ * The picture already drawn for this Junction, if the room has not changed since. `proposed` is the
+ * file's connectors drawn as proposed (`proposedIn(file).edges`).
+ */
+export function keptPicture(id: string, room: DraftDocument, style: ResolvedStyle, theme: ThemeName, proposed?: ReadonlySet<string>): JunctionPicture | undefined {
   const entry = kept.get(id);
-  return current(entry, room, style, theme) ? entry.picture : undefined;
+  return current(entry, room, style, theme, proposed) ? entry.picture : undefined;
 }
 
 /**
  * Draws (or returns) the picture for the Junction `context.node` in `room`. Synchronous and small:
  * callers that open on a hover ask for it after the card is on screen, not before.
  */
-export function junctionPicture(room: DraftDocument, context: JunctionContext, style: ResolvedStyle, theme: ThemeName): JunctionPicture {
+export function junctionPicture(room: DraftDocument, context: JunctionContext, style: ResolvedStyle, theme: ThemeName, proposed?: ReadonlySet<string>): JunctionPicture {
   const id = context.node.id;
   const entry = kept.get(id);
-  if (current(entry, room, style, theme)) {
+  if (current(entry, room, style, theme, proposed)) {
     // Looked at again: youngest once more.
     kept.delete(id);
     kept.set(id, entry);
@@ -72,6 +83,9 @@ export function junctionPicture(room: DraftDocument, context: JunctionContext, s
   };
   delete scene.ink;
   const rendered = renderDocumentSvg(scene, {
+    // The context alone would answer for itself, and a connector to a part another room draws as
+    // existing would be drawn as proposed: the canvas asks the file.
+    ...(proposed ? { proposedEdges: proposed } : {}),
     theme,
     style,
     padding: PADDING,
@@ -88,7 +102,8 @@ export function junctionPicture(room: DraftDocument, context: JunctionContext, s
     focus: { x: context.node.x - rendered.origin.x, y: context.node.y - rendered.origin.y, width: context.node.width, height: context.node.height },
   };
   kept.delete(id);
-  kept.set(id, { nodes: room.nodes, edges: room.edges, style, theme, picture });
+  const edgeIdList = scene.edges.map((edge) => edge.id);
+  kept.set(id, { nodes: room.nodes, edges: room.edges, style, theme, edgeIds: edgeIdList, proposed: proposedKey(edgeIdList, proposed), picture });
   while (kept.size > PICTURE_LIMIT) kept.delete(kept.keys().next().value!);
   return picture;
 }

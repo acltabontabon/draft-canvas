@@ -46,6 +46,8 @@ export function usePresenterBroadcast(): void {
         step: told && playback.flowId ? playback.step : null,
         // Without it the opening and the closing read as a numbered step on a follower's side.
         ...(told && playback.flowId && playback.stage ? { stage: playback.stage } : {}),
+        // And without this a follower sees all of a diagram the presenter is showing a part of.
+        ...(told && playback.flowId && playback.staging ? { staging: playback.staging } : {}),
       };
     };
 

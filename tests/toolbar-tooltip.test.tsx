@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createDocument } from '../src/document/factory';
+import { createDocument, createNode } from '../src/document/factory';
 import { Toolbar } from '../src/ui/Editor/Toolbar';
 import { ALL_PRESETS, SELECT_TOOLTIP, tooltipContentFor } from '../src/lib/presets';
 import { useEditorStore } from '../src/store/editorStore';
@@ -14,7 +14,7 @@ import { useUiStore } from '../src/store/uiStore';
  */
 
 function renderToolbar() {
-  render(
+  return render(
     <Toolbar
       title="Untitled canvas"
       onTitleChange={() => {}}
@@ -123,7 +123,11 @@ describe('Toolbar primitive tooltips', () => {
 describe('Present', () => {
   it('names the flow it will play, as the button shows it', () => {
     // "Present · Place an order" on screen was "Present" to a screen reader (WCAG 2.5.3).
-    const document = { ...createDocument('Present name'), flows: [{ id: 'f1', title: 'Place an order', steps: [] }] };
+    const document = {
+      ...createDocument('Present name'),
+      nodes: [createNode({ type: 'service', x: 0, y: 0 })],
+      flows: [{ id: 'f1', title: 'Place an order', steps: [] }],
+    };
     useEditorStore.setState({ document, selection: { nodes: [], edges: [] }, selectedFlowId: null });
     renderToolbar();
     const flows = screen.getByRole('group', { name: 'Flows and presenting' });
@@ -131,5 +135,18 @@ describe('Present', () => {
     expect(within(flows).getByRole('button', { name: 'Present' })).toBeInTheDocument();
     act(() => useEditorStore.setState({ selectedFlowId: 'f1' }));
     expect(within(flows).getByRole('button', { name: 'Present Place an order' })).toHaveTextContent('Present·Place an order');
+  });
+
+  it('waits out of sight and out of reach while nothing is drawn, and arrives with the first shape', () => {
+    // Share stays where it is either way: it is the bar's end, after Present.
+    useEditorStore.setState({ document: createDocument('Empty'), selection: { nodes: [], edges: [] }, selectedFlowId: null });
+    const { container } = renderToolbar();
+    const story = container.querySelector('.dc-story')!;
+    expect(story).toHaveAttribute('data-receded', 'true');
+    expect(story).toHaveAttribute('inert');
+    expect(screen.queryByRole('group', { name: 'Flows and presenting' })).toBeNull();
+    act(() => useEditorStore.setState({ document: { ...createDocument('Empty'), nodes: [createNode({ type: 'service', x: 0, y: 0 })] } }));
+    expect(story).not.toHaveAttribute('data-receded');
+    expect(within(screen.getByRole('group', { name: 'Flows and presenting' })).getByRole('button', { name: 'Present' })).toBeInTheDocument();
   });
 });

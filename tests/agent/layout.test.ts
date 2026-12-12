@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { compose } from '../../src/agent/compile';
 import { measureContext } from '../../src/agent/place';
 import { checkQuality } from '../../src/agent/quality';
+import { legibilityOf } from '../../src/agent/legibility';
 import { isotonic, layoutGraph } from '../../src/layout/layered';
 import { deserializeDocument } from '../../src/export/project';
 import type { DraftDocument, DraftNode } from '../../src/document/types';
@@ -24,6 +25,76 @@ describe('layered layout', () => {
     const out = isotonic([0, 0, 0], [1, 1, 1], [10, 10]);
     expect(out).toEqual([-10, 0, 10]);
     expect(isotonic([0, 100], [1, 1], [10])).toEqual([0, 100]);
+  });
+
+  it('lines a row up on each drawing\'s middle, not on the middle of the box around it', () => {
+    // A store is a glyph at the top of its box with its words under it: 114 deep, its cylinder's
+    // middle 36 down. Read down the page beside two cards, it stood with the box's middle on theirs,
+    // and the cylinder a dozen pixels above the row.
+    const out = layoutGraph({
+      boxes: [{ id: 'hub', width: 176, height: 68 }, { id: 'store', width: 120, height: 114, alongLead: 36 }, { id: 'card', width: 176, height: 68 }],
+      groups: [],
+      edges: [{ id: 'a', source: 'hub', target: 'store' }, { id: 'b', source: 'hub', target: 'card' }],
+      direction: 'down',
+      spacing: { layer: 104, sibling: 54, pad: 36, component: 108 },
+    });
+    const store = out.boxes.get('store')!;
+    const card = out.boxes.get('card')!;
+    expect(store.y + 36).toBe(card.y + 34);
+    // Reading across, the same boxes are centred as they were: their line is `band`, across the flow.
+    const across = layoutGraph({
+      boxes: [{ id: 'hub', width: 176, height: 68 }, { id: 'store', width: 120, height: 114 }, { id: 'card', width: 176, height: 68 }],
+      groups: [],
+      edges: [{ id: 'a', source: 'hub', target: 'store' }, { id: 'b', source: 'hub', target: 'card' }],
+      direction: 'right',
+      spacing: { layer: 104, sibling: 54, pad: 36, component: 108 },
+    });
+    expect(across.boxes.get('store')!.x + 60).toBe(across.boxes.get('card')!.x + 88);
+  });
+
+  it('stands a long fan in two staggered lines when asked, and leaves a short one as it is', () => {
+    const fan = (count: number, wrap: boolean) => {
+      const leaves = Array.from({ length: count }, (_, i) => `t${i}`);
+      const out = layoutGraph({
+        boxes: [{ id: 'hub', width: 176, height: 68 }, ...leaves.map((id) => ({ id, width: 176, height: 68 }))],
+        groups: [],
+        edges: leaves.map((id) => ({ id: `e-${id}`, source: 'hub', target: id })),
+        direction: 'right',
+        spacing: { layer: 104, sibling: 54, pad: 36, component: 108 },
+        ...(wrap ? { wrap: true } : {}),
+      });
+      return { out, columns: [...new Set(leaves.map((id) => out.boxes.get(id)!.x))].sort((a, b) => a - b), leaves };
+    };
+    // Seven in one file, as it always was, unless asked.
+    expect(fan(7, false).columns).toHaveLength(1);
+    const wrapped = fan(7, true);
+    expect(wrapped.columns).toHaveLength(2);
+    // Every second one a layer on, in the order they were given, and the view nearly half as deep.
+    expect(wrapped.leaves.filter((id) => wrapped.out.boxes.get(id)!.x === wrapped.columns[1])).toEqual(['t1', 't3', 't5']);
+    expect(wrapped.out.height).toBeLessThan(fan(7, false).out.height * 0.7);
+    // Each one that went on stands between two that stayed: staggered, so its line passes between them.
+    const y = (id: string) => wrapped.out.boxes.get(id)!.y;
+    expect(y('t1')).toBeGreaterThan(y('t0'));
+    expect(y('t1')).toBeLessThan(y('t2'));
+    // Five is a fan a reader takes in at once.
+    expect(fan(5, true).columns).toHaveLength(1);
+  });
+
+  it('staggers a hub\'s targets in a new diagram only where the view is the better for it', () => {
+    const hub = (count: number) => {
+      const targets = Array.from({ length: count }, (_, i) => ({ id: `t${i}`, type: 'service', label: `Target ${i}` }));
+      const doc = build({ nodes: [{ id: 'hub', type: 'service', label: 'Checkout' }, ...targets], relationships: targets.map((t, i) => ({ id: `r-${t.id}`, from: 'hub', to: t.id, label: `Step ${i}` })) });
+      const width = Math.max(...doc.nodes.map((node) => node.x + node.width)) - Math.min(...doc.nodes.map((node) => node.x));
+      const height = Math.max(...doc.nodes.map((node) => node.y + node.height)) - Math.min(...doc.nodes.map((node) => node.y));
+      return { columns: new Set(doc.nodes.filter((node) => node.id !== 'hub').map((node) => node.x)).size, wide: width > height, crossings: legibilityOf(doc.nodes, doc.edges).crossings };
+    };
+    // Seven in one file is 900 down the page; in two it is wider than it is deep, and crosses nothing.
+    expect(hub(7)).toEqual({ columns: 2, wide: true, crossings: 0 });
+    // Four are a fan a reader takes in at once.
+    expect(hub(4).columns).toBe(1);
+    // It is one more arrangement to judge, never the rule: where the staggered one would cross a
+    // line the single file does not (eight of a kind do), the single file is what is drawn.
+    expect(hub(8).crossings).toBe(0);
   });
 
   it('puts a chain on one straight line in the reading direction', () => {

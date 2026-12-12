@@ -1,0 +1,9 @@
+# The image is built from Cargo.toml, Cargo.lock, build.rs, src/ and THIRD_PARTY_LICENSES.txt, or,
+# for the prebuilt stage, dist/. Nothing else belongs in the context, least of all target/.
+*
+!Cargo.toml
+!Cargo.lock
+!build.rs
+!src/
+!THIRD_PARTY_LICENSES.txt
+!dist/linux-*/draft-canvas-relay

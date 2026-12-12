@@ -1,6 +1,7 @@
 import { totals } from '../depth/tree';
 import { libraryShapeOf } from '../document/shape';
 import type { DraftDocument, DraftSummary, Project } from '../document/types';
+import type { Receipt } from './transfer/plan';
 
 /**
  * Persistence contract. Two implementations exist: IndexedDB (the real one) and
@@ -17,6 +18,18 @@ export interface DraftRepository {
 
   list(): Promise<DraftSummary[]>;
   load(id: string): Promise<DraftDocument | null>;
+  /**
+   * The stored diagram, read with no side effects at all: nothing written back, nothing this tab
+   * remembers about it changed. What a backup reads. Optional: a store whose `load` already has no
+   * side effects need not offer it.
+   */
+  read?(id: string): Promise<DraftDocument | null>;
+  /**
+   * Stored diagrams as they are, unparsed, for the library worker to read (`null` for one that
+   * can't be decoded, absent for one not stored). Nothing is written or remembered. Optional: a
+   * store without it is listed by name only.
+   */
+  peekBodies?(ids: readonly string[]): Promise<Map<string, unknown>>;
   /**
    * What the last `load(id)` had to repair to open it (a dropped dangling connector, text cut to a
    * limit), handed over once and then forgotten. Optional: a store that never repairs has nothing to
@@ -48,6 +61,18 @@ export interface DraftRepository {
   save(document: DraftDocument, base?: SharedMetadata, options?: SaveOptions): Promise<SharedMetadata | void>;
   /** Whether anything is stored under `id` — readable or not. */
   has(id: string): Promise<boolean>;
+  /**
+   * Bring to Stable (`storage/transfer/`): the receipts stored for these keys, whatever has become of
+   * what they brought. Absent where a repository keeps none.
+   */
+  transferReceipts?(keys: string[]): Promise<Map<string, Receipt>>;
+  /**
+   * A brought diagram and its receipt, stored together or not at all. The receipt's generation is
+   * raised over any earlier one under the same key, whose diagram has since gone.
+   */
+  saveTransferred?(document: DraftDocument, receipt: Receipt): Promise<void>;
+  /** Records what an earlier transfer's history became, on its receipt. */
+  recordTransferredHistory?(key: string, history: NonNullable<Receipt['history']>): Promise<void>;
   remove(id: string): Promise<void>;
   rename(id: string, title: string): Promise<void>;
   /** Estimated bytes used, when the browser will tell us. */
@@ -122,6 +147,21 @@ export class QuotaExceededError extends Error {
       'This browser is out of storage space. Export this diagram, then free space by deleting diagrams in the Library.',
     );
     this.name = 'QuotaExceededError';
+    this.cause = cause;
+  }
+}
+
+/**
+ * A save that would have replaced a diagram from before 2.0 could not keep a copy of it first (out
+ * of space, most likely), so nothing was written: the diagram is stored as it was, and the edit is
+ * still in this tab and its reload stash.
+ */
+export class OriginalNotKeptError extends Error {
+  constructor(cause?: unknown) {
+    super(
+      'Couldn’t keep a copy of this diagram from before Draft Canvas 2.0, so this change isn’t saved yet. Free some space, then retry, or export the diagram.',
+    );
+    this.name = 'OriginalNotKeptError';
     this.cause = cause;
   }
 }

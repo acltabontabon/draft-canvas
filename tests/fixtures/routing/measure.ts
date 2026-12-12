@@ -21,7 +21,7 @@
 import type { DraftEdge, DraftNode, OpenPoint } from '../../../src/document/types';
 import { CONNECTOR_STYLE } from '../../../src/render/connectorStyle';
 import { drawnConnectors, type DrawnConnector, type DrawnLine } from './drawn';
-import { flattenPath, rectOf, type Rect, type Side } from '../../../src/edges/routing';
+import { flattenPath, rectOf, wordsOf, type Rect, type Side } from '../../../src/edges/routing';
 import { stepPolyline } from '../../../src/edges/waypoints';
 import { endpointPlan } from '../../../src/edges/endpoints';
 import { bandSpan } from '../../../src/document/queueGeometry';
@@ -298,13 +298,14 @@ export function measure(
     // Tier 1: through shapes — any unrelated shape, and its own two ends past the stub it leaves by.
     // A line leaves and lands on a shape's border, outside its inset box. A Data Store or a tube
     // takes its anchors on the glyph inside its box, so for its own ends the line may cross the margin
-    // around the glyph and only the glyph counts.
+    // around the glyph and only the glyph, and the words drawn under it, count.
     let through = 0;
     for (const shape of solid) {
       if (!overlaps(m.bounds, shape.rect)) continue;
       const own = shape.id === startId || shape.id === endId;
-      const box = own ? inset(glyphOf(shape.rect), THROUGH_INSET) : shape.box;
-      if (m.drawn.some((p, k) => k > 0 && entersRect(m.drawn[k - 1]!, p, box))) through += 1;
+      const words = own ? wordsOf(shape.rect) : undefined;
+      const boxes = own ? [inset(glyphOf(shape.rect), THROUGH_INSET), ...(words ? [inset(words, THROUGH_INSET)] : [])] : [shape.box];
+      if (m.drawn.some((p, k) => k > 0 && boxes.some((box) => entersRect(m.drawn[k - 1]!, p, box)))) through += 1;
     }
     if (through) quality.detail.through.push(`${edge.id}${m.role === 'response' ? ':reply' : ''}`);
     quality.tiers.obstruction += through;

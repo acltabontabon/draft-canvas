@@ -1,0 +1,22 @@
+The Draft Canvas relay is running as {{ include "relay.fullname" . }} (one pod: sessions live in its memory).
+
+{{- if not (include "relay.configSecret" .) }}
+
+No configuration file is mounted. Without DCR_AUTH=open in `env`, the relay refuses to start
+until it has access tokens: create a Secret with relay.toml and set config.existingSecret.
+{{- end }}
+
+Check it:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "relay.fullname" . }} 8080:{{ .Values.service.port }}
+  curl http://127.0.0.1:8080{{ .Values.env.DCR_BASE_PATH | default "" }}/ready
+
+{{- if .Values.ingress.enabled }}
+
+The app's relay endpoint: wss://{{ .Values.ingress.host }}{{ .Values.env.DCR_BASE_PATH | default "" }}
+{{- end }}
+
+Make an access token with `draft-canvas-relay token new` (or
+`kubectl exec deploy/{{ include "relay.fullname" . }} -- /draft-canvas-relay token new`), add the printed
+entry to relay.toml in the Secret, then
+  kubectl -n {{ .Release.Namespace }} rollout restart deploy/{{ include "relay.fullname" . }}
+(the image has no shell to send SIGHUP from). Never run more than one replica.

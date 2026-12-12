@@ -1,0 +1,1942 @@
+/*
+ * About: what Draft Canvas is, what is new in it, and every release it has had (`ui/About/`).
+ *
+ * One panel, one size, three sections. It is a dialog, so it wears the app's own theme, never a
+ * diagram's. Type does the work: a native serif for what is said once and large (no webfont is
+ * loaded), the app's own sans for reading, its mono for a version. Rules are hairlines; there are
+ * no cards, pills or tinted panels.
+ *
+ * Loaded with the dialog itself, so nothing here is on the page until About is opened. Rules that
+ * set a paragraph are written under `.dc-about-view`, to outrank the dialog's own `p` rule.
+ */
+
+.dc-modal-about {
+  --dc-about-serif: 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', Georgia, serif;
+  --dc-about-gutter: 44px;
+  /* One size for every section: nothing resizes as someone moves between them. */
+  height: min(700px, calc(100vh - 48px));
+  height: min(700px, calc(100dvh - 48px));
+  max-height: none;
+  overflow: hidden;
+}
+
+.dc-modal-about .dc-modal-header {
+  padding: 7px 10px 7px 12px;
+}
+
+.dc-modal-about .dc-modal-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+/* ------------------------------------------------------------ the sections -- */
+
+.dc-about-sections {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dc-about-section {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--dc-radius-sm);
+  background: none;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--dc-text-faint);
+  cursor: pointer;
+  transition: color var(--dc-dur-fast) ease;
+}
+
+.dc-about-section:hover {
+  color: var(--dc-text);
+}
+
+.dc-about-section[aria-current='page'] {
+  color: var(--dc-text);
+}
+
+/* Where someone is, as a rule drawn on the header's own edge: said by `aria-current` too. */
+.dc-about-section[aria-current='page']::after {
+  content: '';
+  position: absolute;
+  right: 10px;
+  bottom: -8px;
+  left: 10px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--dc-text);
+}
+
+.dc-about-section:focus-visible,
+.dc-about-textlink:focus-visible,
+.dc-about-resource:focus-visible,
+.dc-about-support-action:focus-visible,
+.dc-release-back:focus-visible {
+  outline: 2px solid var(--dc-selection);
+  outline-offset: 2px;
+}
+
+/* --------------------------------------------------------------- the page -- */
+
+.dc-about-view {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  outline: none;
+}
+
+/* A section arrives from where it is: deeper from the right, back from the left, a neighbour in
+   place. Brief, and never in the way: the page is there to be read from its first frame. */
+@media (prefers-reduced-motion: no-preference) {
+  .dc-about-view {
+    animation: dc-about-arrive var(--dc-dur-slow) var(--dc-ease-out) both;
+  }
+
+  .dc-about-view[data-direction='forward'] {
+    --dc-about-from: 12px 0;
+  }
+
+  .dc-about-view[data-direction='back'] {
+    --dc-about-from: -12px 0;
+  }
+}
+
+@keyframes dc-about-arrive {
+  from {
+    opacity: 0;
+    translate: var(--dc-about-from, 0 4px);
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+/* A heading focus lands on after a move is somewhere to read from, not a control. */
+.dc-about-view h3:focus {
+  outline: none;
+}
+
+.dc-about-label {
+  margin: 0 0 10px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dc-text-faint);
+}
+
+.dc-about-view .dc-about-eyebrow {
+  margin: 0 0 8px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dc-text-faint);
+}
+
+/* A link set as words: the way on to somewhere, never a button to weigh up. */
+.dc-about-textlink {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dc-radius-xs);
+  background: none;
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--dc-text-muted);
+  text-decoration: none;
+  cursor: pointer;
+  transition: color var(--dc-dur-fast) ease;
+}
+
+.dc-about-textlink:hover {
+  color: var(--dc-selection);
+}
+
+.dc-about-textlink--strong {
+  padding-bottom: 2px;
+  border-bottom: 1px solid var(--dc-border-strong);
+  border-radius: 0;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--dc-text);
+}
+
+.dc-about-textlink--strong:hover {
+  border-bottom-color: var(--dc-selection);
+}
+
+/* "Installed", wherever it is said: the word, with the accent only as its emphasis. */
+.dc-release-installed {
+  font-weight: 600;
+  color: var(--dc-selection);
+}
+
+/* -------------------------------------------------------------- drawings -- */
+
+.dc-about-sketch {
+  display: block;
+  height: auto;
+  overflow: visible;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.dc-about-sketch-stroke {
+  stroke: var(--dc-text-muted);
+  stroke-width: 1.4;
+}
+
+.dc-about-sketch-stroke[data-tone='accent'] {
+  stroke: var(--dc-selection);
+  stroke-width: 1.7;
+}
+
+.dc-about-sketch-stroke[data-tone='faint'] {
+  stroke: var(--dc-text-faint);
+  stroke-width: 1.1;
+}
+
+.dc-about-sketch-stroke[data-tone='guide'] {
+  stroke: var(--dc-border-strong);
+  stroke-width: 1;
+}
+
+.dc-about-sketch-stroke[data-dashed] {
+  stroke-dasharray: 3 4;
+}
+
+.dc-about-sketch-caption {
+  font-family: var(--dc-about-serif);
+  font-size: 11px;
+  font-style: italic;
+  fill: var(--dc-text-faint);
+  stroke: none;
+}
+
+/* Drawn once, stroke after stroke, as the page arrives. Each stroke is brief; the order is all
+   the choreography there is. With motion reduced the drawing is simply there. */
+@media (prefers-reduced-motion: no-preference) {
+  .dc-about-sketch-stroke,
+  .dc-about-sketch-caption {
+    opacity: 0;
+    animation: dc-about-sketch-appear var(--dc-dur-slow) ease-out forwards;
+    animation-delay: calc(var(--i, 0) * 45ms + 80ms);
+  }
+
+  .dc-about-sketch-stroke:not([data-dashed]) {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    animation-name: dc-about-sketch-draw;
+  }
+}
+
+@keyframes dc-about-sketch-draw {
+  from {
+    opacity: 0;
+    stroke-dashoffset: 1;
+  }
+  20% {
+    opacity: 1;
+  }
+  to {
+    opacity: 1;
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes dc-about-sketch-appear {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* ------------------------------------------------------------------ about -- */
+
+.dc-about {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  min-height: 100%;
+  padding: 40px var(--dc-about-gutter) 26px;
+}
+
+.dc-about-identity {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 256px;
+  align-items: center;
+  gap: 16px;
+}
+
+.dc-about-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.dc-about-brand .dc-brand-logo {
+  width: 26px;
+  height: 26px;
+}
+
+.dc-about-name {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.005em;
+}
+
+.dc-about-view .dc-about-positioning {
+  max-width: 11.5em;
+  margin: 24px 0 0;
+  font-family: var(--dc-about-serif);
+  font-size: 40px;
+  font-weight: 400;
+  line-height: 1.06;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+  color: var(--dc-text);
+}
+
+/* A sentence that does not fit beside the one before it starts a line of its own, and breaks
+   inside itself only where a window is too narrow for it whole. */
+.dc-about-positioning span {
+  display: inline-block;
+}
+
+.dc-about-view .dc-about-philosophy {
+  margin: 20px 0 0;
+  font-family: var(--dc-about-serif);
+  font-size: 16px;
+  font-style: italic;
+  line-height: 1.5;
+  color: var(--dc-text-muted);
+}
+
+.dc-about-philosophy span {
+  white-space: nowrap;
+}
+
+.dc-about-sketch--identity {
+  width: 100%;
+}
+
+.dc-about-principles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px 22px;
+  margin: 34px 0 0;
+  padding: 20px 0 0;
+  border-top: 1px solid var(--dc-border);
+}
+
+.dc-about-principles dt {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--dc-text);
+}
+
+.dc-about-principles dd {
+  margin: 3px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--dc-text-muted);
+}
+
+.dc-about-installed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 20px;
+  margin-top: 26px;
+  padding-top: 18px;
+  border-top: 1px solid var(--dc-border);
+}
+
+.dc-about-version {
+  font-family: var(--dc-mono);
+  font-size: 12px;
+  color: var(--dc-text);
+}
+
+.dc-about-channel {
+  margin-left: 10px;
+  font-family: var(--dc-font);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dc-text-faint);
+}
+
+.dc-about-channel[data-channel='preview'] {
+  color: var(--dc-selection);
+}
+
+.dc-about-view .dc-about-newer {
+  margin: 5px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--dc-text-muted);
+}
+
+.dc-about-newer .dc-about-textlink {
+  font-size: 12px;
+  color: var(--dc-selection);
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+.dc-about-whats-new {
+  position: relative;
+  align-items: center;
+}
+
+/* A larger target than the words alone. */
+.dc-about-whats-new::after {
+  content: '';
+  position: absolute;
+  inset: -6px -4px;
+}
+
+.dc-about-resources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 22px;
+  margin-top: 14px;
+}
+
+.dc-about-resource {
+  padding: 0;
+  border: 0;
+  border-radius: var(--dc-radius-xs);
+  background: none;
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--dc-text-muted);
+  text-decoration: none;
+  cursor: pointer;
+  transition: color var(--dc-dur-fast) ease;
+}
+
+.dc-about-resource:hover {
+  color: var(--dc-text);
+  text-decoration: underline;
+  text-decoration-color: var(--dc-border-strong);
+  text-underline-offset: 4px;
+}
+
+/* Support: offered once, here, in the same voice as everything round it. */
+.dc-about-support {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px 28px;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--dc-border);
+}
+
+.dc-about-support h4 {
+  margin: 0;
+  font-family: var(--dc-about-serif);
+  font-size: 17px;
+  font-style: italic;
+  font-weight: 400;
+  color: var(--dc-text);
+}
+
+.dc-about-view .dc-about-support p {
+  max-width: 66ch;
+  margin: 5px 0 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--dc-text-muted);
+}
+
+.dc-about-support-action {
+  flex: none;
+  padding: 7px 14px;
+  border: 1px solid var(--dc-border-strong);
+  border-radius: var(--dc-radius);
+  font-size: 12.5px;
+  font-weight: 550;
+  color: var(--dc-text);
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    color var(--dc-dur-fast) ease,
+    border-color var(--dc-dur-fast) ease;
+}
+
+.dc-about-support-action:hover {
+  border-color: var(--dc-selection);
+  color: var(--dc-selection);
+}
+
+/* Signed at the foot, the way a drawing is: small, and after everything else. */
+.dc-about-view .dc-about-signature {
+  position: relative;
+  align-self: flex-end;
+  margin: auto 0 0;
+  padding: 18px 2px 9px;
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--dc-text-faint);
+}
+
+.dc-about-signature-by {
+  font-family: var(--dc-about-serif);
+  font-style: italic;
+}
+
+.dc-about-signature-name {
+  font-family: var(--dc-about-serif);
+  font-size: 14.5px;
+  font-style: italic;
+  color: var(--dc-text-muted);
+}
+
+.dc-about-signature-line {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 150px;
+  height: 9px;
+  stroke: var(--dc-border-strong);
+  stroke-width: 1;
+  stroke-linecap: round;
+}
+
+/* --------------------------------------------------- a release's opening -- */
+
+.dc-release-opening {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: end;
+  gap: 20px 28px;
+}
+
+.dc-release-opening[data-drawn] {
+  grid-template-columns: minmax(0, 1fr) 216px;
+}
+
+.dc-about-sketch--release {
+  width: 100%;
+  padding-bottom: 6px;
+}
+
+/* An edition's opening: its drawing is the occasion's, given more room than a release's own. */
+.dc-release-opening[data-edition][data-drawn] {
+  grid-template-columns: minmax(0, 1fr) 272px;
+}
+
+/* Made once: coming back to What's New in the same visit finds the drawing finished. */
+.dc-release-opening[data-settled] .dc-about-sketch-stroke {
+  opacity: 1;
+  stroke-dashoffset: 0;
+  animation: none;
+}
+
+/* The number is the title, set as large as it warrants: its own shape says how much changed. */
+.dc-release-face {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  margin: 0;
+  font-family: var(--dc-about-serif);
+  font-size: 38px;
+  font-weight: 400;
+  font-variant-numeric: lining-nums;
+  line-height: 0.95;
+  letter-spacing: -0.025em;
+  color: var(--dc-text);
+}
+
+.dc-release-opening[data-kind='minor'] .dc-release-face {
+  font-size: 68px;
+  letter-spacing: -0.035em;
+}
+
+.dc-release-opening[data-kind='major'] .dc-release-face {
+  font-size: 108px;
+  letter-spacing: -0.045em;
+}
+
+.dc-release-face-pre {
+  font-family: var(--dc-font);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--dc-selection);
+}
+
+.dc-about-view .dc-release-when {
+  margin: 12px 0 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--dc-text-faint);
+}
+
+.dc-about-view .dc-release-headline {
+  max-width: 30ch;
+  margin: 22px 0 0;
+  font-family: var(--dc-about-serif);
+  font-size: 25px;
+  font-weight: 400;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+  color: var(--dc-text);
+}
+
+.dc-release-opening[data-kind='major'] .dc-release-headline {
+  font-size: 30px;
+}
+
+/* With no drawing beside them the words have the line to themselves. */
+.dc-release-opening:not([data-drawn]) .dc-release-headline {
+  max-width: 40ch;
+}
+
+.dc-release-opening[data-kind='patch'] .dc-release-headline {
+  max-width: 44ch;
+  margin-top: 16px;
+  font-size: 19px;
+}
+
+.dc-about-view .dc-release-intro {
+  max-width: 60ch;
+  margin: 12px 0 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--dc-text-muted);
+}
+
+/* What a release is glad to tell: numbered in the margin, two to a row where there is room. */
+.dc-release-highlights {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px 40px;
+  margin: 30px 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: dc-highlight;
+}
+
+.dc-release-highlights li {
+  position: relative;
+  padding-left: 30px;
+  counter-increment: dc-highlight;
+}
+
+.dc-release-highlights li::before {
+  content: counter(dc-highlight, decimal-leading-zero);
+  position: absolute;
+  top: 1px;
+  left: 0;
+  font-family: var(--dc-about-serif);
+  font-size: 12.5px;
+  font-style: italic;
+  color: var(--dc-text-faint);
+}
+
+.dc-release-highlights strong {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--dc-text);
+}
+
+.dc-about-view .dc-release-highlights p {
+  margin: 3px 0 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--dc-text-muted);
+}
+
+/* The names alone: a list to glance down, above notes that say the rest. */
+.dc-release-highlights[data-brief] {
+  gap: 7px 40px;
+  margin-top: 0;
+}
+
+.dc-release-highlights[data-brief] li {
+  padding-left: 16px;
+}
+
+.dc-release-highlights[data-brief] li::before {
+  content: '';
+  top: 0.72em;
+  width: 7px;
+  height: 1px;
+  background: var(--dc-selection);
+}
+
+.dc-release-highlights[data-brief] strong {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+/* ---------------------------------------------------------- an edition -- */
+
+/* A major release's stories, as a folio: a numbered index, and one chapter on the page at a time. */
+.dc-edition {
+  margin-top: 40px;
+}
+
+.dc-edition > .dc-about-label {
+  margin-bottom: 12px;
+}
+
+.dc-edition-index {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0 18px;
+  border-top: 1px solid var(--dc-border);
+}
+
+.dc-edition-tab {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 0;
+  padding: 11px 0 4px;
+  border: 0;
+  border-radius: var(--dc-radius-xs);
+  background: none;
+  font: inherit;
+  text-align: left;
+  color: var(--dc-text-faint);
+  cursor: pointer;
+  transition: color var(--dc-dur-fast) ease;
+}
+
+/* Where someone is: a rule drawn on the index's own line, said by `aria-selected` too. */
+.dc-edition-tab::before {
+  content: '';
+  position: absolute;
+  top: -1px;
+  right: 0;
+  left: 0;
+  height: 2px;
+  border-radius: 1px;
+  background: transparent;
+  transition: background-color var(--dc-dur-fast) ease;
+}
+
+.dc-edition-tab:hover {
+  color: var(--dc-text);
+}
+
+.dc-edition-tab[aria-selected='true'] {
+  color: var(--dc-text);
+}
+
+.dc-edition-tab[aria-selected='true']::before {
+  background: var(--dc-text);
+}
+
+.dc-edition-tab:focus-visible,
+.dc-edition-action:focus-visible {
+  outline: 2px solid var(--dc-selection);
+  outline-offset: 3px;
+}
+
+.dc-edition-tab-number,
+.dc-edition-number {
+  font-family: var(--dc-about-serif);
+  font-size: 12.5px;
+  font-style: italic;
+  font-variant-numeric: lining-nums;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.dc-edition-tab[aria-selected='true'] .dc-edition-tab-number,
+.dc-edition-number {
+  color: var(--dc-selection);
+}
+
+.dc-edition-tab-name {
+  font-size: 12.5px;
+  font-weight: 550;
+  line-height: 1.35;
+  text-wrap: balance;
+}
+
+/* Every chapter in one cell: the folio is as tall as its longest, and nothing moves as they turn. */
+.dc-edition-stage {
+  display: grid;
+  margin-top: 18px;
+}
+
+.dc-edition-chapter {
+  grid-area: 1 / 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+  align-content: start;
+  gap: 22px 40px;
+  visibility: hidden;
+}
+
+.dc-edition-chapter[data-active] {
+  visibility: visible;
+}
+
+/* A chapter arrives from the side it was reached from, in the dialog's own time. */
+@media (prefers-reduced-motion: no-preference) {
+  .dc-edition-stage[data-direction] .dc-edition-chapter[data-active] {
+    animation: dc-about-arrive var(--dc-dur-slow) var(--dc-ease-out) both;
+  }
+
+  .dc-edition-stage[data-direction='forward'] {
+    --dc-about-from: 14px 0;
+  }
+
+  .dc-edition-stage[data-direction='back'] {
+    --dc-about-from: -14px 0;
+  }
+}
+
+/* The picture's own frame, held open before its drawing has loaded. */
+.dc-edition-picture {
+  grid-column: 1 / -1;
+  aspect-ratio: 880 / 336;
+}
+
+.dc-edition-drawing {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+/* A pencil's words over the product's own drawing: a little larger than a sketch's, to be read at the picture's scale. */
+.dc-edition-marks .dc-about-sketch-caption {
+  font-size: 15px;
+  fill: var(--dc-text-muted);
+}
+
+.dc-edition-marks .dc-about-sketch-stroke[data-tone='accent'] {
+  stroke-width: 2;
+}
+
+.dc-about-view .dc-edition-words .dc-about-eyebrow {
+  margin-bottom: 9px;
+}
+
+.dc-edition-name {
+  margin: 0;
+  font-family: var(--dc-about-serif);
+  font-size: 27px;
+  font-weight: 400;
+  line-height: 1.15;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+  color: var(--dc-text);
+}
+
+.dc-edition-name:focus {
+  outline: none;
+}
+
+.dc-about-view .dc-edition-body {
+  max-width: 46ch;
+  margin: 10px 0 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--dc-text-muted);
+}
+
+.dc-edition strong {
+  font-weight: 600;
+  color: var(--dc-text);
+}
+
+.dc-edition code {
+  padding: 1px 5px;
+  border: 1px solid var(--dc-border);
+  border-radius: var(--dc-radius-xs);
+  font-family: var(--dc-mono);
+  font-size: 0.88em;
+  color: var(--dc-text);
+}
+
+/* The one thing to try: a control, the only one on the page that takes someone out of it. */
+.dc-edition-action {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: 18px;
+  padding: 8px 14px;
+  border: 1px solid var(--dc-border-strong);
+  border-radius: var(--dc-radius-sm);
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1.3;
+  color: var(--dc-text);
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    border-color var(--dc-dur-fast) ease,
+    color var(--dc-dur-fast) ease;
+}
+
+.dc-edition-action[data-try] {
+  border-color: var(--dc-selection);
+}
+
+.dc-edition-action:hover {
+  border-color: var(--dc-selection);
+  color: var(--dc-selection);
+}
+
+/* What else belongs to the story: a few lines to glance down, each behind a pencil's dash. */
+.dc-edition-also {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  margin: 26px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dc-edition-also li {
+  position: relative;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--dc-text-muted);
+}
+
+.dc-edition-also li::before {
+  content: '';
+  position: absolute;
+  top: 0.78em;
+  left: 0;
+  width: 8px;
+  height: 1px;
+  background: var(--dc-selection);
+}
+
+.dc-edition-turn {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  margin-top: 26px;
+  padding-top: 14px;
+  border-top: 1px solid var(--dc-border);
+}
+
+.dc-edition-turn .dc-about-textlink[aria-disabled='true'] {
+  color: var(--dc-text-faint);
+  opacity: 0.55;
+  cursor: default;
+}
+
+.dc-edition-count {
+  font-family: var(--dc-about-serif);
+  font-size: 12.5px;
+  font-style: italic;
+  font-variant-numeric: lining-nums;
+  color: var(--dc-text-faint);
+}
+
+/* ------------------------------------------------------------- what's new -- */
+
+.dc-whats-new {
+  padding: 36px var(--dc-about-gutter) 32px;
+}
+
+/* A fix release since: its number in the margin, what it fixed beside it. */
+.dc-whats-new-since {
+  display: grid;
+  grid-template-columns: 136px minmax(0, 1fr);
+  gap: 10px 28px;
+  margin-bottom: 30px;
+  padding-bottom: 26px;
+  border-bottom: 1px solid var(--dc-border);
+}
+
+.dc-whats-new-since-version {
+  margin: 0;
+  font-family: var(--dc-about-serif);
+  font-size: 30px;
+  font-weight: 400;
+  font-variant-numeric: lining-nums;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  color: var(--dc-text);
+}
+
+.dc-about-view .dc-whats-new-since .dc-release-when {
+  margin-top: 8px;
+  font-size: 12px;
+}
+
+/* In the narrow column "Installed" takes a line of its own, so the dot between has nothing to join. */
+.dc-whats-new-since .dc-release-when-sep {
+  display: none;
+}
+
+.dc-whats-new-since .dc-release-installed {
+  display: block;
+}
+
+.dc-about-view .dc-whats-new-since-summary {
+  max-width: 56ch;
+  margin: 0 0 12px;
+  font-family: var(--dc-about-serif);
+  font-size: 18px;
+  line-height: 1.3;
+  color: var(--dc-text);
+}
+
+.dc-whats-new-since .dc-release-highlights {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  max-width: 60ch;
+  margin-top: 2px;
+}
+
+.dc-whats-new-since .dc-release-highlights li {
+  padding-left: 0;
+}
+
+.dc-whats-new-since .dc-release-highlights li::before {
+  content: none;
+}
+
+.dc-whats-new-since .dc-about-textlink {
+  margin-top: 12px;
+}
+
+.dc-whats-new-more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 18px;
+  margin-top: 32px;
+}
+
+.dc-whats-new-counted {
+  font-size: 12px;
+  color: var(--dc-text-faint);
+}
+
+.dc-whats-new-earlier {
+  margin-top: 38px;
+  padding-top: 20px;
+  border-top: 1px solid var(--dc-border);
+}
+
+.dc-whats-new-earlier .dc-about-textlink {
+  margin: 10px 0 0 28px;
+}
+
+/* ---------------------------------------------------------------- history -- */
+
+.dc-releases {
+  --dc-releases-search-height: 43px;
+  padding: 36px var(--dc-about-gutter) 32px;
+}
+
+.dc-releases-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 24px;
+}
+
+.dc-releases-title {
+  margin: 0;
+  font-family: var(--dc-about-serif);
+  font-size: 36px;
+  font-weight: 400;
+  line-height: 1.05;
+  letter-spacing: -0.028em;
+  color: var(--dc-text);
+}
+
+.dc-about-view .dc-releases-sub {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--dc-text-faint);
+}
+
+.dc-releases-standing {
+  text-align: right;
+}
+
+/* A line to write on, not a box: it stays at the top while the history is read. */
+.dc-releases-search {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  box-sizing: border-box;
+  height: var(--dc-releases-search-height);
+  align-items: center;
+  gap: 9px;
+  margin-top: 20px;
+  padding: 10px 2px 9px;
+  border-bottom: 1px solid var(--dc-border-strong);
+  background: var(--dc-surface);
+  color: var(--dc-text-faint);
+  transition: border-color var(--dc-dur-fast) ease;
+}
+
+.dc-releases-search:focus-within {
+  border-bottom-color: var(--dc-selection);
+  color: var(--dc-text-muted);
+}
+
+.dc-releases-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 13.5px;
+  color: var(--dc-text);
+  outline: none;
+  appearance: none;
+}
+
+.dc-releases-search input::placeholder {
+  color: var(--dc-text-faint);
+}
+
+.dc-releases-search input::-webkit-search-cancel-button {
+  appearance: none;
+}
+
+.dc-releases-count {
+  flex: none;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--dc-text-faint);
+}
+
+.dc-about-view .dc-releases-reading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--dc-text-faint);
+}
+
+/* The month stays under the search while its releases pass, so a long history always says when. */
+.dc-chronicle-month-title {
+  position: sticky;
+  top: var(--dc-releases-search-height);
+  z-index: 1;
+  margin: 18px 0 0;
+  padding: 9px 0 7px 28px;
+  background: var(--dc-surface);
+  font-family: var(--dc-about-serif);
+  font-size: 15px;
+  font-style: italic;
+  font-weight: 400;
+  color: var(--dc-text-muted);
+}
+
+.dc-chronicle-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A release on the line: a mark, its number, what it was called, its day. */
+.dc-chronicle-row {
+  --dc-chronicle-ground: var(--dc-surface);
+  position: relative;
+  display: grid;
+  grid-template-columns: 16px 68px minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: 12px;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 7px 10px 7px 0;
+  border: 0;
+  border-radius: var(--dc-radius-sm);
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dc-dur-fast) ease;
+}
+
+.dc-chronicle-row:hover,
+.dc-chronicle-row:focus-visible {
+  --dc-chronicle-ground: var(--dc-surface-hover);
+  background: var(--dc-surface-hover);
+}
+
+.dc-chronicle-row:focus-visible {
+  outline: 2px solid var(--dc-selection);
+  outline-offset: -2px;
+}
+
+/* The line itself, drawn row by row so it runs from the first mark to the last and no further. */
+.dc-chronicle-row::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 7.5px;
+  width: 1px;
+  background: var(--dc-border);
+}
+
+.dc-chronicle-rows > li:first-child > .dc-chronicle-row::before {
+  top: 50%;
+}
+
+.dc-chronicle-rows > li:last-child > .dc-chronicle-row::before {
+  bottom: 50%;
+}
+
+.dc-chronicle-node {
+  position: relative;
+  align-self: center;
+  justify-self: center;
+  box-sizing: border-box;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--dc-border-strong);
+  box-shadow: 0 0 0 3px var(--dc-chronicle-ground);
+}
+
+.dc-chronicle-row[data-kind='minor'] .dc-chronicle-node {
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid var(--dc-text-muted);
+  background: var(--dc-chronicle-ground);
+}
+
+/* A major release is a shape on the line, as a part is a shape on a canvas. */
+.dc-chronicle-row[data-kind='major'] .dc-chronicle-node {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  background: var(--dc-selection);
+}
+
+.dc-chronicle-row[data-installed] .dc-chronicle-node {
+  box-shadow:
+    0 0 0 2px var(--dc-chronicle-ground),
+    0 0 0 3.5px var(--dc-selection);
+}
+
+.dc-chronicle-version {
+  font-family: var(--dc-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--dc-text-muted);
+}
+
+.dc-chronicle-row[data-kind='minor'] .dc-chronicle-version {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--dc-text);
+}
+
+.dc-chronicle-row[data-kind='major'] {
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+
+.dc-chronicle-row[data-kind='major'] .dc-chronicle-version {
+  font-family: var(--dc-about-serif);
+  font-size: 28px;
+  font-variant-numeric: lining-nums;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  color: var(--dc-text);
+}
+
+.dc-chronicle-pre {
+  font-family: var(--dc-font);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  color: var(--dc-text-faint);
+}
+
+.dc-chronicle-words {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+  min-width: 0;
+}
+
+.dc-chronicle-title {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 1.45;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--dc-text-muted);
+}
+
+.dc-chronicle-row[data-kind='minor'] .dc-chronicle-title {
+  color: var(--dc-text);
+}
+
+.dc-chronicle-row[data-kind='major'] .dc-chronicle-title {
+  font-family: var(--dc-about-serif);
+  font-size: 18px;
+  line-height: 1.25;
+  white-space: normal;
+  color: var(--dc-text);
+}
+
+.dc-chronicle-tags {
+  display: inline-flex;
+  flex: none;
+  gap: 10px;
+}
+
+.dc-chronicle-tag {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dc-text-faint);
+}
+
+.dc-chronicle-tag.dc-release-installed {
+  color: var(--dc-selection);
+}
+
+.dc-chronicle-excerpt {
+  flex-basis: 100%;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--dc-text-faint);
+}
+
+.dc-chronicle-date {
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--dc-text-faint);
+}
+
+/* ---------------------------------------------------------- a release page -- */
+
+/* The way back, kept at the top however far the notes have been read. */
+.dc-release-bar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px calc(var(--dc-about-gutter) - 8px);
+  border-bottom: 1px solid var(--dc-border);
+  background: var(--dc-surface);
+}
+
+.dc-release-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px 5px 6px;
+  border: 0;
+  border-radius: var(--dc-radius-sm);
+  background: none;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--dc-text-muted);
+  cursor: pointer;
+  transition:
+    color var(--dc-dur-fast) ease,
+    background-color var(--dc-dur-fast) ease;
+}
+
+.dc-release-back:hover {
+  background: var(--dc-surface-hover);
+  color: var(--dc-text);
+}
+
+.dc-release-turn {
+  display: flex;
+  gap: 18px;
+  padding-right: 8px;
+}
+
+.dc-release-turn .dc-about-textlink {
+  font-size: 12px;
+  color: var(--dc-text-faint);
+}
+
+.dc-release-turn .dc-about-textlink:hover {
+  color: var(--dc-selection);
+}
+
+.dc-release-turn-version {
+  font-family: var(--dc-mono);
+  font-size: 11.5px;
+}
+
+.dc-release-page {
+  padding: 34px var(--dc-about-gutter) 34px;
+}
+
+/* How many changes of each kind: counted from the notes below, and nothing more than a count. */
+.dc-about-view .dc-release-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 20px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--dc-text-faint);
+}
+
+.dc-release-short {
+  margin-top: 28px;
+  padding-top: 18px;
+  border-top: 1px solid var(--dc-border);
+}
+
+.dc-about-view .dc-release-waiting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 30px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--dc-text-muted);
+}
+
+.dc-about-view .dc-release-waiting p {
+  margin: 0;
+  font-size: 13px;
+}
+
+.dc-release-foot {
+  margin-top: 40px;
+  padding-top: 16px;
+  border-top: 1px solid var(--dc-border);
+}
+
+/* -------------------------------------------------------------- the notes -- */
+
+.dc-article {
+  margin-top: 34px;
+}
+
+.dc-article-section + .dc-article-section {
+  margin-top: 40px;
+}
+
+/* Who a part is for: a small label on a rule across the page. */
+.dc-article-platform {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dc-text-muted);
+}
+
+.dc-article-platform::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--dc-border);
+}
+
+/* The kind of change in the margin, the changes beside it at a reading measure. */
+.dc-article-group {
+  display: grid;
+  grid-template-columns: 118px minmax(0, 1fr);
+  column-gap: 26px;
+  padding-top: 22px;
+  border-top: 1px solid var(--dc-border);
+}
+
+.dc-article-group + .dc-article-group {
+  margin-top: 26px;
+}
+
+.dc-article-platform + .dc-article-group {
+  border-top: 0;
+  padding-top: 18px;
+}
+
+.dc-article-label {
+  position: sticky;
+  /* Under the way back, which is 41px tall. */
+  top: 58px;
+  display: flex;
+  align-items: baseline;
+  align-self: start;
+  gap: 8px;
+  margin: 0;
+  font-family: var(--dc-about-serif);
+  font-size: 18px;
+  font-style: italic;
+  font-weight: 400;
+  line-height: 1.25;
+  color: var(--dc-text);
+}
+
+/* The changelog's own headings, told apart quietly: what is new is the accent, what was taken
+   away steps back, what concerns security is said in the caution colour and in its word. */
+.dc-article-group[data-category='added'] .dc-article-label {
+  color: var(--dc-selection);
+}
+
+.dc-article-group[data-category='removed'] .dc-article-label,
+.dc-article-group[data-category='deprecated'] .dc-article-label {
+  color: var(--dc-text-muted);
+}
+
+.dc-article-group[data-category='security'] .dc-article-label {
+  color: var(--dc-caution);
+}
+
+.dc-article-count {
+  font-family: var(--dc-font);
+  font-size: 11px;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  color: var(--dc-text-faint);
+}
+
+.dc-article-body {
+  grid-column: 2;
+  min-width: 0;
+  max-width: 66ch;
+}
+
+.dc-article-body > * + * {
+  margin-top: 14px;
+}
+
+.dc-about-view .dc-article-paragraph {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--dc-text);
+}
+
+.dc-about-view .dc-article-body > .dc-article-paragraph + * {
+  margin-top: 14px;
+}
+
+.dc-article-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dc-article-list > li {
+  position: relative;
+  padding-left: 18px;
+  font-size: 13.5px;
+  line-height: 1.62;
+  color: var(--dc-text);
+}
+
+.dc-article-list > li::before {
+  content: '';
+  position: absolute;
+  top: 0.8em;
+  left: 0;
+  width: 7px;
+  height: 1px;
+  background: var(--dc-border-strong);
+}
+
+.dc-article-group[data-category='added'] .dc-article-body > .dc-article-list > li::before {
+  background: var(--dc-selection);
+}
+
+.dc-article-lead {
+  display: block;
+  font-weight: 600;
+  color: var(--dc-text);
+}
+
+.dc-article-lead + .dc-article-text {
+  color: var(--dc-text-muted);
+}
+
+.dc-article-list .dc-article-list {
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.dc-article-list .dc-article-list > li {
+  font-size: 13px;
+  color: var(--dc-text-muted);
+}
+
+.dc-article code {
+  padding: 1px 5px;
+  border: 1px solid var(--dc-border);
+  border-radius: var(--dc-radius-xs);
+  background: var(--dc-code-bg);
+  font-family: var(--dc-mono);
+  font-size: 0.88em;
+  color: var(--dc-text);
+  overflow-wrap: anywhere;
+}
+
+.dc-article strong {
+  font-weight: 600;
+  color: var(--dc-text);
+}
+
+.dc-article a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--dc-border-strong);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  transition:
+    color var(--dc-dur-fast) ease,
+    text-decoration-color var(--dc-dur-fast) ease;
+}
+
+.dc-article a:hover {
+  color: var(--dc-selection);
+  text-decoration-color: var(--dc-selection);
+}
+
+.dc-article a:focus-visible {
+  border-radius: var(--dc-radius-xs);
+  outline: 2px solid var(--dc-selection);
+  outline-offset: 2px;
+}
+
+.dc-article-code {
+  margin: 0;
+  padding: 12px 14px;
+  overflow-x: auto;
+  border: 1px solid var(--dc-border);
+  border-radius: var(--dc-radius);
+  background: var(--dc-code-bg);
+  font-family: var(--dc-mono);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--dc-text);
+}
+
+.dc-article-code code {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: inherit;
+  overflow-wrap: normal;
+}
+
+.dc-article-code:focus-visible {
+  outline: 2px solid var(--dc-selection);
+  outline-offset: 1px;
+}
+
+/* ------------------------------------------------------------ nothing here -- */
+
+.dc-about-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 52px var(--dc-about-gutter);
+  text-align: center;
+}
+
+.dc-about-sketch--empty {
+  width: 124px;
+  margin-bottom: 6px;
+}
+
+.dc-about-view .dc-about-empty-title {
+  margin: 0;
+  font-family: var(--dc-about-serif);
+  font-size: 19px;
+  font-weight: 400;
+  line-height: 1.3;
+  color: var(--dc-text);
+}
+
+.dc-about-view .dc-about-empty p:not(.dc-about-empty-title) {
+  margin: 0;
+  font-size: 13px;
+  color: var(--dc-text-muted);
+}
+
+/* ------------------------------------------------------------ small windows -- */
+
+@media (max-width: 760px) {
+  .dc-modal-about {
+    --dc-about-gutter: 26px;
+  }
+
+  .dc-about-identity {
+    grid-template-columns: minmax(0, 1fr) 200px;
+  }
+
+  .dc-about-view .dc-about-positioning {
+    font-size: 34px;
+  }
+
+  .dc-release-opening[data-drawn] {
+    grid-template-columns: minmax(0, 1fr) 168px;
+  }
+
+  .dc-release-opening[data-kind='major'] .dc-release-face {
+    font-size: 84px;
+  }
+
+  .dc-release-opening[data-edition][data-drawn] {
+    grid-template-columns: minmax(0, 1fr) 216px;
+  }
+
+  .dc-edition-index {
+    gap: 0 12px;
+  }
+
+  .dc-edition-chapter {
+    gap: 20px 28px;
+  }
+
+  .dc-article-group {
+    grid-template-columns: 96px minmax(0, 1fr);
+    column-gap: 18px;
+  }
+}
+
+@media (max-width: 600px) {
+  .dc-modal-about {
+    --dc-about-gutter: 20px;
+  }
+
+  .dc-about-section {
+    padding: 7px 7px;
+    font-size: 12px;
+  }
+
+  .dc-about-section[aria-current='page']::after {
+    right: 7px;
+    left: 7px;
+  }
+
+  /* "History" says it, where there is no room for "Release History". */
+  .dc-about-wide {
+    display: none;
+  }
+
+  .dc-about {
+    padding-top: 26px;
+  }
+
+  .dc-about-identity,
+  .dc-release-opening[data-drawn],
+  .dc-release-opening[data-edition][data-drawn] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* No room for five names in a row: the numbers stand for them, and the chapter says its own. */
+  .dc-edition-tab {
+    align-items: center;
+    padding-bottom: 8px;
+  }
+
+  .dc-edition-tab-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .dc-edition-tab-number {
+    font-size: 14px;
+  }
+
+  .dc-edition-chapter {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  .dc-edition-name {
+    font-size: 24px;
+  }
+
+  .dc-edition-also {
+    margin-top: 6px;
+  }
+
+  .dc-about-sketch--identity {
+    max-width: 220px;
+  }
+
+  .dc-about-sketch--release {
+    max-width: 200px;
+  }
+
+  .dc-about-view .dc-about-positioning {
+    font-size: 31px;
+  }
+
+  .dc-about-principles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dc-about-support {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .dc-release-opening[data-kind='minor'] .dc-release-face {
+    font-size: 54px;
+  }
+
+  .dc-release-opening[data-kind='major'] .dc-release-face {
+    font-size: 72px;
+  }
+
+  .dc-about-view .dc-release-headline {
+    font-size: 22px;
+  }
+
+  .dc-release-highlights {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dc-whats-new-since {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dc-releases-title {
+    font-size: 30px;
+  }
+
+  .dc-releases-standing {
+    text-align: left;
+  }
+
+  .dc-chronicle-row {
+    grid-template-columns: 16px 58px minmax(0, 1fr) auto;
+    column-gap: 9px;
+  }
+
+  .dc-chronicle-title {
+    white-space: normal;
+  }
+
+  /* A title that wraps keeps its mark beside its first line. */
+  .dc-chronicle-node {
+    align-self: start;
+    margin-top: 8px;
+  }
+
+  .dc-chronicle-row[data-kind='minor'] .dc-chronicle-node {
+    margin-top: 6px;
+  }
+
+  .dc-chronicle-rows > li:first-child > .dc-chronicle-row::before {
+    top: 17px;
+  }
+
+  .dc-chronicle-rows > li:last-child > .dc-chronicle-row::before {
+    bottom: auto;
+    height: 17px;
+  }
+
+  .dc-release-turn-version {
+    display: none;
+  }
+
+  /* The margin has no room: the kind of change heads its changes instead. */
+  .dc-article-group {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 10px;
+  }
+
+  .dc-article-label {
+    position: static;
+  }
+
+  .dc-article-body {
+    grid-column: 1;
+  }
+}
+
+/* A short window (the desktop app's smallest): the same page, with less air above it. */
+@media (max-height: 640px) {
+  .dc-about,
+  .dc-whats-new,
+  .dc-releases,
+  .dc-release-page {
+    padding-top: 24px;
+  }
+
+  .dc-about-view .dc-about-positioning {
+    margin-top: 18px;
+    font-size: 34px;
+  }
+
+  .dc-about-principles {
+    margin-top: 22px;
+  }
+}

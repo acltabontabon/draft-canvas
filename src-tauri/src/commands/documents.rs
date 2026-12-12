@@ -143,6 +143,11 @@ struct SaveAsMeta {
     /// the dialog opens there when the folder still exists, and falls back to the last-used folder
     /// otherwise — a missing destination is never a reason to refuse the dialog itself.
     start_in: Option<StartLocation>,
+    /// The draft this save is of, when it is one: its connected sources become the new file's
+    /// (`sources::draft_saved`). Named in the same call that makes the file, so a draft's
+    /// connections can only ever go to the file the person has just saved it as.
+    #[serde(default)]
+    draft: Option<String>,
 }
 
 /// Saves to the path the person chose and grants it.
@@ -206,6 +211,12 @@ pub async fn save_as(app: AppHandle, request: Request<'_>) -> Result<Option<Save
             return Ok(None);
         };
         let saved = finish_save_as(state, &chosen, &bytes)?;
+        if let Some(draft) = meta.draft.as_deref() {
+            let path = state.file(&saved.handle)?.path;
+            crate::sources::draft_saved(state, draft, &path);
+            // The draft's library entry is the file's now; best effort, the save is done.
+            let _ = state.library.draft_saved(draft, &path);
+        }
         recents_changed(app);
         Ok(Some(saved))
     })
@@ -223,7 +234,7 @@ pub struct RenamedFile {
 /// "Rename file…": changes the file's name in place, in the same folder. Never a move (the target is
 /// always the source's own parent), never an overwrite of a different document, and never a touch of the
 /// document's own `metadata.title` — only what the filesystem calls it.
-fn rename_file_now(
+pub(crate) fn rename_file_now(
     state: &AppState,
     handle: &str,
     new_stem: &str,
@@ -237,6 +248,10 @@ fn rename_file_now(
     let new_handle = state.grant_file(&target)?;
     state.retire_file_handle(handle, &new_handle);
     let new_grant = state.file(&new_handle)?;
+    // The same document under another name: what it was connected to stays connected.
+    crate::sources::file_moved(state, &grant.path, &new_grant.path);
+    // The library's entry goes with it. Best effort, as for Recent below: the move itself is done.
+    let _ = state.library.file_moved(&grant.path, &new_grant.path);
     // A Recent entry is best-effort. The caller still needs the new handle after a successful rename.
     let _ = state
         .recents
@@ -294,7 +309,7 @@ struct ExportMeta {
     filters: Vec<FileFilter>,
 }
 
-/// Saves an export (a PNG, an SVG, Mermaid text) wherever the person chooses. The save dialog is the
+/// Saves an export (a PNG, an SVG, a ZIP of every level) wherever the person chooses. The save dialog is the
 /// permission: the page names only a suggested file name, never a place.
 #[tauri::command]
 pub async fn export_file(app: AppHandle, request: Request<'_>) -> Result<bool, AppError> {
@@ -670,6 +685,48 @@ mod tests {
             .unwrap();
         assert_eq!(err.kind, ErrorKind::AlreadyExists);
         assert_eq!(fs::read_to_string(other).unwrap(), "precious");
+    }
+
+    /// The same document under another name: the folder picked for one of its sources is still
+    /// its, and a file later put under the old name has none.
+    #[test]
+    fn a_renamed_file_keeps_what_it_was_connected_to() {
+        use crate::sources::{connect, read, reader::ReadResult, resolve, DocRef};
+        let (dir, state) = test_state();
+        // Named as a source can be: the default name begins with a dot, which no source does.
+        let source = tempfile::Builder::new()
+            .prefix("source-")
+            .tempdir()
+            .unwrap();
+        fs::write(source.path().join("pom.xml"), "<project/>").unwrap();
+        let diagram = r#"{"format":"draft-canvas","version":15,"metadata":{"id":"d_plan","title":"x"},"nodes":[],"edges":[]}"#;
+        let path = doc(&dir, "plan.draftcanvas", diagram);
+        let handle = state.grant_file(&path).unwrap();
+        let before = DocRef::Handle(handle.clone());
+        let connected = connect(&state, &before, "src_a", source.path()).unwrap();
+        crate::sources::list(&state, &before, &connected.handle, "").unwrap();
+
+        let renamed = rename_file_now(&state, &handle, "roadmap").unwrap();
+        let after = DocRef::Handle(renamed.handle);
+        assert_eq!(
+            resolve(&state, &after, "src_a").unwrap().unwrap().handle,
+            connected.handle
+        );
+        assert_eq!(
+            read(&state, &after, &connected.handle, "pom.xml"),
+            ReadResult::Ok {
+                text: "<project/>".into()
+            }
+        );
+        assert_eq!(state.settings.get().sources.len(), 1);
+        // The old handle is retired, and a copy put back under the old name is another document.
+        assert_eq!(
+            read(&state, &before, &connected.handle, "pom.xml"),
+            ReadResult::REVOKED
+        );
+        let copy = doc(&dir, "plan.draftcanvas", diagram);
+        let copy = DocRef::Handle(state.grant_file(&copy).unwrap());
+        assert_eq!(resolve(&state, &copy, "src_a").unwrap(), None);
     }
 
     #[test]

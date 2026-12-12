@@ -323,15 +323,21 @@ describe('MCP fidelity regressions', () => {
     expect(next.flows[0]?.steps[0]).toMatchObject({ edgeId: 'r', caption: 'Saved', extraNodeIds: ['n1'] });
   });
 
-  it('refuses one add into two existing boundaries instead of putting both in the first', () => {
+  it('puts one add\'s new elements into the boundary each names, and refuses connected ones split across two', () => {
     const file = build({
       groups: [{ id: 'g1', label: 'Orders', kind: 'boundary' }, { id: 'g2', label: 'Billing', kind: 'boundary' }],
       nodes: [{ id: 'a', type: 'service', label: 'A', group: 'g1' }, { id: 'b', type: 'service', label: 'B', group: 'g2' }],
       relationships: [{ id: 'ab', from: 'a', to: 'b' }],
     });
-    const add = (nodes: unknown[]) => applyUpdate(file, [], [{ op: 'add', nodes }], undefined);
-    expect(() => add([{ id: 'x', type: 'worker', label: 'X', group: 'g1' }, { id: 'y', type: 'worker', label: 'Y', group: 'g2' }])).toThrow(/one existing boundary/);
-    expect(add([{ id: 'x', type: 'worker', label: 'X', group: 'g1' }]).file.nodes.find((n) => n.id === 'x')?.parentId).toBe('g1');
+    const add = (nodes: unknown[], relationships: unknown[] = []) => applyUpdate(file, [], [{ op: 'add', nodes, relationships }], undefined);
+    const parentOf = (result: ReturnType<typeof add>, id: string) => result.file.nodes.find((n) => n.id === id)?.parentId;
+    // Two elements with nothing between them are placed apart, each where it belongs: the second
+    // used to land silently in the first's boundary, and then the whole add was refused instead.
+    const both = add([{ id: 'x', type: 'worker', label: 'X', group: 'g1' }, { id: 'y', type: 'worker', label: 'Y', group: 'g2' }]);
+    expect([parentOf(both, 'x'), parentOf(both, 'y')]).toEqual(['g1', 'g2']);
+    // Joined to each other they are one block, which can only go into one boundary.
+    expect(() => add([{ id: 'x', type: 'worker', label: 'X', group: 'g1' }, { id: 'y', type: 'worker', label: 'Y', group: 'g2' }], [{ id: 'xy', from: 'x', to: 'y' }])).toThrow(/one existing boundary/);
+    expect(parentOf(add([{ id: 'x', type: 'worker', label: 'X', group: 'g1' }]), 'x')).toBe('g1');
   });
 
   it('refuses a cursor that is not an object instead of crashing', () => {

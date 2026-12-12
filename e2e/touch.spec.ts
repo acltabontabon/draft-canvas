@@ -2,12 +2,13 @@ import { expect, test, type Page } from '@playwright/test';
 import { cameraAtRest, newCanvas } from './canvas';
 
 /**
- * The editor under a finger: a phone-sized viewport with a touch screen. A tap selects, a hold opens
- * the context menu a right-click would, two fingers zoom, and the create rail — which overflows at
- * this width — pages with its chevrons. Not a Playwright project of its own: the touch surface is one
- * spec's concern, not every spec's.
+ * The editor under a finger: a tablet held upright, a touch screen with room for the editor. A tap
+ * selects, a hold opens the context menu a right-click would, two fingers zoom, and the create rail —
+ * which overflows at this width — pages with its chevrons. (A phone's window shows the viewer, which
+ * `viewer.spec.ts` covers.) Not a Playwright project of its own: the touch surface is one spec's
+ * concern, not every spec's.
  */
-test.use({ hasTouch: true, isMobile: true, viewport: { width: 412, height: 915 } });
+test.use({ hasTouch: true, isMobile: true, viewport: { width: 768, height: 1024 } });
 
 /** A shape via the palette — the one creation path that needs no pointer at all. */
 async function addService(page: Page) {
@@ -114,7 +115,10 @@ test.describe('touch', () => {
   test('a long-press on empty canvas opens the Add menu', async ({ page, browserName }) => {
     await newCanvas(page, 'Touch long-press pane');
     await addService(page);
-    await hold(page, browserName, { x: 40, y: 760 }, 700);
+    // Empty canvas below the shape the fit centred, above the corners that float over the pane's foot.
+    const pane = (await page.locator('.react-flow__pane').boundingBox())!;
+    const corner = (await page.locator('.dc-status-left').boundingBox())!;
+    await hold(page, browserName, { x: pane.x + pane.width / 2, y: corner.y - 24 }, 700);
     const menu = page.locator('.dc-context-menu');
     await expect(menu).toBeVisible();
     await expect(menu.getByRole('menuitem', { name: 'Service', exact: true })).toBeVisible();
@@ -162,11 +166,15 @@ test.describe('touch', () => {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await cdp.detach();
 
-    await expect.poll(() => zoomOf(page)).toBeGreaterThan(before * 1.3);
+    // Closer by a third, or as close as the canvas goes (a lone shape fitted to a tablet is nearly there already).
+    await expect.poll(() => zoomOf(page)).toBeGreaterThan(Math.min(before * 1.3, 3.99));
   });
 
   test("the create rail's chevron pages the tools that don't fit", async ({ page }) => {
     await newCanvas(page, 'Touch rail');
+    // With a shape drawn Present arrives beside Share and the rail has its least room; an empty
+    // canvas leaves it nearly enough, so the page is only a few pixels.
+    await addService(page);
     const rail = page.locator('.dc-create-rail');
     await expect(rail).toBeVisible();
     const more = page.getByRole('button', { name: 'Show more tools' });

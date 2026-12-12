@@ -1,6 +1,6 @@
 import { setUpFilm } from './film.js';
 import { setUpDownloads } from './downloads.js';
-import { animateOverviewInk } from './pencil.js';
+import { setUpPlates, setUpWires } from './wires.js';
 
 function setUpCopyButtons() {
   if (!navigator.clipboard?.writeText) return;
@@ -73,5 +73,6 @@ function setUpDownloadSheet() {
 setUpDownloads();
 setUpDownloadSheet();
 setUpCopyButtons();
-animateOverviewInk();
+setUpPlates();
+setUpWires();
 setUpFilm();

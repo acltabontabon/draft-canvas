@@ -7,8 +7,17 @@
  * whenever someone else changed it in between. That is enough to put it back, through the same rules
  * as selective undo (`revertEach`), without reaching past anyone else's version. Files share
  * structure, so holding them costs only what changed.
+ *
+ * For a shape or a connector the run is kept field by field, as undo takes it back field by field:
+ * somebody dragging a shape between this person's rename of it and their recolouring of it starts
+ * nothing again, since neither the name nor the colour is what they changed (`foundAcross`).
  */
-import type { DraftDocument } from '../document/types';
+import type { DraftDocument, DraftNode } from '../document/types';
+import { applyChanges } from './apply';
+import type { Change } from './changes';
+import { fieldsBetween, nodeValue } from './diff';
+import { sameValue } from './equal';
+import { elementsOf, indexOf } from './fileIndex';
 import { changeKeys, revertEach, sameAt, type KeyRevert, type SelectiveStep } from './selective';
 
 interface Touch extends KeyRevert {
@@ -39,6 +48,42 @@ interface RetainedObject {
   references: number;
   bytes: number;
   children: object[];
+}
+
+/**
+ * Where a person's run of edits to `touch.key` starts, now that somebody else has changed it since
+ * their last one and `before` is the file they are about to edit again.
+ *
+ * `before` itself for anything taken back whole, and for a shape or connector that was made, deleted
+ * or moved to another room along the way: what this person made earlier is gone, and taking their
+ * changes back must land on the other person's version. For one that was only changed, `before` with
+ * the fields this person changed, and nobody has changed since, as this person first found them.
+ * Their earlier fields stay theirs to take back; the other person's are in `before` and so are not
+ * taken at all.
+ */
+function foundAcross(touch: Touch, before: DraftDocument): DraftDocument {
+  const colon = touch.key.indexOf(':');
+  const kind = touch.key.slice(0, colon);
+  const id = touch.key.slice(colon + 1);
+  if (kind !== 'node' && kind !== 'edge') return before;
+  const found = elementsOf(indexOf(touch.found), kind).get(id);
+  const left = elementsOf(indexOf(touch.left), kind).get(id);
+  const now = elementsOf(indexOf(before), kind).get(id);
+  if (!found || !left || !now || found.room !== left.room || left.room !== now.room) return before;
+  const own = (value: { id: string }): Record<string, unknown> => (kind === 'node' ? nodeValue(value as DraftNode) : value) as Record<string, unknown>;
+  const wrote = fieldsBetween(own(found.value), own(left.value));
+  if (!wrote) return before;
+  const [was, theirs, here] = [own(found.value), own(left.value), own(now.value)];
+  const set: Record<string, unknown> = {};
+  const unset: string[] = [];
+  for (const field of [...Object.keys(wrote.set), ...(wrote.unset ?? [])]) {
+    // Changed by somebody since: theirs now, and it stays as `before` has it.
+    if (!sameValue(here[field], theirs[field])) continue;
+    if (was[field] === undefined) unset.push(field);
+    else set[field] = was[field];
+  }
+  if (Object.keys(set).length === 0 && unset.length === 0) return before;
+  return applyChanges(before, [{ kind: 'fields', target: kind, id, set, ...(unset.length > 0 ? { unset } : {}) } as Change]);
 }
 
 export class Authorship {
@@ -72,7 +117,7 @@ export class Authorship {
         // Someone else changed it since this person last did: what this person made before is
         // already gone, and taking their changes back must land on that other person's version
         // (or keep the owner's deletion), not reach past it to the very first.
-        if (!sameAt(before, touch.left, key)) touch.found = before;
+        if (!sameAt(before, touch.left, key)) touch.found = foundAcross(touch, before);
         touch.left = after;
         touch.order = this.order;
         // Keep shared objects retained across replacement: dropping the last root first made a

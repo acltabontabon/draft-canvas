@@ -1,0 +1,120 @@
+/* A headline's lines are where it was composed to break; a window too narrow for one still wraps it. */
+.dc-headline-line {
+  display: block;
+}
+
+/* The words a mark is on, and the mark laid over them. Each mark is placed in ems, so it keeps its
+   place and weight against the type at any size, and is as wide as its words. */
+.dc-mark {
+  position: relative;
+  display: inline-block;
+  white-space: nowrap;
+}
+
+.dc-mark-stroke {
+  position: absolute;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.dc-mark-stroke path {
+  fill: none;
+  stroke: var(--dc-selection);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.85;
+}
+
+/* Under the words, clear of their descenders: the signature double stroke, and its two cousins. */
+.dc-mark[data-mark='double'] > .dc-mark-stroke,
+.dc-mark[data-mark='sweep'] > .dc-mark-stroke,
+.dc-mark[data-mark='dotted'] > .dc-mark-stroke {
+  left: -4%;
+  bottom: -0.3em;
+  width: 108%;
+  height: 0.3em;
+}
+
+.dc-mark[data-mark='sweep'] path {
+  stroke-width: 2.8;
+}
+
+.dc-mark[data-mark='dotted'] path {
+  stroke-width: 2.6;
+  stroke-dasharray: 9 8;
+}
+
+/* Round the words with room to spare, lower than it is high for the descenders. The words step
+   aside a little from their neighbours, so the loop crosses none of them. */
+.dc-mark[data-mark='circle'] {
+  margin: 0 0.16em;
+}
+
+.dc-mark[data-mark='circle'] > .dc-mark-stroke {
+  top: -0.15em;
+  left: -0.26em;
+  width: calc(100% + 0.54em);
+  height: calc(100% + 0.34em);
+}
+
+.dc-mark[data-mark='circle'] path {
+  stroke-width: 2.2;
+}
+
+/* Off the upper right of the last letter. */
+.dc-mark[data-mark='accent'] > .dc-mark-stroke {
+  top: -0.2em;
+  right: -0.44em;
+  width: 0.4em;
+  height: 0.4em;
+}
+
+.dc-mark[data-mark='accent'] path {
+  stroke-width: 2.1;
+}
+
+/* From under the last of the phrase, out past its full stop. */
+.dc-mark[data-mark='flourish'] > .dc-mark-stroke {
+  left: 42%;
+  bottom: -0.3em;
+  width: calc(58% + 0.9em);
+  height: 0.4em;
+}
+
+.dc-mark[data-mark='flourish'] path {
+  stroke-width: 2.6;
+}
+
+/* Drawn in once, after the words are already there: a pencil following the sentence. A broken line
+   is uncovered from the left instead, since its dashes are its own. Still on every later visit of
+   the session (`data-still`), and whenever motion is reduced. */
+@media (prefers-reduced-motion: no-preference) {
+  .dc-headline:not([data-still]) .dc-mark:not([data-mark='dotted']) path {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    animation: dc-mark-draw 680ms var(--dc-ease-in-out) 420ms forwards;
+  }
+
+  .dc-headline:not([data-still]) .dc-mark[data-mark='dotted'] > .dc-mark-stroke {
+    clip-path: inset(-50% 100% -50% 0);
+    animation: dc-mark-uncover 620ms var(--dc-ease-in-out) 420ms forwards;
+  }
+}
+
+/* The signature stroke brings its own drawing-in (`inked-words.css`); here it only learns to be still. */
+.dc-headline[data-still] .dc-mark-stroke path {
+  stroke-dashoffset: 0;
+  animation: none;
+}
+
+@keyframes dc-mark-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes dc-mark-uncover {
+  to {
+    clip-path: inset(-50% -10% -50% 0);
+  }
+}

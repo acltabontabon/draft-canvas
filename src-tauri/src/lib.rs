@@ -3,16 +3,18 @@ mod agent;
 mod bindings;
 mod collab;
 mod commands;
-mod companion;
 mod dialogs;
 mod docio;
 mod docs;
 mod errors;
+mod evidence;
 mod explorer;
 mod grants;
 mod history;
+mod library;
 mod lifecycle;
 mod menu;
+mod originals;
 mod paths;
 #[cfg(windows)]
 mod process_tree;
@@ -20,8 +22,11 @@ mod project;
 mod quit;
 mod recents;
 mod recovery;
+mod relay;
 mod settings;
+mod sources;
 mod state;
+mod terminate;
 mod tray;
 mod updater;
 mod util;
@@ -35,6 +40,15 @@ use tauri::Manager;
 use tauri_plugin_window_state::StateFlags;
 
 pub fn run() {
+    let mut context = tauri::generate_context!();
+    // An organization's policy that names the only relays allowed is the webview's to enforce, not
+    // only the page's: its `connect-src` is narrowed to exactly them before the window exists.
+    let managed = relay::managed();
+    if let Some(tauri::utils::config::Csp::Policy(csp)) =
+        context.config_mut().app.security.csp.as_mut()
+    {
+        *csp = relay::managed_csp(csp, &managed);
+    }
     let app = tauri::Builder::default()
         // First, so a second launch is forwarded to the running app before anything else starts.
         .plugin(tauri_plugin_single_instance::init(
@@ -55,6 +69,7 @@ pub fn run() {
             commands::host::host_ready,
             commands::host::report_state,
             commands::host::quit_ack,
+            commands::host::window_fullscreen,
             commands::documents::open_handle,
             commands::documents::save_document,
             commands::documents::save_as,
@@ -85,6 +100,7 @@ pub fn run() {
             commands::projects::project_open_file,
             commands::projects::project_grant_file,
             commands::projects::project_move_file,
+            commands::projects::project_trash_file,
             commands::projects::project_save_new,
             commands::recents::recents_list,
             commands::recents::recents_remove,
@@ -93,6 +109,14 @@ pub fn run() {
             commands::recovery::recovery_list,
             commands::recovery::recovery_read,
             commands::recovery::recovery_discard,
+            commands::recovery::recovery_trash,
+            commands::recovery::recovery_deleted,
+            commands::recovery::recovery_restore,
+            commands::recovery::recovery_purge,
+            commands::originals::install_evidence,
+            commands::originals::originals_summary,
+            commands::originals::originals_reveal,
+            commands::originals::originals_remove,
             commands::history::history_list,
             commands::history::history_create,
             commands::history::history_remove,
@@ -157,22 +181,37 @@ pub fn run() {
             commands::agent::agent_proposal_get,
             commands::agent::agent_proposal_begin_accept,
             commands::agent::agent_proposal_resolve,
-            commands::companion::companion_agents,
-            commands::companion::companion_send,
-            commands::companion::companion_cancel,
-            commands::companion::companion_runs,
-            commands::companion::companion_forget,
-            commands::companion::companion_code,
-            commands::companion::companion_allow_code,
-            commands::companion::companion_choose_code,
-            commands::companion::companion_continue,
             commands::collab::collab_lan_start,
             commands::collab::collab_lan_stop,
             commands::collab::collab_lan_send,
             commands::collab::collab_lan_close,
+            commands::relay::relay_secret_get,
+            commands::relay::relay_secret_set,
+            commands::relay::relay_secret_delete,
+            commands::relay::relay_policy_read,
+            commands::sources::source_connect,
+            commands::sources::source_reconnect,
+            commands::sources::source_resolve,
+            commands::sources::source_set_scope,
+            commands::sources::source_list,
+            commands::sources::source_read,
+            commands::sources::source_revision,
+            commands::sources::source_forget,
+            commands::sources::source_open_in_editor,
+            commands::sources::source_watch,
+            commands::sources::source_observe,
+            commands::sources::source_note,
+            commands::sources::source_pending,
+            commands::library::library_list,
+            commands::library::library_scan,
+            commands::library::library_read_batch,
+            commands::library::library_cache_put,
+            commands::library::library_meta_update,
+            commands::library::library_set_policy,
+            commands::library::library_clear_cache,
         ])
         .setup(lifecycle::setup)
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("Draft Canvas couldn't start");
 
     // Managed before the event loop runs, not in `setup`: a file double-clicked while the app is
@@ -183,26 +222,16 @@ pub fn run() {
         eprintln!("Draft Canvas couldn't find its settings folder");
         std::process::exit(1);
     };
-    app.manage(AppState::new(&config_dir, &data_dir));
+    // Before anything can write a document: a 1.x file is never replaced without its copy.
+    let version = app.package_info().version.to_string();
+    originals::configure(&data_dir, &version);
+    let state = AppState::new(&config_dir, &data_dir);
+    state.settings.set_app_version(&version);
+    // Connections of documents that are gone do not wait to be found by a document that takes
+    // their place.
+    sources::drop_orphans(&state);
+    app.manage(state);
     app.manage(std::sync::Arc::new(agent::Agent::new(&data_dir)));
-    let (events, bridge) = (app.handle().clone(), app.handle().clone());
-    app.manage(std::sync::Arc::new(companion::Companion::new(
-        &data_dir,
-        std::sync::Arc::new(move |run, event, sequence| {
-            if let Some(state) = events.try_state::<AppState>() {
-                state.events.emit(state::HostEvent::Companion {
-                    run: run.to_string(),
-                    event: event.clone(),
-                    sequence: Some(sequence),
-                });
-            }
-        }),
-        std::sync::Arc::new(move |run| {
-            if let Some(agent) = bridge.try_state::<std::sync::Arc<agent::Agent>>() {
-                agent.end_run(run);
-            }
-        }),
-    )));
     app.manage(collab::Relay::for_app(app.handle()));
 
     app.run(lifecycle::on_run_event);

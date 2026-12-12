@@ -13,7 +13,9 @@ const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'comm
   stdio: 'pipe',
 }).trim();
 
-describe('source verification before executing release code', () => {
+// Every case starts the script, which runs git in turn: four of them in one case passed 5s on
+// Windows with the rest of the suite running.
+describe('source verification before executing release code', { timeout: 30_000 }, () => {
   let root: string;
   let remote: string;
   let checkout: string;

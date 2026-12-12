@@ -16,6 +16,9 @@ export function stubPlayback(overrides: Partial<FlowPlaybackController> = {}): F
     active: false,
     derived: false,
     picking: false,
+    depth: 0,
+    wholeRoom: false,
+    unplayed: null,
     stage: 'step',
     atEnd: false,
     canStart: false,
@@ -31,8 +34,13 @@ export function stubPlayback(overrides: Partial<FlowPlaybackController> = {}): F
     replay: vi.fn(),
     overview: vi.fn(),
     resumeFraming: vi.fn(),
+    showRoom: vi.fn(),
     nextFlow: vi.fn(),
     previousFlow: vi.fn(),
+    staging: 'spotlight',
+    stagingLocked: false,
+    setStaging: vi.fn(),
+    replayStep: vi.fn(),
     ...overrides,
   };
 }

@@ -1,9 +1,9 @@
 /**
  * Canvas -> SequenceModel — the one pure transform from Draft Canvas's live document into the
- * renderer-agnostic sequence representation. No React, no Mermaid/PlantUML syntax, no canvas
- * rendering. Aggregates every *playable* Flow into one coherent diagram (see
- * `docs/reference/architecture.md`) — Mermaid (`mermaid.ts`) and PlantUML (`plantuml.ts`) are both
- * independent, pure consumers of this same result.
+ * renderer-agnostic sequence representation. No React, no text syntax, no canvas rendering.
+ * Aggregates every *playable* Flow into one coherent reading (see
+ * `docs/reference/architecture.md`); `fromFlow.ts` turns one Flow's part of it into a native
+ * sequence.
  */
 import { categoryOf, inferRelationship, type NodeCategory } from '../document/connectorSemantics';
 import { passiveApplies, relationshipCaptionLabel } from '../document/edgeSemantics';
@@ -146,7 +146,6 @@ function noteFromAttachment(
     participantIds,
     text,
     sourceFlowId,
-    sourceAttachmentId: attachment.id,
   };
   if (sourceEdgeId) note.sourceEdgeId = sourceEdgeId;
   if (isCode) note.language = attachment.language;
@@ -267,10 +266,8 @@ function buildFlowGroup(
       to: to.id,
       label,
       interaction,
-      accent: flow.accent,
       sourceFlowId: flow.id,
       sourceEdgeIds,
-      sourceStepIds: chain.stepIds,
     };
     children.push(message);
     for (const stepId of chain.stepIds) messageByStepId.set(stepId, message);
@@ -295,10 +292,8 @@ function buildFlowGroup(
         label: resolveResponseLabel(rep.response),
         interaction: 'response',
         isResponse: true,
-        accent: flow.accent,
         sourceFlowId: flow.id,
         sourceEdgeIds,
-        sourceStepIds: chain.stepIds,
       });
     }
   }

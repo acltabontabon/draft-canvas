@@ -2,8 +2,10 @@ import { useEffect, useLayoutEffect, useMemo } from 'react';
 import { useReactFlow, useViewport } from '@xyflow/react';
 import { ROOT_ROOM } from '../collab/changes';
 import { viewOf } from '../depth/tree';
+import { proposedIn } from '../document/proposed';
 import type { DraftDocument, DraftNode } from '../document/types';
 import type { ElementChange } from '../evolution/diff';
+import { CAMERA_MS } from '../camera/moves';
 import { motionMs } from '../lib/motion';
 import { renderDocumentSvg } from '../render/svg/document';
 import { visibleChanges } from '../store/evolution/compare';
@@ -99,7 +101,7 @@ export function CompareOverlay() {
     );
     const ghost =
       gone.size > 0
-        ? renderDocumentSvg(other, { theme: themeName, deviceStyle: deviceStyle(), preset, transparent: true, idScope: `compare-ghost-${lens.step}`, only: gone, openPointKey: false, legend: false, padding: 0, ink: false })
+        ? renderDocumentSvg(other, { proposedEdges: proposedIn(otherFile).edges, theme: themeName, deviceStyle: deviceStyle(), preset, transparent: true, idScope: `compare-ghost-${lens.step}`, only: gone, openPointKey: false, legend: false, padding: 0, ink: false })
         : null;
     const edgeMarks = new Map<string, Mark>();
     for (const change of changes) {
@@ -147,7 +149,7 @@ export function CompareOverlay() {
           height: Math.max(mark.box.y + mark.box.height, mark.was.y + mark.was.height) - Math.min(mark.box.y, mark.was.y),
         }
       : mark.box;
-    void flow.fitBounds(box, { padding: 0.6, duration: motionMs(420), maxZoom: 1.4 } as Parameters<typeof flow.fitBounds>[1]);
+    void flow.fitBounds(box, { padding: 0.6, duration: motionMs(CAMERA_MS.seek), maxZoom: 1.4 } as Parameters<typeof flow.fitBounds>[1]);
   }, [focused, scene, flow]);
 
   if (!scene) return null;
@@ -186,7 +188,7 @@ export function CompareSplit() {
   const panes = useMemo(() => {
     if (!compare || !lens || compare.mode !== 'split') return null;
     const paint = (file: DraftDocument, scope: string) =>
-      renderDocumentSvg(viewOf(file, lens.path) ?? file, { theme: themeName, deviceStyle: deviceStyle(), preset, transparent: true, idScope: scope, openPointKey: false, legend: false, padding: 0 });
+      renderDocumentSvg(viewOf(file, lens.path) ?? file, { proposedEdges: proposedIn(file).edges, theme: themeName, deviceStyle: deviceStyle(), preset, transparent: true, idScope: scope, openPointKey: false, legend: false, padding: 0 });
     return [
       { label: compare.base.label, side: 'before', picture: paint(compare.base.file, 'compare-before') },
       { label: compare.target.label, side: 'after', picture: paint(compare.target.file, 'compare-after') },

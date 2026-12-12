@@ -19,7 +19,8 @@ import { isOperation, operationRecord, recoveryFor, type Operation, type Operati
 import { archivedBranchOf, branchOf } from '../../evolution/refs';
 import { formatMessage } from '../../evolution/trailers';
 import { isSharedEditing } from '../collabStore';
-import { fileOf, isInteracting, useEditorStore } from '../editorStore';
+import { applyRecovery, fileOf, isInteracting, useEditorStore } from '../editorStore';
+import { useUiStore, viewingIn } from '../uiStore';
 import { historyEnabled, historyService, historySignature } from './bridge';
 import { historyCompute } from './client';
 import { useEvolutionStore } from './evolutionStore';
@@ -93,7 +94,7 @@ export async function restoreRevision(oid: Oid): Promise<Outcome> {
     }
     await store.journalPut(operationRecord(opId, 'restore', 'pointer-moved', data, Date.now()));
     closeLens();
-    const applied = useEditorStore.getState().applyToFile(`Restore “${label}”`, () => restored, expectedRevision);
+    const applied = useEditorStore.getState().applyToFile(`Restore “${label}”`, () => restored, expectedRevision, { asGiven: true });
     if (!applied) {
       // Someone changed the diagram meanwhile: the restored version is safe in history, and the live
       // diagram is untouched. The person chooses (Resume / Keep current), as after a crash.
@@ -121,7 +122,10 @@ export async function restoreElements(oid: Oid, chosen: ElementChange[]): Promis
     const live = fileOf(useEditorStore.getState());
     const expectedRevision = useEditorStore.getState().revision;
     const historical = withLiveBookkeeping(await snapshotOf(oid), live);
-    const all = diffFile(live, historical);
+    // Each changed element whole, not its changed fields: what is picked below is applied to this
+    // very file at once, and the connectors a restored shape needs are found by reading where each
+    // one ended then, which only its whole earlier value says.
+    const all = diffFile(live, historical, { whole: true });
     const wanted = new Set(chosen.map((change) => `${change.kind}:${change.id}`));
     const nodes = new Set(chosen.filter((change) => change.kind === 'node').map((change) => change.id));
     const now = indexOf(live);
@@ -174,7 +178,7 @@ export async function restoreElements(oid: Oid, chosen: ElementChange[]): Promis
     if (picked.length === 0) return refused('Those elements are already as they were.');
     const next = repairReferences(applyChanges(live, picked));
     const label = chosen.length === 1 ? `“${chosen[0]!.label}”` : `${chosen.length} elements`;
-    if (!useEditorStore.getState().applyToFile(`Restore ${label}`, () => next, expectedRevision)) {
+    if (!useEditorStore.getState().applyToFile(`Restore ${label}`, () => next, expectedRevision, { asGiven: true })) {
       return refused('The diagram changed meanwhile; nothing was replaced. Try again.');
     }
     service.requestCapture('restore');
@@ -232,11 +236,14 @@ export async function switchAlternative(altId: string | null): Promise<Outcome> 
     const binding = { ...context.binding, altId, lastSeen: target, at: Date.now() };
     await historyService().putBindingFor(binding);
     await store.journalPut(operationRecord(opId, 'switch', 'pointer-moved', data, Date.now()));
-    if (stale()) {
+    // A switch replaces the diagram through `setDocument`, which asks nobody: it is asked here. The
+    // diagram may have become one that is read, not edited, while the steps above were awaited.
+    const reading = () => viewingIn(useUiStore.getState());
+    if (stale() || reading()) {
       // Undo the move of the binding; what is on screen stays the person's.
       await historyService().putBindingFor(context.binding);
       await store.journalDelete(opId);
-      return refused('The diagram changed meanwhile; nothing was switched. Try again.');
+      return refused(reading() ? 'This diagram is being viewed, not edited; nothing was switched.' : 'The diagram changed meanwhile; nothing was switched. Try again.');
     }
     closeLens();
     if (before.blobId !== after.blobId) useEditorStore.getState().setDocument(next, { keepPath: true });
@@ -355,7 +362,7 @@ async function complete(op: Operation): Promise<boolean> {
   if (service.current !== context.token) return false;
   if (op.kind === 'switch') {
     useEditorStore.getState().setDocument(target, { keepPath: true });
-  } else if (!useEditorStore.getState().applyToFile(op.kind === 'restore' ? 'Restore' : 'Finish merging', () => target)) {
+  } else if (!applyRecovery(op.kind === 'restore' ? 'Restore' : 'Finish merging', () => target, { asGiven: true })) {
     return false;
   }
   await context.store.journalDelete(op.opId);

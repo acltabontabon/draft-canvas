@@ -4,6 +4,10 @@ import { CURRENT_VERSION, DRAFT_FORMAT } from '../src/document/types';
 import { anchorPoint, chooseSides, rectOf } from '../src/edges/routing';
 import { migrateToCurrent } from '../src/document/migrate';
 import { anchorBandOf } from '../src/document/queueGeometry';
+// Counts the lines of the words under a glyph as they are drawn, as the app does (`setWordsMeasure`):
+// without it every count is rounded up, and a store's box that holds its glyph at the scale it was
+// sized under reads as too small for it (`dataStoreGeometry.ts`'s `standsFree`).
+import '../src/nodes/describe';
 
 /**
  * The v2→v3 migration: existing documents have no concept of a connector

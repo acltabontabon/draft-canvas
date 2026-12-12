@@ -38,7 +38,11 @@ signals that point to each one.
 | A config file, env vars or feature flags, when what is configured is the point | `config` | `YAML` |
 | An API key, token or private key a service is handed | `secret` | `Vault` |
 | A TLS/mTLS certificate or CA a service presents or trusts | `certificate` | `X.509` |
-| Any other file that matters to the story (an image, a schema, an export) | `file` | `OpenAPI` |
+| A shared library, SDK or container image several things are built with | `package` | `npm` · `Docker` |
+| An OpenAPI description, protobuf file or event schema that sides agree on | `schema` | `OpenAPI` · `Protobuf` |
+| An IAM role, RBAC rule or network policy that grants or denies | `policy` | `AWS IAM` · `Open Policy Agent` |
+| A trained model a service loads and runs (a classifier, embeddings, model weights) | `model` | `PyTorch` · `ONNX` |
+| Any other file that matters to the story (an export, a report, a Dockerfile) | `file` | `CSV` |
 | The point where a path leaves this part of the diagram to carry on elsewhere ("continues at A") | `junction` with a `link` | |
 
 Redis is the usual trap: used with `GET/SET/EXPIRE` in front of another store it is a `cache`; when it
@@ -83,6 +87,7 @@ right most of the time. Set it when the code says something more specific:
 | An email, push or alert reaches someone | service → person/device | `notifies` | |
 | A webhook or schedule starts an agent | service/scheduler → ai-agent | `triggers` | |
 | A retry or fallback path | any | as the call | `retry` · `fallback` |
+| A path held in reserve for a standby | any | as the call it stands in for | `failover` |
 
 A dead-letter queue hangs off the queue whose messages it parks — never a topic, and not the worker
 that consumes the queue. Under a topic, draw each subscriber's own queue (topic → queue `fansOut` →

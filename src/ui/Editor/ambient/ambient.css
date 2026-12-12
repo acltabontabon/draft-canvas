@@ -1,0 +1,588 @@
+/*
+ * The canvas's two status corners (`StatusBar.tsx`): the diagram's state at the bottom left, the
+ * canvas's own controls at the bottom right. They float over the paper as the toolbar does at the
+ * top: the same hairline, the same surface, the same small radius, so the four pieces read as one
+ * set of chrome around a sheet that runs to every edge.
+ *
+ * The layer between them is the canvas's: it takes no pointer events, and nothing in it is drawn.
+ */
+
+.dc-status {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  left: 12px;
+  z-index: var(--dc-z-chrome);
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  pointer-events: none;
+  transition:
+    opacity var(--dc-dur-slow) var(--dc-ease-out),
+    transform var(--dc-dur-slow) var(--dc-ease-out),
+    visibility 0s;
+}
+
+.dc-status-left,
+.dc-status-right {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  min-width: 0;
+  min-height: 34px;
+  padding: 2px;
+  border: 1px solid var(--dc-border);
+  border-radius: 10px;
+  background: var(--dc-surface);
+  color: var(--dc-text-muted);
+  pointer-events: auto;
+  transition:
+    background-color 320ms ease,
+    border-color 320ms ease,
+    color 320ms ease;
+}
+
+/* While reading or presenting, the corner holds only what must not be lost (a failed save, a copy
+   to choose), so nothing the viewer or a presentation lays over the canvas may cover it: it sits
+   above their sheets and strips, under any dialog. */
+.dc-status[data-presenting] {
+  z-index: calc(var(--dc-z-drawer) + 1);
+}
+
+/* Long words (a failed save's reason, a file changed on disk) wrap inside the left corner rather
+   than pushing the canvas's controls off the right. */
+.dc-status-left {
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  max-width: calc(100% - 200px);
+}
+
+.dc-status-right {
+  flex: none;
+  margin-left: auto;
+}
+
+/* A corner with nothing to show is not drawn at all: no empty frame waiting in the margin. Only the
+   screen reader's lines are left in it then. */
+.dc-status-left:not(:has(> :not(.dc-sr-only, .dc-inspector-divider))) {
+  visibility: hidden;
+}
+
+/* Every control in a corner, one size: the chips keep their own glyphs and type, the corner gives
+   them their height, their padding and the hover the toolbar's tools have. */
+.dc-status :is(.dc-status-left, .dc-status-right) > :is(button, .dc-save),
+.dc-status .dc-history-chip,
+.dc-status .dc-zoom-value,
+.dc-status .dc-help-button,
+.dc-status-right > .dc-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  min-width: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  /* Family and size only: a chip's own small capitals (Outage, Checks) are its to keep. */
+  font-family: inherit;
+  font-size: inherit;
+  white-space: nowrap;
+  transition:
+    background-color var(--dc-dur-fast) ease,
+    color var(--dc-dur-fast) ease;
+}
+
+.dc-status :is(.dc-status-left, .dc-status-right) > button:hover,
+.dc-status .dc-history-chip:hover,
+.dc-status .dc-zoom-value:hover,
+.dc-status .dc-help-button:hover,
+.dc-status .dc-history-chip[aria-expanded='true'],
+.dc-status .dc-zoom-value[aria-expanded='true'] {
+  background: var(--dc-surface-hover);
+  color: var(--dc-text);
+}
+
+.dc-status :is(button, .dc-button):focus-visible {
+  outline: 2px solid var(--dc-selection);
+  outline-offset: -1px;
+}
+
+/* The hairlines between kinds of control, and none trailing at a corner's end. */
+.dc-status .dc-inspector-divider {
+  height: 16px;
+  margin: 0 3px;
+}
+
+.dc-status :is(.dc-status-left, .dc-status-right) > .dc-inspector-divider:last-child {
+  display: none;
+}
+
+/* Out of the way while Appearance is open (the diagram is the preview there) or while the history
+   timeline has risen into the foot of the editor in their place. Nothing moves underneath: the
+   canvas never had their room taken from it. */
+.dc-editor[data-studio] .dc-status,
+.dc-editor[data-timeline] .dc-status {
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(6px);
+  transition:
+    opacity var(--dc-dur) ease,
+    transform var(--dc-dur) ease,
+    visibility 0s var(--dc-dur);
+}
+
+.dc-editor[data-studio] .dc-status *,
+.dc-editor[data-timeline] .dc-status * {
+  pointer-events: none;
+}
+
+/* ── The save mark ───────────────────────────────────────────────────────────────────────── */
+
+.dc-save {
+  color: var(--dc-text-muted);
+  font-weight: 500;
+}
+
+/* At rest, nothing: an empty save mark takes no room in the corner. */
+.dc-status .dc-save:is([data-status='saved'], [data-status='idle']):not(:has(svg)):not(:has(.dc-save-word[data-recede='shown'], .dc-save-word[data-recede='fading'])) {
+  min-width: 0;
+  padding: 0;
+}
+
+.dc-save:is([data-status='saved'], [data-status='idle']) {
+  /* Muted, not faint: the one time it has words ("Saved", for a moment) they must still read. */
+  color: var(--dc-text-muted);
+}
+
+.dc-save[data-durable='false'] {
+  color: var(--dc-caution);
+  font-weight: 600;
+}
+
+.dc-save[data-status='error'] {
+  color: var(--dc-danger);
+  font-weight: 600;
+}
+
+/* "Saved", for a moment: it unfolds beside the history glyph and folds away again, and the corner
+   returns to its resting size with it. It folds by width, never by fading: a word that is there must
+   read in full ink for every frame it shows, on every style's surface. Still in the label for a
+   screen reader once folded. */
+.dc-save-word {
+  display: inline-block;
+  max-width: 8em;
+  overflow: hidden;
+  vertical-align: bottom;
+  transition: max-width 400ms var(--dc-ease-out);
+}
+
+.dc-save-word:is([data-recede='shown'], [data-recede='fading']) {
+  color: var(--dc-text);
+}
+
+.dc-save-word[data-recede='shown'] {
+  animation: dc-save-word-in var(--dc-dur-slow) var(--dc-ease-out);
+}
+
+.dc-save-word[data-recede='fading'] {
+  max-width: 0;
+}
+
+@keyframes dc-save-word-in {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+}
+
+.dc-save-word[data-recede='hidden'] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Work on its way to storage: a soft dot. "Saving" breathes once a second; nothing pulses at rest. */
+.dc-save-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--dc-radius-pill);
+  background: var(--dc-text-faint);
+}
+
+/* Caution only where saving is the person's to do (a desktop file, a Quick Draft): a browser's own
+   autosave is a matter of moments and keeps the quiet dot. */
+.dc-save[data-status='dirty'][data-explicit] .dc-save-dot,
+.dc-save-action .dc-save-dot {
+  background: var(--dc-caution);
+}
+
+.dc-save-dot[data-busy='true'] {
+  background: var(--dc-text-faint);
+  animation: dc-save-breathe 1.1s var(--dc-ease-in-out) infinite;
+}
+
+@keyframes dc-save-breathe {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* What there is to save, and the way to save it, as one control. */
+.dc-status .dc-save-action {
+  color: var(--dc-text);
+  font-weight: 500;
+}
+
+.dc-save-conflict {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.dc-save-conflict .dc-button {
+  height: 26px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+/* The question before giving work up: read, then answered, never a button's label squeezed to fit. */
+.dc-save-confirm {
+  margin: 0 4px 0 6px;
+  color: var(--dc-text-muted);
+  white-space: nowrap;
+}
+
+.dc-status-hint {
+  padding: 0 6px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.dc-status-caution {
+  color: var(--dc-caution);
+}
+
+/* A live session: a mark and a word; the full sentence is the tooltip's. */
+.dc-status .dc-status-live {
+  color: var(--dc-text-muted);
+}
+
+/* ── Agent access ────────────────────────────────────────────────────────────────────────── */
+
+.dc-status .dc-status-agents {
+  color: var(--dc-text-faint);
+}
+
+.dc-status-agents-count {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Working: the mark takes the accent and a still dot. It says "now", without pulsing at anyone. */
+.dc-status .dc-status-agents[data-working='true'] {
+  color: var(--dc-selection);
+}
+
+.dc-status .dc-status-agents[data-working='true']::after {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: var(--dc-radius-pill);
+  background: currentColor;
+}
+
+.dc-status .dc-update-chip[data-placement='status'] {
+  margin-left: 0;
+}
+
+/* ── Zoom ────────────────────────────────────────────────────────────────────────────────── */
+
+.dc-zoom {
+  position: relative;
+  display: inline-flex;
+}
+
+/* The number in a box of its own width, in tabular figures: 92% and 100% move nothing beside it. */
+.dc-status .dc-zoom-value {
+  gap: 3px;
+  color: var(--dc-text-muted);
+  cursor: pointer;
+}
+
+.dc-zoom-number {
+  display: inline-block;
+  min-width: 4ch;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.dc-zoom-value svg {
+  opacity: 0.6;
+  transition: transform var(--dc-dur) var(--dc-ease-out);
+}
+
+.dc-zoom-value[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+
+/* ── What opens from a corner ────────────────────────────────────────────────────────────── */
+
+.dc-ambient-popover {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  z-index: var(--dc-z-popover);
+  width: 264px;
+  padding: 14px 14px 10px;
+  border: 1px solid var(--dc-border);
+  border-radius: var(--dc-radius-lg);
+  background: var(--dc-surface-raised);
+  box-shadow: var(--dc-shadow-panel);
+  color: var(--dc-text);
+  font-size: 13px;
+  line-height: 1.45;
+  white-space: normal;
+  transform-origin: bottom left;
+  animation: dc-ambient-rise var(--dc-dur-slow) var(--dc-ease-out);
+}
+
+.dc-ambient-popover[data-align='start'] {
+  left: -3px;
+}
+
+.dc-ambient-popover[data-align='end'] {
+  right: -3px;
+  transform-origin: bottom right;
+}
+
+@keyframes dc-ambient-rise {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.985);
+  }
+}
+
+/* The editorial voice of the empty canvas, small: one serif word leads each popover. */
+.dc-ambient-heading {
+  color: var(--dc-text);
+  font-family: 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', Georgia, serif;
+  font-size: 19px;
+  font-style: italic;
+  font-weight: 400;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+}
+
+/* Rows that take you somewhere: a word, and what goes with it at the end. */
+.dc-ambient-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 10px -8px 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--dc-border);
+}
+
+.dc-ambient-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--dc-text-muted);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--dc-dur-fast) ease,
+    color var(--dc-dur-fast) ease;
+}
+
+.dc-ambient-action:hover,
+.dc-ambient-action:focus-visible {
+  background: var(--dc-surface-hover);
+  color: var(--dc-text);
+}
+
+.dc-ambient-action:focus-visible {
+  outline: 2px solid var(--dc-selection);
+  outline-offset: -2px;
+}
+
+/* The way on, in the accent: the one thing most people open this for. */
+.dc-ambient-action[data-lead] {
+  color: var(--dc-selection);
+}
+
+.dc-ambient-action svg {
+  flex: none;
+  opacity: 0.75;
+}
+
+.dc-ambient-action kbd {
+  color: var(--dc-text-faint);
+  font-family: var(--dc-font);
+  font-size: 11.5px;
+}
+
+/* ── The zoom popover ────────────────────────────────────────────────────────────────────── */
+
+.dc-zoom-popover {
+  width: 240px;
+}
+
+.dc-zoom-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.dc-zoom-readout {
+  color: var(--dc-text-muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dc-zoom-track {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dc-zoom-step {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--dc-border);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--dc-text-muted);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.dc-zoom-step:hover:not(:disabled) {
+  background: var(--dc-surface-hover);
+  color: var(--dc-text);
+}
+
+.dc-zoom-step:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.dc-zoom-slider {
+  flex: 1;
+  min-width: 0;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--dc-selection);
+  background: transparent;
+  cursor: pointer;
+}
+
+.dc-zoom-presets {
+  display: flex;
+  gap: 4px;
+  margin-top: 10px;
+}
+
+.dc-zoom-preset {
+  flex: 1;
+  height: 26px;
+  border: 1px solid var(--dc-border);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--dc-text-muted);
+  font: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.dc-zoom-preset:hover {
+  background: var(--dc-surface-hover);
+  color: var(--dc-text);
+}
+
+.dc-zoom-preset[aria-pressed='true'] {
+  border-color: color-mix(in srgb, var(--dc-selection) 55%, var(--dc-border));
+  color: var(--dc-text);
+}
+
+.dc-zoom-preset:focus-visible,
+.dc-zoom-step:focus-visible,
+.dc-zoom-slider:focus-visible {
+  outline: 2px solid var(--dc-selection);
+  outline-offset: 1px;
+}
+
+/* ── A finger, not a mouse ───────────────────────────────────────────────────────────────── */
+
+@media (pointer: coarse) {
+  .dc-status-left,
+  .dc-status-right {
+    min-height: 46px;
+  }
+
+  .dc-status :is(.dc-status-left, .dc-status-right) > :is(button, .dc-save),
+  .dc-status .dc-history-chip,
+  .dc-status .dc-zoom-value,
+  .dc-status .dc-help-button,
+  .dc-status-right > .dc-button {
+    height: 40px;
+    min-width: 40px;
+  }
+
+  .dc-save-conflict .dc-button {
+    height: 40px;
+  }
+
+  .dc-zoom-step,
+  .dc-zoom-preset,
+  .dc-ambient-action {
+    min-height: 40px;
+  }
+
+  .dc-zoom-step {
+    width: 40px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-status,
+  .dc-editor[data-studio] .dc-status,
+  .dc-editor[data-timeline] .dc-status {
+    transform: none;
+    transition: none;
+  }
+
+  .dc-ambient-popover {
+    animation: none;
+  }
+
+  .dc-save-dot[data-busy='true'] {
+    animation: none;
+  }
+
+  .dc-save-word,
+  .dc-zoom-value svg {
+    transition: none;
+    animation: none;
+  }
+}

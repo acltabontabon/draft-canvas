@@ -62,6 +62,8 @@ export function formatRun(result: InteractionResult): string {
   for (const scenario of result.scenarios) {
     const drop = dropLine(scenario);
     if (drop) lines.push(drop);
+    const bulk = bulkLine(scenario);
+    if (bulk) lines.push(bulk);
   }
   for (const scenario of result.scenarios) {
     for (const problem of scenario.problems) lines.push(`  [${scenario.size}/${scenario.scenario}] ${problem}`);
@@ -80,6 +82,14 @@ function dropLine(scenario: ScenarioSummary): string | undefined {
   const frame = noted(scenario, 'afterDropWorstFrameMs');
   if (frame === undefined) return undefined;
   return `  [${scenario.size}/${scenario.scenario}] after pointer-up: worst frame ${num(frame, 0)} ms, longest task ${num(noted(scenario, 'afterDropLongTaskMaxMs') ?? 0, 0)} ms (${num(noted(scenario, 'afterDropLongTasks') ?? 0, 0)} long task(s), ${num(noted(scenario, 'afterDropLongTaskTotalMs') ?? 0, 0)} ms in all) — median of ${scenario.iterations.length}`;
+}
+
+/** What a bulk selection (`select-all`) took, each key to the frame that showed it. */
+function bulkLine(scenario: ScenarioSummary): string | undefined {
+  const select = noted(scenario, 'selectMs');
+  const clear = noted(scenario, 'clearMs');
+  if (select === undefined || clear === undefined) return undefined;
+  return `  [${scenario.size}/${scenario.scenario}] Select all shown in ${num(select, 0)} ms, cleared in ${num(clear, 0)} ms — median of ${scenario.iterations.length}`;
 }
 
 const delta = (before: number, after: number) => {
@@ -118,6 +128,14 @@ export function formatComparison(before: InteractionResult, after: InteractionRe
     const taskWas = noted(previous, 'afterDropLongTaskMaxMs') ?? 0;
     const taskNow = noted(current, 'afterDropLongTaskMaxMs') ?? 0;
     lines.push(`  [${current.size}/${current.scenario}] after pointer-up: worst frame ${num(was, 0)}→${num(now, 0)} ms ${delta(was, now)}, longest task ${num(taskWas, 0)}→${num(taskNow, 0)} ms ${delta(taskWas, taskNow)}`);
+  }
+  for (const current of after.scenarios) {
+    const previous = beforeByKey.get(key(current));
+    if (!previous) continue;
+    const [selectWas, selectNow] = [noted(previous, 'selectMs'), noted(current, 'selectMs')];
+    const [clearWas, clearNow] = [noted(previous, 'clearMs'), noted(current, 'clearMs')];
+    if (selectWas === undefined || selectNow === undefined || clearWas === undefined || clearNow === undefined) continue;
+    lines.push(`  [${current.size}/${current.scenario}] Select all shown in ${num(selectWas, 0)}→${num(selectNow, 0)} ms ${delta(selectWas, selectNow)}, cleared in ${num(clearWas, 0)}→${num(clearNow, 0)} ms ${delta(clearWas, clearNow)}`);
   }
   return lines.join('\n');
 }

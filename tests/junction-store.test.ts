@@ -2,9 +2,9 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { createDocument, createNode } from '../src/document/factory';
 import type { DraftDocument, DraftNode } from '../src/document/types';
 import { counterpartsOf, junctionOf, membersOf } from '../src/junctions/groups';
-import { EMPTY_TRAIL, travel } from '../src/junctions/trail';
+import { EMPTY_PLACES, travel } from '../src/depth/history';
 import { __resetInteraction, fileOf, useEditorStore } from '../src/store/editorStore';
-import { junctionPeerCount } from '../src/store/junctions';
+import { junctionPeerCount, junctionsElsewhere } from '../src/store/junctions';
 import { useUiStore } from '../src/store/uiStore';
 
 const store = useEditorStore;
@@ -25,7 +25,7 @@ function open(nodes: DraftNode[] = []) {
     focus: { active: false, nodeIds: [], edgeIds: [] },
     selectedFlowId: null,
   });
-  useUiStore.setState({ readOnly: null, junctionPeek: null, junctionPlacing: null, junctionTrail: EMPTY_TRAIL, armed: null, pencil: null });
+  useUiStore.setState({ readOnly: null, junctionPeek: null, junctionPlacing: null, places: EMPTY_PLACES, armed: null, pencil: null });
 }
 
 const file = (): DraftDocument => fileOf(store.getState());
@@ -175,6 +175,23 @@ describe('linked junctions across rooms', () => {
     expect(junctionPeerCount(store.getState(), 'nothing')).toBe(0);
     expect(junctionPeerCount(store.getState(), undefined)).toBe(0);
   });
+
+  it('says which other views a group is drawn in, from wherever it is asked', () => {
+    const orders = createNode({ id: 'orders', type: 'service', x: 0, y: 400, text: 'Orders' });
+    const top = { ...createNode({ id: 'top', type: 'ellipse', x: 0, y: 0, text: 'A' }), link: 'g' };
+    open([top, orders]);
+    // One place, here: nowhere else.
+    expect(junctionsElsewhere(store.getState(), 'g')).toEqual([]);
+    expect(store.getState().enterInside('orders')).toBe(true);
+    store.getState().addJunctionCounterpart('top', { x: 50, y: 50 });
+    // From inside Orders, the other place is at the top of the file: owned by no shape.
+    expect(junctionsElsewhere(store.getState(), 'g').map((member) => member.owners.map((owner) => owner.id))).toEqual([[]]);
+    store.getState().exitTo(0);
+    // From the top, it is inside Orders. The one beside the asker is not "elsewhere".
+    expect(junctionsElsewhere(store.getState(), 'g').map((member) => member.owners.map((owner) => owner.id))).toEqual([['orders']]);
+    expect(junctionsElsewhere(store.getState(), 'nothing')).toEqual([]);
+    expect(junctionsElsewhere(store.getState(), undefined)).toEqual([]);
+  });
 });
 
 describe('what is not an edit', () => {
@@ -187,7 +204,7 @@ describe('what is not an edit', () => {
     const ui = useUiStore.getState();
     ui.setJunctionPeek({ id: a.id, by: 'hover' });
     ui.setJunctionPlacing({ sourceId: a.id });
-    ui.setJunctionTrail(travel(EMPTY_TRAIL, before.document.metadata.id, { path: [], camera: { x: 0, y: 0, zoom: 1 }, label: 'A' }, { path: [], camera: { x: -900, y: 0, zoom: 1 }, label: 'A' }));
+    ui.setPlaces(travel(EMPTY_PLACES, before.document.metadata.id, { path: [], camera: { x: 0, y: 0, zoom: 1 }, kind: 'jump', label: 'A' }, { path: [], camera: { x: -900, y: 0, zoom: 1 }, kind: 'jump', label: 'A' }));
     ui.setJunctionPeerLink('whatever');
     const after = store.getState();
     expect(after.document).toBe(before.document);
@@ -195,7 +212,7 @@ describe('what is not an edit', () => {
     expect(after.revision).toBe(before.revision);
     // And undo knows nothing of where the camera has been.
     store.getState().undo();
-    expect(useUiStore.getState().junctionTrail.stops).toHaveLength(2);
+    expect(useUiStore.getState().places.stops).toHaveLength(2);
   });
 
   it('holds one tool at a time: a counterpart in hand puts down the shape tool, and picking one up puts it down', () => {

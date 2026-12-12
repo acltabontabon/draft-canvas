@@ -320,7 +320,7 @@
   overflow: hidden;
   animation: dc-starters-deal 280ms var(--dc-ease-out) both;
   animation-delay: calc(var(--i, 0) * 30ms);
-  transition: border-color 160ms ease, transform 200ms var(--dc-ease-out), box-shadow 200ms ease;
+  transition: border-color var(--dc-dur) ease, transform 200ms var(--dc-ease-out), box-shadow 200ms ease;
 }
 
 @keyframes dc-starters-deal {

@@ -246,11 +246,72 @@ test('two browsers edit one canvas live, and the owner stays in charge', async (
   await guest.page.context().close();
 });
 
+test('a shape the owner locks stays put for a collaborator, who can still edit it and unlock it', async ({ page: owner, browser, browserName }) => {
+  await newCanvas(owner, 'Locked together');
+  test.skip(!(await peersConnect(browser, browserName)), 'This engine can’t connect two browser contexts on this machine');
+  await create(owner, 'Service', { x: 320, y: 260 });
+
+  const link = await startSession(owner);
+  await owner.keyboard.press('Escape');
+  const guest = await knock(browser, link, 'Gus');
+  await letIn(owner, 'Gus');
+  await expect(guest.locator('.dc-editor')).toBeVisible({ timeout: 30_000 });
+  await expect.poll(() => labels(guest)).toEqual(await labels(owner));
+
+  /** The one shape as each copy of the diagram has it. */
+  const shape = (page: Page) =>
+    page.evaluate(async () => {
+      const { useEditorStore } = await import('/src/store/editorStore.ts');
+      const [node] = useEditorStore.getState().document.nodes as { x: number; y: number; width: number; height: number; held?: boolean; text?: string }[];
+      return { x: node!.x, y: node!.y, width: node!.width, height: node!.height, held: node!.held === true, text: node!.text ?? '' };
+    });
+  const pull = async (page: Page, dx: number, dy: number) => {
+    const box = (await page.locator('.dc-node').first().boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + dx, box.y + box.height / 2 + dy, { steps: 10 });
+    await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    await page.mouse.up();
+  };
+
+  // The owner locks it; the lock reaches the collaborator like any other field.
+  await owner.locator('.dc-node').first().click();
+  await owner.getByRole('toolbar', { name: 'Element options' }).getByRole('button', { name: 'Lock position' }).click();
+  const locked = await shape(owner);
+  expect(locked.held).toBe(true);
+  await expect.poll(async () => (await shape(guest)).held, { timeout: 10_000 }).toBe(true);
+
+  // The collaborator's drag moves nothing, on either canvas, and says why.
+  await pull(guest, 180, 120);
+  await expect(guest.getByText('Position locked.')).toBeVisible();
+  expect(await shape(guest)).toEqual(locked);
+  expect(await shape(owner)).toEqual(locked);
+
+  // What it says is still theirs to change, and the box does not grow for it.
+  await guest.locator('.dc-node').first().dblclick();
+  const name = guest.locator('.dc-node-editor');
+  await name.fill('Payments, renamed by a collaborator at some length');
+  await name.blur();
+  await expect.poll(async () => (await shape(owner)).text, { timeout: 10_000 }).toContain('renamed by a collaborator');
+  expect(await shape(owner)).toMatchObject({ x: locked.x, y: locked.y, width: locked.width, height: locked.height, held: true });
+
+  // Anyone who can edit can unlock it, in one action; then it moves, and the owner sees it move.
+  await guest.locator('.dc-node').first().click({ button: 'right' });
+  await guest.getByRole('menuitem', { name: 'Unlock position' }).click();
+  await expect.poll(async () => (await shape(owner)).held, { timeout: 10_000 }).toBe(false);
+  await pull(guest, 180, 120);
+  await expect.poll(async () => (await shape(owner)).x, { timeout: 10_000 }).toBeGreaterThan(locked.x + 100);
+  expect(await shape(guest)).toEqual(await shape(owner));
+  await guest.context().close();
+});
+
 test('a collaborator who follows a walkthrough sees the presenter’s own step, lit on their canvas', async ({ page: owner, browser, browserName }) => {
   await newCanvas(owner, 'Orders');
   test.skip(!(await peersConnect(browser, browserName)), 'This engine can’t connect two browser contexts on this machine');
   await create(owner, 'Service', { x: 260, y: 240 });
   await create(owner, 'Service', { x: 620, y: 240 });
+  // A third shape the flow never touches: what the presenter's focus takes out of the picture.
+  await create(owner, 'Service', { x: 440, y: 470 });
   await connect(owner, 0, 1);
   // One connector, one flow: the chip starts a flow with it and Enter keeps the default name.
   await clickEdge(owner);
@@ -282,6 +343,34 @@ test('a collaborator who follows a walkthrough sees the presenter’s own step, 
   // The step's caption comes along; the walkthrough's controls stay the presenter's.
   await expect(guest.getByRole('region', { name: 'Step details' })).toContainText('Step 1 of 1');
   await expect(guest.getByRole('region', { name: 'Flow playback' })).toHaveCount(0);
+
+  // The presenter's choice of focus comes along too. Isolation: the shape the flow never touches
+  // leaves the follower's picture, kept in its place and out of reach; nothing of theirs moves.
+  const unseen = guest.locator('.dc-node[data-buildup="unseen"]');
+  const places = () => guest.locator('.react-flow__node').evaluateAll((nodes) => nodes.map((node) => (node as HTMLElement).style.transform));
+  const before = await places();
+  await expect(unseen).toHaveCount(0);
+  await owner.keyboard.press('m');
+  await expect(owner.getByRole('button', { name: 'Focus: Isolation' })).toBeVisible();
+  await expect(unseen).toHaveCount(1, { timeout: 10_000 });
+  await expect(unseen).toHaveCSS('visibility', 'hidden');
+  expect(await places()).toEqual(before);
+  // The follower is shown it and is not handed the choice.
+  await expect(guest.getByRole('button', { name: /^Focus:/ })).toHaveCount(0);
+  // Unfold keeps what no step names as the story's setting, so the shape is back; and it stays
+  // when the presenter returns to Spotlight.
+  await owner.keyboard.press('m');
+  await expect(owner.getByRole('button', { name: 'Focus: Unfold' })).toBeVisible();
+  await expect(unseen).toHaveCount(0, { timeout: 10_000 });
+  await owner.keyboard.press('m');
+  await expect(owner.getByRole('button', { name: 'Focus: Spotlight' })).toBeVisible();
+  await expect(unseen).toHaveCount(0);
+  await owner.keyboard.press('m');
+  await expect(unseen).toHaveCount(1, { timeout: 10_000 });
+  await owner.keyboard.press('m');
+  await owner.keyboard.press('m');
+  await expect(owner.getByRole('button', { name: 'Focus: Spotlight' })).toBeVisible();
+  await expect(unseen).toHaveCount(0, { timeout: 10_000 });
 
   await owner.keyboard.press('ArrowRight');
   await expect(prompt).toContainText('Untitled flow · end', { timeout: 10_000 });
@@ -363,4 +452,32 @@ test('without the relay, a direct invite and reply code still work — and a wro
   await expect(right.page.locator('.dc-editor')).toBeVisible({ timeout: 30_000 });
   await other.page.context().close();
   await right.page.context().close();
+});
+
+test('Start session stays in view in a short window, with a relay’s address being typed', async ({ page: owner }) => {
+  // The smallest window the editor is drawn in comfortably on a laptop: the dialog scrolls there once
+  // the relay's field is open, and Start session was scrolled out of it with nothing to say so.
+  await owner.setViewportSize({ width: 1280, height: 720 });
+  await newCanvas(owner, 'Short window');
+  await owner.getByRole('button', { name: 'Share', exact: true }).click();
+  await owner.getByRole('menuitem', { name: /^Collaborate/ }).click();
+  const dialog = owner.getByRole('dialog', { name: 'Collaborate' });
+  const start = dialog.getByRole('button', { name: 'Start session' });
+  const inside = async (what: ReturnType<Page['locator']>, name: string) => {
+    const frame = (await dialog.boundingBox())!;
+    const box = (await what.boundingBox())!;
+    expect(box.y, `${name}: top`).toBeGreaterThanOrEqual(frame.y);
+    expect(box.y + box.height, `${name}: bottom`).toBeLessThanOrEqual(frame.y + frame.height);
+  };
+  await inside(start, 'Start session');
+
+  await dialog.getByRole('button', { name: 'Use your own relay…' }).click();
+  const relay = dialog.getByRole('group', { name: 'Use your own relay' });
+  await relay.getByRole('textbox').first().fill('http://localhost:8787');
+  // A relay on this device: said as what it is, the connection to it and not what a session carries.
+  await expect(relay).toContainText('The connection to it has no TLS, so use it only for testing.');
+  await inside(start, 'Start session, with the relay’s address open');
+  // And the field's own button came up clear of it, not under it.
+  const connect = (await relay.getByRole('button', { name: 'Connect' }).boundingBox())!;
+  expect(connect.y + connect.height).toBeLessThanOrEqual((await start.boundingBox())!.y);
 });

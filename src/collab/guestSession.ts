@@ -15,6 +15,7 @@ import { CURRENT_VERSION } from '../document/types';
 import { parseDocument } from '../document/validate';
 import { CLOSE_GRACE_MS, GONE_MS, HEARTBEAT_MS, HOLD_RETRY_MS, REAL_CLOCK, RESYNC_RETRY_MS, SILENT_MS, type Clock } from './clock';
 import type { Change } from './changes';
+import { withoutSourceChanges } from './apply';
 import { diffFile } from './diff';
 import {
   encode,
@@ -82,6 +83,14 @@ export interface GuestEvents {
    * prove it is this one): that connection is closed and this session carries on reconnecting.
    */
   refusedLink?(): void;
+  /** Whether the owner shares source references in this session: said on joining, and whenever it changes. */
+  sources?(shared: boolean): void;
+  /**
+   * An edit made here added or changed a source reference where the owner does not share them, or
+   * changed the list of connected sources, which is the owner's alone: that part of the edit was
+   * not taken, and is no longer on screen. The rest of the edit stands.
+   */
+  referencesNotShared?(): void;
 }
 
 type Inbound = Extract<HostMessage, { t: 'commit' | 'ack' | 'snapshot' }>;
@@ -139,6 +148,8 @@ export class GuestSession {
   private heldOut = false;
   /** A local edit that cannot be shared must wait for its gesture to end before it can be taken back. */
   private restorePending = false;
+  /** Whether the owner shares source references here. Not, until the owner says so. */
+  private shared = false;
   /** Patches waiting their turn behind a paced resend (`sendOrDrop`), in the order they must go. */
   private outbox: PendingPatch[] = [];
   private outboxTimer: unknown = null;
@@ -186,6 +197,14 @@ export class GuestSession {
     return this.access;
   }
 
+  /**
+   * Whether this session's owner shares source references. Where they are not shared, this person
+   * is sent none, and an edit of theirs to one is not taken (`GuestEvents.referencesNotShared`).
+   */
+  get sharesSources(): boolean {
+    return this.shared;
+  }
+
   /** The file as the owner has confirmed it, plus this person's unconfirmed edits. */
   get local(): DraftDocument | null {
     return this.replica?.local ?? null;
@@ -201,6 +220,8 @@ export class GuestSession {
     this.transport = transport;
     this.welcomed = false;
     this.lastHeard = this.clock.now();
+    // Degraded because what this side sends is backing up, and for no other reason: the link works.
+    let congested = false;
     const offMessage = transport.onMessage((text) => {
       if (exceedsMessageLimit(text)) return this.finish('too-large');
       const message = readHostMessage(parseWire(text));
@@ -208,10 +229,16 @@ export class GuestSession {
       this.lastHeard = this.clock.now();
       this.receive(message, utf8Bytes(text));
       // A stalled connection can start delivering again without a transport state change.
-      if (!this.ended && this.transport === transport && this.welcomed && transport.state === 'open') this.setStatus('live');
+      if (!this.ended && this.transport === transport && this.welcomed && (transport.state === 'open' || (transport.state === 'degraded' && congested))) this.setStatus('live');
     });
-    const offState = transport.onState((state) => {
+    const offState = transport.onState((state, reason) => {
       if (this.transport !== transport || this.ended) return;
+      congested = state === 'degraded' && reason === 'congested';
+      // A backlog is not a drop. Said as one, a session link's guest knocked for a new connection
+      // (`ui/collab/relayGuest.ts`) and this one was closed for it with the upload still on its way:
+      // the work was sent again from the start over the new link, which backed up the same way. A
+      // link that really has stopped is closed by its transport, or goes silent (`scheduleHeartbeat`).
+      if (congested) return;
       if (state === 'closed' || state === 'degraded') this.setStatus('reconnecting');
       else if (state === 'open' && this.welcomed) this.setStatus('live');
     });
@@ -264,9 +291,15 @@ export class GuestSession {
     if (this.env.isBusy() && this.waitLive()) return;
     if (this.liveTimer !== null) this.clock.clearTimeout(this.liveTimer);
     this.liveTimer = null;
-    const changes = diffFile(this.replica.local, this.env.readFile());
+    const edit = diffFile(this.replica.local, this.env.readFile());
+    // Where references are not shared, what this edit says of one is no part of it: the owner would
+    // not take it, so it is not sent, and it does not stay on screen as if it had been.
+    // And which sources the diagram is connected to is the owner's to say, shared or not.
+    const changes = this.shared ? (edit.some((change) => change.kind === 'sources') ? edit.filter((change) => change.kind !== 'sources') : edit) : withoutSourceChanges(edit);
+    const references = changes !== edit;
     if (changes.length === 0) {
-      this.restorePending = false;
+      if (references) this.dropReferences();
+      else this.restorePending = false;
       return;
     }
     // Measured before it is recorded: an edit too big to carry would otherwise sit unconfirmed
@@ -292,6 +325,20 @@ export class GuestSession {
     if (this.outbox.length > 0) this.outbox.push(patch);
     else this.sendPatch(patch);
     this.events.unconfirmed(this.replica.pending.length);
+    if (references) this.dropReferences();
+  }
+
+  /**
+   * An edit here named a source reference the owner does not share. The canvas goes back to what
+   * this copy holds (the edit, without that), now or once a held gesture ends, and the person is
+   * told: said at the moment, never found out later when the owner's answer takes it away.
+   */
+  private dropReferences(): void {
+    // Still waiting to put the canvas back from the last time: the same attempt, said once.
+    const waiting = this.restorePending;
+    this.restorePending = this.env.isBusy() || !this.env.applyRemote(this.replica!.local);
+    if (this.restorePending) this.scheduleHold();
+    if (!waiting) this.events.referencesNotShared?.();
   }
 
   /**
@@ -432,6 +479,11 @@ export class GuestSession {
         }
         this.events.joined(this.selfId!, message.role);
         return;
+      case 'sources':
+        if (message.shared === this.shared) return;
+        this.shared = message.shared;
+        this.events.sources?.(message.shared);
+        return;
       case 'presence':
         if (message.peer !== this.selfId) this.events.presence(message.peer, message.presence);
         return;
@@ -456,7 +508,7 @@ export class GuestSession {
     if (this.sessionId !== null && message.session !== this.sessionId) return this.refuseLink();
     // Anyone who was in the session knows its id: only the owner can answer a proof with one of its own.
     if (this.expectProof && !(message.proof !== undefined && this.ownerProof !== null && sameSecret(message.proof, this.ownerProof))) return this.refuseLink();
-    if (message.v !== PROTOCOL_VERSION) return this.finish('version');
+    if (message.v !== PROTOCOL_VERSION || !sameFormat(message.snapshot)) return this.finish('version');
     const parsed = parseDocument(message.snapshot);
     if (!parsed.ok) return this.finish('protocol');
     this.welcomed = true;
@@ -476,6 +528,7 @@ export class GuestSession {
     this.selfId = message.peer;
     this.key = message.key;
     this.access = message.role;
+    this.shared = message.sources === true;
     this.awaitingSnapshot = false;
     this.held.length = 0;
     this.heldBytes = 0;
@@ -510,6 +563,7 @@ export class GuestSession {
       this.env.open(this.replica.local, message.role);
     }
     this.events.joined(message.peer, message.role, message.peers.find((peer) => peer.id === message.peer)?.color);
+    this.events.sources?.(this.shared);
     this.events.peers(message.peers.filter((peer) => peer.id !== message.peer).map((peer) => ({ ...peer, link: 'live' as const })));
     this.setStatus('live');
     this.events.unconfirmed(this.replica!.pending.length);
@@ -537,6 +591,7 @@ export class GuestSession {
     this.localChanged();
     const replica = this.replica;
     if (message.t === 'snapshot') {
+      if (!sameFormat(message.snapshot)) return this.finish('version');
       const parsed = parseDocument(message.snapshot);
       if (!parsed.ok || !replica) return this.finish('protocol');
       replica.reset(parsed.document, message.seq);
@@ -556,7 +611,8 @@ export class GuestSession {
       if (message.rejected) this.events.rejected(message.rejected);
     } else {
       if (this.awaitingSnapshot) return;
-      const changes = sanitizeChanges(message.changes);
+      // Read against the confirmed copy: the file the owner's commit was made from, and is applied to.
+      const changes = sanitizeChanges(message.changes, replica!.confirmed, { fromOwner: true });
       if (!changes.ok) return this.resync();
       const own = message.origin === this.selfId ? message.clientSeq : undefined;
       const outcome = replica!.receiveCommit(message.seq, changes.changes, own);
@@ -670,4 +726,16 @@ export class GuestSession {
     this.transport.send(text, priority);
     return text;
   }
+}
+
+/**
+ * Whether the owner's copy is in this build's own document format. The owner refuses a collaborator
+ * whose build reads an older format (`hostSession.ts`), and this is the same check from the other
+ * side: an owner on an older build would quietly drop every field this one writes that it has never
+ * heard of (a caption Tidy up moved, a kind marked inferred) from each change it took in. Its copy
+ * says its format, stamped by validation, so the session simply doesn't start, and both people are
+ * told their copies don't match.
+ */
+function sameFormat(snapshot: unknown): boolean {
+  return typeof snapshot === 'object' && snapshot !== null && (snapshot as { version?: unknown }).version === CURRENT_VERSION;
 }

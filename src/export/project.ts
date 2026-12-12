@@ -1,4 +1,5 @@
 import { LIMITS } from '../document/limits';
+import { withoutSourceReferences } from '../document/sources';
 import { CURRENT_VERSION, DRAFT_FORMAT, type DraftDocument } from '../document/types';
 import { parseDocument, type NormalizeResult } from '../document/validate';
 import { canonical } from './canonical';
@@ -44,8 +45,22 @@ export function serializeDocument(document: DraftDocument): string {
       const style = document.style === undefined ? undefined : canonical.style(document.style);
       return style === undefined ? {} : { style };
     })(),
+    // Only when the diagram is connected to a source: one that is not writes the bytes it always did.
+    ...(() => {
+      const sources = canonical.sources(document.sources);
+      return sources === undefined ? {} : { sources };
+    })(),
   };
   return `${JSON.stringify(payload, null, 2)}\n`;
+}
+
+/**
+ * The same file without its source references: no evidence on any shape or connector, in any room,
+ * and no list of connected sources. For a copy that is going somewhere the references should not.
+ * The diagram itself is not changed.
+ */
+export function serializeWithoutSources(document: DraftDocument): string {
+  return serializeDocument(withoutSourceReferences(document));
 }
 
 export function deserializeDocument(text: string): NormalizeResult {

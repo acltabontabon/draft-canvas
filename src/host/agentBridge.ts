@@ -13,7 +13,7 @@
 import type { DraftDocument } from '../document/types';
 import type { Selection } from '../history/HistoryStack';
 import { typingInField } from '../lib/recentTyping';
-import { fileWithLiveViewport, isInteracting, useEditorStore } from '../store/editorStore';
+import { applyExternalChange, fileWithLiveViewport, isInteracting, useEditorStore } from '../store/editorStore';
 import { useUiStore } from '../store/uiStore';
 import { useCollabStore } from '../store/collabStore';
 import { collaboratorTouches } from '../store/collabBridge';
@@ -29,7 +29,8 @@ export type AgentEditorRequest =
 export type AgentEditorReply =
   /** `path`: the room the person is looking at (element ids from the top), `[]` at the top.
    *  `selection`: what they currently have selected, in that same room — read_selection's source. */
-  | { kind: 'snapshot'; file: DraftDocument; revision: string; path: string[]; selection: Selection; collaboratorTouches?: { key: string; by: string }[]; busy?: string }
+  /** `busy`: why a change must wait. `busyLasts`: and a moment will not end it (`busyState`). */
+  | { kind: 'snapshot'; file: DraftDocument; revision: string; path: string[]; selection: Selection; collaboratorTouches?: { key: string; by: string }[]; busy?: string; busyLasts?: true }
   | { kind: 'committed'; revision: string }
   | { kind: 'refused'; code: 'REVISION_CONFLICT'; revision: string; file: DraftDocument }
   | { kind: 'refused'; code: 'BUSY'; revision: string; reason?: string }
@@ -49,24 +50,34 @@ export function proposalStale(baseRevision: string, shellStale: boolean): boolea
   return baseRevision.startsWith('o:') ? baseRevision !== currentRevision() : shellStale;
 }
 
-/** Why an outside change must wait, if it must. Never steals focus to make the moment right. */
-export function busyReason(): string | undefined {
+/**
+ * Why an outside change must wait, if it must. Never steals focus to make the moment right.
+ * `lasts`: a moment will not end it. A drag ends when the button is let go and typing a few seconds
+ * after the last key, so a change is worth holding for them; a presentation, a trace or a
+ * collaborator's copy ends when the person ends it, and a change held for one only made its agent
+ * wait out the whole allowance before hearing the same answer.
+ */
+export function busyState(): { reason: string; lasts: boolean } | undefined {
   // A collaborator's copy is not the diagram: the owner's is, and an agent edit here would only be
   // a patch the owner might refuse. Agents work on the owner's machine.
-  if (useCollabStore.getState().role === 'guest') return 'This diagram is open as a collaborator in someone else’s session; agents can edit it on the owner’s copy.';
-  if (isInteracting()) return 'Someone is dragging or resizing on the canvas.';
+  if (useCollabStore.getState().role === 'guest') return { reason: 'This diagram is open as a collaborator in someone else’s session; agents can edit it on the owner’s copy.', lasts: true };
+  if (isInteracting()) return { reason: 'Someone is dragging or resizing on the canvas.', lasts: false };
   // A focused field alone isn't someone typing (`typingInField`).
-  if (typingInField()) return 'Someone is typing in the diagram.';
-  if (useEditorStore.getState().mode === 'present') return 'The diagram is being presented.';
+  if (typingInField()) return { reason: 'Someone is typing in the diagram.', lasts: false };
+  if (useEditorStore.getState().mode === 'present') return { reason: 'The diagram is being presented.', lasts: true };
   // A change to the diagram cancels a trace in progress (see `editorStore`), losing the person's picks.
-  if (useUiStore.getState().flowTrace) return 'Someone is tracing a flow on the diagram.';
+  if (useUiStore.getState().flowTrace) return { reason: 'Someone is tracing a flow on the diagram.', lasts: true };
   return undefined;
+}
+
+export function busyReason(): string | undefined {
+  return busyState()?.reason;
 }
 
 export function handleAgentRequest(request: AgentEditorRequest): AgentEditorReply {
   const state = useEditorStore.getState();
   if (request.kind === 'snapshot') {
-    const busy = busyReason();
+    const busy = busyState();
     const touches = collaboratorTouches();
     return {
       kind: 'snapshot',
@@ -75,7 +86,7 @@ export function handleAgentRequest(request: AgentEditorRequest): AgentEditorRepl
       path: [...state.path],
       selection: { nodes: [...state.selection.nodes], edges: [...state.selection.edges] },
       ...(touches.length ? { collaboratorTouches: touches } : {}),
-      ...(busy ? { busy } : {}),
+      ...(busy ? { busy: busy.reason, ...(busy.lasts ? { busyLasts: true as const } : {}) } : {}),
     };
   }
   const revision = currentRevision();
@@ -84,7 +95,12 @@ export function handleAgentRequest(request: AgentEditorRequest): AgentEditorRepl
   if (busy) return { kind: 'refused', code: 'BUSY', revision, reason: busy };
   // Not busy: no retry makes a read-only copy writable, so the agent is told not to try.
   if (useUiStore.getState().readOnly) return { kind: 'refused', code: 'READ_ONLY', revision, reason: 'The diagram is open read-only.' };
-  const applied = state.applyToFile(request.label, () => request.file);
+  // As given: the agent's side settled what it changed about a part drawn in several views
+  // (`agent/patch.ts`). The file arrives as a copy, so settled again every group in it would look
+  // edited, and ones the agent never touched would be rewritten.
+  // The agent's own entry to the file (`applyExternalChange`): the viewer shown for a small window
+  // or by the person's choice holds their hands, not their agent's.
+  const applied = applyExternalChange(request.label, () => request.file, undefined, { asGiven: true });
   if (applied) {
     // History records an agent's reviewed changes as one revision per batch, not one per write.
     noteAgentCommit('Coding agent');

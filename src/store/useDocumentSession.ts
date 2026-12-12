@@ -17,8 +17,11 @@ import { Autosave } from '../storage/autosave';
 import { storageFailureNotice } from '../storage/saveFailure';
 import { getRepository, reconcileMetadata, type DraftRepository } from '../storage';
 import { IndexedDbRepository, onStorageSuperseded } from '../storage/IndexedDbRepository';
+import { onLibraryChanged, readDeletedIds } from '../storage/libraryStore';
+import { lastOpened, launchChoice, rememberOpened } from '../lib/launch';
 import { useCollabStore } from './collabStore';
 import { useUiStore } from './uiStore';
+import { veilCovers } from './openingCover';
 import { deviceStyle } from './styleStore';
 
 type EditorStoreModule = typeof import('./editorStore');
@@ -66,6 +69,13 @@ let lastMeasured: {
  * browser stores more than that without complaint, so without this a big canvas could grow into an
  * export that Draft Canvas itself refuses to open again.
  */
+const IN_RECENTLY_DELETED = 'That diagram is in Recently deleted. Restore it from the Library to open it.';
+
+/** What is in Recently deleted now: a browser's own list, and nothing where it cannot be read. */
+function deletedNow(): Promise<ReadonlySet<string>> {
+  return hostKind() ? Promise.resolve(new Set<string>()) : readDeletedIds().catch(() => new Set<string>());
+}
+
 function warnIfNearFileLimit(module: EditorStoreModule, notify: (message: string, tone?: 'info' | 'error') => void): void {
   const now = Date.now();
   if (now - lastSizeCheck < SIZE_CHECK_INTERVAL_MS) return;
@@ -133,7 +143,15 @@ export function arriveWith(document: DraftDocument, context: { reopening: boolea
   // never got measured before this arrival superseded it — must not let that stale request fit the
   // canvas out from under whatever camera this arrival means to show instead.
   else ui.clearOpenFit(document.metadata.id);
+  // The veil a diagram arrives behind (`ui/common/OpeningVeil.tsx`): up before the editor is put
+  // together, lifted by the canvas once it is drawn. Every door raises it a beat earlier, to fade
+  // over the screen being left (`coverFor` below); this is what holds it for a door that does not.
+  // Not for the canvas already on screen taking a newer copy of itself, which changes in place.
+  if (!context.reopening) ui.beginOpening(document.metadata.id, document.metadata.title);
 }
+
+/** What a cross-tab conflict can be settled with — see `DocumentSession.resolveConflict`. */
+export type ConflictChoice = 'both' | 'keep' | 'discard';
 
 export interface DocumentSession {
   /** A protected link lives in memory only; locking discards its decrypted document. */
@@ -177,10 +195,11 @@ export interface DocumentSession {
    *  nothing is made if unsaved work keeps the canvas open, or if something newer was asked for meanwhile. */
   replaceWithNew: (starter?: 'example' | DraftDocument) => Promise<void>;
   /**
-   * After another tab deleted or changed the open canvas: `keep` saves this tab's copy over it;
+   * After another tab deleted or changed the open canvas: `both` saves this tab's copy as a new
+   * diagram, opens it, and leaves the stored one as it is; `keep` saves this tab's copy over it;
    * `discard` reloads the stored copy, or closes the canvas when it was deleted.
    */
-  resolveConflict: (choice: 'keep' | 'discard') => Promise<void>;
+  resolveConflict: (choice: ConflictChoice) => Promise<void>;
   /** After a failed save: writes what is waiting again. Resolves whether it reached storage. */
   retrySave: () => Promise<boolean>;
   /**
@@ -240,6 +259,26 @@ export function useDocumentSession(): DocumentSession {
   // arrival effect deciding what the address should say — read it while it still said "nothing
   // open", cleared the address, and (a reload keeps `history.state`) stepped Back to the Library.
   // Firefox users landed on the Library on every refresh.
+  /**
+   * Raises the opening veil for `document` and waits until it covers what is on screen, so the
+   * screen being left fades out under it and is never cut away (`openingCover.ts`). Called last
+   * before the block that puts a document into the editor, with nothing awaited after it.
+   *
+   * False when a newer open or a return home was asked for meanwhile: the veil comes down again and
+   * the caller stops, exactly as it does for any other superseded request. The canvas on screen
+   * taking a newer copy of itself has nothing to leave and is not covered.
+   */
+  const coverFor = useCallback(async (document: DraftDocument, request: number): Promise<boolean> => {
+    const id = document.metadata.id;
+    if (openIdRef.current === id) return true;
+    const ui = useUiStore.getState();
+    ui.beginOpening(id, document.metadata.title);
+    await veilCovers();
+    if (request === navigation.current) return true;
+    ui.endOpening(id);
+    return false;
+  }, []);
+
   const setOpenId = useCallback((id: string | null) => {
     openIdRef.current = id;
     setOpenIdState(id);
@@ -284,7 +323,7 @@ export function useDocumentSession(): DocumentSession {
       if (cancelled) return;
       setRepository(repo);
       try {
-        setLibrary(await repo.list());
+        setLibrary(await listShown(repo));
         setProjects(await repo.listProjects());
       } catch (error) {
         // Without this, a thrown `list()`/`listProjects()` left `ready`
@@ -308,7 +347,7 @@ export function useDocumentSession(): DocumentSession {
         void repo
           .backfillSummaries()
           .then(async ({ updated }) => {
-            if (updated > 0 && !cancelled) setLibrary(await repo.list());
+            if (updated > 0 && !cancelled) setLibrary(await listShown(repo));
           })
           .catch((error: unknown) => logDiagnostic(error, { operation: 'library-backfill' }));
       }
@@ -336,11 +375,26 @@ export function useDocumentSession(): DocumentSession {
   // One autosave controller per repository, torn down with it.
   useEffect(() => {
     if (!repository) return;
+    // While a save has failed (or met a change it cannot resolve), what is on screen is the only
+    // copy of the edits since the last good one. The stash below carries them across a reload of
+    // this tab and nothing else, so closing the tab dropped them without a word. The browser asks
+    // first, for exactly as long as that is true: `beforeunload` costs the back/forward cache, which
+    // is why a page whose saves are landing never registers it. The desktop shell has its own
+    // conversation on the way out.
+    const askBeforeLeaving = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+    };
+    const guardLeaving = (on: boolean) => {
+      if (hostKind()) return;
+      if (on) window.addEventListener('beforeunload', askBeforeLeaving);
+      else window.removeEventListener('beforeunload', askBeforeLeaving);
+    };
     const controller = new Autosave({
       repository,
       // Saves only ever run for an open canvas, so the store is loaded by the time one reports.
       onStateChange: (state) => {
         editorStoreModule?.useEditorStore.getState().setSaveState(state);
+        guardLeaving(state.status === 'error');
         if (state.status === 'saved' && editorStoreModule) warnIfNearFileLimit(editorStoreModule, notify);
       },
       onMetadataAdopted: (id, metadata) => editorStoreModule?.useEditorStore.getState().adoptStoredMetadata(id, metadata),
@@ -360,6 +414,7 @@ export function useDocumentSession(): DocumentSession {
     return () => {
       controller.dispose();
       autosave.current = null;
+      guardLeaving(false);
     };
   }, [notify, repository]);
 
@@ -464,8 +519,24 @@ export function useDocumentSession(): DocumentSession {
 
   const refreshLibrary = useCallback(async () => {
     if (!repository) return;
-    setLibrary(await repository.list());
+    setLibrary(await listShown(repository));
   }, [repository]);
+
+  // A diagram moved to or out of Recently deleted (here or in another tab) leaves or rejoins the
+  // list. Other library changes (a pin, a collection) leave it as it is.
+  useEffect(() => {
+    if (!repository || hostKind()) return;
+    let shown = '';
+    void readDeletedIds().then((ids) => (shown = [...ids].sort().join('|')));
+    return onLibraryChanged(() => {
+      void readDeletedIds().then((ids) => {
+        const now = [...ids].sort().join('|');
+        if (now === shown) return;
+        shown = now;
+        void refreshLibrary().catch((error: unknown) => logDiagnostic(error, { operation: 'refresh-library' }));
+      });
+    });
+  }, [repository, refreshLibrary]);
 
   /**
    * Whether the canvas on screen may be replaced by another. `closeDocument` has always asked; the
@@ -563,7 +634,7 @@ export function useDocumentSession(): DocumentSession {
         notify(notice.message, 'error', notice.action);
         return;
       }
-      if (request !== navigation.current) return;
+      if (request !== navigation.current || !(await coverFor(loaded, request))) return;
       // Reopening the canvas already open (taking another tab's copy) keeps `openId`, so the effect
       // that tracks a newly opened document doesn't run again. Tracked before `setDocument`: the
       // still-live autosave subscription sees that revision bump, and must recognise the copy it
@@ -602,7 +673,7 @@ export function useDocumentSession(): DocumentSession {
       }
       setOpenId(loaded.metadata.id);
     },
-    [leaveShared, mayLeaveCurrent, notify, refreshLibrary, repository, setOpenId],
+    [coverFor, leaveShared, mayLeaveCurrent, notify, refreshLibrary, repository, setOpenId],
   );
 
   const openShared = useCallback(
@@ -620,18 +691,24 @@ export function useDocumentSession(): DocumentSession {
         notify(notice.message, 'error', notice.action);
         return;
       }
-      if (request !== navigation.current) return;
+      if (request !== navigation.current || !(await coverFor(document, request))) return;
       // Marked before `setOpenId`, so the autosave effect that runs for the new id sees it and stays
       // out. Deliberately no `autosave.track`, no repository write, no address entry: the diagram
       // exists only on screen until `makeEditableCopy` is asked for.
       sharedRef.current = true;
+      // A dialog left open over the diagram being replaced (the link was made and followed in the
+      // same tab) belonged to that diagram. The viewer shares the editor's screen now, so it would
+      // stay up over the shared one and hold it inert.
+      useUiStore.getState().setExportOpen(false);
+      useUiStore.getState().setCollabOpen(false);
       useUiStore.getState().setReadOnly({ sharedTitle: document.metadata.title });
+      // Read in the viewer (`setReadOnly` above put it on screen). It is not a presentation, and is
+      // no longer made to pass for one.
       editorStore.useEditorStore.getState().setDocument(document);
-      editorStore.useEditorStore.getState().setMode('present');
       arriveWith(document, { reopening: false });
       setOpenId(document.metadata.id);
     },
-    [mayLeaveCurrent, notify, setOpenId],
+    [coverFor, mayLeaveCurrent, notify, setOpenId],
   );
 
   const openCollaborative = useCallback(
@@ -647,7 +724,7 @@ export function useDocumentSession(): DocumentSession {
         notify(notice.message, 'error', notice.action);
         return false;
       }
-      if (request !== navigation.current) return false;
+      if (request !== navigation.current || !(await coverFor(document, request))) return false;
       // As `openShared`: marked first, so autosave never touches the owner's file from here.
       sharedRef.current = true;
       editorStore.useEditorStore.getState().setDocument(document);
@@ -655,7 +732,7 @@ export function useDocumentSession(): DocumentSession {
       setOpenId(document.metadata.id);
       return true;
     },
-    [mayLeaveCurrent, notify, setOpenId],
+    [coverFor, mayLeaveCurrent, notify, setOpenId],
   );
 
   /** The address carries a share payload: decode it as an import, then show it read-only. */
@@ -747,11 +824,14 @@ export function useDocumentSession(): DocumentSession {
         // canvas. An unreadable existing row counts as taken, never as free — so this asks whether
         // anything is stored under the id, not whether it can be read.
         const taken = await repository.has(document.metadata.id).catch(() => true);
-        if (taken) document = cloneDocumentAsNew(document, titleWithSuffix(document.metadata.title, ' copy'));
+        // Taken by one in Recently deleted, it is still a new canvas, but nothing in sight shares its
+        // name, so it keeps its own.
+        const outOfSight = taken && !hostKind() && (await readDeletedIds()).has(document.metadata.id);
+        if (taken) document = cloneDocumentAsNew(document, outOfSight ? document.metadata.title : titleWithSuffix(document.metadata.title, ' copy'));
         await repository.save(document);
         const { useEditorStore } = await loadEditorStore();
         // Saved either way — it's in the Library — but only the latest open/create takes the editor.
-        if (request === navigation.current) {
+        if (request === navigation.current && (await coverFor(document, request))) {
           leaveShared();
           useEditorStore.getState().setDocument(document);
           arriveWith(document, { reopening: false, fresh: options?.fresh });
@@ -766,7 +846,7 @@ export function useDocumentSession(): DocumentSession {
       // failed re-read said "Could not save" about a diagram that was saved.
       await refreshLibrary().catch((error: unknown) => logDiagnostic(error, { operation: 'refresh-library' }));
     },
-    [leaveShared, mayLeaveCurrent, notify, projects, refreshLibrary, repository, setOpenId],
+    [coverFor, leaveShared, mayLeaveCurrent, notify, projects, refreshLibrary, repository, setOpenId],
   );
 
   const makeEditableCopy = useCallback(async () => {
@@ -868,6 +948,11 @@ export function useDocumentSession(): DocumentSession {
     } else clearDocUrl();
   }, [openId, urlRouting]);
 
+  // The diagram open last, for "When Draft Canvas opens: the last diagram" (`lib/launch.ts`).
+  useEffect(() => {
+    if (openId && !sharedRef.current && !hostKind()) rememberOpened(openId);
+  }, [openId]);
+
   // Arriving at an address that names a canvas: open it once the Library is readable.
   const arrived = useRef(false);
   useEffect(() => {
@@ -883,12 +968,33 @@ export function useDocumentSession(): DocumentSession {
     }
     const id = docIdFromLocation();
     if (!id) {
-      arrivalSettled.current = true;
+      // Nothing asked for: Home, or the diagram open last when the person chose that. A link to
+      // join, a transfer or anything else in the address is a request of its own and is left to it.
+      const last = launchChoice() === 'last' && !window.location.hash ? lastOpened() : null;
+      if (!last) {
+        arrivalSettled.current = true;
+        return;
+      }
+      void Promise.all([repository.has(last), readDeletedIds()])
+        .then(async ([found, deleted]) => {
+          if (found && !deleted.has(last)) return openDocument(last);
+          notify('The diagram you had open last isn’t in this browser any more, so Draft Canvas opened on Home.');
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          arrivalSettled.current = true;
+        });
       return;
     }
-    void repository
-      .has(id)
-      .then(async (found) => {
+    void Promise.all([repository.has(id), deletedNow()])
+      .then(async ([found, deleted]) => {
+        // One in Recently deleted is not opened by its address: edits there went into a diagram
+        // nobody could see in the Library, still due to be deleted for good on its first clock.
+        if (found && deleted.has(id)) {
+          replaceDocUrl(null);
+          notify(IN_RECENTLY_DELETED);
+          return;
+        }
         if (found) return openDocument(id);
         replaceDocUrl(null);
         notify('That diagram isn’t in this browser. Diagrams are kept per browser — export one to open it elsewhere.');
@@ -940,7 +1046,12 @@ export function useDocumentSession(): DocumentSession {
         return;
       }
       if (id) {
-        void openDocument(id);
+        // Back or Forward onto a diagram since moved to Recently deleted: stay where this is.
+        void deletedNow().then((deleted) => {
+          if (!deleted.has(id)) return openDocument(id);
+          replaceDocUrl(open);
+          notify(IN_RECENTLY_DELETED);
+        });
         return;
       }
       if (!open) return;
@@ -954,10 +1065,34 @@ export function useDocumentSession(): DocumentSession {
   }, [closeDocument, openDocument, openFromShareHash, urlRouting]);
 
   const resolveConflict = useCallback(
-    async (choice: 'keep' | 'discard') => {
+    async (choice: ConflictChoice) => {
       const controller = autosave.current;
       if (!controller || !openId) return;
       const { useEditorStore, fileWithLiveViewport } = await loadEditorStore();
+      if (choice === 'both' && repository) {
+        // Nothing is replaced on either side: this tab's work becomes a diagram of its own, written
+        // before the conflict is let go, so a copy that can't be written leaves the choice on screen.
+        // The stored copy — another tab's work, or a 1.x tab's reloaded edits — stays as it is.
+        const mine = fileWithLiveViewport(useEditorStore.getState());
+        const copy = cloneDocumentAsNew(mine, titleWithSuffix(mine.metadata.title, ' copy'));
+        try {
+          await repository.save(copy);
+        } catch (error) {
+          logDiagnostic(error, { operation: 'keep-both', documentId: openId });
+          notify(storageFailureNotice('keep your copy', error), 'error');
+          return;
+        }
+        if (useCollabStore.getState().role === 'host') {
+          const bridge = await import('./collabBridge');
+          bridge.stopHosting('ended');
+        }
+        await controller.resolveConflict('discard');
+        discardReloadStash(openId);
+        await openDocument(copy.metadata.id);
+        notify(`Kept both. Your changes are in “${copy.metadata.title}”; the other copy is unchanged.`);
+        await refreshLibrary().catch((error: unknown) => logDiagnostic(error, { operation: 'refresh-library' }));
+        return;
+      }
       if (choice === 'keep') {
         const saved = await controller.resolveConflict('keep', fileWithLiveViewport(useEditorStore.getState()));
         if (!saved) notify('Your changes still couldn’t be saved to this browser. Export the diagram to keep a copy.', 'error');
@@ -1075,6 +1210,10 @@ export function useDocumentSession(): DocumentSession {
       try {
         await repository.remove(id);
         if (openId === id) setOpenId(null);
+        // What this device kept of its connected sources goes with it: the folders picked for
+        // them, their snapshots and the decisions made about them (`sources/storage.ts`). A copy
+        // made earlier has an id of its own and never had any of it.
+        void import('../sources/storage').then((sources) => sources.removeDiagramSources(id)).catch((error: unknown) => logDiagnostic(error, { operation: 'delete-document-sources', documentId: id }));
       } catch (error) {
         logDiagnostic(error, { operation: 'delete-document', documentId: id });
         notify(storageFailureNotice('delete that diagram', error), 'error');
@@ -1201,4 +1340,13 @@ export function useDocumentSession(): DocumentSession {
     moveDocumentToProject,
   };
   return session;
+}
+
+/**
+ * The diagrams Home lists: everything stored, less what is in Recently deleted (kept in the
+ * library's own store, `libraryStore.ts`). Without that store nothing is left out.
+ */
+async function listShown(repository: DraftRepository): Promise<DraftSummary[]> {
+  const [all, deleted] = await Promise.all([repository.list(), hostKind() ? Promise.resolve(new Set<string>()) : readDeletedIds()]);
+  return deleted.size === 0 ? all : all.filter((summary) => !deleted.has(summary.id));
 }

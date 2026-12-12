@@ -226,7 +226,11 @@ describe('finding and renaming a junction group by name', () => {
   });
 
   it('is in the catalog an agent sees first', () => {
-    expect(JSON.stringify(TOOLS)).toContain('"link":{"type":"string","description":"Junction group id"}');
+    // With what it is for: an agent that reads only "junction group id" never thinks to use one.
+    const link = (TOOLS.find((tool) => tool.name === 'create_diagram')!.inputSchema as { properties: { nodes: { items: { properties: { link: { type: string; description: string } } } } } }).properties.nodes.items.properties.link;
+    expect(link.type).toBe('string');
+    expect(link.description).toContain('Junctions only');
+    expect(link.description).toContain('in place of a connector that would cross the whole view');
   });
 });
 

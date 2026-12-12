@@ -188,30 +188,35 @@ const DEFAULT_KIND = { service: 'generic', database: 'generic', queue: 'queue' }
 export function technologyStart(
   type: DraftNode['type'],
   technology: string,
-): { technology: string } & Partial<Pick<DraftNode, 'serviceKind' | 'databaseKind' | 'queueKind' | 'kindOrigin'>> {
+): { technology: string } & Partial<Pick<DraftNode, 'serviceKind' | 'databaseKind' | 'queueKind'>> & { kindOrigin?: 'technology' } {
   return { technology, ...technologyKindPatch({ type } as DraftNode, technology) };
 }
 
 /**
  * The kind fields a technology change should write, or `null` to leave the kind alone. A kind is
- * only ever moved off its type's default, or off a kind an earlier technology set
- * (`kindOrigin: 'technology'`) — never off one the person picked. Clearing or replacing that
- * technology with one this table doesn't know puts such a kind back to the default.
+ * only ever moved off its type's default, off a kind an earlier technology set
+ * (`kindOrigin: 'technology'`), or off one a suggestion inferred from the view around it
+ * (`'inferred'`) — never off one the person picked. Clearing or replacing that technology with one
+ * this table doesn't know puts a technology's kind back to the default; an inferred one stays.
  * A dead-letter queue stays a queue: that role only belongs to one.
  */
-export function technologyKindPatch(node: DraftNode, technology: string | undefined): Partial<DraftNode> | null {
+/** What a technology writes: a kind, and that the technology chose it (or nothing, when it is the default). */
+export type TechnologyKindPatch = Partial<Pick<DraftNode, 'serviceKind' | 'databaseKind' | 'queueKind'>> & { kindOrigin?: 'technology' };
+
+export function technologyKindPatch(node: DraftNode, technology: string | undefined): TechnologyKindPatch | null {
   if (node.type !== 'service' && node.type !== 'database' && node.type !== 'queue') return null;
   if (node.deliveryRole) return null;
   const field = node.type === 'service' ? 'serviceKind' : node.type === 'database' ? 'databaseKind' : 'queueKind';
   const current = node[field] ?? DEFAULT_KIND[node.type];
   const followsTechnology = node.kindOrigin === 'technology';
-  if (current !== DEFAULT_KIND[node.type] && !followsTechnology) return null;
+  const inferred = node.kindOrigin === 'inferred';
+  if (current !== DEFAULT_KIND[node.type] && !followsTechnology && !inferred) return null;
   const implied = kindForTechnology(node.type, technology);
   if (implied) {
     const kind = (implied as Record<string, string>)[field]!;
     if (kind === current && (followsTechnology || kind === DEFAULT_KIND[node.type])) return null;
-    return { [field]: kind, kindOrigin: kind === DEFAULT_KIND[node.type] ? undefined : 'technology' } as Partial<DraftNode>;
+    return { [field]: kind, kindOrigin: kind === DEFAULT_KIND[node.type] ? undefined : 'technology' } as TechnologyKindPatch;
   }
   if (!followsTechnology) return null;
-  return { [field]: DEFAULT_KIND[node.type], kindOrigin: undefined } as Partial<DraftNode>;
+  return { [field]: DEFAULT_KIND[node.type], kindOrigin: undefined } as TechnologyKindPatch;
 }

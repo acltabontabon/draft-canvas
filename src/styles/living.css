@@ -1,0 +1,178 @@
+/*
+ * Living Architecture's review: in the page only while a review is open (`ui/Editor/living/`),
+ * never in an always-loaded sheet. Ghosts keep the ink every preview uses; what a source no longer
+ * has is a quiet wash, never the red of something being deleted, and something uncertain is a
+ * dotted outline with a question mark, never colour alone.
+ */
+
+.dc-living-bar {
+  gap: 14px;
+  outline: none;
+  padding: 5px 6px 5px 8px;
+}
+
+.dc-living-step {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  color: var(--dc-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.dc-living-count {
+  min-width: 4.5em;
+  text-align: center;
+}
+
+.dc-living-arrow,
+.dc-living-close {
+  display: inline-grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  border: 0;
+  border-radius: var(--dc-radius-pill);
+  background: transparent;
+  color: var(--dc-text-muted);
+  font: inherit;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color var(--dc-dur-fast) var(--dc-ease-out), color var(--dc-dur-fast) var(--dc-ease-out);
+}
+
+.dc-living-arrow:hover:not(:disabled),
+.dc-living-close:hover {
+  background: var(--dc-surface-hover);
+  color: var(--dc-text);
+}
+
+.dc-living-arrow:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.dc-living-says {
+  /* A fixed width: a longer sentence (a refusal) must never move the buttons under the pointer. */
+  width: 42ch;
+  max-width: 42ch;
+}
+
+.dc-living-maybe {
+  display: inline-grid;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  place-items: center;
+  border: 1px dotted currentColor;
+  border-radius: var(--dc-radius-pill);
+  color: var(--dc-caution);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.dc-living-shows {
+  display: inline-flex;
+  flex: none;
+  padding: 2px;
+  border-radius: var(--dc-radius-pill);
+  background: var(--dc-canvas);
+}
+
+.dc-living-show {
+  padding: 3px 10px;
+  border: 0;
+  border-radius: var(--dc-radius-pill);
+  background: transparent;
+  color: var(--dc-text-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background-color var(--dc-dur-fast) var(--dc-ease-out), color var(--dc-dur-fast) var(--dc-ease-out);
+}
+
+.dc-living-show[aria-pressed='true'] {
+  background: var(--dc-surface-raised);
+  color: var(--dc-text);
+  box-shadow: 0 0 0 1px var(--dc-border-strong);
+}
+
+/* What the source no longer has: still standing, stepped back under a wash, with the words. */
+.dc-agent-preview[data-source='living'] .dc-agent-preview-removed {
+  border: 1px solid color-mix(in srgb, var(--dc-text-muted) 55%, transparent);
+  background: color-mix(in srgb, var(--dc-canvas) 62%, transparent);
+  animation: dc-living-fade var(--dc-dur-slow) var(--dc-ease-out) both;
+}
+
+.dc-agent-preview[data-source='living'] .dc-agent-preview-removed::after {
+  position: absolute;
+  bottom: -20px;
+  left: 0;
+  color: var(--dc-text-muted);
+  content: 'no longer found';
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.dc-agent-preview[data-source='living'] .dc-agent-preview-tag {
+  color: var(--dc-selection);
+}
+
+.dc-agent-preview[data-source='living'][data-uncertain='true'] .dc-ghost-node {
+  outline: 1.5px dotted var(--dc-caution);
+  outline-offset: 4px;
+}
+
+.dc-agent-preview[data-source='living'][data-uncertain='true'] .dc-agent-preview-tag::before {
+  content: '? ';
+  color: var(--dc-caution);
+}
+
+/* A label the source reads differently: the drawn one struck through, the one it would read beside it. */
+.dc-living-rename {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 2px 8px;
+  border: 1px solid var(--dc-border-strong);
+  border-radius: var(--dc-radius-pill);
+  background: var(--dc-surface-raised);
+  color: var(--dc-text);
+  font-size: 11.5px;
+  white-space: nowrap;
+  animation: dc-living-rise var(--dc-dur) var(--dc-ease-out) both;
+}
+
+.dc-living-rename s {
+  color: var(--dc-text-muted);
+}
+
+@keyframes dc-living-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Opacity only: the tag is placed by its own transform. */
+@keyframes dc-living-rise {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-agent-preview[data-source='living'] .dc-agent-preview-removed,
+  .dc-living-rename {
+    animation: none;
+  }
+
+  .dc-living-arrow,
+  .dc-living-close,
+  .dc-living-show {
+    transition: none;
+  }
+}

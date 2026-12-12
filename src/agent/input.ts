@@ -26,14 +26,22 @@ import {
   TEXT_FONTS,
   TEXT_ROLES,
   type DraftNode,
+  type DraftNodeType,
+  type NodeLink,
+  STEP_SHOWS,
+  type StepShow,
   type ViewLevel,
 } from '../document/types';
+import { isArchitecture } from '../document/architectureShapes';
+import { cleanOwner, parseLinks, webAddress } from '../document/partContext';
 import { LIMITS } from '../document/limits';
 import { DEFAULT_TITLE } from '../document/sanitize';
+import { safeId } from '../document/validationValues';
 import { Problems } from './errors';
 import { starterFor, starterIds, starterTaken, type AgentStarter } from './starter';
-import { isEvidence, EVIDENCE_LIMIT } from '../document/evidence';
-import type { SourceEvidence } from '../document/types';
+import { isEvidence, EVIDENCE_LIMIT, provenanceAsHeld } from '../document/evidence';
+import { DELIVERY_GUARANTEES, DURABILITIES, REPLICATION_MODES, SUCCESSIONS, type DeliveryGuarantee, type Durability, type ReplicationMode, type SourceEvidence, type Succession } from '../document/types';
+import { cleanFailureDomain, cleanRecovery, cleanStandsAs } from '../document/standing';
 import { CREATE_FIELDS, ROOM_FIELDS, unknownFieldHint } from './fields';
 import { readPlace, readRoute, type PlaceSpec, type RouteSpec } from './placement';
 import { readSequences, SEQUENCE_LIMITS, type SequenceSpec } from './sequences';
@@ -63,6 +71,8 @@ export const AGENT_LIMITS = {
   codeLength: 4_000,
   flowTitleLength: LIMITS.maxFlowTitleLength,
   captionLength: 120,
+  /** A presenter's note on a flow step. As long as the app keeps one, so a step read is a step that can be sent back. */
+  stepNoteLength: LIMITS.maxStepNoteLength,
   /** Extra elements, and extra relationships, one flow step may light (each, not together). */
   highlightsPerStep: LIMITS.maxExtraMembersPerStep,
   responseLength: LIMITS.maxResponseLength,
@@ -100,6 +110,17 @@ export interface NodeSpec {
   replicas?: number;
   /** Junctions only: the group it continues in (`DraftNode.link`). */
   link?: string;
+  /** Architecture elements only: a change someone proposes, not what exists. */
+  proposed?: true;
+  owner?: string;
+  links?: NodeLink[];
+  /** How it stands among others like it (`document/standing.ts`): what a person or a source said. */
+  standsAs?: string;
+  standsWith?: string;
+  succession?: Succession;
+  successionOrder?: number;
+  durability?: Durability;
+  recovery?: string;
   group?: string;
   color?: Accent;
   attachments?: AttachmentSpec[];
@@ -110,6 +131,8 @@ export interface NodeSpec {
 
 export interface RelationshipSpec {
   evidence?: SourceEvidence[];
+  /** A relation someone proposes, not one that exists. */
+  proposed?: true;
   id: string;
   from: string;
   to: string;
@@ -132,12 +155,18 @@ export interface RelationshipSpec {
   compensationName?: string;
   compensationProtocol?: 'http' | 'calls' | 'grpc';
   compensationDescription?: string;
+  /** On a connector that copies data: whether a write waits for the copy. */
+  replicationMode?: ReplicationMode;
+  /** On a hand-off of messages: what it promises. */
+  delivery?: DeliveryGuarantee;
 }
 
 export interface GroupSpec {
   id: string;
   label: string;
   kind: keyof typeof GROUP_KINDS;
+  /** What fails together inside it, where someone said (`DraftNode.failureDomain`). */
+  failureDomain?: string;
   parent?: string;
   color?: Accent;
 }
@@ -149,6 +178,8 @@ export interface FlowSpec {
   /** The flow this is a named alternative telling of (e.g. a failure path) — see `setFlowVariantOf`
    *  for the hub-and-spoke rule this must still pass once the whole room has been read. */
   variantOf?: string;
+  /** The picture is built up as the flow is told — see `DraftFlow.buildUp`. */
+  buildUp?: boolean;
   steps: StepSpec[];
 }
 
@@ -161,8 +192,76 @@ export interface FlowSpec {
 export interface StepSpec {
   relationship?: string;
   caption?: string;
+  /** What the presenter wants to remember to say — see `DraftFlowStep.note`. */
+  note?: string;
+  /** The element the step goes inside, and the flow of its inside view to play — `DraftFlowStep.enter`.
+   *  Whether the element can hold an inside is checked once the room is placed (`place.ts`). */
+  inside?: { shape: string; flow?: string };
+  /** What of a proposed change the step shows while presenting — `DraftFlowStep.show`. */
+  show?: StepShow;
+  /** What is down while the step is told — `DraftFlowStep.down`. */
+  down?: string[];
   extraNodeIds?: string[];
   extraEdgeIds?: string[];
+}
+
+/**
+ * What a step takes down while it is told: ids of elements or groups of its view, each once.
+ * `undefined` when refused, with the reason said.
+ */
+export function readStepDown(r: Reader, raw: unknown, at: string, nodeIds: ReadonlySet<string>): string[] | undefined {
+  if (!Array.isArray(raw) || raw.some((id) => typeof id !== 'string')) {
+    r.problems.add('INVALID_INPUT', at, 'is a list of element or group ids of this view');
+    return undefined;
+  }
+  const ids = [...new Set(raw as string[])];
+  if (ids.length > LIMITS.maxStepDown) {
+    r.problems.add('LIMIT_EXCEEDED', at, `takes at most ${LIMITS.maxStepDown} ids: a scenario, not an inventory`);
+    return undefined;
+  }
+  const missing = ids.find((id) => !nodeIds.has(id));
+  if (missing !== undefined) {
+    r.problems.add('INVALID_REFERENCE', at, `no element or group "${missing}" in this view`);
+    return undefined;
+  }
+  return ids;
+}
+
+/**
+ * A step's `note` and `inside` as a new flow gives them. `inside.shape` must be an element of this
+ * view; the flow it names is in another view and is looked up when the flow is placed.
+ */
+export function readStepExtras(r: Reader, step: Json, at: string, known: Lightable): Pick<StepSpec, 'note' | 'inside' | 'show' | 'down'> {
+  const out: Pick<StepSpec, 'note' | 'inside' | 'show' | 'down'> = {};
+  if (step.down !== undefined && step.down !== null) {
+    const down = readStepDown(r, step.down, `${at}/down`, known.nodeIds);
+    if (down && down.length > 0) out.down = down;
+  }
+  if (step.show !== undefined && step.show !== null) {
+    const show = r.oneOf(step.show, `${at}/show`, STEP_SHOWS);
+    if (show) out.show = show;
+  }
+  if (step.note !== undefined && step.note !== null) {
+    const note = r.text(step.note, `${at}/note`, AGENT_LIMITS.stepNoteLength);
+    if (note) out.note = note;
+  }
+  if (step.inside !== undefined && step.inside !== null) {
+    const inside = r.object(step.inside, `${at}/inside`, ['shape', 'flow']);
+    if (inside) {
+      const shape = typeof inside.shape === 'string' && known.nodeIds.has(inside.shape) ? inside.shape : undefined;
+      if (!shape) r.problems.add('INVALID_REFERENCE', `${at}/inside/shape`, typeof inside.shape === 'string' ? `no element "${inside.shape}" in this view` : 'must be an element id');
+      // A flow that is not there yet is kept as named (`settleInside` says so), so the name is held
+      // to what the app keeps as an id, as a load holds it: trimmed, and no longer than one. Kept
+      // as sent, a name of any length went into the file and was gone, with the rest of the way
+      // in said to play it, at the next open. An empty name is no flow named, as it always was.
+      const flow = typeof inside.flow === 'string' ? safeId(inside.flow) : undefined;
+      if (inside.flow !== undefined && (typeof inside.flow !== 'string' || (!flow && inside.flow.trim() !== ''))) {
+        r.problems.add('INVALID_INPUT', `${at}/inside/flow`, `must be the id of a flow of that element's inside view (at most ${LIMITS.maxIdLength} characters)`);
+      }
+      if (shape) out.inside = { shape, ...(flow ? { flow } : {}) };
+    }
+  }
+  return out;
 }
 
 /**
@@ -258,6 +357,13 @@ export interface LayoutSpec {
   normalizePeerSizes?: boolean;
   /** The intended presentation frame, `[width, height]` px — see `agent/quality.ts`'s `FitReport`. */
   viewport?: [number, number];
+  /**
+   * An add may open a gap for a step put into a path: what stands past the gap slides along the
+   * reading direction, as Make room does in the editor (`document/makeRoom.ts`). Nothing is laid
+   * out again and a position-locked shape stays where it is. `false` keeps every existing shape
+   * exactly where it stands; left out, room is made.
+   */
+  makeRoom?: boolean;
   /** Internal to repair (never read from a request): see `LayoutInput.ties`. */
   ties?: 'align' | 'balance';
   /** Internal (never read from a request): `unlabelled` keeps labelled connectors off shared trunks,
@@ -266,6 +372,8 @@ export interface LayoutSpec {
   fans?: 'all' | 'unshared' | 'unlabelled';
   /** Internal (never read from a request): see `LayoutInput.peers`. */
   peers?: 'rank' | 'layer';
+  /** Internal (never read from a request): see `LayoutInput.wrap`. */
+  wrap?: boolean;
 }
 
 export interface StarterSpec {
@@ -286,8 +394,36 @@ const isObject = (value: unknown): value is Json => typeof value === 'object' &&
 
 /** Field readers that record a problem and return `undefined` rather than throwing, so one pass
  *  finds everything wrong with a request. */
+/**
+ * Lists of operations made by Draft Canvas's own code, which may say where a reference was read
+ * from (`trustEvidence`). Held by identity: what arrives as tool input is parsed from text, a new
+ * object every time, and is never one of these.
+ */
+const TRUSTED_EVIDENCE = new WeakSet<object>();
+
+/**
+ * Marks `ops` as written here, by code that read a connected source, so the references in them
+ * keep `source`, `via` and `dirty`. For `agent/discovered.ts`; nothing an agent sends reaches it.
+ */
+export function trustEvidence<T extends object>(ops: T): T {
+  TRUSTED_EVIDENCE.add(ops);
+  return ops;
+}
+
+export function evidenceTrusted(ops: unknown): boolean {
+  return typeof ops === 'object' && ops !== null && TRUSTED_EVIDENCE.has(ops);
+}
+
+/** What an update is told when it wrote references and those three fields were left off them. */
+export const EVIDENCE_ORIGIN_DROPPED =
+  'Source, via and dirty say Draft Canvas read a reference from a connected source, so they were left off the references written here. An entry read_diagram returned may be sent back as it was.';
+
 export class Reader {
   readonly problems: Problems;
+  /** The request was made by Draft Canvas's own reading of a source, not by an agent (`trustEvidence`). */
+  trustedEvidence = false;
+  /** A reference in the request claimed where it was read from, and the claim was left off. */
+  evidenceDropped = false;
 
   constructor(problems: Problems) {
     this.problems = problems;
@@ -373,11 +509,21 @@ export class Reader {
   }
 }
 
-export function readEvidence(r: Reader, value: unknown, path: string): SourceEvidence[] | undefined {
+/**
+ * The references a request writes on an element. `source`, `via` and `dirty` say that Draft Canvas
+ * read the reference from a connected source: an agent did not, so it may hand back an entry the
+ * element already holds (`held`) exactly as it is, and on any other entry the three are left off.
+ * A reference an agent wrote never says a reader found it.
+ */
+export function readEvidence(r: Reader, value: unknown, path: string, held: readonly SourceEvidence[] = []): SourceEvidence[] | undefined {
   if (value === undefined) return undefined;
   const entries = r.array(value, path, EVIDENCE_LIMIT);
-  for (const [index, entry] of entries.entries()) if (!isEvidence(entry)) r.problems.add('INVALID_INPUT', `${path}/${index}`, 'must be a relative source path, observed/inferred basis and bounded optional symbol, commit, line and explanation');
-  return entries.filter(isEvidence).map((entry) => ({ ...entry }));
+  for (const [index, entry] of entries.entries()) if (!isEvidence(entry)) r.problems.add('INVALID_INPUT', `${path}/${index}`, 'must be a relative source path, observed/inferred basis and bounded optional symbol, commit, line and explanation (source, dirty and via only as read_diagram returned them)');
+  const valid = entries.filter(isEvidence);
+  if (r.trustedEvidence) return valid.map((entry) => ({ ...entry }));
+  const read = provenanceAsHeld(valid, held);
+  if (read.dropped) r.evidenceDropped = true;
+  return read.entries;
 }
 
 function readAttachments(r: Reader, value: unknown, path: string): AttachmentSpec[] | undefined {
@@ -462,7 +608,8 @@ export function readRoom(r: Reader, raw: Json, path: string, ctx: RoomContext): 
     const parent = typeof item.parent === 'string' ? item.parent : undefined;
     if (item.parent !== undefined && parent === undefined) r.problems.add('INVALID_INPUT', `${at}/parent`, 'must be a group id');
     const color = r.oneOf(item.color, `${at}/color`, ACCENTS);
-    if (id && label) groups.push({ id, label, kind, ...(parent ? { parent } : {}), ...(color ? { color } : {}) });
+    const failureDomain = readFailureDomain(r, item.failureDomain, `${at}/failureDomain`);
+    if (id && label) groups.push({ id, label, kind, ...(failureDomain ? { failureDomain } : {}), ...(parent ? { parent } : {}), ...(color ? { color } : {}) });
   });
   const groupIds = new Set([...groups.map((g) => g.id), ...(ctx.existing?.groups ?? [])]);
   groups.forEach((g, i) => {
@@ -531,6 +678,12 @@ export function readRoom(r: Reader, raw: Json, path: string, ctx: RoomContext): 
     const technology = r.text(item.technology, `${at}/technology`, AGENT_LIMITS.technologyLength, { singleLine: true });
     const replicas = readReplicas(r, item.replicas, `${at}/replicas`, shape?.type);
     const link = readLink(r, item.link, `${at}/link`, shape?.type);
+    const proposed = readProposed(r, item.proposed, `${at}/proposed`, shape?.type);
+    const owner = readOwner(r, item.owner, `${at}/owner`, shape?.type);
+    const links = readLinks(r, item.links, `${at}/links`, shape?.type);
+    const standing = readStanding(r, item, at, shape?.type);
+    if (standing.succession && !standing.standsWith) r.problems.add('INVALID_INPUT', `${at}/succession`, 'says its place in a set, so it needs standsWith: the set it stands in');
+    if (standing.successionOrder && standing.succession !== 'candidate') r.problems.add('INVALID_INPUT', `${at}/successionOrder`, 'is the place in line of a candidate (succession: "candidate")');
     if (link && label) {
       const labels = (ctx.junctionLabels ??= new Map());
       const first = labels.get(link);
@@ -573,6 +726,15 @@ export function readRoom(r: Reader, raw: Json, path: string, ctx: RoomContext): 
         ...(technology ? { technology } : {}),
         ...(replicas ? { replicas } : {}),
         ...(link ? { link } : {}),
+        ...(proposed ? { proposed } : {}),
+        ...(owner ? { owner } : {}),
+        ...(links ? { links } : {}),
+        ...(standing.standsAs ? { standsAs: standing.standsAs } : {}),
+        ...(standing.standsWith ? { standsWith: standing.standsWith } : {}),
+        ...(standing.succession ? { succession: standing.succession } : {}),
+        ...(standing.successionOrder ? { successionOrder: standing.successionOrder } : {}),
+        ...(standing.durability ? { durability: standing.durability } : {}),
+        ...(standing.recovery ? { recovery: standing.recovery } : {}),
         ...(group ? { group } : {}),
         ...(color ? { color } : {}),
         ...(attachments ? { attachments } : {}),
@@ -609,6 +771,8 @@ export function readRoom(r: Reader, raw: Json, path: string, ctx: RoomContext): 
     const lineStyle = r.oneOf(item.lineStyle, `${at}/lineStyle`, LINE_STYLE_NAMES);
     const response = readResponse(r, item.response, `${at}/response`);
     const deliveryAttempts = readDeliveryAttempts(r, item.deliveryAttempts, `${at}/deliveryAttempts`);
+    const replicationMode = r.oneOf(item.replicationMode, `${at}/replicationMode`, REPLICATION_MODES);
+    const delivery = r.oneOf(item.delivery, `${at}/delivery`, DELIVERY_GUARANTEES);
     const compensationFor = r.text(item.compensationFor, `${at}/compensationFor`, AGENT_LIMITS.idLength, { singleLine: true });
     const compensationVisible = r.bool(item.compensationVisible, `${at}/compensationVisible`);
     const compensationName = r.text(item.compensationName, `${at}/compensationName`, LIMITS.maxCompensationNameLength, { singleLine: true });
@@ -617,6 +781,7 @@ export function readRoom(r: Reader, raw: Json, path: string, ctx: RoomContext): 
     const evidence = readEvidence(r, item.evidence, `${at}/evidence`);
     const attachments = readAttachments(r, item.attachments, `${at}/attachments`);
     const route = item.route !== undefined ? readRoute(r, item.route, `${at}/route`) : undefined;
+    const proposed = readProposed(r, item.proposed, `${at}/proposed`);
     if (!id || !from || !to || from === to || !elementIds.has(from) || !elementIds.has(to)) return;
     const spec: RelationshipSpec = {
       id,
@@ -632,6 +797,8 @@ export function readRoom(r: Reader, raw: Json, path: string, ctx: RoomContext): 
       ...(lineStyle ? { lineStyle } : {}),
       ...(response !== undefined && response !== null ? { response } : {}),
       ...(deliveryAttempts !== undefined && deliveryAttempts !== null ? { deliveryAttempts } : {}),
+      ...(replicationMode ? { replicationMode } : {}),
+      ...(delivery ? { delivery } : {}),
       ...(compensationFor ? { compensationFor } : {}),
       ...(compensationVisible !== undefined ? { compensationVisible } : {}),
       ...(compensationName ? { compensationName } : {}),
@@ -640,12 +807,13 @@ export function readRoom(r: Reader, raw: Json, path: string, ctx: RoomContext): 
       ...(attachments ? { attachments } : {}),
       ...(evidence?.length ? { evidence } : {}),
       ...(route ? { route } : {}),
+      ...(proposed ? { proposed } : {}),
     };
     const key = `${from}\u0000${to}`;
     const same = pairs.get(key) ?? [];
     // Recovery actions can share a direction; ordinary relationships still have one line per pair.
     if (spec.semantic !== 'compensates' && same.some((edge) => edge.semantic !== 'compensates')) {
-      r.problems.add('UNSUPPORTED', at, `an ordinary relationship already runs from "${from}" to "${to}"; merge the labels, or draw the reverse direction`);
+      r.problems.add('UNSUPPORTED', at, `an ordinary relationship already runs from "${from}" to "${to}"; draw it once and tell each exchange in a flow step's caption, or draw the reverse direction`);
       return;
     }
     same.push(spec);
@@ -840,6 +1008,7 @@ function readFlow(r: Reader, item: Json, at: string, taken: Set<string> | null, 
   // itself is `setFlowVariantOf`'s, applied as the flows are linked.
   const variantOf = typeof item.variantOf === 'string' ? item.variantOf : undefined;
   if (item.variantOf !== undefined && variantOf === undefined) r.problems.add('INVALID_INPUT', `${at}/variantOf`, 'must be a flow id');
+  const buildUp = item.buildUp === undefined ? undefined : r.bool(item.buildUp, `${at}/buildUp`);
   const steps: StepSpec[] = [];
   const seen = new Set<string>();
   r.array(item.steps, `${at}/steps`, AGENT_LIMITS.stepsPerFlow).forEach((s, j) => {
@@ -853,7 +1022,7 @@ function readFlow(r: Reader, item: Json, at: string, taken: Set<string> | null, 
       return;
     }
     if (step.spotlight !== undefined || step.relationship === undefined) {
-      r.fields(step, stepAt, ['spotlight', 'caption']);
+      r.fields(step, stepAt, ['spotlight', 'caption', 'note', 'inside', 'show', 'down']);
       if (step.spotlight === undefined) {
         r.problems.add('INVALID_INPUT', `${stepAt}/relationship`, 'is required (or spotlight: the ids a step lights without a relationship)');
         return;
@@ -861,10 +1030,10 @@ function readFlow(r: Reader, item: Json, at: string, taken: Set<string> | null, 
       const lit = readHighlight(r, step.spotlight, `${stepAt}/spotlight`, known);
       if (lit && lit.nodes.length + lit.edges.length === 0) r.problems.add('INVALID_INPUT', `${stepAt}/spotlight`, 'needs at least one id');
       const caption = r.text(step.caption, `${stepAt}/caption`, AGENT_LIMITS.captionLength, { singleLine: true });
-      if (lit && lit.nodes.length + lit.edges.length > 0) steps.push({ ...extrasOf(lit), ...(caption ? { caption } : {}) });
+      if (lit && lit.nodes.length + lit.edges.length > 0) steps.push({ ...extrasOf(lit), ...(caption ? { caption } : {}), ...readStepExtras(r, step, stepAt, known) });
       return;
     }
-    r.fields(step, stepAt, ['relationship', 'caption', 'highlight']);
+    r.fields(step, stepAt, ['relationship', 'caption', 'highlight', 'note', 'inside', 'show', 'down']);
     const relationship = typeof step.relationship === 'string' ? step.relationship : undefined;
     if (!relationship || !known.relationshipIds.has(relationship)) {
       r.problems.add('INVALID_REFERENCE', `${stepAt}/relationship`, relationship ? `no relationship "${relationship}" in this view` : 'must be a relationship id');
@@ -878,10 +1047,10 @@ function readFlow(r: Reader, item: Json, at: string, taken: Set<string> | null, 
     seen.add(relationship);
     const caption = r.text(step.caption, `${stepAt}/caption`, AGENT_LIMITS.captionLength, { singleLine: true });
     const lit = step.highlight === undefined ? undefined : readHighlight(r, step.highlight, `${stepAt}/highlight`, known, relationship);
-    steps.push({ relationship, ...(caption ? { caption } : {}), ...(lit ? extrasOf(lit) : {}) });
+    steps.push({ relationship, ...(caption ? { caption } : {}), ...(lit ? extrasOf(lit) : {}), ...readStepExtras(r, step, stepAt, known) });
   });
   if (!id || !title) return undefined;
-  return { id, title, ...(color ? { color } : {}), ...(variantOf ? { variantOf } : {}), steps };
+  return { id, title, ...(color ? { color } : {}), ...(variantOf ? { variantOf } : {}), ...(buildUp ? { buildUp: true } : {}), steps };
 }
 
 /** A step's extras as the document stores them — absent rather than empty. */
@@ -899,6 +1068,152 @@ export function readResponse(r: Reader, value: unknown, at: string): string | tr
   if (value === null || value === false) return null;
   if (value === true) return true;
   return r.text(value, at, AGENT_LIMITS.responseLength, { singleLine: true, required: true });
+}
+
+/**
+ * Whether a drawing shows a change someone proposes (`DraftNode.proposed`, `DraftEdge.proposed`):
+ * `true` marks it, `false` or `null` marks it as existing again. Only an architecture element or a
+ * relationship carries it. An agent's mark is a change like any other, reviewed before it lands.
+ */
+export function readProposed(r: Reader, value: unknown, at: string, type?: string): true | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null || value === false) return null;
+  if (value !== true) {
+    r.problems.add('INVALID_INPUT', at, 'must be true (proposed) or false (exists)');
+    return undefined;
+  }
+  if (type !== undefined && !isArchitecture({ type: type as DraftNodeType })) {
+    r.problems.add('UNSUPPORTED', at, 'proposed belongs to an architecture element (service, data store, queue, actor, component, artifact) or a relationship');
+    return undefined;
+  }
+  return true;
+}
+
+/** What an element says of how it stands, each as read: a value, `null` to clear it, or absent when not sent. */
+export interface StandingRead {
+  standsAs?: string | null;
+  standsWith?: string | null;
+  succession?: Succession | null;
+  successionOrder?: number | null;
+  durability?: Durability | null;
+  recovery?: string | null;
+}
+
+/**
+ * How an element stands among others like it (`document/standing.ts`): its role as written, the set
+ * it stands in (a name the agent chooses, as a junction's `link` is), its place when one of the set
+ * is lost, what a store keeps and an objective someone documented. Architecture elements only, and
+ * `durability` only on a data store or a queue. `null` clears a field. Nothing here is checked
+ * against another element: a set is a name each member carries.
+ */
+export function readStanding(r: Reader, item: Record<string, unknown>, at: string, type?: string): StandingRead {
+  const read: StandingRead = {};
+  const part = type === undefined || isArchitecture({ type: type as DraftNodeType });
+  const only = (field: string, ok: boolean, who: string): boolean => {
+    if (ok) return true;
+    r.problems.add('UNSUPPORTED', `${at}/${field}`, `${field} belongs to ${who}`);
+    return false;
+  };
+  if (item.standsAs !== undefined) {
+    if (item.standsAs === null) read.standsAs = null;
+    else {
+      const text = r.text(item.standsAs, `${at}/standsAs`, LIMITS.maxRoleLength, { singleLine: true });
+      if (text !== undefined && only('standsAs', part, 'an architecture element')) read.standsAs = cleanStandsAs(text) ?? null;
+    }
+  }
+  if (item.standsWith !== undefined) {
+    if (item.standsWith === null) read.standsWith = null;
+    else {
+      const text = r.text(item.standsWith, `${at}/standsWith`, AGENT_LIMITS.idLength, { singleLine: true });
+      if (text !== undefined && only('standsWith', part, 'an architecture element')) read.standsWith = text.trim() || null;
+    }
+  }
+  if (item.succession !== undefined) {
+    if (item.succession === null) read.succession = null;
+    else {
+      const value = r.oneOf(item.succession, `${at}/succession`, SUCCESSIONS);
+      if (value && only('succession', part, 'an architecture element')) read.succession = value;
+    }
+  }
+  if (item.successionOrder !== undefined) {
+    if (item.successionOrder === null) read.successionOrder = null;
+    else if (typeof item.successionOrder !== 'number' || !Number.isInteger(item.successionOrder) || item.successionOrder < 1 || item.successionOrder > LIMITS.maxSuccessionOrder) {
+      r.problems.add('INVALID_INPUT', `${at}/successionOrder`, `must be a whole number from 1 to ${LIMITS.maxSuccessionOrder}`);
+    } else if (only('successionOrder', part, 'an architecture element')) read.successionOrder = item.successionOrder;
+  }
+  if (item.durability !== undefined) {
+    if (item.durability === null) read.durability = null;
+    else {
+      const value = r.oneOf(item.durability, `${at}/durability`, DURABILITIES);
+      if (value && only('durability', type === undefined || type === 'database' || type === 'queue', 'a data store or a queue')) read.durability = value;
+    }
+  }
+  if (item.recovery !== undefined) {
+    if (item.recovery === null) read.recovery = null;
+    else {
+      const text = r.text(item.recovery, `${at}/recovery`, LIMITS.maxRecoveryLength, { singleLine: true });
+      if (text !== undefined && only('recovery', part, 'an architecture element')) read.recovery = cleanRecovery(text) ?? null;
+    }
+  }
+  return read;
+}
+
+/** What fails together inside a group, as written; `null` clears it. */
+export function readFailureDomain(r: Reader, value: unknown, at: string): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  const text = r.text(value, at, LIMITS.maxRoleLength, { singleLine: true });
+  return text === undefined ? undefined : (cleanFailureDomain(text) ?? null);
+}
+
+/** Who looks after an element, in a few words; `null` clears it. Architecture elements only. */
+export function readOwner(r: Reader, value: unknown, at: string, type?: string): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  const text = r.text(value, at, LIMITS.maxOwnerLength, { singleLine: true });
+  if (text === undefined) return undefined;
+  if (type !== undefined && !isArchitecture({ type: type as DraftNodeType })) {
+    r.problems.add('UNSUPPORTED', at, 'owner belongs to an architecture element');
+    return undefined;
+  }
+  return cleanOwner(text) ?? null;
+}
+
+/**
+ * An element's links: at most `LIMITS.maxNodeLinks` `{title?, url}`, each an http(s) address with no
+ * credentials. Never fetched. `null` or `[]` clears them. A link that is not a web address is
+ * refused, never rewritten.
+ */
+export function readLinks(r: Reader, value: unknown, at: string, type?: string): NodeLink[] | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (!Array.isArray(value)) {
+    r.problems.add('INVALID_INPUT', at, 'must be a list of {title?, url}');
+    return undefined;
+  }
+  if (value.length > LIMITS.maxNodeLinks) {
+    r.problems.add('LIMIT_EXCEEDED', at, `at most ${LIMITS.maxNodeLinks} links`);
+    return undefined;
+  }
+  if (type !== undefined && !isArchitecture({ type: type as DraftNodeType })) {
+    r.problems.add('UNSUPPORTED', at, 'links belong to an architecture element');
+    return undefined;
+  }
+  let ok = true;
+  value.forEach((entry, index) => {
+    const item = r.object(entry, `${at}/${index}`, ['title', 'url']);
+    if (!item) {
+      ok = false;
+      return;
+    }
+    if (!webAddress(item.url)) {
+      r.problems.add('INVALID_INPUT', `${at}/${index}/url`, `must be an http or https address of at most ${LIMITS.maxLinkUrlLength} characters, with no user name or password`);
+      ok = false;
+    }
+    if (item.title !== undefined && r.text(item.title, `${at}/${index}/title`, LIMITS.maxLinkTitleLength, { singleLine: true }) === undefined) ok = false;
+  });
+  if (!ok) return undefined;
+  return parseLinks(value) ?? null;
 }
 
 /** A Service's instance count; `null` (or 1) is one instance. Refused on any other shape. */
@@ -980,16 +1295,33 @@ export function readOpenPoints(r: Reader, value: unknown, path: string, taken: S
   return out;
 }
 
+/** Layout objects Draft Canvas made itself that may keep a layout the readability check refused. */
+const DEGRADED_ALLOWED = new WeakSet<object>();
+
+/**
+ * Lets `layout` keep a layout the readability check refuses (`LayoutSpec.allowDegraded`). Only Draft
+ * Canvas's own importers ask for that — a Mermaid flowchart is drawn as it was written, and there is no
+ * one to send it again — never an agent: tool input is never such an object, so `allowDegraded` in an
+ * agent's request is never read, whatever got past the schema.
+ */
+export function allowDegraded<T extends object>(layout: T): T & { allowDegraded: true } {
+  const marked = { ...layout, allowDegraded: true as const };
+  DEGRADED_ALLOWED.add(marked);
+  return marked;
+}
+
 export function readLayout(r: Reader, value: unknown, path: string, flowIds: Set<string>): LayoutSpec {
   const raw = value === undefined ? {} : r.object(value, path) ?? {};
   const direction = r.oneOf(raw.direction, `${path}/direction`, ['right', 'down'] as const) ?? 'right';
   const spacing = r.oneOf(raw.spacing, `${path}/spacing`, ['compact', 'comfortable', 'spacious'] as const) ?? 'comfortable';
   const primaryFlow = typeof raw.primaryFlow === 'string' ? raw.primaryFlow : undefined;
   if (primaryFlow !== undefined && !flowIds.has(primaryFlow)) r.problems.add('INVALID_REFERENCE', `${path}/primaryFlow`, `no flow "${primaryFlow}"`);
-  const allowDegraded = r.bool(raw.allowDegraded, `${path}/allowDegraded`) ?? false;
+  const allowDegraded = typeof value === 'object' && value !== null && DEGRADED_ALLOWED.has(value) && raw.allowDegraded === true;
   const normalizePeerSizes = r.bool(raw.normalizePeerSizes, `${path}/normalizePeerSizes`);
   const viewport = readViewport(r, raw.viewport, `${path}/viewport`);
+  const makeRoom = r.bool(raw.makeRoom, `${path}/makeRoom`);
   return {
+    ...(makeRoom !== undefined ? { makeRoom } : {}),
     direction,
     ...(raw.direction !== undefined ? { directionChosen: true } : {}),
     spacing,

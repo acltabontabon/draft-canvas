@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findingsOf, unaccepted, type Exception } from '../scripts/dependency-audit';
+import { cargoLockfiles, findingsOf, unaccepted, type Exception } from '../scripts/dependency-audit';
 
 const advisory = { name: 'parser', severity: 'high', url: 'https://github.com/advisories/GHSA-abcd-efgh-ijkl' };
 const finding = { ecosystem: 'npm' as const, id: 'GHSA-abcd-efgh-ijkl', package: 'parser' };
@@ -36,5 +36,13 @@ describe('dependency audit gate', () => {
       { ecosystem: 'cargo', id: 'RUSTSEC-2026-9998', package: 'glib' },
     ]);
     expect(() => findingsOf('cargo', { vulnerabilities: { list: [] }, warnings: { yanked: [{ package: 'old' }] } })).toThrow(/yanked/);
+  });
+
+  it('audits the relay lockfile beside the desktop one, and refuses a relay without one', () => {
+    const has = (...paths: string[]) => (path: string) => paths.includes(path);
+    expect(cargoLockfiles(has('relay/Cargo.toml', 'relay/Cargo.lock')).map((entry) => entry.lock)).toEqual(['src-tauri/Cargo.lock', 'relay/Cargo.lock']);
+    // A source from before the relay existed.
+    expect(cargoLockfiles(has()).map((entry) => entry.lock)).toEqual(['src-tauri/Cargo.lock']);
+    expect(() => cargoLockfiles(has('relay/Cargo.toml'))).toThrow(/relay\/Cargo.lock/);
   });
 });

@@ -14,6 +14,8 @@ export interface UpdateView {
   tone: 'news' | 'busy';
   /** The version on offer, if one is. */
   version: string | null;
+  /** Said before the notes when the version on offer is a new major. */
+  notice: string | null;
   notes: string | null;
   /** 0–1, or null for a download of unknown size: a gauge that travels, not one that lies. */
   progress: number | null | undefined;
@@ -28,6 +30,7 @@ const NOTHING: UpdateView = {
   chip: null,
   tone: 'news',
   version: null,
+  notice: null,
   notes: null,
   progress: undefined,
   detail: null,
@@ -41,13 +44,13 @@ export function describeUpdate(snapshot: UpdateSnapshot | null): UpdateView {
   // Download and install are always asked for, so their failures are always shown; a background check
   // that failed isn't worth a word.
   const problem = snapshot.error && (snapshot.error.manual || snapshot.error.stage !== 'check') ? snapshot.error.message : null;
+  const offered = 'info' in state ? { version: state.info.version, ...announce(snapshot.currentVersion, state.info) } : null;
   switch (state.phase) {
     case 'available':
       return {
         ...NOTHING,
+        ...offered,
         chip: snapshot.dismissed && !problem ? null : `Update available · ${state.info.version}`,
-        version: state.info.version,
-        notes: state.info.notes,
         detail: 'Downloading doesn’t interrupt anything. Nothing is installed until you say so.',
         actions: ['download', 'later'],
         problem,
@@ -55,10 +58,9 @@ export function describeUpdate(snapshot: UpdateSnapshot | null): UpdateView {
     case 'downloading':
       return {
         ...NOTHING,
+        ...offered,
         chip: state.total ? `Downloading · ${Math.floor((state.received / state.total) * 100)}%` : 'Downloading update…',
         tone: 'busy',
-        version: state.info.version,
-        notes: state.info.notes,
         progress: state.total ? Math.min(1, state.received / state.total) : null,
         detail: 'Keep working. Draft Canvas says when it’s ready.',
         actions: ['later'],
@@ -66,9 +68,8 @@ export function describeUpdate(snapshot: UpdateSnapshot | null): UpdateView {
     case 'ready':
       return {
         ...NOTHING,
+        ...offered,
         chip: snapshot.dismissed && !snapshot.held ? null : 'Restart to update',
-        version: state.info.version,
-        notes: state.info.notes,
         detail:
           snapshot.held ??
           'Updating closes Draft Canvas and opens the new version. Anything unsaved is kept first, and a file with changes asks before it closes.',
@@ -78,10 +79,9 @@ export function describeUpdate(snapshot: UpdateSnapshot | null): UpdateView {
     case 'installing':
       return {
         ...NOTHING,
+        ...offered,
         chip: 'Updating…',
         tone: 'busy',
-        version: state.info.version,
-        notes: state.info.notes,
         detail: 'Keeping your work, then restarting into the new version.',
       };
     default:
@@ -89,8 +89,62 @@ export function describeUpdate(snapshot: UpdateSnapshot | null): UpdateView {
   }
 }
 
+/**
+ * What a person is told before the notes of a new major version. `scripts/update-manifest.mjs` puts the
+ * same words at the top of that version's notes, for copies whose panel predates this; the two are kept
+ * equal by `tests/desktop/update-manifest.test.ts`.
+ */
+export function majorNotice(major: number): string {
+  const now = `${major}.0`;
+  const before = `${major - 1}.x`;
+  return `Draft Canvas ${now} is a new chapter: diagrams you save in ${now} can't be opened by ${before}. Before its first ${now} save, a copy of each ${before} diagram is kept.`;
+}
+
+const majorOf = (version: string): number | null => {
+  const match = /^(\d+)\./.exec(version);
+  return match ? Number(match[1]) : null;
+};
+
+/** The notice for a version on offer whose major is higher than this copy's, and its notes without it. */
+function announce(current: string, info: { version: string; notes: string | null }): { notice: string | null; notes: string | null } {
+  const from = majorOf(current);
+  const to = majorOf(info.version);
+  if (from === null || to === null || to <= from) return { notice: null, notes: info.notes };
+  const notice = majorNotice(to);
+  // The notes carry it too, for older panels; said once is enough.
+  const notes = info.notes?.startsWith(notice) ? info.notes.slice(notice.length).trimStart() || null : info.notes;
+  return { notice, notes };
+}
+
+/**
+ * Where updates stand, as one of the four things a check can end in, or the step in between. A channel
+ * that couldn't be reached is its own answer: never "up to date", since nothing was compared.
+ */
+export type UpdateStanding = 'up-to-date' | 'channel-unavailable' | 'verification-failed' | 'available' | 'busy' | 'failed' | 'idle';
+
+export function updateStanding(snapshot: UpdateSnapshot | null): UpdateStanding {
+  if (!snapshot) return 'idle';
+  if (snapshot.error?.kind === 'verification') return 'verification-failed';
+  if (snapshot.error) return 'failed';
+  switch (snapshot.state.phase) {
+    case 'up-to-date':
+      return 'up-to-date';
+    case 'channel-unavailable':
+      return 'channel-unavailable';
+    case 'available':
+    case 'ready':
+      return 'available';
+    case 'checking':
+    case 'downloading':
+    case 'installing':
+      return 'busy';
+    default:
+      return 'idle';
+  }
+}
+
 /** The one line Settings shows about updates, whatever the state. */
-export function updateStatusLine(snapshot: UpdateSnapshot | null, now: number = Date.now()): string {
+export function updateStatusLine(snapshot: UpdateSnapshot | null, now: number = Date.now(), autoCheck = true): string {
   if (!snapshot) return 'Checking whether updates work here…';
   // Settings is somewhere a person goes to look, so even a background check that failed is said here.
   if (snapshot.error) return snapshot.error.message;
@@ -102,6 +156,9 @@ export function updateStatusLine(snapshot: UpdateSnapshot | null, now: number = 
       return 'Checking for updates…';
     case 'up-to-date':
       return `Up to date. Checked ${whenChecked(state.checkedMs, now)}.`;
+    case 'channel-unavailable':
+      // A missing channel or a dropped connection: said quietly, since nothing is wrong with this copy.
+      return `No update information right now. Tried ${whenChecked(state.checkedMs, now)}${autoCheck ? '; Draft Canvas looks again each day' : ''}.`;
     case 'available':
       return `Version ${state.info.version} is available.`;
     case 'downloading':
@@ -125,7 +182,7 @@ function whenChecked(at: number, now: number): string {
 /** Whether a person can ask for a check right now. */
 export function canCheck(snapshot: UpdateSnapshot | null): boolean {
   const phase = snapshot?.state.phase;
-  return phase === 'idle' || phase === 'up-to-date' || phase === 'available';
+  return phase === 'idle' || phase === 'up-to-date' || phase === 'channel-unavailable' || phase === 'available';
 }
 
 /** Release notes as the changelog writes them: `### Heading` sections of `- item` lines. */

@@ -1,6 +1,12 @@
+import { sameArchitecture } from '../document/fieldClasses';
 import type { DraftEdge, DraftFlow, DraftNode } from '../document/types';
 import { analyzeTraffic, carriesWork, mayHaveTraffic, outageOf, outageReview, type Outage, type OutageEdgeState, type OutageReview, type OutageState, type TrafficAnalysis } from '../traffic';
-import type { EditorStore } from './editorStore';
+import type { DepthPath } from '../depth/tree';
+import type { ProposedSet } from '../document/proposed';
+import { elsewhereOf } from '../resilience/sets';
+import { stepContextOf, type StepContext } from '../presentation/stepContext';
+import { fileOf, type EditorStore, type OutageView } from './editorStore';
+import { proposedSetOf } from './proposed';
 import { nodeIndex } from './selectors';
 
 /**
@@ -19,33 +25,74 @@ import { nodeIndex } from './selectors';
  * down (`outageIn`), which also depends on the room's flows; the review of everything at once while
  * nothing is (`outageReviewIn`); and the junctions lit along routes that carry on.
  */
-type View = Pick<EditorStore, 'document' | 'outage'>;
+type View = Pick<EditorStore, 'document' | 'outage'> & Partial<Pick<EditorStore, 'path' | 'outer' | 'flowPlayback'>>;
+
+/**
+ * The outage on the canvas: the walk the person opened, or, while a flow is told, the one its step
+ * takes down (`DraftFlowStep.down`). The second is derived from playback and the step, like a beat
+ * or a build-up: never stored, never undone, shared or exported, and gone with the step. A walk
+ * and a telling are never open together (`setFlowPlayback` puts a walk away), so there is one
+ * answer. The same object while the step names the same things, so a reading made from it is kept.
+ */
+export function outageShown(state: View): OutageView {
+  const playback = state.flowPlayback;
+  if (state.outage.active || !playback?.active) return state.outage;
+  const context = stepContextOf({ document: state.document, flowPlayback: playback });
+  if (!context || context.down.length === 0) return state.outage;
+  const known = stagedBy.get(context);
+  if (known) return known;
+  const key = context.down.join('\u0000');
+  if (!lastStaged || lastStaged.key !== key) {
+    const [down, ...also] = context.down;
+    // Several down together are each down whole, as in a walk; one alone is too: a step says
+    // "this is lost", never "one instance of it".
+    lastStaged = { key, view: { active: true, down: down!, whole: true, cut: null, also } };
+  }
+  stagedBy.set(context, lastStaged.view);
+  return lastStaged.view;
+}
+
+const stagedBy = new WeakMap<StepContext, OutageView>();
+let lastStaged: { key: string; view: OutageView } | null = null;
+
+/** Whether the outage on the canvas is a step's, with none of a walk's own chrome: no notes, no card, no click that takes something down. */
+export function outageStagedIn(state: View): boolean {
+  return !state.outage.active && outageShown(state).active;
+}
 
 interface Memo {
   nodes: readonly DraftNode[];
   edges: readonly DraftEdge[];
+  /** What the walk reads of them: what exists (`document/proposed.ts`), a proposed part and its connectors left out. */
+  read: { nodes: readonly DraftNode[]; edges: readonly DraftEdge[] };
+  /** What the whole file leaves out, which other rooms decide too: a new one is a new reading. */
+  proposed: ProposedSet;
   analysis: TrafficAnalysis;
 }
 
+/**
+ * The room as it exists: a walk reads what runs, and a proposed part does not run yet. Whether a
+ * part exists is the file's to say (drawn as existing in another view, it exists here too), so
+ * `set` is the whole file's (`store/proposed.ts`, kept through a drag). The same arrays when the
+ * file proposes nothing.
+ */
+function existingRoom(set: ProposedSet, nodes: readonly DraftNode[], edges: readonly DraftEdge[]): Memo['read'] {
+  if (set.nodes.size === 0 && set.edges.size === 0) return { nodes, edges };
+  return { nodes: nodes.filter((node) => !set.nodes.has(node.id)), edges: edges.filter((edge) => !set.edges.has(edge.id)) };
+}
+
+/** What the file around the room on screen leaves out of what exists. */
+function proposedAround(state: View): ProposedSet {
+  return proposedSetOf({ document: state.document, path: state.path ?? NO_PATH, outer: state.outer ?? null });
+}
+
+const NO_PATH: DepthPath = [];
+
 let memo: Memo | null = null;
 
-/** What an outage reads from a shape. Position, size and styling are deliberately absent. */
+/** What an outage reads from a shape: what it is, never where it sits or how it is drawn. */
 function sameForOutage(a: DraftNode, b: DraftNode): boolean {
-  return (
-    a === b ||
-    (a.id === b.id &&
-      a.type === b.type &&
-      a.text === b.text &&
-      a.parentId === b.parentId &&
-      a.serviceKind === b.serviceKind &&
-      a.databaseKind === b.databaseKind &&
-      a.queueKind === b.queueKind &&
-      a.deliveryRole === b.deliveryRole &&
-      a.componentKind === b.componentKind &&
-      a.actorKind === b.actorKind &&
-      a.technology === b.technology &&
-      a.replicas === b.replicas)
-  );
+  return a === b || (a.id === b.id && sameArchitecture(a, b));
 }
 
 function sameNodes(a: readonly DraftNode[], b: readonly DraftNode[]): boolean {
@@ -57,28 +104,31 @@ function sameNodes(a: readonly DraftNode[], b: readonly DraftNode[]): boolean {
 
 /** How work travels through the room on screen, or `null` while no walk is open. */
 export function runtimeOf(state: View): TrafficAnalysis | null {
-  if (!state.outage.active) return null;
+  if (!outageShown(state).active) return null;
   const { nodes, edges } = state.document;
-  if (memo && memo.edges === edges && sameNodes(memo.nodes, nodes)) {
+  const proposed = proposedAround(state);
+  if (memo && memo.edges === edges && memo.proposed === proposed && sameNodes(memo.nodes, nodes)) {
     // Keep the newest array: after a drag hands over a new one, every per-shape and per-connector
     // reading would otherwise compare all the shapes again on every store update.
     memo.nodes = nodes;
     return memo.analysis;
   }
-  const analysis = analyzeTraffic({ nodes, edges });
+  const read = existingRoom(proposed, nodes, edges);
+  const analysis = analyzeTraffic(read);
   // The nodes the reading was made from are kept with it: names and instance counts come from them.
-  memo = { nodes, edges, analysis };
+  memo = { nodes, edges, read, proposed, analysis };
   return analysis;
 }
 
-const outages = new WeakMap<TrafficAnalysis, { down: string; whole: boolean; connector: boolean; flows: readonly DraftFlow[]; outage: Outage | null }>();
+const outages = new WeakMap<TrafficAnalysis, { down: string; whole: boolean; connector: boolean; also: readonly string[]; flows: readonly DraftFlow[]; outage: Outage | null }>();
 
 /** The outage being walked — identity-stable until the graph, the shape or its extent changes.
  *  `null` while nothing is down yet, or once the shape taken down is gone or no longer runs. */
 export function outageIn(state: View): Outage | null {
-  const { whole, cut } = state.outage;
+  const shown = outageShown(state);
+  const { whole, cut, also } = shown;
   // A shape or a connector: whichever is taken down, one reading at a time.
-  const down = cut ?? state.outage.down;
+  const down = cut ?? shown.down;
   const connector = cut !== null;
   if (!down) return null;
   const analysis = runtimeOf(state);
@@ -86,9 +136,13 @@ export function outageIn(state: View): Outage | null {
   const known = outages.get(analysis);
   // Flows are read against the outage too, and editing one leaves the graph's reading as it was.
   const { flows } = state.document;
-  if (known && known.down === down && known.whole === whole && known.connector === connector && known.flows === flows) return known.outage;
-  const outage = outageOf(analysis, memo.nodes, state.document.edges, connector ? { id: down, connector } : { id: down, whole }, flows);
-  outages.set(analysis, { down, whole, connector, flows, outage });
+  if (known && known.down === down && known.whole === whole && known.connector === connector && known.also === also && known.flows === flows) return known.outage;
+  // What this room's shapes stand with, or are drawn as again, in other views: read here, where a
+  // reading is made, and not on every ask. A person edits only the room on screen, so the rest of
+  // the file changes under an open walk only by someone else's hand; the next reading sees it.
+  const around = connector ? [] : elsewhereOf(fileOf({ document: state.document, path: state.path ?? NO_PATH, outer: state.outer ?? null }), memo.read.nodes, state.path ?? NO_PATH);
+  const outage = outageOf(analysis, memo.read.nodes, memo.read.edges, connector ? { id: down, connector } : { id: down, whole, ...(also.length > 0 ? { also } : {}) }, flows, around);
+  outages.set(analysis, { down, whole, connector, also, flows, outage });
   return outage;
 }
 
@@ -106,7 +160,7 @@ export function outageReviewIn(state: View): OutageReview | null {
   const { flows } = state.document;
   const known = reviews.get(analysis);
   if (known && known.flows === flows) return known.review;
-  const review = outageReview(analysis, memo.nodes, state.document.edges, flows);
+  const review = outageReview(analysis, memo.read.nodes, memo.read.edges, flows);
   reviews.set(analysis, { flows, review });
   return review;
 }

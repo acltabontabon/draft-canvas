@@ -1,0 +1,118 @@
+/*
+ * Build-up: the rules for a flow whose picture arrives as it is told. In a sheet of its own because
+ * it is in the page only while such a flow is being presented (`canvas/BuildUpStyles.tsx`), and
+ * that is the point of it.
+ *
+ * These rules ask every shape and connector what it holds (`:has`), and everything inside one
+ * whether its shape is unseen (a descendant rule under a `:has`). The browser keeps that answer
+ * current for as long as the rules exist, whether or not anything is unseen: with them in the
+ * editor's own stylesheet, every drag frame, keystroke in a label and click on a shape paid for
+ * it, and ordinary editing took a third more of the main thread with nothing being presented.
+ * Out of the page, they cost nothing. `tests/performance.test.ts` holds that line.
+ */
+
+/* ---------------------------------------------------------- build-up --- */
+
+/*
+ * A flow built up as it is told (`DraftFlow.buildUp`, `presentation/buildUp.ts`). What a later step
+ * names is not in the picture yet: not drawn, and not there to point at or pick. `visibility`, never
+ * `display` (a shape's handles are rendered in every mode and must stay measured), with the fade
+ * running first on the way out. On the way in it is the canvas's ordinary fade above, one short
+ * contextual beat: the shape is simply there now.
+ *
+ * After the tiers on purpose, and no more specific than them: of two rules that both apply, the
+ * one that says "not here yet" has to win.
+ */
+.dc-canvas .react-flow .react-flow__node:has(.dc-node[data-buildup='unseen']) {
+  opacity: 0;
+  transition: opacity var(--dc-dur-slow) ease;
+}
+
+/* React Flow writes `visibility` on a node's wrapper itself, so the shape inside is what is hidden:
+   out of the picture for a screen reader too, once the fade has run. */
+.dc-canvas .dc-node[data-buildup='unseen'] {
+  visibility: hidden;
+  transition: visibility 0s linear var(--dc-dur-slow);
+}
+
+.dc-canvas .react-flow .dc-edge[data-buildup='unseen'] {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity var(--dc-dur-slow) ease, visibility 0s linear var(--dc-dur-slow);
+}
+
+/* React Flow's own wrapper is what a screen reader meets: it carries the connector's sentence
+   (`aria-label`, from `projection.ts`), so hiding the drawing inside it left every connector still
+   to come read out. Hidden with it, after the same fade. */
+.dc-canvas .react-flow .react-flow__edge:has(.dc-edge[data-buildup='unseen']) {
+  visibility: hidden;
+  transition: visibility 0s linear var(--dc-dur-slow);
+}
+
+/* A handle is shown by setting its own `visibility` (a selected shape, a connection being drawn),
+   which a hidden parent does not stop. Not on a shape that is not there. Still rendered, still
+   measured: only never shown. */
+.dc-canvas .react-flow .dc-node[data-buildup='unseen'] .dc-handle {
+  visibility: hidden;
+  opacity: 0;
+}
+
+/* A connector's words and chips are portalled out of its group (and their wrapper has no box of
+   its own), so each is told separately. */
+.dc-canvas .dc-edge-overlay[data-buildup='unseen'] > * {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity var(--dc-dur-slow) ease, visibility 0s linear var(--dc-dur-slow);
+}
+
+/* Nothing unseen can be reached, whatever it says about itself: React Flow turns a node's pointer
+   events on inline, and a handle or a hit band turns its own on, and each is still part of
+   something that is not there. The one place this file overrules an inline style. */
+.dc-canvas .react-flow__node:has(.dc-node[data-buildup='unseen']),
+.dc-canvas .react-flow__node:has(.dc-node[data-buildup='unseen']) *,
+.dc-canvas .dc-edge[data-buildup='unseen'] *,
+.dc-canvas .dc-edge-overlay[data-buildup='unseen'] * {
+  pointer-events: none !important;
+}
+
+/*
+ * A connector coming into the picture draws itself once, from where it leaves to where it arrives
+ * (`DraftEdgeView`'s `.dc-edge-draw`, a plain stroke along its own path), while the connector
+ * itself waits underneath; then it is itself again and its signal plays. One short length
+ * (`--dc-draw-ms`, set from `camera/moves.ts`'s `drawInMs`; the default here is its `DRAW_IN_MS`),
+ * eased at both ends: no bounce, no glow, nothing that loops, and nothing that could be read as
+ * how long the call takes. Reduced motion never mounts it.
+ */
+.dc-canvas {
+  --dc-draw-ms: 420ms;
+  --dc-reveal-source-ms: var(--dc-dur);
+}
+
+/* The order a step arrives in (`camera/moves.ts`, `REVEAL_*`): what a connector leaves from, then
+   the line, then what it points at as the line reaches it (0.7 of the way along). `data-reveal` is
+   there only while a shape is waiting its turn. */
+.dc-canvas .react-flow .react-flow__node:has(.dc-node[data-reveal='line']) {
+  transition-delay: calc(var(--dc-draw-ms) * 0.7);
+}
+
+.dc-canvas .react-flow .react-flow__node:has(.dc-node[data-reveal='source-line']) {
+  transition-delay: calc(var(--dc-reveal-source-ms) + var(--dc-draw-ms) * 0.7);
+}
+
+.dc-edge[data-drawing='true'] > :not(.dc-edge-draw):not(.dc-edge-hit) {
+  opacity: 0;
+}
+
+.dc-edge-draw {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: dc-edge-draw-in var(--dc-draw-ms) var(--dc-ease-in-out) var(--dc-draw-wait, 0ms) both;
+}
+
+@keyframes dc-edge-draw-in {
+  to {
+    stroke-dashoffset: 0;
+  }
+}

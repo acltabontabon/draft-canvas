@@ -10,7 +10,7 @@ import { LibraryScreen } from '../src/ui/Library/LibraryScreen';
 
 /**
  * The homepage and toolbar About/info buttons share one small unread-release affordance — see
- * `AboutDialog.tsx`'s version row for the "permanent What’s New link" this dot merely flags.
+ * About's version line (`ui/About/AboutView.tsx`) for the permanent What’s New link this dot merely flags.
  * Covers only the state it renders from; the modal's own content is `whats-new-view.test.tsx`.
  */
 
@@ -51,7 +51,6 @@ beforeEach(() => {
   useEditorStore.setState({ history: { past: [], future: [] } });
   useUiStore.setState({
     armed: null,
-    librarySearchQuery: '',
     updateReady: false,
     lastSeenProductRelease: '0.1.0', // old enough that the current version's notes are unread
   });

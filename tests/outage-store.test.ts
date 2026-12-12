@@ -8,7 +8,8 @@ vi.mock('../src/lib/preferences', () => ({
   writePreference: (key: string, value: string) => void preferences.set(key, value),
 }));
 
-import { applyOutageFix, keepAsOpenPoint, keptAsOpenPoint, outageCandidate, outageFixLabel, startOutage, toggleOutage } from '../src/commands/outage';
+import { applyOutageFix, goToElsewhere, keepAsOpenPoint, keptAsOpenPoint, outageCandidate, outageFixLabel, startOutage, toggleOutage } from '../src/commands/outage';
+import { createDocument, createEdge, createNode } from '../src/document/factory';
 import { LIMITS } from '../src/document/limits';
 import { parseDocument } from '../src/document/validate';
 import { __resetInteraction, useEditorStore } from '../src/store/editorStore';
@@ -45,7 +46,7 @@ describe('outage walk in the store', () => {
     expect(outageNodeReading(store.getState(), 'external')).toBeNull();
 
     store.getState().startOutage();
-    expect(store.getState().outage).toEqual({ active: true, down: null, whole: false, cut: null });
+    expect(store.getState().outage).toEqual({ active: true, down: null, whole: false, cut: null, also: [] });
     expect(outageIn(store.getState())).toBeNull();
     expect(outageNodeReading(store.getState(), 'external')).toBeNull();
     expect(outageEdgeOf(store.getState(), 'call-external')).toBeNull();
@@ -76,14 +77,60 @@ describe('outage walk in the store', () => {
     expect(outageIn(store.getState())).not.toBe(before);
   });
 
-  it('ends when presenting starts, and never starts while presenting', () => {
+  it('reads what exists: a proposed shape takes no part in the walk until it is marked as existing', () => {
     store.getState().takeDown('external');
-    store.getState().setMode('present');
-    expect(store.getState().outage.active).toBe(false);
+    expect(outageNodeReading(store.getState(), 'integration-worker')).toBe('failing');
+    store.getState().updateNodeById('integration-worker', { proposed: true });
+    // Left out with its connectors: the walk reads it as a shape that takes no part.
+    expect(outageNodeReading(store.getState(), 'integration-worker')).toBe('dim');
+    expect(outageEdgeOf(store.getState(), 'call-external')).toBe('none');
+    store.getState().updateNodeById('integration-worker', { proposed: undefined });
+    expect(outageNodeReading(store.getState(), 'integration-worker')).toBe('failing');
+  });
 
+  it('reads whether a part exists from every view, and again when another view changes', () => {
+    const inner = (proposed: boolean) => ({ nodes: [{ id: 'worker-elsewhere', type: 'service' as const, text: 'Integration worker', x: 0, y: 0, width: 160, height: 80, same: 'w', ...(proposed ? { proposed: true as const } : {}) }], edges: [], flows: [], viewport: { x: 0, y: 0, zoom: 1 } });
+    store.getState().updateNodeById('integration-worker', { proposed: true, same: 'w' });
+    store.getState().updateNodeById('producer', { inside: inner(false) } as never);
+    store.getState().takeDown('external');
+    // Drawn as existing in another view, the worker exists here too.
+    expect(outageNodeReading(store.getState(), 'integration-worker')).toBe('failing');
+    store.getState().updateNodeById('producer', { inside: inner(true) } as never);
+    expect(outageNodeReading(store.getState(), 'integration-worker')).toBe('dim');
+  });
+
+  // Until 2.0 presenting put a walk away. It is now what a person may be presenting: carried in as
+  // it stands, steered by the same click, with nothing started there and nothing under a flow.
+  it('stays open when presenting starts, is steered there, and never starts while presenting', () => {
+    store.getState().takeDown('external');
+    const reading = outageIn(store.getState());
+    store.getState().setMode('present');
+    expect(store.getState().outage).toMatchObject({ active: true, down: 'external' });
+    expect(outageIn(store.getState())).toBe(reading);
+
+    store.getState().takeDown('integration-worker');
+    expect(store.getState().outage.down).toBe('integration-worker');
+    store.getState().alsoTakeDown('external');
+    expect(store.getState().outage.also).toEqual(['external']);
+
+    // A flow that starts being told puts it away, and nothing takes anything down under one.
+    store.getState().setFlowPlayback({ active: true, flowId: store.getState().document.flows[0]?.id ?? null, step: 0 });
+    expect(store.getState().outage.active).toBe(false);
+    store.getState().takeDown('external');
+    expect(store.getState().outage.active).toBe(false);
+    store.getState().setFlowPlayback({ active: false, flowId: null, step: 0 });
+
+    // With none open, presenting starts none.
     store.getState().takeDown('external');
     store.getState().startOutage();
     expect(store.getState().outage.active).toBe(false);
+
+    // Leaving Present leaves a walk as it was.
+    store.getState().setMode('edit');
+    store.getState().takeDown('external');
+    store.getState().setMode('present');
+    store.getState().setMode('edit');
+    expect(store.getState().outage).toMatchObject({ active: true, down: 'external' });
   });
 
   it('ignores a shape that is not there', () => {
@@ -95,7 +142,7 @@ describe('outage walk in the store', () => {
 describe('ways in', () => {
   it('takes the selected shape down, or opens the walk to wait for one', () => {
     toggleOutage();
-    expect(store.getState().outage).toEqual({ active: true, down: null, whole: false, cut: null });
+    expect(store.getState().outage).toEqual({ active: true, down: null, whole: false, cut: null, also: [] });
     toggleOutage();
     expect(store.getState().outage.active).toBe(false);
 
@@ -182,7 +229,7 @@ describe('answering a question by drawing it', () => {
     store.getState().takeDown('external');
     store.getState().cutConnector('call-external');
 
-    expect(store.getState().outage).toEqual({ active: true, down: null, whole: false, cut: 'call-external' });
+    expect(store.getState().outage).toEqual({ active: true, down: null, whole: false, cut: 'call-external', also: [] });
     expect(outageIn(store.getState())?.connector).toEqual({ from: ['integration-worker'], to: ['external'] });
     expect(outageEdgeOf(store.getState(), 'call-external')).toBe('cut');
     expect(outageEdgeOf(store.getState(), 'consume-integration')).toBe('failing');
@@ -267,5 +314,37 @@ describe('keeping a question as an open point', () => {
     } finally {
       notify.mockRestore();
     }
+  });
+});
+
+describe('a walk of one view, where what is down stands with something in another', () => {
+  const split = () => ({
+    ...createDocument('Split'),
+    nodes: [
+      { ...createNode({ id: 'app', type: 'service', text: 'Checkout', x: 0, y: 0 }) },
+      { ...createNode({ id: 'db', type: 'database', text: 'Orders DB', x: 0, y: 240 }), standsWith: 'r1', succession: 'holds' as const },
+      {
+        ...createNode({ id: 'dr', type: 'service', text: 'DR site', x: 400, y: 0 }),
+        inside: { nodes: [{ ...createNode({ id: 'db-dr', type: 'database', text: 'Orders DB (DR)', x: 0, y: 0 }), standsWith: 'r1', succession: 'candidate' as const }], edges: [], flows: [], viewport: { x: 0, y: 0, zoom: 1 } },
+      },
+    ],
+    edges: [createEdge({ id: 'write', source: 'app', target: 'db', semantic: 'writes' })],
+  });
+
+  it('says what it did not read, keeps that reading through a drag, and offers the way there', () => {
+    store.getState().setDocument(split());
+    store.getState().takeDown('db');
+    const outage = outageIn(store.getState())!;
+    expect(outage.elsewhere!.map((item) => [item.of, item.nodes.map((node) => node.id), item.path])).toEqual([['db', ['db-dr'], ['dr']]]);
+    expect(outage.headline).toMatch(/is not read here\.$/);
+
+    store.getState().updateNodeById('app', { x: 80, y: 40 });
+    expect(outageIn(store.getState())).toBe(outage);
+
+    // The way there is the editor's own landing, asked for and nothing more: no room change here.
+    goToElsewhere(outage.elsewhere![0]!);
+    expect(useUiStore.getState().pendingFocus).toMatchObject({ elementId: 'db-dr', room: ['dr'], opened: true });
+    expect(store.getState().path).toEqual([]);
+    useUiStore.getState().setPendingFocus(null);
   });
 });

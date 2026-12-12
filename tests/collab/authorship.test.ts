@@ -134,6 +134,45 @@ describe('taking back one person’s changes', () => {
     expect(result.file.nodes.find((n) => n.id === 'a')!.text).toBe('Ada');
   });
 
+  it('takes back everything they changed about a shape, across somebody else’s change to another part of it', () => {
+    const s = session(addNodes(createDocument('Shared'), [node('n')]));
+    s.edit('gus', (file) => updateNode(file, 'n', { text: 'Gus' }));
+    s.edit('ada', (file) => updateNode(file, 'n', { x: 300, y: 40 }));
+    s.edit('gus', (file) => updateNode(file, 'n', { accent: 'rose' }));
+    const result = s.ledger.revert('gus', s.file);
+    expect(result).toMatchObject({ partial: false, blocked: false });
+    // Gus's name and Gus's colour both go; where Ada put it stays.
+    expect(result.file.nodes[0]).toEqual({ ...node('n'), x: 300, y: 40 });
+
+    // The mirror: Gus moves it, Ada names it, Gus colours it.
+    const m = session(addNodes(createDocument('Shared'), [node('n')]));
+    m.edit('gus', (file) => updateNode(file, 'n', { x: 300, y: 40 }));
+    m.edit('ada', (file) => updateNode(file, 'n', { text: 'Ada' }));
+    m.edit('gus', (file) => updateNode(file, 'n', { accent: 'rose' }));
+    const mirrored = m.ledger.revert('gus', m.file);
+    expect(mirrored).toMatchObject({ partial: false, blocked: false });
+    expect(mirrored.file.nodes[0]).toEqual({ ...node('n'), text: 'Ada' });
+    // And Ada's own changes are still hers to take back, without Gus's.
+    expect(m.ledger.revert('ada', m.file).file.nodes[0]).toEqual({ ...node('n'), x: 300, y: 40, accent: 'rose' });
+  });
+
+  it('gives up only the part of a shape somebody else has since changed', () => {
+    const s = session(addNodes(createDocument('Shared'), [node('n')]));
+    s.edit('gus', (file) => updateNode(file, 'n', { text: 'Gus', x: 300 }));
+    // Ada renames it: the name is hers now. Where Gus put it is still Gus's.
+    s.edit('ada', (file) => updateNode(file, 'n', { text: 'Ada' }));
+    s.edit('gus', (file) => updateNode(file, 'n', { accent: 'rose' }));
+    const result = s.ledger.revert('gus', s.file);
+    expect(result.file.nodes[0]).toEqual({ ...node('n'), text: 'Ada' });
+    // The same for a connector.
+    const e = session(addEdges(addNodes(createDocument('Shared'), [node('a'), node('b')]), [createEdge({ id: 'e_1', source: 'a', target: 'b' })]));
+    const edit = (person: string, fields: object) => e.edit(person, (file) => ({ ...file, edges: file.edges.map((edge) => ({ ...edge, ...fields })) }));
+    edit('gus', { label: 'calls' });
+    edit('ada', { routing: 'straight' });
+    edit('gus', { accent: 'rose' });
+    expect(e.ledger.revert('gus', e.file).file.edges[0]).toEqual({ ...createEdge({ id: 'e_1', source: 'a', target: 'b' }), routing: 'straight' });
+  });
+
   it('keeps the owner’s deletion when a late edit of theirs brought the shape back', () => {
     const s = session(addNodes(createDocument('Shared'), [node('a')]));
     s.edit('gus', (file) => updateNode(file, 'a', { text: 'Gus' }));

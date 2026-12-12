@@ -48,14 +48,6 @@ export function remoteBranchOf(local: RefName): RefName {
   return `${REMOTE_PREFIX}${local.slice('refs/heads/'.length)}`;
 }
 
-/** The alternative id a branch names, `null` for main, `undefined` when it is neither. */
-export function altIdOf(ref: RefName): string | null | undefined {
-  if (ref === MAIN_REF) return null;
-  if (!ref.startsWith(ALT_PREFIX)) return undefined;
-  const id = ref.slice(ALT_PREFIX.length);
-  return isSafeId(id) ? id : undefined;
-}
-
 /**
  * `git check-ref-format`, tightened: full names under `refs/`, printable ASCII only, no component
  * starting with `.` or `-`, none ending `.lock`, no `..`, `@{`, `//`, or the characters Git refuses

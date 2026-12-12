@@ -144,13 +144,6 @@ export function inkAbsolutePoints(stroke: DraftInk): Array<{ x: number; y: numbe
   return out;
 }
 
-/** Counts strokes across a file's rooms — what `LIMITS.maxInkStrokes` is spent against. */
-export function inkCount(graphs: Iterable<{ ink?: DraftInk[] }>): number {
-  let count = 0;
-  for (const graph of graphs) count += graph.ink?.length ?? 0;
-  return count;
-}
-
 /* ------------------------------------------------------------- reading -- */
 
 function clampCoordinate(value: number): number {

@@ -18,6 +18,11 @@ export interface ImageExportOptions extends ExportOptions {
    * is a plain picture.
    */
   editable?: DraftDocument;
+  /**
+   * Whether the document inside an editable image keeps its source references. Off unless the
+   * person chose it for this image (`EditableOptions.sources`).
+   */
+  editableSources?: boolean;
 }
 
 export interface PngExportOptions extends ImageExportOptions {
@@ -27,7 +32,7 @@ export interface PngExportOptions extends ImageExportOptions {
 export async function renderSvgText(document: DraftDocument, options: ImageExportOptions = {}): Promise<string> {
   await loadTechnologyIcons(document.nodes);
   const { svg } = renderDocumentSvg(document, options);
-  return options.editable ? withDocumentMetadata(svg, options.editable) : svg;
+  return options.editable ? withDocumentMetadata(svg, options.editable, { sources: options.editableSources === true }) : svg;
 }
 
 export async function renderPngBlob(document: DraftDocument, options: PngExportOptions = {}): Promise<Blob> {
@@ -40,6 +45,6 @@ export async function renderPngBlob(document: DraftDocument, options: PngExportO
     background: options.transparent ? undefined : themeFor(options.theme ?? 'dark').canvas,
   });
   if (!options.editable) return blob;
-  const stamped = withDocumentChunk(new Uint8Array(await blob.arrayBuffer()), options.editable);
+  const stamped = withDocumentChunk(new Uint8Array(await blob.arrayBuffer()), options.editable, { sources: options.editableSources === true });
   return new Blob([stamped], { type: 'image/png' });
 }

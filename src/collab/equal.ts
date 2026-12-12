@@ -33,18 +33,19 @@ export function sameValue(a: unknown, b: unknown): boolean {
 
 /**
  * `sameValue` for two nodes, ignoring what is inside them: a node whose room changed is a new object
- * with the same own fields, and is not itself a change.
+ * with the same own fields, and is not itself a change. `also` names one more field to ignore: the
+ * source references of an element, where those are not shared.
  */
-export function sameExcept(a: Record<string, unknown>, b: Record<string, unknown>, ignored: string): boolean {
+export function sameExcept(a: Record<string, unknown>, b: Record<string, unknown>, ignored: string, also?: string): boolean {
   if (a === b) return true;
   let count = 0;
   for (const key in a) {
-    if (key === ignored || !Object.prototype.hasOwnProperty.call(a, key) || a[key] === undefined) continue;
+    if (key === ignored || key === also || !Object.prototype.hasOwnProperty.call(a, key) || a[key] === undefined) continue;
     count += 1;
     if (!Object.prototype.hasOwnProperty.call(b, key) || !sameValue(a[key], b[key])) return false;
   }
   for (const key in b) {
-    if (key !== ignored && Object.prototype.hasOwnProperty.call(b, key) && b[key] !== undefined) count -= 1;
+    if (key !== ignored && key !== also && Object.prototype.hasOwnProperty.call(b, key) && b[key] !== undefined) count -= 1;
   }
   return count === 0;
 }

@@ -67,4 +67,20 @@ describe('THIRD_PARTY_LICENSES.txt', () => {
       expect(text, name).toMatch(new RegExp(`^### ${name.replace(/[.*+?^${}()|[\]\\/@]/g, '\\$&')} `, 'm'));
     }
   });
+
+  // The relay ships alone (a binary, an image), so its notices are a file of its own that both carry.
+  it('has a relay file naming the crates linked into the relay, at the versions its lockfile pins', () => {
+    const relay = readFileSync(resolve(ROOT, 'relay/THIRD_PARTY_LICENSES.txt'), 'utf8');
+    const relayLock = readFileSync(resolve(ROOT, 'relay/Cargo.lock'), 'utf8');
+    const pinned = (name: string) => new RegExp(`name = "${name}"\nversion = "([^"]+)"`).exec(relayLock)?.[1];
+    for (const name of ['tokio', 'hyper', 'serde_json', 'toml', 'clap', 'sha2', 'subtle', 'getrandom']) {
+      expect(relay, name).toContain(`### ${name} ${pinned(name)} — `);
+    }
+    // Development dependencies never reach the binary.
+    for (const name of ['tokio-tungstenite', 'tungstenite', 'futures-util']) {
+      expect(relay).not.toMatch(new RegExp(`^### ${name} `, 'm'));
+    }
+    expect(relay).not.toContain('cargo was not available');
+    expect(relay).not.toContain('no licence file in the package');
+  });
 });

@@ -1,0 +1,10 @@
+services:
+  kafka:
+    image: confluentinc/cp-kafka:7.6.1
+  postgres:
+    image: postgres:16
+  orders-api:
+    build: ../orders
+    depends_on:
+      - kafka
+      - postgres

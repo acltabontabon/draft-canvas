@@ -8,6 +8,8 @@ import { ShapePicker } from './ShapePicker';
 import { PENCIL_TOOLTIP } from '../ink/pencilCopy';
 import { PencilRail } from '../ink/PencilRail';
 import { ToolGlyph } from './ToolGlyph';
+import { shownShortcut, useKeymap } from '../../../commands/keymap';
+import { plainShortcut } from '../../../lib/platform';
 
 /**
  * The tools with a place of their own on the rail: what nearly every diagram reaches for. The rest
@@ -61,10 +63,11 @@ export function CreateRail({ onPlace }: {
    */
   onPlace?: (preset: Preset) => void;
 }) {
+  // The keys in the tools' corners follow the ones the person chose.
+  useKeymap();
   const armed = useUiStore((state) => state.armed);
   const arm = useUiStore((state) => state.arm);
   const pencil = useUiStore((state) => state.pencil);
-  const smart = useUiStore((state) => state.inkPrefs.smart);
   const setPencil = useUiStore((state) => state.setPencil);
   const selecting = armed === null && pencil === null;
   const railRef = useRef<HTMLDivElement>(null);
@@ -136,7 +139,7 @@ export function CreateRail({ onPlace }: {
     const active = items.findIndex((button) => button.getAttribute('aria-pressed') === 'true');
     const home = active === -1 ? 0 : active;
     for (const [index, button] of items.entries()) button.tabIndex = index === home ? 0 : -1;
-  }, [armed, pencil, smart]);
+  }, [armed, pencil]);
 
   // A rail scrolled sideways would leave the picker hanging off a button that is no longer there.
   useEffect(() => {
@@ -182,7 +185,7 @@ export function CreateRail({ onPlace }: {
           onClick={() => arm(armed?.id === preset.id ? null : preset)}
           {...tip}
         >
-          <ToolContent id={preset.id} label={preset.label} shortcut={preset.shortcut} />
+          <ToolContent id={preset.id} label={preset.label} shortcut={toolKey(`add-${preset.id}`, preset.shortcut)} />
         </Button>
       )}
     </Tooltip>
@@ -223,7 +226,7 @@ export function CreateRail({ onPlace }: {
             <Tooltip content={PENCIL_TOOLTIP}>
               {(tip) => (
                 <Button variant="ghost" className="dc-tool" aria-pressed={false} aria-label="Pencil" onClick={() => setPencil('pen')} {...tip}>
-                  <ToolContent id={smart ? 'smart' : 'pencil'} label="Pencil" shortcut="P" />
+                  <ToolContent id="pencil" label="Pencil" shortcut={toolKey('pencil-sketch', 'P')} />
                 </Button>
               )}
             </Tooltip>
@@ -310,6 +313,16 @@ export function CreateRail({ onPlace }: {
  * A tool's face: its picture, its name (seen only while it is the tool in hand — the button's
  * accessible name is the name either way), and its key, small, in the corner.
  */
+/**
+ * The key in a tool's corner: the one the person gave it, else its built-in letter
+ * (`commands/keymap.ts`). The corner holds a key or two; a longer chord is left to the tooltip.
+ */
+function toolKey(commandId: string, builtIn: string): string | undefined {
+  const keys = shownShortcut(commandId, builtIn || undefined);
+  const compact = keys ? plainShortcut(keys) : undefined;
+  return compact && compact.length <= 2 ? compact : undefined;
+}
+
 function ToolContent({ id, label, shortcut }: { id: string; label: string; shortcut?: string }) {
   return (
     <>

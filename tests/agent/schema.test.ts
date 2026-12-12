@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { ENTRY_TOOLS, FULL_TOOLS, PLANNING_ENTRY_TOOLS, RUN_TOOLS, TOOLS } from '../../src/agent/schema';
+import { ENTRY_TOOLS, FULL_TOOLS, TOOLS } from '../../src/agent/schema';
 
 const toolsJson = () => readFileSync(join(process.cwd(), 'src-tauri/mcp/tools.json'), 'utf8');
 
@@ -68,29 +68,22 @@ function refsIn(schema: unknown, out: string[] = []): string[] {
 describe('MCP tool definitions', () => {
   it('are the ones the sidecar compiles in', () => {
     expect(readFileSync(join(process.cwd(), 'src-tauri/mcp/entry-tools.json'), 'utf8')).toBe(`${JSON.stringify(ENTRY_TOOLS, null, 2)}\n`);
-    expect(readFileSync(join(process.cwd(), 'src-tauri/mcp/planning-entry-tools.json'), 'utf8')).toBe(`${JSON.stringify(PLANNING_ENTRY_TOOLS, null, 2)}\n`);
     expect(toolsJson()).toBe(`${JSON.stringify(TOOLS, null, 2)}\n`);
-    const runTools = readFileSync(join(process.cwd(), 'src-tauri/mcp/run-tools.json'), 'utf8');
-    expect(runTools).toBe(`${JSON.stringify(RUN_TOOLS, null, 2)}\n`);
   });
 
   it('keeps the connected tool catalog within its compact JSON size budget', () => {
-    // The one tool most agents are shown: enough to say how help, a read and an update are called.
+    // The wrapper offered alone under `--entry-tool`: enough to say how help, a read and an update are called.
     expect(Buffer.byteLength(JSON.stringify(ENTRY_TOOLS))).toBeLessThanOrEqual(700);
-    expect(Buffer.byteLength(JSON.stringify(PLANNING_ENTRY_TOOLS))).toBeLessThanOrEqual(1_200);
     // The checked-in file is indented; tools/list serializes compact JSON for clients.
     // Includes what `set` takes for each kind of target, once, on update_diagram.
     // 16,500 until diagram_history (Canvas Evolution, about 740 bytes): the catalog was already at 16,496.
-    expect(Buffer.byteLength(JSON.stringify(TOOLS))).toBeLessThanOrEqual(17_300);
-  });
-
-  it('keep the companion’s own tools apart from the published ones', () => {
-    const published = new Set<string>(TOOLS.map((t) => t.name));
-    expect(RUN_TOOLS.map((t) => t.name)).toEqual(['read_conversation', 'ask_to_read_code', 'list_code', 'search_code', 'read_code']);
-    for (const run of RUN_TOOLS) {
-      expect(published.has(run.name), run.name).toBe(false);
-      expect(run.annotations.readOnlyHint, run.name).toBe(true);
-    }
+    // 17,300 until it became what every agent is offered first, and said what it had left to a
+    // topic nobody asked for: every element type by name (they sent five), the lengths a name and a
+    // sentence read well at, what a junction pair and an inside view are for, and to read the receipt.
+    // 18,800 until an agent could say what stands in for what (2026-12-12): the names of the fields a
+    // shape, a boundary and a relationship take for it, one composed op (standIn), one read option and
+    // one topic, about 230 bytes. What each means is in the `resilience` topic, not here.
+    expect(Buffer.byteLength(JSON.stringify(TOOLS))).toBeLessThanOrEqual(19_000);
   });
 
   it('name the documented tools, each with an object input schema and annotations', () => {
@@ -142,7 +135,7 @@ describe('MCP tool definitions', () => {
   it('describe update_diagram ops as one closed schema per op, shared with submit_proposal', () => {
     const update = fullTool('update_diagram').inputSchema;
     const variants: Loose[] = update.properties.ops.items.oneOf;
-    expect(variants.map((v) => v.properties.op.enum)).toEqual([['add'], ['update'], ['remove'], ['setLevel'], ['arrange'], ['moveInside'], ['moveOutside']]);
+    expect(variants.map((v) => v.properties.op.enum)).toEqual([['add'], ['update'], ['remove'], ['setLevel'], ['arrange'], ['moveInside'], ['moveOutside'], ['standIn']]);
     for (const variant of variants) {
       expect(variant.additionalProperties).toBe(false);
       expect(variant.required).toContain('op');
@@ -233,8 +226,8 @@ describe('MCP tool definitions', () => {
     expect(conforms(root, nested({ id: 'd', type: 'service', label: 'D', inside: { nodes: [] } }), root)).toBe(false);
   });
 
-  it('offer read_diagram as source text, and render_diagram as a picture, with the formats the app has', () => {
-    expect(tool('read_diagram').inputSchema.properties.format.enum).toEqual(['draft', 'edit', 'outline', 'mermaid', 'plantuml', 'c4']);
+  it('offer read_diagram as structured reads, and render_diagram as a picture, with the formats the app has', () => {
+    expect(tool('read_diagram').inputSchema.properties.format.enum).toEqual(['draft', 'edit', 'outline']);
     const render = tool('render_diagram').inputSchema;
     expect(render.properties.format.enum).toEqual(['png', 'svg']);
     expect(render.properties.scale.enum).toEqual([1, 2, 3]);
@@ -243,4 +236,14 @@ describe('MCP tool definitions', () => {
     expect(tool('render_diagram').annotations).toMatchObject({ readOnlyHint: true, openWorldHint: false });
   });
 
+});
+
+// Was: capabilities.ts answered a `resilience` topic and the docs offered it, but the schema's
+// enum left it out, so asking for it was refused as invalid input.
+describe('get_capabilities topics', () => {
+  it('accepts every topic the capabilities answer', async () => {
+    const { validateToolInput } = await import('../../src/agent/contract');
+    const { CAPABILITY_TOPICS } = await import('../../src/agent/capabilities');
+    for (const topic of CAPABILITY_TOPICS) expect(() => validateToolInput('get_capabilities', { topics: [topic] }), topic).not.toThrow();
+  });
 });

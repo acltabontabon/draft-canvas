@@ -1,8 +1,9 @@
 import { openGallery, openStarter } from './library';
 import { createReaderExample } from './reader-example';
-import { clickEdge, presentButton } from './canvas';
+import { cameraAtRest, clickEdge, presentButton } from './canvas';
 import { storeWithFlows } from './fixtures/outage';
 import { paymentsDocument } from './fixtures/junctions';
+import { twoViewStore } from './fixtures/twoViews';
 
 // The guides picture the starters people get today, not the set pinned for the test journeys (`gallery.ts`).
 process.env.STARTERS_SNAPSHOT ??= 'current';
@@ -35,13 +36,27 @@ process.env.STARTERS_SNAPSHOT ??= 'current';
  *   npx tsx e2e/docs-screenshots.ts --empty-canvas-only
  *   npx tsx e2e/docs-screenshots.ts --reader-only
  *   npx tsx e2e/docs-screenshots.ts --reader-only --theme dark   (the guide's `share-*-dark.png` pair)
+ *   npx tsx e2e/docs-screenshots.ts --viewer-only   (`viewing.md`: your own diagram in a phone-sized window)
  *   npx tsx e2e/docs-screenshots.ts --outage-only
+ *   npx tsx e2e/docs-screenshots.ts --keys-only   (`keyboard-and-commands.md`: recording a key, and the sheet's "Your keys")
  *   npx tsx e2e/docs-screenshots.ts --sequence-only
  *   npx tsx e2e/docs-screenshots.ts --walk-only
  *   npx tsx e2e/docs-screenshots.ts --layout-only
  *   npx tsx e2e/docs-screenshots.ts --appearance-only
  *   npx tsx e2e/docs-screenshots.ts --junctions-only
- *   npx tsx e2e/docs-screenshots.ts --history-only
+ *   npx tsx e2e/docs-screenshots.ts --history-only   (the clock's journal, the timeline, comparing, alternatives)
+ *   npx tsx e2e/docs-screenshots.ts --quick-look-only (`library.md`: Quick Look with a diagram's versions and what is related)
+ *   npx tsx e2e/docs-screenshots.ts --focus-only     (`flows-and-presentation.md`: the Focus menu while presenting)
+ *   npx tsx e2e/docs-screenshots.ts --example-only   (asking about one shape, a walkthrough going inside)
+ *   npx tsx e2e/docs-screenshots.ts --sources-only   (a Spring Boot source in the Sources panel, and what ticked rows would add)
+ *   npx tsx e2e/docs-screenshots.ts --across-only    (a candidate across two connected sources)
+ *   npx tsx e2e/docs-screenshots.ts --lens-only      (the Evidence lens over a diagram whose source changed)
+ *   npx tsx e2e/docs-screenshots.ts --proposed-only
+ *   npx tsx e2e/docs-screenshots.ts --checks-only     (the Checks list, nothing proposed)
+ *   npx tsx e2e/docs-screenshots.ts --replies-only    (an open point with replies)
+ *   npx tsx e2e/docs-screenshots.ts --same-thing-only (one part drawn in a second view, and its mark)
+ *   npx tsx e2e/docs-screenshots.ts --review-only     (a change from a connected source, reviewed on the canvas)
+ *   npx tsx e2e/docs-screenshots.ts --connector-only  (a connector's panel beside its connector)
  *
  * The guides' own set is what you get with no arguments, unchanged.
  */
@@ -55,7 +70,7 @@ import { chromium, expect, type Browser, type Locator, type Page } from '@playwr
 /** Home's start card is "Quick Draft"; the Library's own button for the same thing is "New canvas".
  * Matched as a prefix: since controls are named by the words they show, the card's name carries its
  * line under the title too ("Quick Draft No title needed. Just begin."). */
-const START_BUTTON = /^(Quick Draft|New canvas)\b/;
+const START_BUTTON = /^(Quick Draft|New canvas|New diagram)\b/;
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -461,7 +476,7 @@ async function junctionScreenshots(page: Page) {
   // Followed: the place it continues, and the way back.
   await page.keyboard.press('Enter');
   await expect(junction('ledger')).toBeInViewport({ ratio: 1 });
-  await expect(page.getByRole('navigation', { name: 'Junction history' })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Where you have been' })).toBeVisible();
 }
 
 /**
@@ -471,6 +486,17 @@ async function junctionScreenshots(page: Page) {
  * instead of 30 (the `history-idle` preference, set before the app loads), so each step is a
  * revision of its own, as in `e2e/history.spec.ts`.
  */
+/**
+ * The bottom-left corner of the window, up and across far enough to hold what opened from it: a
+ * popover is a small thing, and a whole window around it would make the picture about the canvas.
+ */
+async function aroundCorner(page: Page, popover: Locator) {
+  const surface = await box(popover);
+  const size = page.viewportSize()!;
+  const y = Math.max(0, Math.floor(surface.y - 28));
+  return { x: 0, y, width: Math.min(size.width, Math.ceil(surface.x + surface.width + 28)), height: size.height - y };
+}
+
 async function historyScreenshots(page: Page) {
   await page.setViewportSize({ width: 1200, height: 760 });
   const clock = page.locator('.dc-history-chip');
@@ -521,9 +547,16 @@ async function historyScreenshots(page: Page) {
   await rename('Order Service', 'Orders');
   await recorded();
 
-  // The timeline, from the clock's details, and the first sketch shown in its lens.
+  // The clock's journal: where the diagram is now, what is kept from before, and the ways on.
   await clock.click();
-  await page.getByRole('button', { name: 'Open timeline' }).click();
+  const journal = page.locator('.dc-history-details');
+  await expect(journal.locator('.dc-journal')).toBeVisible();
+  await page.mouse.move(1100, 120);
+  await page.waitForTimeout(400); // the popover's own way in, before it is measured
+  await shot(page, 'history-journal', await aroundCorner(page, journal));
+
+  // The timeline, from the journal, and the first sketch shown in its lens.
+  await page.getByRole('button', { name: 'Explore timeline' }).click();
   await expect(timeline).toBeVisible();
   await expect(page.locator('.dc-editor')).toHaveAttribute('data-timeline', '');
   const marks = page.locator('.dc-timeline-mark');
@@ -673,7 +706,10 @@ async function sequenceScreenshots(page: Page) {
   await shot(page, 'sequence-present');
 
   await page.keyboard.press('Escape');
+  // Leaving Present puts the camera back; a fit asked for before it lands is overtaken by it.
+  await cameraAtRest(page);
   await page.keyboard.press('Shift+Digit1');
+  await cameraAtRest(page);
   await messages.nth(1).click();
   const inspector = page.locator('.dc-element-inspector');
   await expect(inspector.getByRole('button', { name: 'Reply', exact: true })).toBeVisible();
@@ -881,20 +917,34 @@ async function paletteChoice(page: Page, query: string, choice: string) {
 
 /**
  * The layout tools on a starter with flows in it: Arrange following one of them, then a portal, a
- * held shape and the legend together.
+ * position-locked shape and the legend together.
  */
 async function layoutScreenshots(page: Page) {
   await page.setViewportSize({ width: 1200, height: 700 });
   await openStarter(page, 'Microservices');
   const shape = (name: string) => page.locator('.dc-node', { hasText: name }).last();
-  // A starter arrives selected; the commands below are offered by what is selected.
+  // A starter arrives selected, a moment after its title is typed; the commands below are offered by
+  // what is selected. Wait for it: an Escape pressed first cleared nothing, and the preview then drew
+  // a trail and an outline for every one of the shapes still selected.
+  await expect(page.locator('.react-flow__node.selected')).not.toHaveCount(0);
   await page.keyboard.press('Escape');
+  await expect(page.locator('.react-flow__node.selected')).toHaveCount(0);
 
+  // Order dinner, the starter's longest flow, at the spacing Arrange starts with.
   await paletteChoice(page, 'Arrange around', 'Order dinner');
   await expect(page.getByRole('region', { name: 'Arrange preview' })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Arrange preview' }).getByRole('button', { name: 'Apply' })).toBeEnabled();
+  const arrange = page.getByRole('region', { name: 'Arrange preview' });
+  await expect(arrange.getByRole('button', { name: 'Apply' })).toBeEnabled();
+  // Across: the flow's steps in one line along a wide page, where top down is a thin column of it.
+  await arrange.getByText('Across →', { exact: true }).click();
+  await expect(arrange.getByRole('radio', { name: 'Across, left to right' })).toBeChecked();
+  await expect(arrange.getByRole('button', { name: 'Apply' })).toBeEnabled();
+  await expect(page.getByRole('region', { name: 'Arranging progress' })).toHaveCount(0);
+  // The guide pictures a finished preview: one that ran out of budget says so, and is not it.
+  await expect(page.getByText(/Stopped early/)).toHaveCount(0);
+  await cameraAtRest(page);
   await shot(page, 'arrange-follow-flow');
-  await page.getByRole('region', { name: 'Arrange preview' }).getByRole('button', { name: 'Cancel' }).click();
+  await arrange.getByRole('button', { name: 'Cancel' }).click();
 
   await expect(page.getByRole('region', { name: 'Arrange preview' })).toBeHidden();
   // Arrange leaves the shapes it would have moved selected; a click on one of many keeps them all.
@@ -908,16 +958,24 @@ async function layoutScreenshots(page: Page) {
   await palette(page, 'Draw as portal');
   await page.keyboard.press('Escape');
   await shape('Orders Service').click();
-  await palette(page, 'Hold in place');
+  await palette(page, 'Lock position');
   await page.keyboard.press('Escape');
   await palette(page, 'Show legend');
   await palette(page, 'Fit to view');
-  // Empty canvas: nothing selected, so the pin and the stubs are what the picture shows.
+  // Empty canvas: nothing selected, so the stubs are what the picture shows.
   await page.mouse.click(1080, 180);
   // The palette hands keyboard focus back to the canvas, which rings it; the picture is of the
   // diagram at rest.
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  // A locked shape looks like any other until it is pointed at or selected, so it does here.
   await shot(page, 'portal-legend-held');
+
+  // The locked shape selected: its padlock, no handles to resize it by, and the lock pressed among
+  // its options.
+  await shape('Orders Service').click();
+  await expect(page.getByRole('toolbar', { name: 'Element options' }).getByRole('button', { name: 'Unlock position' })).toBeVisible();
+  await page.mouse.move(1080, 180);
+  await shot(page, 'lock-position');
 }
 
 /** Appearance, as a person reaches it: the palette button in the status bar. It opens beside the canvas, not over it. */
@@ -985,6 +1043,553 @@ async function appearanceScreenshots(page: Page) {
   }
 }
 
+/** The bundled example (`src/gallery/example/online-store.draftcanvas`), opened from Home's own button. */
+async function openExample(page: Page) {
+  await page.getByRole('button', { name: /^Try an example\b/ }).first().click();
+  await expect(exampleShape(page, 'Storefront')).toBeVisible();
+  await cameraAtRest(page);
+}
+
+/** A shape of the example by its name: a copy opened from the app gets ids of its own. */
+const exampleShape = (page: Page, name: string) => page.locator('.dc-node').filter({ has: page.getByText(name, { exact: true }) });
+
+/** Asking about one shape, and a walkthrough that goes inside one, both on the bundled example. */
+async function exampleScreenshots(page: Page) {
+  await openExample(page);
+
+  // The Storefront's toolbar line, and the answer to "Reaches" lit on the canvas.
+  await exampleShape(page, 'Storefront').click();
+  const explore = page.locator('.dc-element-inspector:not([data-closing="true"]) .dc-element-explore');
+  await explore.getByRole('button', { name: /^Reaches/ }).click();
+  await expect(page.locator('.dc-focus-indicator')).toContainText('What Storefront reaches');
+  await shot(page, 'explore-reaches');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.dc-focus-indicator')).toHaveCount(0);
+
+  // The walkthrough: its third step goes inside Orders and plays the flow drawn there.
+  await page.getByRole('button', { name: 'Play explanation' }).click();
+  await expect(page.locator('.dc-present-card[data-kind="opening"]')).toBeVisible();
+  await page.waitForTimeout(1300); // the opening draws itself in before it takes a key
+  const count = page.locator('.dc-explain-count');
+  for (const step of [1, 2, 3]) {
+    await page.keyboard.press('ArrowRight');
+    await expect(count).toHaveText(`Step ${step} / 5`);
+  }
+  // The step about Orders: its Next control wears the mark of a shape with an inside.
+  await expect(page.getByRole('button', { name: 'Next step: inside Orders' })).toBeVisible();
+  await page.waitForTimeout(1400);
+  // The strip recedes while nothing moves; a picture of it wants it there.
+  await page.mouse.move(640, 300);
+  await shot(page, 'present-go-inside');
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('.dc-explain-flow-title')).toHaveText('Inside Orders');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+}
+
+/** A Spring Boot source brought in as a snapshot: no folder is opened and nothing is run. */
+async function sourcesScreenshots(page: Page) {
+  await openExample(page);
+  await page.mouse.click(40, 560);
+  await palette(page, 'Connect a source');
+  const panel = page.locator('.dc-sources');
+  await expect(panel).toBeVisible();
+  // Read from the command line: `draftcanvas discover --repo tests/fixtures/sources/spring/shop`.
+  await panel.locator('input[type="file"]').first().setInputFiles(join(REPO_ROOT, 'tests/fixtures/sources/spring/shop.discovery.json'));
+  const applications = panel.getByRole('region', { name: 'Applications' });
+  await expect(applications.getByRole('treeitem').first()).toBeVisible();
+  // One application opened a level, so the picture shows how it is organised.
+  await applications.getByRole('treeitem').first().focus();
+  await page.keyboard.press('ArrowRight');
+  await shot(page, 'sources-spring');
+
+  // An application and the store it keeps, ticked and asked for: drawn on the canvas first, and the
+  // bar says what they are. The application's own row: a client inside another carries its name too.
+  await applications.getByRole('treeitem', { name: /^payments-service, application/ }).getByRole('checkbox', { name: 'payments-service', exact: true }).first().check();
+  await panel.getByRole('checkbox', { name: 'payments-mongo.internal', exact: true }).check();
+  await panel.getByRole('button', { name: 'Add to the diagram' }).click();
+  await expect(page.locator('.dc-sources-bar')).toContainText('from Shop');
+  await cameraAtRest(page);
+  await page.mouse.move(40, 300);
+  await shot(page, 'sources-add-preview');
+  await page.locator('.dc-sources-bar').getByRole('button', { name: 'Cancel' }).click();
+}
+
+/**
+ * A candidate across sources (`connected-sources.md`): three repositories of an online store, each
+ * read from the command line and brought in as a snapshot, and the one row that says where both
+ * sides name the same host.
+ */
+async function acrossScreenshots(page: Page) {
+  const snapshot = (name: string) => join(REPO_ROOT, 'e2e/fixtures/sources/across', `${name}.discovery.json`);
+  await openDocument(page, twoViewStore(), 'online-store.draftcanvas');
+  await palette(page, 'Connect a source');
+  const panel = page.locator('.dc-sources');
+  await expect(panel).toBeVisible();
+  const another = panel.locator('.dc-sources-scroll > input[type="file"]');
+  await another.setInputFiles(snapshot('orders'));
+  for (const name of ['payments', 'notifications']) {
+    await panel.getByRole('button', { name: 'Connect another source…' }).click();
+    await another.setInputFiles(snapshot(name));
+  }
+  await expect(panel.locator('.dc-sources-block')).toHaveCount(3);
+  const across = panel.locator('.dc-sources-across');
+  await across.getByRole('button', { name: /Across sources/ }).click();
+  const calls = across.locator('.dc-sources-across-row').filter({ hasText: 'orders-api calls payments-service' });
+  // Opened: where each side says it, and why the two were put side by side.
+  await calls.getByRole('button', { name: 'orders-api calls payments-service' }).click();
+  await expect(calls).toContainText('payments: openapi.yaml:3');
+  await page.mouse.move(40, 300);
+  await shot(page, 'sources-across');
+}
+
+/**
+ * Quick Look in the Library (`library.md`, `history.md`): the example with a few saved versions,
+ * beside a second diagram that names two of the same parts.
+ */
+async function quickLookScreenshots(page: Page) {
+  await page.setViewportSize({ width: 1200, height: 760 });
+  const clock = page.locator('.dc-history-chip');
+  const recorded = async () => {
+    await page.waitForTimeout(1000);
+    await expect(clock).toHaveAttribute('aria-label', /Every change is in this diagram’s history/, { timeout: 20_000 });
+  };
+  const rename = async (from: string, to: string) => {
+    await exampleShape(page, from).dblclick();
+    const editor = page.locator('.dc-node-editor');
+    await editor.fill(to);
+    await editor.press('Enter');
+    await expect(editor).toBeHidden();
+    await page.mouse.click(40, 560);
+    await recorded();
+  };
+  await openExample(page);
+  await recorded();
+  // A name tried and taken back: two more versions, and the drawing ends as it began.
+  await rename('Shipping', 'Fulfilment');
+  await rename('Fulfilment', 'Shipping');
+  await page.getByRole('button', { name: /Back to your diagrams/ }).click();
+
+  // A second diagram of the same store's payments: it names Orders and the Payment provider too.
+  await page.locator('input[type="file"]').first().setInputFiles({
+    name: 'payments.draftcanvas',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify({
+        format: 'draft-canvas',
+        version: 39,
+        metadata: { id: 'payments-guide', title: 'Payments', createdAt: 1, updatedAt: 2 },
+        nodes: [
+          storePart('orders', 'service', 'Orders', 0, 0),
+          storePart('payments', 'service', 'Payments', 320, 0),
+          storePart('provider', 'service', 'Payment provider', 640, 0, { serviceKind: 'external' }),
+          storePart('ledger', 'database', 'Ledger', 320, 220, { databaseKind: 'sql' }),
+        ],
+        edges: [storeLine('orders-payments', 'orders', 'payments', 'calls'), storeLine('payments-provider', 'payments', 'provider', 'calls'), storeLine('payments-ledger', 'payments', 'ledger', 'writes')],
+        viewport: { x: 0, y: 0, zoom: 1 },
+      }),
+    ),
+  });
+  await expect(page.locator('.dc-editor')).toBeVisible();
+  await page.getByRole('button', { name: /Back to your diagrams/ }).click();
+  await openGallery(page);
+
+  // Diagrams are read in the background: asked until this one's related diagrams are known.
+  const look = page.getByRole('dialog', { name: 'Quick Look: Online store' });
+  const related = look.getByRole('region', { name: 'Related diagrams' });
+  await expect(async () => {
+    if (await look.isVisible()) await page.keyboard.press('Escape');
+    await page.locator('.dc-ws-card-open', { hasText: 'Online store' }).focus();
+    await page.keyboard.press('Space');
+    await expect(related).toBeVisible({ timeout: 1_500 });
+  }).toPass({ timeout: 30_000 });
+  await expect(look.getByRole('img', { name: 'The whole of Online store' })).toBeVisible();
+  await look.getByRole('button', { name: 'Versions' }).click();
+  await expect(look.getByRole('complementary', { name: 'Saved versions' }).getByRole('button')).not.toHaveCount(0);
+  await shot(page, 'library-quick-look');
+  await page.keyboard.press('Escape');
+  await page.setViewportSize(VIEWPORT);
+}
+
+/**
+ * The Focus menu while presenting (`flows-and-presentation.md`): an online store with a flow that
+ * leaves half of it out, told in Isolation, so the picture shows the choice and what it does.
+ */
+async function focusScreenshots(page: Page) {
+  await page.setViewportSize({ width: 1200, height: 720 });
+  await page.locator('input[type="file"]').first().setInputFiles({
+    name: 'online-store.draftcanvas',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(storeWithFlows())),
+  });
+  await expect(page.locator('.dc-editor')).toBeVisible();
+  await presentButton(page).click();
+  await page.getByRole('menuitemradio', { name: 'Place an order' }).click();
+  await expect(page.locator('.dc-present-card[data-kind="opening"]')).toBeVisible();
+  await page.waitForTimeout(1300); // the opening draws itself in before it takes a key
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await cameraAtRest(page);
+  await page.getByRole('button', { name: 'Focus: Spotlight' }).click();
+  await page.getByRole('menuitemradio', { name: 'Isolation' }).click();
+  // Opened again on the choice just made.
+  await page.getByRole('button', { name: 'Focus: Isolation' }).click();
+  await expect(page.getByRole('menuitemradio', { name: 'Isolation' })).toBeVisible();
+  await shot(page, 'present-focus');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await page.setViewportSize(VIEWPORT);
+}
+
+/**
+ * Waits until the first reading is kept as what was reviewed (the device's baseline, in IndexedDB).
+ * Nothing on the page says so, and a second reading brought in before it would be the first one.
+ */
+async function baselineKept(page: Page): Promise<void> {
+  await page.waitForFunction(
+    () =>
+      new Promise<boolean>((resolve) => {
+        const opening = indexedDB.open('draft-canvas-sources');
+        opening.onerror = () => resolve(false);
+        opening.onsuccess = () => {
+          const db = opening.result;
+          if (!db.objectStoreNames.contains('baselines')) {
+            db.close();
+            resolve(false);
+            return;
+          }
+          const count = db.transaction('baselines').objectStore('baselines').count();
+          count.onsuccess = () => (db.close(), resolve(count.result > 0));
+          count.onerror = () => (db.close(), resolve(false));
+        };
+      }),
+  );
+}
+
+/**
+ * A diagram drawn from a source, and the source read again (`e2e/fixtures/living/online-store/`: a
+ * small Spring Boot store of three applications, read by `draftcanvas discover` before and after
+ * shipping gained a database of its own). The rows named are ticked in the first reading and added;
+ * the second reading is then compared with it. A reading is brought in as a snapshot file: a folder
+ * picker cannot be driven from a script.
+ */
+async function drawnFromSource(page: Page, first: string, stores: RegExp[], second: string) {
+  const reading = (name: string) => join(REPO_ROOT, 'e2e/fixtures/living/online-store', name);
+  await page.goto(URL);
+  await page.getByRole('button', { name: START_BUTTON }).first().click();
+  await expect(page.locator('.dc-editor')).toBeVisible();
+  const title = page.getByLabel('Diagram title');
+  await title.fill('Online store');
+  await title.blur();
+  await page.mouse.click(40, 560);
+  await palette(page, 'Connect a source');
+  const panel = page.locator('.dc-sources');
+  await expect(panel).toBeVisible();
+  await panel.locator('input[type="file"]').first().setInputFiles(reading(first));
+  const row = (group: string, name: RegExp) => panel.getByRole('region', { name: group }).getByRole('treeitem', { name }).first().getByRole('checkbox').first();
+  for (const name of [/^orders, application/, /^payments, application/, /^shipping, application/]) await row('Applications', name).check();
+  for (const name of stores) await row('Stores', name).check();
+  await panel.getByRole('button', { name: 'Add to the diagram' }).click();
+  await page.locator('.dc-sources-bar').getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(page.locator('.dc-node')).toHaveCount(3 + stores.length);
+  await expect(panel).toBeVisible();
+  // The first reading becomes what was reviewed; the second is compared with it.
+  await baselineKept(page);
+  await panel.locator('.dc-sources-block input[type="file"]').first().setInputFiles(reading(second));
+  await expect(page.getByRole('button', { name: /\d to review/ })).toBeVisible();
+  return panel;
+}
+
+/** Scrolls the canvas sideways, as two fingers on a trackpad would, until a shape's left edge is at `x`. */
+async function panShapeTo(page: Page, shape: Locator, x: number) {
+  await page.mouse.move(820, 330);
+  for (let turn = 0; turn < 60; turn += 1) {
+    const off = (await box(shape)).x - x;
+    if (Math.abs(off) < 4) break;
+    await page.mouse.wheel(Math.sign(off) * Math.min(120, Math.max(8, Math.abs(off))), 0);
+    await page.waitForTimeout(60);
+  }
+  await cameraAtRest(page);
+}
+
+/**
+ * The Evidence lens over a diagram drawn from a source that has since changed: every shape marked
+ * with what it cites, and the one store the newer reading no longer has.
+ */
+async function evidenceLensScreenshots(page: Page) {
+  const panel = await drawnFromSource(page, 'current.json', [/^orders-db/, /^payments-db/, /^shipping-db/], 'reviewed.json');
+  await panel.getByRole('button', { name: 'Evidence lens' }).click();
+  await expect(page.getByRole('region', { name: 'Evidence lens' })).toBeVisible();
+  // The card opens in the bottom-left corner: the diagram is moved clear of where it will be.
+  await panShapeTo(page, exampleShape(page, 'shipping'), 450);
+  await page.getByRole('button', { name: /shipping-db: Not found/ }).click();
+  await page.mouse.move(40, 300);
+  await shot(page, 'sources-evidence-lens');
+}
+
+/** A proposed change in an online store: two parts and a connector marked, and what Checks says. */
+async function proposedScreenshots(page: Page) {
+  const part = (id: string, type: string, text: string, x: number, y: number, extra: Record<string, unknown> = {}) => ({ id, type, text, x, y, width: 180, height: 84, z: 0, ...extra });
+  const line = (id: string, source: string, target: string, semantic: string) => ({ id, source, target, semantic, semanticsOrigin: 'explicit', directed: true, routing: 'orthogonal' });
+  const document = {
+    format: 'draft-canvas',
+    version: 39,
+    metadata: { id: 'docs-proposed', title: 'Online store', createdAt: 1, updatedAt: 1 },
+    nodes: [
+      part('web', 'service', 'Storefront', 0, 0),
+      part('orders', 'service', 'Orders', 320, 0),
+      part('stock', 'service', 'Stock', 640, 0),
+      part('events', 'queue', 'order-events', 320, 220, { queueKind: 'queue', height: 48 }),
+      part('pricing', 'service', 'Pricing', 640, 220),
+      // Up and to the right, clear of the Checks list that opens in the bottom corner.
+      part('tax', 'service', 'Tax rules', 960, 0),
+    ],
+    edges: [
+      line('e1', 'web', 'orders', 'http'),
+      line('e2', 'orders', 'stock', 'calls'),
+      line('e3', 'orders', 'events', 'publishes'),
+      line('e4', 'orders', 'pricing', 'calls'),
+      line('e5', 'pricing', 'tax', 'calls'),
+    ],
+    viewport: { x: 0, y: 0, zoom: 1 },
+    settings: {},
+  };
+  const input = page.locator('input[type="file"]').first();
+  await input.waitFor({ state: 'attached' });
+  await input.setInputFiles({ name: 'online-store.draftcanvas', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(document)) });
+  await expect(page.locator('.dc-editor')).toBeVisible();
+  const node = (id: string) => page.locator(`.react-flow__node[data-id="${id}"] .dc-node`);
+  // Pricing from its Details, Tax rules from ⌘K: the connectors to them are proposed with them.
+  await node('pricing').click();
+  await page.locator('.dc-element-inspector').getByRole('button', { name: 'Details' }).click();
+  await page.locator('.dc-element-inspector').getByRole('button', { name: 'Mark as proposed' }).click();
+  await expect(node('pricing')).toContainText('PROPOSED');
+  await page.keyboard.press('Escape');
+  await node('tax').click();
+  await palette(page, 'Mark as proposed');
+  await expect(node('tax')).toContainText('PROPOSED');
+  await page.keyboard.press('Escape');
+  await page.locator('button.dc-status-checks').click();
+  await expect(page.getByRole('complementary', { name: 'Checks' })).toContainText('Proposed');
+  await page.mouse.click(40, 300);
+  await shot(page, 'proposed-change');
+}
+
+/** A diagram brought in as a file from Home, the way a person opens one they were sent. */
+async function openDocument(page: Page, document: unknown, name: string) {
+  await page.goto(URL);
+  const input = page.locator('input[type="file"]').first();
+  await input.waitFor({ state: 'attached' });
+  await input.setInputFiles({ name, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(document)) });
+  await expect(page.locator('.dc-editor')).toBeVisible();
+  await cameraAtRest(page);
+}
+
+const storePart = (id: string, type: string, text: string, x: number, y: number, extra: Record<string, unknown> = {}) => ({ id, type, text, x, y, width: 180, height: 84, z: 0, ...extra });
+const storeLine = (id: string, source: string, target: string, semantic: string) => ({ id, source, target, semantic, semanticsOrigin: 'explicit', directed: true, routing: 'orthogonal' });
+
+/**
+ * The Checks list on its own (`checking-a-diagram.md`): an online store whose drawing has three
+ * things to say, and nothing proposed in it.
+ */
+async function checksScreenshots(page: Page) {
+  await openDocument(page, {
+    format: 'draft-canvas',
+    version: 39,
+    metadata: { id: 'docs-checks', title: 'Online store', createdAt: 1, updatedAt: 1 },
+    nodes: [
+      storePart('web', 'service', 'Storefront', 0, 0),
+      storePart('orders', 'service', 'Orders', 320, 0),
+      storePart('billing', 'service', 'Billing', 640, 0),
+      storePart('db', 'database', 'Orders DB', 322, 240, { width: 176 }),
+      storePart('events', 'queue', 'order-events', 0, 258, { queueKind: 'queue', height: 48 }),
+    ],
+    edges: [
+      storeLine('e1', 'web', 'orders', 'http'),
+      // Each calls the other: a loop. Both write one database, and nothing consumes the queue.
+      storeLine('e2', 'orders', 'billing', 'calls'),
+      storeLine('e3', 'billing', 'orders', 'calls'),
+      storeLine('e4', 'orders', 'db', 'writes'),
+      storeLine('e5', 'billing', 'db', 'writes'),
+      storeLine('e6', 'orders', 'events', 'publishes'),
+    ],
+    viewport: { x: 0, y: 0, zoom: 1 },
+    settings: {},
+  }, 'online-store.draftcanvas');
+  await page.mouse.click(40, 300);
+  await page.locator('button.dc-status-checks').click();
+  const checks = page.getByRole('complementary', { name: 'Checks' });
+  await expect(checks).toBeVisible();
+  // The list as it reads with nothing proposed: no line about it, and no box to tick.
+  await expect(checks.getByRole('checkbox', { name: 'Include proposed' })).toHaveCount(0);
+  await page.mouse.move(40, 300);
+  await shot(page, 'checks-list');
+}
+
+/**
+ * An open point being talked over where it is (`collaborating.md`): one reply that came with the
+ * file, and one written here, which is the one that offers Edit and Delete.
+ */
+async function repliesScreenshots(page: Page) {
+  await openDocument(page, {
+    format: 'draft-canvas',
+    version: 39,
+    metadata: { id: 'docs-replies', title: 'Online store', createdAt: 1, updatedAt: 1 },
+    nodes: [
+      storePart('web', 'service', 'Storefront', 0, 0),
+      storePart('orders', 'service', 'Orders', 320, 0),
+      // Far enough from Orders for the point's card to open between them, over neither.
+      storePart('payments', 'service', 'Payment provider', 820, 0, { serviceKind: 'external' }),
+    ],
+    edges: [storeLine('e1', 'web', 'orders', 'http'), storeLine('e2', 'orders', 'payments', 'calls')],
+    openPoints: [{
+      id: 'op_retries', kind: 'awaiting', context: 'Who retries when the provider times out?',
+      targets: [{ kind: 'node', id: 'payments' }],
+      replies: [{ id: 'rp_sam_1', by: 'Sam', text: 'Orders does, three times, then it parks the order.', at: Date.now() - 26 * 60 * 60 * 1000 }],
+    }],
+    viewport: { x: 0, y: 0, zoom: 1 },
+    settings: {},
+  }, 'online-store.draftcanvas');
+  await page.mouse.click(40, 300);
+  await page.locator('.dc-open-point-marker').first().click();
+  const reply = page.getByRole('textbox', { name: 'Reply to this point' });
+  await reply.fill('Then the timeout belongs in this diagram. Adding it to the connector.');
+  await reply.press('Enter');
+  await expect(page.locator('.dc-open-point-reply')).toHaveCount(2);
+  await expect(page.getByRole('button', { name: 'Edit reply' })).toBeVisible();
+  await page.mouse.move(40, 300);
+  await shot(page, 'open-point-replies');
+}
+
+/**
+ * One thing in two views (`depth.md`): Orders, drawn in the overview, picked up with "Draw this in
+ * another view…" and put down inside the Storefront, where it wears the mark of a shared drawing.
+ */
+async function sameThingScreenshots(page: Page) {
+  await openDocument(page, twoViewStore(), 'online-store.draftcanvas');
+  const shape = (id: string) => page.locator(`.react-flow__node[data-id="${id}"]`);
+  const inHand = page.locator('.dc-junction-placing');
+  await shape('orders').locator('.dc-node').click();
+  await palette(page, 'Draw this in another view');
+  await expect(inHand).toContainText('Go to the view where Orders should also appear');
+  // In its own view a click selects, which is how the way in is chosen.
+  await shape('storefront').locator('.dc-node').click();
+  await page.keyboard.press('Control+ArrowDown');
+  await expect(shape('catalog')).toBeVisible();
+  await expect(inHand).toContainText('Click to place Orders here');
+  await cameraAtRest(page);
+  const basket = await box(shape('basket'));
+  const at = { x: basket.x + basket.width + 220, y: basket.y + basket.height / 2 };
+  // Where it is about to go, with the bar saying what is in hand.
+  await page.mouse.move(at.x, at.y);
+  await shot(page, 'same-thing-placing');
+  await page.mouse.click(at.x, at.y);
+  await expect(inHand).toHaveCount(0);
+  await expect(page.locator('.dc-node[data-same]')).toHaveCount(1);
+  // The new drawing is selected: its mark, and the toolbar line saying where else the thing is.
+  await expect(page.locator('.dc-element-inspector:not([data-closing="true"]) .dc-element-same')).toHaveText('Also drawn at the top level');
+  await page.mouse.move(40, 300);
+  await shot(page, 'same-thing-mark');
+}
+
+/**
+ * A change from a connected source, reviewed on the canvas (`connected-sources.md`): the same store
+ * and readings as the Evidence lens, with what the source reads now drawn over the diagram.
+ */
+async function reviewScreenshots(page: Page) {
+  // Taller than the other pictures: the change, and the whole diagram beside it.
+  await page.setViewportSize({ width: VIEWPORT.width, height: 760 });
+  await drawnFromSource(page, 'reviewed.json', [/^orders-db/, /^payments-db/], 'current.json');
+  await page.getByRole('button', { name: /1 to review/ }).click();
+  const review = page.getByRole('region', { name: 'Review changes from source' });
+  await expect(review).toBeVisible();
+  await review.getByRole('group', { name: 'Show' }).getByRole('button', { name: 'Proposed', exact: true }).click();
+  await cameraAtRest(page);
+  // The review frames the change closely; stepped back, the diagram it belongs to is in the picture.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await palette(page, 'Zoom to 100%');
+  await cameraAtRest(page);
+  await panShapeTo(page, exampleShape(page, 'payments'), 120);
+  await page.mouse.move(40, 300);
+  await shot(page, 'sources-review');
+  await page.setViewportSize(VIEWPORT);
+}
+
+/**
+ * A connector's panel beside the connector it edits (`shapes-and-connectors.md`): a call between two
+ * services with its operation and its reply, the panel clear of both ends.
+ */
+/**
+ * Keys of your own (`keyboard-and-commands.md`): a command's row in ⌘K while it records a key, and
+ * the shortcuts sheet with the chosen keys listed first. Run from the main walkthrough's keyboard
+ * section too; either way it leaves the keys as it found them.
+ */
+async function chosenKeysShots(page: Page) {
+  await page.keyboard.press('Control+k');
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.type('tidy');
+  await expect(page.getByRole('option', { selected: true })).toContainText('Tidy up');
+  await page.keyboard.press('Tab');
+  await expect(page.locator('.dc-key-recorder')).toBeVisible();
+  await shotDialog(page, 'keys-recording');
+  await page.keyboard.press('Alt+t');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+k');
+  await page.keyboard.type('fit to view');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Alt+f');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Shift+/');
+  const sheet = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+  await expect(sheet.getByRole('heading', { name: /Your keys/ })).toBeVisible();
+  // The filter has focus as the sheet opens; the picture is of the list, not a focus ring.
+  await sheet.getByLabel('Filter shortcuts').blur();
+  await shotDialog(page, 'keys-yours');
+  await sheet.getByRole('button', { name: 'Reset all' }).click();
+  await sheet.getByRole('button', { name: /^Put all/ }).click();
+  await page.keyboard.press('Escape');
+  await expect(sheet).toBeHidden();
+}
+
+async function chosenKeysScreenshots(page: Page) {
+  await page.getByRole('button', { name: START_BUTTON }).first().click();
+  await expect(page.locator('.dc-editor')).toBeVisible();
+  await drop(page, 's', { x: 440, y: 300 }, 'Checkout');
+  await drop(page, 'd', { x: 900, y: 300 }, 'Orders');
+  await page.keyboard.press('Escape');
+  await page.mouse.click(1000, 600);
+  await chosenKeysShots(page);
+}
+
+async function connectorScreenshots(page: Page) {
+  await page.getByRole('button', { name: START_BUTTON }).first().click();
+  await expect(page.locator('.dc-editor')).toBeVisible();
+  // Clear of the canvas's corners, so the picture holds only the connector and its panel.
+  await drop(page, 's', { x: 440, y: 180 }, 'Checkout');
+  await drop(page, 's', { x: 900, y: 180 }, 'Customers');
+  await connectNodes(page, 0, 1);
+  await page.mouse.click(1000, 560);
+  await clickConnector(page, 0, 1);
+  const inspector = page.locator('.dc-edge-inspector');
+  await expect(inspector).toBeVisible();
+  await inspector.getByPlaceholder('Validate customer').fill('Validate customer');
+  await inspector.getByRole('button', { name: 'Add reply' }).click();
+  await inspector.getByPlaceholder('OK').fill('OK');
+  await inspector.getByPlaceholder('OK').blur();
+  await page.mouse.move(1000, 560);
+  await page.waitForTimeout(600);
+  // The connector and its panel together: the picture is of the panel keeping clear of the line.
+  const boxes = [await box(page.locator('.dc-node').nth(0)), await box(page.locator('.dc-node').nth(1)), await box(inspector)];
+  const left = Math.max(0, Math.min(...boxes.map((b) => b.x)) - 48);
+  const top = Math.max(0, Math.min(...boxes.map((b) => b.y)) - 48);
+  const right = Math.min(VIEWPORT.width, Math.max(...boxes.map((b) => b.x + b.width)) + 48);
+  // Less under the panel than around it: the canvas's corner controls start just below.
+  const bottom = Math.min(VIEWPORT.height, Math.max(...boxes.map((b) => b.y + b.height)) + 24);
+  await shot(page, 'connector-panel', { x: left, y: top, width: right - left, height: bottom - top });
+}
+
 async function readerScreenshots(page: Page) {
   await page.setViewportSize({ width: VIEWPORT.width, height: 760 });
   for (const guided of [true, false]) {
@@ -1016,11 +1621,38 @@ async function readerScreenshots(page: Page) {
   }
 }
 
+/**
+ * The viewer, as someone meets it with their own diagram on a phone: the diagram to every edge, one
+ * bar, and a shape's details risen from the foot of the screen (`docs/guides/viewing.md`).
+ */
+async function viewerScreenshots(page: Page) {
+  await page.setViewportSize({ width: VIEWPORT.width, height: 760 });
+  await page.goto(URL);
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'order-processing.draftcanvas', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(createReaderExample(true))),
+  });
+  await expect(page.locator('.dc-editor')).toBeVisible();
+  // The window becomes a phone's: the same diagram, read.
+  await page.setViewportSize({ width: 390, height: 760 });
+  await expect(page.locator('.dc-editor.dc-shared-reader')).toBeVisible();
+  await page.getByRole('button', { name: 'Fit diagram' }).click();
+  await page.locator('.dc-node', { hasText: 'Fulfilment worker' }).first().click();
+  await expect(page.getByRole('region', { name: 'Element details' })).toBeVisible();
+  await shot(page, `viewer-phone${THEME === 'dark' ? '-dark' : ''}`);
+  await page.setViewportSize({ width: VIEWPORT.width, height: VIEWPORT.height });
+}
+
 async function main() {
   mkdirSync(OUT, { recursive: true });
   log(`${THEME} theme -> ${OUT}`);
   const stopRelay = await startRelay();
-  const stop = await startServer();
+  // A server that never came up (its port taken, another dev server's lock) must not leave the
+  // relay behind holding its port for the next run.
+  const stop = await startServer().catch((error: unknown) => {
+    stopRelay();
+    throw error;
+  });
   // Chromium hides this machine's addresses from WebRTC behind mDNS names; the two browsers of the
   // collaboration pictures connect over plain host addresses instead.
   const browser = await chromium.launch({ args: ['--disable-features=WebRtcHideLocalIpsWithMdns'] });
@@ -1033,7 +1665,7 @@ async function main() {
     });
     const page = await context.newPage();
     // History records after 5 s of quiet instead of 30, so its pictures need no long waits.
-    if (process.argv.includes('--history-only')) await page.addInitScript(() => localStorage.setItem('draft-canvas.history-idle', '5'));
+    if (process.argv.includes('--history-only') || process.argv.includes('--quick-look-only')) await page.addInitScript(() => localStorage.setItem('draft-canvas.history-idle', '5'));
     await page.goto(URL);
 
     if (process.argv.includes('--history-only')) {
@@ -1041,8 +1673,78 @@ async function main() {
       return;
     }
 
+    if (process.argv.includes('--quick-look-only')) {
+      await quickLookScreenshots(page);
+      return;
+    }
+
+    if (process.argv.includes('--focus-only')) {
+      await focusScreenshots(page);
+      return;
+    }
+
+    if (process.argv.includes('--across-only')) {
+      await acrossScreenshots(page);
+      return;
+    }
+
+    if (process.argv.includes('--example-only')) {
+      await exampleScreenshots(page);
+      return;
+    }
+
+    if (process.argv.includes('--sources-only')) {
+      await sourcesScreenshots(page);
+      return;
+    }
+
+    if (process.argv.includes('--lens-only')) {
+      await evidenceLensScreenshots(page);
+      return;
+    }
+
+    if (process.argv.includes('--proposed-only')) {
+      await proposedScreenshots(page);
+      return;
+    }
+
+    if (process.argv.includes('--checks-only')) {
+      await checksScreenshots(page);
+      return;
+    }
+
+    if (process.argv.includes('--replies-only')) {
+      await repliesScreenshots(page);
+      return;
+    }
+
+    if (process.argv.includes('--same-thing-only')) {
+      await sameThingScreenshots(page);
+      return;
+    }
+
+    if (process.argv.includes('--review-only')) {
+      await reviewScreenshots(page);
+      return;
+    }
+
+    if (process.argv.includes('--connector-only')) {
+      await connectorScreenshots(page);
+      return;
+    }
+
     if (process.argv.includes('--reader-only')) {
       await readerScreenshots(page);
+      return;
+    }
+
+    if (process.argv.includes('--viewer-only')) {
+      await viewerScreenshots(page);
+      return;
+    }
+
+    if (process.argv.includes('--keys-only')) {
+      await chosenKeysScreenshots(page);
       return;
     }
 
@@ -1179,7 +1881,9 @@ async function main() {
     await page.keyboard.press('Escape');
     await page.locator('.dc-edge-caption', { hasText: 'consumed by' }).click({ force: true });
     await inspector.getByRole('button', { name: 'Add to Place an order' }).click();
-    await page.mouse.click(700, 560); // empty canvas: deselect, leaving the Flows panel open
+    // Empty canvas, clear of the connector's popover and the shapes: deselect, leaving the Flows panel open.
+    await page.mouse.click(800, 420);
+    await expect(page.locator('.dc-edge-inspector')).toHaveCount(0);
     await shot(page, 'flows-panel');
 
     // Presenting: past the opening, to the first step once its signal has settled.
@@ -1209,13 +1913,16 @@ async function main() {
     log('keyboard');
     await page.locator(CANVAS).click({ position: { x: 700, y: 520 } });
     await page.keyboard.press('Control+k');
-    await page.keyboard.type('queue');
     await expect(page.getByRole('dialog')).toBeVisible();
+    // What it opens on, before anything is typed: a drawn view with nothing selected.
+    await shotDialog(page, 'command-palette-suggestions');
+    await page.keyboard.type('queue');
     await shotDialog(page, 'command-palette');
     await page.keyboard.press('Escape');
     await page.keyboard.press('Shift+/');
     await expect(page.getByRole('dialog')).toBeVisible();
     await page.keyboard.press('Escape');
+    await chosenKeysShots(page);
 
     // ── Depth ──────────────────────────────────────────────────────────────────────────────
     log('depth');

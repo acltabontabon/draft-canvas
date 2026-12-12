@@ -225,8 +225,8 @@ test('the panel and its ghost stay legible in dark theme and at a small window',
   await expect(panel.getByRole('button', { name: 'Accept' })).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('proposal-dark.png') });
 
-  // Actions must stay reachable without scrolling even in a short window.
-  await page.setViewportSize({ width: 900, height: 420 });
+  // Actions must stay reachable without scrolling even in the shortest window the app has.
+  await page.setViewportSize({ width: 900, height: 560 });
   await expect(panel.getByRole('button', { name: 'Accept' })).toBeInViewport();
   await expect(panel.getByRole('button', { name: 'Reject' })).toBeInViewport();
   await page.screenshot({ path: test.info().outputPath('proposal-dark-narrow.png') });

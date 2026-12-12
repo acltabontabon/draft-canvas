@@ -1,13 +1,16 @@
-import { Suspense, useEffect } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { currentDesktopHost, hostKind, returnHome } from './host/hostInfo';
 import { useHostDocument } from './host/useHostDocument';
 import { useDocumentSession } from './store/useDocumentSession';
 import { LibraryScreen } from './ui/Library/LibraryScreen';
 import { useHandoffReceiver } from './ui/Library/useHandoffReceiver';
 import { DrawingLoader } from './ui/common/DrawingLoader';
+import { OpeningVeil } from './ui/common/OpeningVeil';
 import { ErrorBoundary } from './ui/common/ErrorBoundary';
 import { PanelBoundary } from './ui/common/PanelBoundary';
 import { retryableLazy } from './ui/common/retryableLazy';
+import { PRODUCT } from './product';
+import { TRANSFER_HASH } from './storage/transfer/protocol';
 import { loadFailureNotice } from './lib/staleChunk';
 import { Toasts } from './ui/common/Toasts';
 import { DiagnosticsDialog } from './ui/common/DiagnosticsDialog';
@@ -20,6 +23,7 @@ import { retirePreferences } from './lib/preferences';
 import { clearJoinFragment, joinPayloadFromHash } from './lib/joinFragment';
 import { useUiStore } from './store/uiStore';
 import { SharedUnlockScreen } from './ui/Editor/SharedUnlockScreen';
+import { useLibraryLifecycle } from './host/useLibraryLifecycle';
 
 // The editor is most of the app's code, and the Library is what every visit opens on — so the
 // editor arrives as its own chunk (React Flow included), fetched in the background once the Library
@@ -28,6 +32,11 @@ import { SharedUnlockScreen } from './ui/Editor/SharedUnlockScreen';
 const loadEditor = () => import('./ui/Editor/EditorScreen');
 // Only for a page opened from an invite link: the collaboration code stays out of everyone else's load.
 const JoinChunk = retryableLazy(() => import('./ui/collab/JoinDialog').then((module) => ({ default: module.JoinDialog })));
+const CollabSettingsChunk = retryableLazy(() => import('./ui/collab/CollaborationSettingsDialog').then((module) => ({ default: module.CollaborationSettingsDialog })));
+// Bring to Stable: Preview's dialog, and Stable's side when Preview opened this tab to send diagrams.
+const BringToStableChunk = retryableLazy(() => import('./ui/Library/BringToStable').then((module) => ({ default: module.BringToStableDialog })));
+const FromPreviewChunk = retryableLazy(() => import('./ui/Library/FromPreview').then((module) => ({ default: module.FromPreview })));
+const JoinLinkChunk = retryableLazy(() => import('./ui/collab/JoinLinkDialog').then((module) => ({ default: module.JoinLinkDialog })));
 // Retryable: `lazy()` alone remembers a failed fetch for good, so after one offline open (or a deploy
 // that replaced the chunk under an old tab) every later open would crash the same way.
 const EditorChunk = retryableLazy(() => loadEditor().then((module) => ({ default: module.EditorRoute })));
@@ -51,7 +60,7 @@ const AgentActivityChunk = __DESKTOP__
   ? retryableLazy(() => import('./desktop/ui/AgentActivity').then((module) => ({ default: module.AgentActivity })))
   : null;
 
-function LazyAboutDialog() {
+function LazyAboutDialog({ diagramOpen }: { diagramOpen: boolean }) {
   const open = useUiStore((state) => state.aboutOpen);
   if (!open) return null;
   return (
@@ -61,7 +70,7 @@ function LazyAboutDialog() {
       )}
     >
       <Suspense fallback={null}>
-        <AboutChunk.Component />
+        <AboutChunk.Component diagramOpen={diagramOpen} />
       </Suspense>
     </PanelBoundary>
   );
@@ -111,23 +120,41 @@ function Shell() {
   const host = useHostDocument(session, currentDesktopHost()?.channel);
   // Diagrams arriving from the editor's old address, when it opened this tab to send them.
   useHandoffReceiver(session);
+  useLibraryLifecycle(session);
   // "Try an example" and a gallery starter's "Open as new diagram": a canvas made the way this host
   // makes one — a Quick Draft on desktop, a Library document on the web.
   const newCanvasRequest = useUiStore((state) => state.newCanvasRequest);
   useEffect(() => {
     if (!newCanvasRequest) return;
     useUiStore.setState({ newCanvasRequest: null });
-    const starter = newCanvasRequest.kind === 'example' ? 'example' as const : newCanvasRequest.document;
-    if (__DESKTOP__ && hostKind() === 'desktop') {
-      void import('./desktop/useDesktop').then(({ getDesktopController }) => getDesktopController().newQuickDraft(starter));
+    const starter = newCanvasRequest.kind === 'example' ? 'example' as const : newCanvasRequest.kind === 'blank' ? undefined : newCanvasRequest.document;
+    const before = useUiStore.getState().exampleDocumentId;
+    const made =
+      __DESKTOP__ && hostKind() === 'desktop'
+        ? import('./desktop/useDesktop').then(({ getDesktopController }) => getDesktopController().newQuickDraft(starter))
+        : session.replaceWithNew(starter);
+    if (newCanvasRequest.kind === 'example' && newCanvasRequest.walkthrough) {
+      // Owed only to the example this request opened. One that was refused (the diagram on screen
+      // couldn't be saved, so it stayed) opens nothing, and nothing starts on its behalf later.
+      void made.then(() => {
+        const arrived = useUiStore.getState().exampleDocumentId;
+        if (arrived && arrived !== before) useUiStore.setState({ exampleWalkthrough: arrived });
+      }, () => {});
     } else {
-      void session.replaceWithNew(starter);
+      void made;
     }
   }, [newCanvasRequest, session]);
 
   // An invite link (`#join=…`): read once, taken off the address, and offered as a dialog. The web
   // app only — an invite opens in a browser, never in the desktop app's own window.
   const joinInvite = useUiStore((state) => state.joinInvite);
+  const joinLinkOpen = useUiStore((state) => state.joinLinkOpen);
+  const bringToStableOpen = useUiStore((state) => state.bringToStableOpen);
+  // Read once: the receiver clears the address as soon as it has answered, and must stay mounted.
+  const [fromPreview] = useState(
+    () => !__DESKTOP__ && hostKind() === null && window.location.origin === PRODUCT.web.appOrigin && window.location.hash === TRANSFER_HASH,
+  );
+  const collabSettingsOpen = useUiStore((state) => state.collabSettingsOpen);
   useEffect(() => {
     if (hostKind()) return;
     const arrive = () => {
@@ -144,6 +171,12 @@ function Shell() {
   // Keys older builds left behind (a pinned theme, the old Learn mode's hints) — see
   // `RETIRED_PREFERENCE_KEYS`. Documents are never touched: they live in IndexedDB.
   useEffect(() => retirePreferences(), []);
+
+  // A diagram that left the screen before its canvas was drawn (Back, pressed while it was still
+  // arriving) is not arriving any more: the veil goes with it.
+  useEffect(() => {
+    if (session.openId === null) useUiStore.getState().endOpening();
+  }, [session.openId]);
 
   useEffect(() => {
     // Only a head start: a failed fetch here is retried when the editor is opened.
@@ -179,13 +212,14 @@ function Shell() {
             <EditorChunk.Component session={session} />
           </Suspense>
         ) : hostKind() === 'desktop' && DesktopHomeChunk ? (
-          <Suspense fallback={<DrawingLoader />}>
+          <Suspense fallback={<DrawingLoader label="Opening Draft Canvas" />}>
             <DesktopHomeChunk.Component />
           </Suspense>
         ) : (
           <LibraryScreen session={session} />
         )}
       </ErrorBoundary>
+      <OpeningVeil />
       {host.invalidWhileOpen && session.openId && (
         <p className="dc-host-invalid" role="alert">
           The file’s text isn’t a valid diagram right now. The canvas shows its last valid version and won’t
@@ -207,9 +241,43 @@ function Shell() {
           </Suspense>
         </PanelBoundary>
       )}
+      {joinLinkOpen && (
+        <PanelBoundary onError={panelFailed('join-link', JoinLinkChunk, 'Joining couldn’t open. Try again.', () => useUiStore.getState().setJoinLinkOpen(false))}>
+          <Suspense fallback={null}>
+            <JoinLinkChunk.Component />
+          </Suspense>
+        </PanelBoundary>
+      )}
+      {bringToStableOpen && session.repository && (
+        <PanelBoundary onError={panelFailed('bring-to-stable', BringToStableChunk, 'Bring to Stable couldn’t open. Try again.', () => useUiStore.getState().setBringToStableOpen(false))}>
+          <Suspense fallback={null}>
+            <BringToStableChunk.Component repository={session.repository} library={session.library} onClose={() => useUiStore.getState().setBringToStableOpen(false)} />
+          </Suspense>
+        </PanelBoundary>
+      )}
+      {fromPreview && session.repository && (
+        <PanelBoundary onError={panelFailed('from-preview', FromPreviewChunk, 'Diagrams from Preview couldn’t be received. Try again from Preview.')}>
+          <Suspense fallback={null}>
+            <FromPreviewChunk.Component
+              repository={session.repository}
+              onReceived={async () => {
+                await session.refreshProjects();
+                await session.refreshLibrary();
+              }}
+            />
+          </Suspense>
+        </PanelBoundary>
+      )}
+      {collabSettingsOpen && (
+        <PanelBoundary onError={panelFailed('collab-settings', CollabSettingsChunk, 'Collaboration settings couldn’t open. Try again.', () => useUiStore.getState().setCollabSettingsOpen(false))}>
+          <Suspense fallback={null}>
+            <CollabSettingsChunk.Component />
+          </Suspense>
+        </PanelBoundary>
+      )}
       <Toasts />
       <LiveAnnouncer />
-      <LazyAboutDialog />
+      <LazyAboutDialog diagramOpen={session.openId !== null} />
       <LazyShortcutSheet />
       {!__DESKTOP__ && <DiagnosticsDialog />}
       {DesktopSettingsChunk && hostKind() === 'desktop' && (

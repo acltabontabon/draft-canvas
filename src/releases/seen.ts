@@ -10,13 +10,14 @@ import type { ProductRelease } from './types';
  */
 
 /**
- * Whether there's a curated release newer than the last one this device acknowledged. `releases`
+ * Whether there's a release with news newer than the last one this device acknowledged. `releases`
  * is expected to already be `applicableReleases`'s output (newest first) — an empty list (nothing
- * curated yet for this version) is never unread. An unparseable `lastSeen` degrades to "treat as
- * unseen" via `compareVersions`, rather than silently hiding a real release.
+ * curated yet for this version) is never unread, and neither is a release that marked no highlight:
+ * it is in the history, but it is nothing to raise a dot for. An unparseable `lastSeen` degrades to
+ * "treat as unseen" via `compareVersions`, rather than silently hiding a real release.
  */
 export function hasUnreadRelease(lastSeen: string, releases: ProductRelease[]): boolean {
-  const latest = releases[0];
+  const latest = releases.find((release) => release.highlights.length > 0);
   return latest !== undefined && isVersionNewer(latest.version, lastSeen);
 }
 
@@ -33,6 +34,7 @@ const LAST_SEEN_RELEASE_PREFERENCE = 'last-seen-product-release';
  * default: nothing unread.
  */
 export function readLastSeenRelease(): string {
+  rememberBeforeThisRun();
   try {
     const stored = readPreference(LAST_SEEN_RELEASE_PREFERENCE);
     if (stored !== null) return stored;
@@ -41,6 +43,33 @@ export function readLastSeenRelease(): string {
   } catch {
     return PRODUCT.version;
   }
+}
+
+let before: { value: string | null } | null = null;
+
+/**
+ * What the preference held before this run touched it, kept: the first read stores the running
+ * version when there was nothing, so asking later could not tell an earlier install from a new one.
+ * The major-version welcome (`releases/majorWelcome.ts`) needs exactly that.
+ */
+function rememberBeforeThisRun(): void {
+  if (before) return;
+  try {
+    before = { value: readPreference(LAST_SEEN_RELEASE_PREFERENCE) };
+  } catch {
+    before = { value: null };
+  }
+}
+
+/** The version this device last acknowledged when this run began, or null when it had none. */
+export function releaseSeenBeforeThisRun(): string | null {
+  rememberBeforeThisRun();
+  return before!.value;
+}
+
+/** For tests: forget this run's first read. */
+export function __resetSeenForTests(): void {
+  before = null;
 }
 
 /** Records that this device has now seen the given version's release notes — defaults to the

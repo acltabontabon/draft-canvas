@@ -9,12 +9,17 @@ vi.mock('../src/lib/preferences', () => ({
 
 import { compareVersions, versionKind } from '../src/lib/semver';
 import { PRODUCT } from '../src/product';
+import { countsLine, countsOf, releaseTitle } from '../src/releases/describe';
 import {
   applicableReleases,
-  groupReleasesByYear,
+  groupReleasesByMonth,
   hasUnreadRelease,
   markLastSeenRelease,
+  mergeReleases,
+  PRODUCT_RELEASES,
   readLastSeenRelease,
+  releasesWithNews,
+  whatsNewStory,
   type ProductRelease,
 } from '../src/releases/productReleases';
 
@@ -152,16 +157,13 @@ describe('scaling to a long release history', () => {
     expect(shown.some((release) => release.version === '1.4.0')).toBe(true);
   });
 
-  it('groups a multi-year history by year, newest year first, with every release accounted for', () => {
+  it('groups a multi-year history by month, in the order given, with every release accounted for', () => {
     const sorted = applicableReleases('2.7.0', LARGE);
-    const groups = groupReleasesByYear(sorted);
-    expect(groups.length).toBeGreaterThan(1); // multiple distinct years — headings are warranted
-    expect(groups.reduce((total, group) => total + group.releases.length, 0)).toBe(sorted.length);
-    const years = groups.map((group) => group.year);
-    expect(years).toEqual([...years].sort().reverse());
-    // Every release in a group actually belongs to that year.
+    const groups = groupReleasesByMonth(sorted);
+    expect(groups.length).toBeGreaterThan(12); // more than a year of months: the year is part of the heading
+    expect(groups.flatMap((group) => group.releases)).toEqual(sorted);
     for (const group of groups) {
-      for (const release of group.releases) expect(release.date?.slice(0, 4)).toBe(group.year);
+      for (const release of group.releases) expect(release.date?.slice(0, 7)).toBe(group.month);
     }
   });
 
@@ -170,5 +172,118 @@ describe('scaling to a long release history', () => {
     expect(versionKind('2.1.0')).toBe('minor');
     expect(versionKind('2.1.3')).toBe('patch');
     expect(versionKind('0.8.0')).toBe('minor'); // pre-1.0: a 0.x.0 reads as this line's "big" release
+  });
+});
+
+describe('groupReleasesByMonth', () => {
+  it('keeps releases of one month together and the months in the order they come', () => {
+    const groups = groupReleasesByMonth([
+      { version: '1.3.0', date: '2026-11-02', highlights: [] },
+      { version: '1.2.1', date: '2026-10-30', highlights: [] },
+      { version: '1.2.0', date: '2026-10-04', highlights: [] },
+      { version: '1.1.0', date: '2025-10-04', highlights: [] },
+    ]);
+    expect(groups.map((group) => [group.month, group.releases.map((release) => release.version)])).toEqual([
+      ['2026-11', ['1.3.0']],
+      ['2026-10', ['1.2.1', '1.2.0']],
+      ['2025-10', ['1.1.0']],
+    ]);
+  });
+
+  it('a release with no date is grouped under no month, never under a guessed one', () => {
+    const groups = groupReleasesByMonth([
+      { version: '0.2.0', highlights: [] },
+      { version: '0.1.0', highlights: [] },
+    ]);
+    expect(groups).toEqual([{ month: null, releases: [expect.objectContaining({ version: '0.2.0' }), expect.objectContaining({ version: '0.1.0' })] }]);
+  });
+});
+
+describe('mergeReleases', () => {
+  const kept: ProductRelease[] = [
+    { version: '0.2.0', date: '2026-09-04', summary: 'Kept headline', highlights: [{ title: 'Kept highlight' }] },
+    { version: '0.1.0', date: '2026-09-02', highlights: [{ title: 'Only in the archive' }] },
+  ];
+
+  it('the changelog speaks first; the archive fills in only what it leaves unsaid', () => {
+    const merged = mergeReleases(
+      [
+        { version: '0.3.0', date: '2026-09-05', summary: 'Written', highlights: [{ title: 'Marked' }], counts: { added: 1 } },
+        { version: '0.2.0', highlights: [], counts: { fixed: 2 } },
+      ],
+      kept,
+    );
+    expect(merged.map((release) => release.version)).toEqual(['0.3.0', '0.2.0', '0.1.0']);
+    expect(merged[0]).toEqual({ version: '0.3.0', date: '2026-09-05', summary: 'Written', highlights: [{ title: 'Marked' }], counts: { added: 1 } });
+    expect(merged[1]).toEqual({ version: '0.2.0', date: '2026-09-04', summary: 'Kept headline', highlights: [{ title: 'Kept highlight' }], counts: { fixed: 2 } });
+    // A release the changelog has no section for keeps its place in the history.
+    expect(merged[2]).toEqual(kept[1]);
+  });
+
+  it('never replaces what a release wrote about itself', () => {
+    const [merged] = mergeReleases([{ version: '0.2.0', date: '2026-10-01', summary: 'Its own', highlights: [{ title: 'Its own' }] }], kept);
+    expect(merged).toEqual({ version: '0.2.0', date: '2026-10-01', summary: 'Its own', highlights: [{ title: 'Its own' }] });
+  });
+
+  it('this build’s history lists every release once, newest first', () => {
+    const versions = PRODUCT_RELEASES.map((release) => release.version);
+    expect(new Set(versions).size).toBe(versions.length);
+    for (let i = 1; i < versions.length; i += 1) expect(compareVersions(versions[i - 1]!, versions[i]!)).toBeGreaterThan(0);
+    expect(versions).toContain('0.1.0');
+    // Everything in it can be called something: nothing is listed as a bare number.
+    for (const release of PRODUCT_RELEASES) expect(releaseTitle(release), release.version).toBeTruthy();
+  });
+});
+
+describe('whatsNewStory', () => {
+  const minor: ProductRelease = { version: '1.22.0', summary: 'A minor', highlights: [{ title: 'Big thing' }] };
+  const patch: ProductRelease = { version: '1.22.1', highlights: [{ title: 'A fix worth telling' }] };
+  const quiet: ProductRelease = { version: '1.22.2', highlights: [], counts: { fixed: 1 } };
+  const older: ProductRelease = { version: '1.21.0', summary: 'Older', highlights: [{ title: 'Older thing' }] };
+
+  it('leads with the installed release when it is a minor or a major', () => {
+    expect(whatsNewStory([minor, older])).toEqual({ lead: minor, since: [] });
+    const major: ProductRelease = { version: '2.0.0', summary: 'A major', highlights: [{ title: 'Everything' }] };
+    expect(whatsNewStory([major, patch, minor])).toEqual({ lead: major, since: [] });
+  });
+
+  it('on a patch, leads with the release it is part of and says what the patches added', () => {
+    expect(whatsNewStory([quiet, patch, minor, older])).toEqual({ lead: minor, since: [patch] });
+  });
+
+  it('a patch whose line has nothing to lead with leads itself', () => {
+    const bare: ProductRelease = { version: '1.22.0', highlights: [] };
+    expect(whatsNewStory([patch, bare, older])).toEqual({ lead: patch, since: [] });
+    expect(whatsNewStory([patch, older])).toEqual({ lead: patch, since: [] });
+  });
+
+  it('a preview leads with itself', () => {
+    const preview: ProductRelease = { version: '2.0.0-beta.2', summary: 'A preview', highlights: [{ title: 'Soon' }] };
+    expect(whatsNewStory([preview, minor])).toEqual({ lead: preview, since: [] });
+  });
+
+  it('there is no story with no releases', () => {
+    expect(whatsNewStory([])).toBeNull();
+    expect(releasesWithNews([quiet, patch]).map((release) => release.version)).toEqual(['1.22.1']);
+  });
+});
+
+describe('what a release is called where it has not said', () => {
+  it('its headline, else its first highlight, else what it counts', () => {
+    expect(releaseTitle({ version: '1.0.0', summary: 'Headline', highlights: [{ title: 'First' }] })).toBe('Headline');
+    expect(releaseTitle({ version: '1.0.1', highlights: [{ title: 'First' }], counts: { fixed: 3 } })).toBe('First');
+    expect(releaseTitle({ version: '1.0.2', highlights: [], counts: { fixed: 3 } })).toBe('3 fixes');
+    expect(releaseTitle({ version: '1.0.3', highlights: [] })).toBeNull();
+  });
+
+  it('counts in words, singular and plural, leaving out what there is none of', () => {
+    expect(countsLine({ added: 2, changed: 1, fixed: 5, removed: 0 })).toBe('2 additions, 1 change, 5 fixes');
+    expect(countsLine({ security: 1, deprecated: 2 })).toBe('2 deprecations, 1 security fix');
+    expect(countsLine({})).toBeNull();
+    expect(countsLine(undefined)).toBeNull();
+    expect(countsOf({ fixed: 2, added: 1 })).toEqual([
+      { category: 'added', label: 'New', count: 1 },
+      { category: 'fixed', label: 'Fixed', count: 2 },
+    ]);
   });
 });

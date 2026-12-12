@@ -20,7 +20,7 @@ import { visibleEdges } from '../document/compensation';
 import { categoryOf } from '../document/connectorSemantics';
 import type { DraftEdge, DraftNode } from '../document/types';
 import { routingPlan, type RoutingPlan } from '../edges/bundles';
-import { routedCaption, routedLabel, type EdgeRouteInputs } from '../edges/edgeRoutes';
+import { routedCaption, routedLabel, withCaptionAt, type EdgeRouteInputs } from '../edges/edgeRoutes';
 import { endpointPlan, type EdgeSpread, type EndpointPlan } from '../edges/endpoints';
 import { obstaclesForEdge } from '../edges/obstacles';
 import { laneIndex, rectOf, type EdgeSpine, type LaneAssignment, type Rect } from '../edges/routing';
@@ -107,5 +107,6 @@ export function ghostRouteInputs(edge: DraftEdge, route: GhostRoute): EdgeRouteI
     waypoints: edge.waypoints,
     ...(route.spread ? { spread: route.spread } : {}),
     ...(route.tracks ? { tracks: route.tracks } : {}),
+    ...withCaptionAt(edge.captionAt),
   };
 }
