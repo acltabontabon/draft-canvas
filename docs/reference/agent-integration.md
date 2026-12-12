@@ -605,6 +605,7 @@ found; an update's advisories name those the edit touched, each with the op that
 | `heavyHeaders` | Boundaries whose header band is 45% or more of their height |
 | `largeGlyphs` | Shapes drawn as a glyph more than 1.35× the size of their kind in a default box |
 | `columnCards` | Cards taller than 85% of their width: a description held as a column of short lines |
+| `deepFans` | Shapes with six or more of their targets standing in a single file |
 | `smallOverview` | The view fitted to a 1440×900 screen draws its smallest text under 8 px; `scale` says how small |
 
 **Advisories** (`src/agent/advice.ts`) name what to change, with ops where possible:

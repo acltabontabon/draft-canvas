@@ -31,10 +31,11 @@ import { tidyView } from './tidy';
 /**
  * The findings an Arrange preview speaks of: the ones laying a view out again can fix. A glyph drawn
  * large in a box somebody made, or a card holding a long description as a column, keeps the box it
- * has through an arrange (`arrangedSize` never shrinks one), so the preview does not claim them.
+ * has through an arrange (`arrangedSize` never shrinks one), and a long fan is what the request
+ * asked for, so the preview does not claim them.
  */
 function fixesOf(findings: readonly ProportionFinding[]): ArrangeFix[] {
-  return findings.flatMap(({ kind, id }) => (kind === 'large-glyph' || kind === 'column-card' ? [] : [{ kind, id }]));
+  return findings.flatMap(({ kind, id }) => (kind === 'large-glyph' || kind === 'column-card' || kind === 'deep-fan' ? [] : [{ kind, id }]));
 }
 
 
