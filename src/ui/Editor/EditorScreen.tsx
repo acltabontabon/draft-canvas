@@ -556,6 +556,9 @@ function EditorScreen({ session }: { session: DocumentSession }) {
                 ? null
                 : walkToPresent(editing.document, editing.selection, playback.canStart);
       setMode('present', getViewport());
+      // An outage walk on screen is what is being presented: it stays as it is, where it is, and
+      // no flow starts under it. A flow asked for by name is asked for, and puts the walk away.
+      if (editing.mode === 'edit' && editing.outage.active && !flowId) return;
       if (flowId && !named) playback.pickFlow(flowId, sequenceNodeId);
       else if (walk) playback.startWalk(walk.flow);
       else if (playback.canStart) playback.start();
@@ -1711,7 +1714,10 @@ export function useKeyboard({
           else if (playback.active) {
             playback.stop();
             if (state.mode === 'present') state.setMode('edit');
-          } else if (state.mode === 'present') state.setMode('edit');
+          }
+          // A walk carried into Present is put away first: Escape backs out one thing.
+          else if (state.mode === 'present' && state.outage.active) state.endOutage();
+          else if (state.mode === 'present') state.setMode('edit');
           // An outage walk is a view you asked for, like a flow's lens: Escape deselects first, and
           // with nothing selected puts the walk away.
           else if (

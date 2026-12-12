@@ -126,8 +126,23 @@ export const ComposePreviewLayer = memo(function ComposePreviewLayer() {
     };
   }, [preview]);
   useBringIntoView(extent);
+  // The tag names what is new, so it sits on it: on the shape, or on the failure domain made for
+  // it. Over the whole change it landed on the shape it was added for, which read as that shape's.
+  const tagAt = useMemo(() => {
+    if (!preview?.view) return undefined;
+    const before = new Set(preview.base.nodes.map((node) => node.id));
+    const byId = new Map(preview.view.nodes.map((node) => [node.id, node]));
+    const made = preview.nodes.map((id) => byId.get(id)).filter((node) => node !== undefined);
+    const outermost = made.map((node) => {
+      let at = node;
+      while (at.parentId && !before.has(at.parentId) && byId.has(at.parentId)) at = byId.get(at.parentId)!;
+      return at;
+    });
+    if (outermost.length === 0) return undefined;
+    return { x: Math.min(...outermost.map((node) => node.x)), y: Math.min(...outermost.map((node) => node.y)) };
+  }, [preview]);
   if (!preview || !source || !current || pathKey(source.path as string[]) !== pathKey(path)) return null;
-  return <PreviewBody preview={source} source="proposal" label={preview.as === 'replica' ? 'Replica' : preview.as === 'standby' ? 'Standby' : 'Peer'} />;
+  return <PreviewBody preview={source} source="proposal" label={preview.as === 'replica' ? 'Replica' : preview.as === 'standby' ? 'Standby' : 'Peer'} tagAt={tagAt} />;
 });
 
 /** Room kept clear of the toolbar above and the preview's bar below. */
@@ -227,10 +242,13 @@ function PreviewBody({
   marked,
   renames,
   uncertain = false,
+  tagAt,
 }: {
   preview: PreviewSource;
   source: PreviewOrigin;
   label: string;
+  /** Where the tag sits, when the change is about one new thing: its top-left corner. Else over the whole change. */
+  tagAt?: { x: number; y: number };
   sheet?: boolean;
   trails?: Trails;
   /** Shapes and connectors to ink as changed whatever the diff says of them. */
@@ -287,7 +305,7 @@ function PreviewBody({
         );
       })}
       {bounds && (
-        <div className="dc-agent-preview-tag" style={{ transform: `translate(${bounds.x}px, ${bounds.y - 28}px)` }}>
+        <div className="dc-agent-preview-tag" style={{ transform: `translate(${(tagAt ?? bounds).x}px, ${(tagAt ?? bounds).y - 28}px)` }}>
           {label}
         </div>
       )}

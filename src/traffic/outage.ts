@@ -267,13 +267,15 @@ export function outageNameOf(node: DraftNode | undefined): string {
 /**
  * A shape as an outage names it, told apart from the others it stands with: a primary and its
  * standby are often both called "Orders DB", and a sentence that named both the same would say
- * nothing. Where a set-mate shares its name, the role it is labelled with is said after it. A
+ * nothing. Where another shape shares its name, the role it is labelled with is said after it. A
  * label, as written: nothing is read from the word.
  */
 function namedApart(node: DraftNode | undefined, nodes: readonly DraftNode[]): string {
   const base = outageNameOf(node);
-  if (!node?.standsWith || !node.standsAs) return base;
-  const shared = nodes.some((other) => other !== node && other.standsWith === node.standsWith && outageNameOf(other) === base);
+  if (!node?.standsAs) return base;
+  // In its set or out of it: a replica that only copies is called what it copies as often as a
+  // standby is, and "Orders DB copies to Orders DB" names neither.
+  const shared = nodes.some((other) => other !== node && other.type !== 'group' && outageNameOf(other) === base);
   return shared ? `${base} (${node.standsAs})` : base;
 }
 

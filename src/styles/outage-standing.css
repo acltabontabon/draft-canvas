@@ -84,6 +84,22 @@
   cursor: default;
 }
 
+/* A sentence about data and work, not a name beside a few words: read whole, on as many lines as
+   it takes, its dot beside the first. */
+.dc-outage-rows.dc-outage-lasting li {
+  grid-template-columns: 7px minmax(0, 1fr);
+  align-items: start;
+}
+
+.dc-outage-rows.dc-outage-lasting li::before {
+  margin-top: 0.45em;
+}
+
+.dc-outage-rows.dc-outage-lasting span {
+  overflow: visible;
+  white-space: normal;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .dc-canvas[data-outage='on'] .dc-edge[data-outage='rerouted'] {
     transition: none;

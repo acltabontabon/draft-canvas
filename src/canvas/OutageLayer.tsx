@@ -110,7 +110,10 @@ export const OutageLayer = memo(function OutageLayer() {
   // A question's answers are edits. Where the diagram takes none (a read-only copy, a past revision in
   // the history lens, a flow being traced) none is offered, as the open-point popover offers none: the
   // store refused them, a fix silently and Keep with word that the canvas was full.
-  const answering = !useUiStore(editingLockedIn);
+  // A question's answers are edits: offered where the diagram is being drawn, never while it is
+  // presented or read.
+  const presenting = useEditorStore((state) => state.mode === 'present');
+  const answering = !useUiStore(editingLockedIn) && !presenting;
   // The list takes the canvas's bottom-left corner; where there is room the drawing is framed
   // beside it, so what the rows name is not sitting underneath them.
   const listed = useEditorStore(listsOutages);
@@ -321,6 +324,7 @@ export function OutageDock() {
   const editor = useEditorStore.getState;
   const names = useEditorStore(useShallow((state) => (outage && outage.targets.length > 1 ? outage.targets.map((id) => outageNameOf(state.document.nodes.find((node) => node.id === id))) : NO_NAMES)));
   const several = !!outage && outage.targets.length > 1;
+  const presenting = useEditorStore((state) => state.mode === 'present');
   // The title carries on from the list's: "If it goes down" becomes "While it's down".
   const title = outage ? (outage.connector ? "While it's cut off" : outage.instances ? 'While one is down' : several ? "While they're down" : "While it's down") : listed ? 'If it goes down' : 'Outage';
   // What the walk leaves open once service is back, whatever took over: named apart, never folded
@@ -399,7 +403,7 @@ export function OutageDock() {
         )}
         <p className="dc-outage-card-foot">
           <button type="button" onClick={() => editor().endOutage()}>{outage ? 'Bring it back up' : 'Done'}</button>
-          <span>{outage ? (outage.connector ? 'or click anything else to take that down instead' : 'or click anything else to take that down instead; right-click to take it down as well') : 'Read from the drawing alone: no load or timing is assumed'}</span>
+          <span>{outage ? (outage.connector || presenting ? 'or click anything else to take that down instead' : 'or click anything else to take that down instead; right-click to take it down as well') : 'Read from the drawing alone: no load or timing is assumed'}</span>
         </p>
       </section>
     </Panel>

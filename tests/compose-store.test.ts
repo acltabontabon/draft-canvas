@@ -53,7 +53,8 @@ describe('adding a replica, a standby or a peer', () => {
     expect(after.history.past).toHaveLength(1);
     expect(after.document.nodes).toHaveLength(before.nodes.length + 1);
     const added = after.document.nodes.find((node) => !before.nodes.some((old) => old.id === node.id))!;
-    expect(after.selection.nodes).toEqual([added.id]);
+    // Left unselected: the result is what there is to look at, with no popover over it.
+    expect(after.selection.nodes).toEqual([]);
     expect(added).toMatchObject({ standsAs: 'standby', succession: 'candidate' });
     // The copy and the path held in reserve came in the same step.
     expect(after.document.edges.map((edge) => [edge.source, edge.target, edge.semantic, edge.kind]).slice(1)).toEqual([

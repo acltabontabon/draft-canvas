@@ -646,7 +646,8 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
     } else if (viewing) selectSharedNode(event, node);
     // During an outage walk a plain click on something that runs takes it down: the walk is for
     // trying one shape after another. A modified click still only selects.
-    else if (interactive && useEditorStore.getState().outage.active && !useUiStore.getState().armed && !event.shiftKey && !event.metaKey && !event.ctrlKey) {
+    // A walk carried into Present is steered the same way; nothing else there answers a click.
+    else if ((interactive || presentingWalk()) && useEditorStore.getState().outage.active && !useUiStore.getState().armed && !event.shiftKey && !event.metaKey && !event.ctrlKey) {
       const editor = useEditorStore.getState();
       if (editor.outage.down !== node.id && mayTakeDown(editor.document.nodes, node.id)) editor.takeDown(node.id);
     }
@@ -2416,7 +2417,7 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
       // During an outage walk a plain click on a connector takes it down, the way one on a shape
       // does. A modified click still only selects, and the walk's own notes and list keep theirs.
       if (
-        interactive &&
+        (interactive || presentingWalk()) &&
         presented.outage.active &&
         event.button === 0 &&
         !event.shiftKey &&
@@ -2747,6 +2748,12 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
     </div>
   );
 });
+
+/** An outage walk shown while presenting, with no flow being told over it: a click still takes something down. */
+function presentingWalk(): boolean {
+  const state = useEditorStore.getState();
+  return state.mode === 'present' && state.outage.active && !state.flowPlayback.active;
+}
 
 /**
  * The canvas, inside the one place that looks up React Flow's edge-label layer for every

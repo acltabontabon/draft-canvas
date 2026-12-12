@@ -99,14 +99,38 @@ describe('outage walk in the store', () => {
     expect(outageNodeReading(store.getState(), 'integration-worker')).toBe('dim');
   });
 
-  it('ends when presenting starts, and never starts while presenting', () => {
+  // Until 2.0 presenting put a walk away. It is now what a person may be presenting: carried in as
+  // it stands, steered by the same click, with nothing started there and nothing under a flow.
+  it('stays open when presenting starts, is steered there, and never starts while presenting', () => {
     store.getState().takeDown('external');
+    const reading = outageIn(store.getState());
     store.getState().setMode('present');
-    expect(store.getState().outage.active).toBe(false);
+    expect(store.getState().outage).toMatchObject({ active: true, down: 'external' });
+    expect(outageIn(store.getState())).toBe(reading);
 
+    store.getState().takeDown('integration-worker');
+    expect(store.getState().outage.down).toBe('integration-worker');
+    store.getState().alsoTakeDown('external');
+    expect(store.getState().outage.also).toEqual(['external']);
+
+    // A flow that starts being told puts it away, and nothing takes anything down under one.
+    store.getState().setFlowPlayback({ active: true, flowId: store.getState().document.flows[0]?.id ?? null, step: 0 });
+    expect(store.getState().outage.active).toBe(false);
+    store.getState().takeDown('external');
+    expect(store.getState().outage.active).toBe(false);
+    store.getState().setFlowPlayback({ active: false, flowId: null, step: 0 });
+
+    // With none open, presenting starts none.
     store.getState().takeDown('external');
     store.getState().startOutage();
     expect(store.getState().outage.active).toBe(false);
+
+    // Leaving Present leaves a walk as it was.
+    store.getState().setMode('edit');
+    store.getState().takeDown('external');
+    store.getState().setMode('present');
+    store.getState().setMode('edit');
+    expect(store.getState().outage).toMatchObject({ active: true, down: 'external' });
   });
 
   it('ignores a shape that is not there', () => {

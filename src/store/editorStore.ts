@@ -3415,7 +3415,9 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     if (!roomFor(preview.view.nodes.length - preview.base.nodes.length, preview.view.edges.length - preview.base.edges.length)) return false;
     const label = preview.as === 'replica' ? 'Add replica' : preview.as === 'standby' ? 'Add standby' : 'Add peer';
     const view = preview.view;
-    state.apply(label, () => view, { selection: { nodes: [...preview.nodes], edges: [] } });
+    // Nothing is left selected: what was composed is the thing to look at, whole, and a selected
+    // shape's popover would open over the zone and the connectors just drawn beside it.
+    state.apply(label, () => view, { selection: EMPTY_SELECTION });
     return get().document !== preview.base;
   },
 
@@ -4752,8 +4754,10 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       const leaving = mode === 'edit' && s.mode === 'present';
       return {
         mode,
-        // Presenting tells the story; it doesn't carry an analysis along with it.
-        outage: entering ? OUTAGE_OFF : s.outage,
+        // An outage walk already open is shown as it is: what the person took down, read the same
+        // way, with nothing in it that edits. A flow that starts being told puts it away
+        // (`setFlowPlayback`); none is started from Present, where nothing is selected to start it on.
+        outage: s.outage,
         flowPlayback: mode === 'edit' ? { active: false, flowId: null, step: 0 } : s.flowPlayback,
         // A selection ring left over from editing has no meaning in a
         // read-only presentation — nothing there can show why it is
@@ -4825,7 +4829,8 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
 
   takeDown(nodeId, whole = false) {
     set((s) => {
-      if (s.mode === 'present') return s;
+      // While presenting, a walk carried in may be steered; none is started, and never under a flow.
+      if (s.mode === 'present' && (!s.outage.active || s.flowPlayback.active)) return s;
       if (s.outage.down === nodeId && s.outage.whole === whole && s.outage.also.length === 0) return s;
       if (!s.document.nodes.some((node) => node.id === nodeId)) return s;
       return {
@@ -4837,7 +4842,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
 
   cutConnector(edgeId) {
     set((s) => {
-      if (s.mode === 'present' || s.outage.cut === edgeId) return s;
+      if ((s.mode === 'present' && (!s.outage.active || s.flowPlayback.active)) || s.outage.cut === edgeId) return s;
       if (!s.document.edges.some((edge) => edge.id === edgeId)) return s;
       return {
         outage: { active: true, down: null, whole: false, cut: edgeId, also: NOTHING_ELSE },
@@ -4848,7 +4853,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
 
   alsoTakeDown(nodeId) {
     set((s) => {
-      if (s.mode === 'present' || !s.outage.active || s.outage.cut !== null) return s;
+      if (s.flowPlayback.active || !s.outage.active || s.outage.cut !== null) return s;
       if (!s.document.nodes.some((node) => node.id === nodeId)) return s;
       // The first thing down is simply taken down: there is nothing yet for it to be beside.
       if (s.outage.down === null) return { outage: { active: true, down: nodeId, whole: false, cut: null, also: NOTHING_ELSE } };
