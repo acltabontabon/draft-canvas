@@ -134,3 +134,29 @@ export function getMeasurer(): TextMeasurer {
 export function setMeasurer(measurer: TextMeasurer | null): void {
   shared = measurer;
 }
+
+const SAMPLE_TEXT = 'Hamburgefonstiv 0123 Wm il';
+const SAMPLE_FONTS: readonly FontSpec[] = [
+  { stack: 'sans', size: 14, weight: 400 },
+  { stack: 'sans', size: 14, weight: 600 },
+  { stack: 'mono', size: 14, weight: 400 },
+  { stack: 'serif', size: 14, weight: 400 },
+  { stack: 'hand', size: 14, weight: 400 },
+];
+
+/**
+ * A few widths that tell one way of measuring from another: the same words in each stack the app
+ * draws with. Two measurers that answer alike here resolved the stacks to the same faces.
+ *
+ * It exists because a worker's canvas is not bound to resolve a font stack as its page does. In
+ * Firefox on macOS it does not: `system-ui` is another face there, and every sans width came out
+ * up to 16% off the page's, so what was arranged on the worker was sized for a font nobody saw.
+ */
+export function measureSample(measurer: TextMeasurer): number[] {
+  return SAMPLE_FONTS.map((font) => measurer.width(SAMPLE_TEXT, font));
+}
+
+/** Whether two samples are one way of measuring: each width within half a percent of the other. */
+export function sameMeasure(a: readonly number[], b: readonly number[]): boolean {
+  return a.length === b.length && a.every((width, index) => Math.abs(width - b[index]!) <= Math.max(width, b[index]!) * 0.005);
+}
