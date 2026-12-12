@@ -1,6 +1,7 @@
 /**
  * A finding: one thing a check has to say about a diagram, in the one shape the editor, the
- * headless CLI, CI and agents all read.
+ * command line's `diff` and agents all read. It is something to read, never a verdict that passes or
+ * fails anything.
  *
  * A finding is derived and never written into the diagram. A stored verdict would go stale without
  * anyone noticing, and would travel with the file as a claim nothing backs any more.
@@ -10,22 +11,18 @@
  * - `drift`: the diagram and its evidence disagree, and what was read is enough to say so.
  * - `potential-drift`: they may disagree; a person has to look. Never a failure by default.
  * - `stale`: the evidence is still there but has changed since it was recorded.
- * - `missing`: something that should carry evidence carries none.
  * - `ambiguous`: more than one reading fits, so none is chosen.
  * - `unsupported`: the evidence is of a kind, or a size, that is not read.
  * - `tool-error`: the check itself could not finish. An incomplete read is never drift.
- * - `violation`: a rule the person declared does not hold.
  * - `advisory`: a pattern in the diagram a reader will want to know about.
  */
 
-export type FindingClass = 'drift' | 'potential-drift' | 'stale' | 'missing' | 'ambiguous' | 'unsupported' | 'tool-error' | 'violation' | 'advisory';
-
-export const FINDING_CLASSES: readonly FindingClass[] = ['drift', 'potential-drift', 'stale', 'missing', 'ambiguous', 'unsupported', 'tool-error', 'violation', 'advisory'];
+export type FindingClass = 'drift' | 'potential-drift' | 'stale' | 'ambiguous' | 'unsupported' | 'tool-error' | 'advisory';
 
 export type Severity = 'error' | 'warning' | 'info';
 
 /** Most severe first. */
-export const SEVERITIES: readonly Severity[] = ['error', 'warning', 'info'];
+const SEVERITIES: readonly Severity[] = ['error', 'warning', 'info'];
 
 export interface EvidenceRef {
   /** Repository-relative, forward slashes. */
@@ -35,7 +32,7 @@ export interface EvidenceRef {
 }
 
 export interface Finding {
-  /** Stable for the same rule about the same parts and evidence, so a waiver or a baseline can name it. */
+  /** Stable for the same rule about the same parts and evidence, so a comparison of two versions can tell a finding that stayed from one that is new. */
   id: string;
   /** `<family>/<name>`: `review/no-consumer`, `evidence/missing-file`. */
   rule: string;
@@ -63,8 +60,8 @@ export interface FindingInput extends Omit<Finding, 'id'> {
    * What the finding is about, when that is not the shapes in `subjects`: a part drawn in more than
    * one view is known by an id its drawings share (`Entity.id`), and which drawing stands for it,
    * and in which view, changes as drawings are added and deleted. Given, the id is worked out from
-   * these in place of `subjects` and `room`, so a waiver or a baseline that names the finding still
-   * does after the drawing it pointed at is gone. Left out for a finding about shapes that are each
+   * these in place of `subjects` and `room`, so the finding keeps its id after the drawing it pointed
+   * at is gone. Left out for a finding about shapes that are each
    * their own part, whose id is then exactly what it has always been.
    */
   identity?: string[];
@@ -101,12 +98,6 @@ export function sortFindings(findings: readonly Finding[]): Finding[] {
   return [...findings].sort(
     (x, y) => SEVERITIES.indexOf(x.severity) - SEVERITIES.indexOf(y.severity) || compare(x.rule, y.rule) || compare(x.id, y.id),
   );
-}
-
-/** Whether any finding is at least as severe as `threshold`. */
-export function reaches(findings: readonly Finding[], threshold: Severity): boolean {
-  const bar = SEVERITIES.indexOf(threshold);
-  return findings.some((entry) => SEVERITIES.indexOf(entry.severity) <= bar);
 }
 
 export function countBySeverity(findings: readonly Finding[]): Record<Severity, number> {

@@ -137,7 +137,7 @@ jobs:
         run: |
           npm run cli:build
           node dist-cli/draftcanvas.mjs --version
-          node dist-cli/draftcanvas.mjs check tests/fixtures/starters/starters/architectures/bff/bff.draftcanvas
+          node dist-cli/draftcanvas.mjs inspect tests/fixtures/starters/starters/architectures/bff/bff.draftcanvas
       - run: npm run licenses:check
       - name: Record the source and preserve the built artifact
         env:

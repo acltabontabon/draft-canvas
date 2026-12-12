@@ -221,7 +221,7 @@ const said = (model: ArchModel) => JSON.stringify({ entities: [...model.entities
 
 describe('a file where every part is drawn once', () => {
   // Recorded from the model as it was before a part could be drawn again. Nothing about such a
-  // file may read differently: its ids are in waivers, baselines and other people's scripts.
+  // file may read differently: its ids are in saved `--json` output and other people's scripts.
   it('reads exactly as it did before a part could be drawn again', () => {
     const model = modelOf(plainStore());
     expect(fingerprint(said(model))).toBe('50326313db6616dc');

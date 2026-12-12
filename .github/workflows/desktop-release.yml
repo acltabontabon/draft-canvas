@@ -443,8 +443,7 @@ jobs:
 
   # The headless CLI (`cli/`), as one file to download and run with Node. Built here with read access
   # and no secrets, tried once, and handed to `publish` beside the installers: named like them, so it
-  # gets the same checksum and build attestation. The architecture review action (`action.yml`)
-  # downloads exactly this file.
+  # gets the same checksum and build attestation.
   cli:
     needs: [verify, acceptance, draft]
     if: ${{ !cancelled() && needs.verify.result == 'success' && needs.acceptance.result == 'success' && needs.draft.result != 'failure' && needs.verify.outputs.cli == 'true' }}
@@ -469,7 +468,7 @@ jobs:
         run: |
           npm run cli:build
           node dist-cli/draftcanvas.mjs --version
-          node dist-cli/draftcanvas.mjs check tests/fixtures/starters/starters/architectures/bff/bff.draftcanvas
+          node dist-cli/draftcanvas.mjs inspect tests/fixtures/starters/starters/architectures/bff/bff.draftcanvas
           mkdir -p installers
           cp dist-cli/draftcanvas.mjs "installers/Draft-Canvas_${VERSION}_cli.mjs"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

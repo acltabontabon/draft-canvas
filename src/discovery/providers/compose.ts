@@ -8,8 +8,7 @@
  * `environment` are never stored. Its sentences are declared in `sentences.ts`; the one that
  * names anything names a product from its own list.
  *
- * `readCompose` is the one reading of the format: the provider below and the check that holds a
- * diagram against a Compose file (`checks/evidence/compose.ts`) both rest on it.
+ * `readCompose` is the one reading of the format, for the provider below.
  */
 
 import type { FoundFact, FoundLink, FoundUnit, Provider, ProviderContext, ProviderResult } from '../run';

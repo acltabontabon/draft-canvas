@@ -530,45 +530,36 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   Junctions seen through, every room. It is derived and never stored; do not add a persisted copy,
   and do not work the same things out again elsewhere. It is the one reader that follows a
   Junction's `link`: a connector that ends at a linked Junction carries on from its counterparts,
-  in any room, as one relation marked `linked`. Checks, impact, rules and the architecture diff
-  get that from the model and never read `link` themselves.
+  in any room, as one relation marked `linked`. Checks, impact and the architecture diff get that
+  from the model and never read `link` themselves.
 - `document/fieldClasses.ts` is the one table of what each field means, checked against the types:
   a new `DraftNode`, `DraftEdge` or `Attachment` field does not compile until it is classed there.
   A list of "the fields that carry meaning" anywhere else reads `ARCHITECTURE_NODE_FIELDS`.
 - A finding (`checks/finding.ts`) is never written into a diagram, history or a collaboration
   session. Its class says how much is known: an incomplete read is `tool-error`, never `drift`;
   "declared but not drawn" is `potential-drift` and never fails a check by default.
-- Checks reach a repository only through a `RepoReader` (`checks/evidence/reader.ts`) someone
-  handed them. `src/checks/` touches no file system. Findings carry paths, names and line numbers,
-  never file contents. A name found in a file means "anchor intact", never "relationship verified".
-- The reader's contract is discovery's (`discovery/reader.ts`), re-exported from
-  `checks/evidence/reader.ts`; the one reading of a Compose file is `discovery/providers/compose.ts`.
-  `draftcanvas check` prints what it did before either moved (`tests/cli/discover.test.ts`).
-- `draftcanvas check --repo` holds a reference only against its own source: with `--source`, the
-  references that name that source; without it, the ones that name none. The rest are reported as
-  not checked (`evidence/not-checked`, never a failure). `checkAnchors` and `checkCompose` take the
-  same `AnchorOptions`.
+- Checks are awareness, never enforcement: nothing in Draft Canvas passes or fails a build on a
+  finding. There is no rule file, waiver, threshold or exit code for one, and no pull-request gate.
+- Evidence is held against a repository only by `checks/anchors.ts` (**Check now**, the Evidence
+  lens), through a `RepoReader` (`discovery/reader.ts`) someone handed it. `src/checks/` touches no
+  file system. Findings carry paths, names and line numbers, never file contents. A name found in a
+  file means "anchor intact", never "relationship verified". A reference is held only against its
+  own source; the rest are reported as not checked (`evidence/not-checked`), never as drift.
 - The CLI opens only regular files named on the command line, prints nothing a terminal would act
   on (`printable`), leaves its own `--output` and `--previous` out of a listing, and refuses an
   `--output` that a reader would read.
 - Checks in the editor are a view (`store/checks.ts`, `ui/Editor/ChecksPanel.tsx`,
   `uiStore.checksPanelOpen`): never saved, undone, shared or exported, and they change nothing.
   `checksOf` keeps its answer while shapes are only moved or restyled; a drag must not read the
-  file again. The editor imports `checks/rules` and `checks/finding`, never `checks/index`, which
-  would bring the evidence adapters and their parser into the editor's bundle.
-- A declared rule (`checks/assertions.ts`, `draftcanvas.json`) is data from a fixed vocabulary:
-  no expression language, nothing evaluated, unknown fields refused. Rules and waivers never go in
-  the diagram, where a collaborator or an agent's proposal could relax them. A rule that selects
-  nothing reports that it checked nothing.
+  file again.
 - `cli/` is the Node side: no network, no child process, no environment read
-  (`tests/privacy.test.ts`), and the only write is the `--output` file. Exit codes and the `schema`
-  of each `--json` report are a public interface: add fields, never repurpose them.
+  (`tests/privacy.test.ts`), and the only write is the `--output` file. Its commands are `inspect`,
+  `impact`, `diff`, `render` and `discover`: each reads and reports, and exits `0` whatever it
+  found. Exit codes and the `schema` of each `--json` report are a public interface: add fields,
+  never repurpose them.
 - The CLI ships as a release asset, `Draft-Canvas_<version>_cli.mjs`, built by the `cli` job of
   `desktop-release.yml` and named like the installers so it gets their checksum and attestation.
-  It is not published to a package registry. `action.yml` passes every input and event value to
-  `scripts/architecture-review-action.mjs` through the environment, never inside a `run:` line,
-  and that script calls programs by argument list, never through a shell
-  (`tests/architecture-review-action.test.ts`).
+  It is not published to a package registry.
 - `agent/review.ts` re-exports `checks/review.ts`. What `read_diagram` returns must not change
   when a check is added: new checks go in `checks/rules.ts`.
 
@@ -700,10 +691,8 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   counted work (`MATCH_WORK` a path, `LIST_MATCH_WORK` a listing), never by time: out of work is
   hidden, and a listing that ran out is not complete.
   `REPO_LIMITS` is enforced by the reader itself, in Rust on the desktop, whatever the page asks.
-  `draftcanvas check --repo` reads what a diagram cites (`fileSystemReader`'s `cited`), which lists
-  everything, and never opens a file whose name is a secret's or that holds a private key, nor
-  anything inside version-control metadata, nor anything but a regular file (opened without
-  waiting, so a named pipe cannot hold the CLI).
+  The CLI's reader (`cli/repo.ts`) opens only a regular file, without waiting, so a named pipe
+  cannot hold it.
 - On the desktop a connection belongs to a document as Rust knows it, never to an id the page
   supplies: the file's canonical path, taken from the handle the page holds for the document
   (`grants.rs`), or a draft's recovery id (`sources::DocRef`, `settings::DocKey`). No `source_*`
@@ -876,8 +865,8 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   and `heldJoins` checks it against the listed sources on load and whenever sources change.
 - Readers grow through declarations before languages: Compose, OpenAPI, AsyncAPI and build files
   are read on any stack, and guides and listings say that before they name Spring Boot. A reader
-  for another language or framework is added only when replaying real repositories
-  (`npm run replay:sources`) or real use shows the need, never to fill out a list. A reader says
+  for another language or framework is added only when real repositories or real use show the
+  need, never to fill out a list. A reader says
   the relationship between two parts itself (the AsyncAPI reader links an application to each
   channel, as the Spring reader does): a link from a detail nobody draws joins nothing.
 - `providers/data.ts`'s `parseData` is the one bounded YAML/JSON parse (Compose, OpenAPI, AsyncAPI).
@@ -958,17 +947,6 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   or a decision, so opening the diagram compares exactly as it would have (invariant 5). No
   baseline for the line of work means nothing is compared. A few a look, one reading at a time
   behind the same gate as the open diagram's, and it stops once a diagram opens.
-- Where no diagram is connected to a source, `draftcanvas changes` reads the source on its own
-  (`living/outline.ts`, pure): what reads differently among the parts of a system (`PARTS`) and
-  between them, never how a part is organised inside, in the records' own words (`words.ts`).
-  "New" and "no longer found" only of what both readings read to the end; a move by `pairFacts`
-  or by the one part of that reader, kind and name on each side says nothing; a relationship is
-  said once however many places declare it, and a part it names is not said again. It is short on
-  purpose and asks for nothing: the line on drawing is written only when something was listed.
-- `draftcanvas changes` (`cli/changes.ts`) is the same `driftOf`, with a base revision as the
-  baseline. `cli/revision.ts` reads a commit by the rules every reader of a source keeps to, so a
-  commit and the folder it was made from give one snapshot (`tests/cli/changes.test.ts`). It keeps
-  no device knowledge: no "later", no quiet moves from before.
 
 ### The Library
 
@@ -1071,7 +1049,7 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   the focus is never saved, undone, shared or exported, and is cleared on a room or document
   change and when the asked shape is deleted.
 - `reachScope` in `checks/impact.ts` is the one walk; `impactScope` is it asked both ways. The
-  editor imports `checks/impact`, `model/model` and `model/graph`, never `checks/index`.
+  editor imports `checks/impact`, `model/model` and `model/graph`.
 - These commands are views: each is listed in `READ_SAFE_COMMANDS`.
 
 ### One part, drawn more than once

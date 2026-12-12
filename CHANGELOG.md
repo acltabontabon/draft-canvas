@@ -55,16 +55,6 @@ account, no server that sees a diagram, and no method you have to follow.
   policy and *loads* a model. Find them by name in **Shapes** and `⌘K`: `sdk`, `openapi`,
   `protobuf`, `iam role`, `embeddings` and more. See
   [Shapes](docs/guides/shapes-and-connectors.md#shapes-and-kinds).
-- **Source changes in the architecture review** — The GitHub Action now also says what a pull
-  request makes the source read differently for every diagram connected to it, in the same job
-  summary as the review. It never fails a build, and is one line when there is nothing to look
-  at. `source-changes: false` leaves it out. See
-  [As a GitHub Action](docs/guides/checking-a-diagram.md#as-a-github-action).
-- **Source changes before a diagram exists** — In a repository where no diagram is connected to a
-  source, `draftcanvas changes` and the GitHub Action now read the source on its own and say, in
-  a few lines, what a pull request adds or takes away between the parts of the system. It ends by
-  saying how to draw what was read. See
-  [With no diagram](docs/reference/command-line.md#with-no-diagram).
 
 #### Changed
 
@@ -74,12 +64,7 @@ account, no server that sees a diagram, and no method you have to follow.
   to" a shape that was itself down. It now reads that route as lost too.
 - **An AsyncAPI document joins its application to its channels** — The application an AsyncAPI
   document describes is now linked to each channel it sends to or receives from, where only its
-  operations were. A pull request that adds or takes away one is told so, with or without a
-  diagram. The first read of such a source after updating says the reader changed.
-- **A shorter source report** — `draftcanvas changes` says a sentence once when two readers found
-  the same thing, and names a connector by its two ends. Something drawn from a file that is not
-  read to its end is listed only when the change touches that file, and counted otherwise.
-  `--brief` writes one line when nothing is to be looked at.
+  operations were. The first read of such a source after updating says the reader changed.
 - **Spring Boot applications are read more as they are** — An application behind a config server
   is called by the name its own configuration gives it, and one that keeps its name in
   `bootstrap.yml` is read by that name. An application written the way Spring Boot first was, and
@@ -158,6 +143,15 @@ account, no server that sees a diagram, and no method you have to follow.
   and cross its own name or description. It now keeps clear of the words, on the canvas and in
   exports.
 
+#### Removed
+
+- **Architecture checks for pull requests** — The GitHub Action, `draftcanvas review`,
+  `draftcanvas check`, `draftcanvas changes` and rules of your own in a `draftcanvas.json` are
+  gone. Draft Canvas reads and explains an architecture; it does not pass or fail a build. The
+  editor's **Checks**, **Check now** and the Evidence lens are unchanged, and `draftcanvas inspect`,
+  `impact`, `diff`, `render` and `discover` remain. See
+  [Command line](docs/reference/command-line.md).
+
 ## [2.0.0-rc.1] - 2026-12-11
 
 Beyond boxes and arrows.
@@ -193,7 +187,7 @@ account, no server that sees a diagram, and no method you have to follow.
 - **Source changes for a pull request** — `draftcanvas changes --base origin/main` says what a
   change to the source means for every diagram connected to it, in the same words the review uses,
   as Markdown or JSON. It reads the repository's history itself, runs no `git` and changes no
-  diagram. See [Changes for a pull request](docs/guides/connected-sources.md#changes-for-a-pull-request).
+  diagram. See [Connected sources](docs/guides/connected-sources.md).
 - **The editor and the viewer are one canvas** — Making a window smaller while you work finishes
   what you were doing first, then shows the viewer; growing it brings the editor back. The camera,
   the level you are in, what is selected and your undo history are exactly as they were, and

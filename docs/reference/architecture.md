@@ -278,12 +278,12 @@ freshly built catalogue before it runs.
 - `model/` reads the architecture out of a file: parts, boundaries and relations across every view.
   A Junction is read through, and shapes that share `same` are one part. It is derived, never
   stored.
-- `checks/` is the one entry the editor, the CLI and agents call (`checkDiagram`). It reads the
-  drawing alone; handed a reader over a repository the person chose, it also holds the diagram's
-  evidence against what is there. It reports, and never changes a diagram.
+- `checks/` is what the drawing says to a reader: the built-in findings (`rules.ts`, `review.ts`),
+  impact (`impact.ts`), and, handed a reader over a connected source, whether the evidence a shape
+  cites is still there (`anchors.ts`). The editor, the CLI's `diff` and agents read the same
+  findings. It reports, never changes a diagram, and never passes or fails anything.
 - `cli/` is the same code without a browser: the same migrations, validation, model and renderer,
-  built into one file (`scripts/build-cli.mjs`). It has no network code and runs no other program;
-  a repository's history is read with a Git library, never `git`.
+  built into one file (`scripts/build-cli.mjs`). It has no network code and runs no other program.
 - `model/`, `checks/`, `discovery/`, `sources/`, `living/` and `library/` never reach the editor
   (`tests/layering.test.ts`), so the CLI and the workers load them alone.
 

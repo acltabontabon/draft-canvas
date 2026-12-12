@@ -25,10 +25,9 @@ are generated from it (`scripts/changelog.mjs`).
   array of `{ "file": "review-panel.png", "alt": "What it shows", "platform": "desktop" }`, where platform is
   `shared`, `desktop` or `web` and `file` is a lowercase kebab-case PNG in the same directory. The
   generator validates the images. Without a manifest there is no gallery.
-- From 2.0 on, a release's page links the command-line file `Draft-Canvas_<version>_cli.mjs` and
-  the GitHub Action under **Command line and CI** (`commandLine` in `scripts/release-notes.mjs`).
-  Nothing is written for it in the changelog. A desktop preview links the file only, and an earlier
-  release has neither.
+- From 2.0 on, a release's page links the command-line file `Draft-Canvas_<version>_cli.mjs` under
+  **Command line** (`commandLine` in `scripts/release-notes.mjs`), a desktop preview's included.
+  Nothing is written for it in the changelog, and an earlier release has none.
 
 ```markdown
 ### Shared
@@ -153,8 +152,7 @@ as newer. `main` holds the freeze with `tests/format-freeze.test.ts`.
   Intel macOS package is cross-compiled and never started in CI.
 - The headless CLI is built in the release's own `cli` job, with read access and no secrets, run
   once, and published as `Draft-Canvas_<version>_cli.mjs` beside the installers: it is in
-  `SHA256SUMS.txt` and under the same build attestation. The architecture review action
-  (`action.yml`) downloads that file and refuses it unless both check out.
+  `SHA256SUMS.txt` and under the same build attestation.
 - The standalone relay (`relay/`) is built in the release's `relay` job, with read access, no
   secrets and no build cache: static Linux binaries for x64 and arm64, each started where it was
   built, published as `Draft-Canvas_<version>_relay_linux_<arch>.tar.gz` under the same checksums

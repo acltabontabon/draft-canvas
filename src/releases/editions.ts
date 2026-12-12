@@ -82,7 +82,6 @@ const TWO: Edition = {
       also: [
         'When the source changes, the diagram says so: **3 to review**. **Apply** a change, **Keep as drawn**, or leave it for **Later**.',
         'The **Evidence lens** marks what matched, what reads differently and what was not found.',
-        '`draftcanvas check` and a GitHub Action read the same diagram from the command line and in CI.',
       ],
       picture: { id: 'grounded', alt: 'Storefront and Orders from the Online store example, each tied to the file it cites.' },
       action: {

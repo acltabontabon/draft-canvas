@@ -8,8 +8,8 @@
  * the diagram changes. Loaded only when someone asks for a check.
  */
 
-import { checkAnchors } from '../checks/evidence/anchors';
-import type { ReadResult, RepoListing, RepoReader } from '../checks/evidence/reader';
+import { checkAnchors } from '../checks/anchors';
+import type { ReadResult, RepoListing, RepoReader } from '../discovery/reader';
 import { createDocument } from '../document/factory';
 import type { DraftNode, SourceEvidence } from '../document/types';
 import type { Unavailable } from '../sources/access';

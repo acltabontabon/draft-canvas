@@ -2,7 +2,6 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { composeProvider, knownImage, manifestProvider, memoryReader, parseSnapshot, PROVIDERS, readCompose, snapshotText, type Fact, type Snapshot } from '../../src/discovery';
-import { composeServices } from '../../src/checks';
 // Every run here is run twice more through one frozen parse cache, once with tokens, and must give the same snapshot.
 import { runTwice as run, stateOf, watched } from './support';
 
@@ -123,10 +122,8 @@ describe('the Compose provider', () => {
     ]);
   });
 
-  it('is the one reading of the format: the check reads services exactly as it did', () => {
-    expect(composeServices(COMPOSE)).toEqual(readCompose(COMPOSE)!.map(({ name, dependsOn }) => ({ name, dependsOn })));
-    expect(composeServices(COMPOSE)![0]).toEqual({ name: 'orders-api', dependsOn: ['db', 'cache', 'events', 'audit'] });
-    expect(Object.keys(composeServices(COMPOSE)![0]!)).toEqual(['name', 'dependsOn']);
+  it('reads services and what each depends on, and refuses what is not a Compose file', () => {
+    expect(readCompose(COMPOSE)![0]).toMatchObject({ name: 'orders-api', dependsOn: ['db', 'cache', 'events', 'audit'] });
     for (const not of ['services: [1, 2]', 'not: compose', 'a: [unclosed', '']) expect(readCompose(not)).toBeNull();
     // An alias bomb is refused by the parser's cap, not expanded.
     const bomb = ['a: &a [x, x, x, x, x, x, x, x, x]', 'b: &b [*a, *a, *a, *a, *a, *a, *a, *a, *a]', 'c: &c [*b, *b, *b, *b, *b, *b, *b, *b, *b]', 'services:', '  web:', '    depends_on: [*c, *c, *c, *c, *c, *c, *c, *c, *c]', ''].join('\n');

@@ -138,8 +138,8 @@ pub const SECRET_SUFFIXES: &[&str] = &[
 pub const SECRET_ENDINGS: &[&str] = &["secret", "secrets", "credentials"];
 
 /// Secrets under a name too ordinary to refuse everywhere, known by the folder they are in. The
-/// folders begin with a dot, so a source never reaches them; these are for a reader that does
-/// (`draftcanvas check --repo`, which reads what a diagram cites wherever it is).
+/// folders begin with a dot, so a listing never enters them; these keep a folder like that from
+/// being connected as a source at all (`too_wide`).
 pub const SECRET_IN: &[(&str, &str)] = &[
     (".docker", "config.json"),
     (".kube", "config"),

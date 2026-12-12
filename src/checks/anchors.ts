@@ -9,11 +9,11 @@
  * a person to say, so a file found under the same name elsewhere is offered, never assumed.
  */
 
-import type { DraftDocument, DraftEdge, DraftNode, SourceEvidence } from '../../document/types';
-import { roomsOf } from '../../depth/tree';
-import { evidenceKey, labelOf, modelOf } from '../../model/model';
-import { finding, type Finding, type Severity } from '../finding';
-import { normalizeRepoPath, REPO_LIMITS, type ReadResult, type RepoListing, type RepoReader } from './reader';
+import type { DraftDocument, DraftEdge, DraftNode, SourceEvidence } from '../document/types';
+import { roomsOf } from '../depth/tree';
+import { evidenceKey, labelOf, modelOf } from '../model/model';
+import { finding, type Finding, type Severity } from './finding';
+import { normalizeRepoPath, REPO_LIMITS, type ReadResult, type RepoListing, type RepoReader } from '../discovery/reader';
 
 /** A name still in the file but this many lines or more from where it was cited has moved. */
 const LINE_SLACK = 40;

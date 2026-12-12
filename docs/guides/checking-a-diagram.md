@@ -1,11 +1,11 @@
 # Checking a diagram
 
 Draft Canvas checks a diagram by reading it. In the editor, **Checks** lists what the drawing
-itself says is unfinished or loops back on itself, and a selected shape says what it reaches. From
-the command line and in CI, `draftcanvas` adds whether the evidence a diagram cites still holds,
-and whether your own rules do.
+itself says is unfinished or loops back on itself, and a selected shape says what it reaches. The
+`draftcanvas` command line reads the same diagram the same way, outside the app.
 
-Nothing here changes a diagram, and none of it asks a model.
+Nothing here changes a diagram, none of it asks a model, and none of it passes or fails anything:
+what it finds is for you to read and decide on.
 
 ## In the editor
 
@@ -24,9 +24,9 @@ as **2 notes**. Click it, or run **Check this diagram** in `⌘K`, to open the l
   diagram with nothing to report shows no count at all.
 
 The list reads the drawing alone. It is never saved with the diagram, shared, exported or undone.
-Evidence and your own rules are checked
-[from the command line](#from-the-command-line-and-ci), where there is a repository to hold them
-against.
+Whether the files a shape cites are still there is read against its
+[connected source](connected-sources.md#source-references-in-a-diagram), with **Check now** and the
+[Evidence lens](connected-sources.md#the-evidence-lens).
 
 ### What is proposed
 
@@ -86,106 +86,26 @@ stops working when something does, use an [outage walk](outage.md). The answer r
 unless the shape you ask about is itself proposed: then it is about the design it is proposed for.
 None of it is saved, shared, exported or undone, and it works on a diagram opened read-only.
 
-## From the command line and CI
+## From the command line
 
 `draftcanvas` is a command-line tool that reads `.draftcanvas` files with the same code the editor
 uses and tells you what it finds. It never changes a diagram, has no network code and runs no
-other program, so it is safe to point at a checkout in CI. It is one file that runs on Node 20 or
-later, attached to each release: [Get it](../reference/command-line.md#get-it) has the download and
-how to verify it.
+other program. It is one file that runs on Node 20 or later, attached to each release:
+[Get it](../reference/command-line.md#get-it) has the download and how to verify it.
 
 ```bash
-draftcanvas check orders.draftcanvas
-draftcanvas check orders.draftcanvas --repo .
-draftcanvas review --base origin/main --output review.md
-draftcanvas changes --base origin/main --output changes.md
+draftcanvas inspect orders.draftcanvas
+draftcanvas impact orders.draftcanvas "Orders API"
+draftcanvas diff before.draftcanvas after.draftcanvas
 ```
 
-- **`check`** reads the drawing alone and reports what the editor's list does. With `--repo`, it
-  also reads each file the diagram [cites](connected-sources.md#source-references-in-a-diagram)
-  and reports a file that is gone, a name that is no longer in it, and a name or line that has
-  moved. A name found in a file means the reference is intact. It does not mean a relationship is
-  verified. With a `draftcanvas.json` at the top of the repository, it also checks
-  [rules of your own](../reference/command-line.md#your-own-rules), such as "clients reach an API
-  only through the gateway" or "no two services write one store".
-- **`review`** compares every diagram in the repository with the same file at the base revision
-  and writes Markdown: per diagram, what changed in the architecture and which findings the change
-  brought in or settled. The base is read from the repository's own history with a Git library.
-  No `git` program runs and nothing is fetched, so in CI fetch the base branch first.
-- **`changes`** reads a [connected source](connected-sources.md#changes-for-a-pull-request) at the
-  base revision and as it is in the folder, and says per diagram what is new in the source, no
-  longer found in it or reads differently in it. It changes no diagram. Where no diagram is
-  connected to a source it reads the source [on its own](../reference/command-line.md#with-no-diagram).
-
-`check` and `review` exit `1` when a finding reaches `--fail-on`, which is `error` unless you say
-otherwise. Every command exits `2` when its input was wrong and `3` when it could not finish. Add
-`--json` for the same report as data.
-
-| Also | Says |
+| Command | Says |
 | --- | --- |
 | `inspect` | What the diagram describes: parts, boundaries and relations, in every view |
-| `impact` | What a change to one part touches |
-| `diff` | What changed between two versions of a diagram |
+| `impact` | What a change to one part touches, as [Ask about one shape](#ask-about-one-shape) does |
+| `diff` | What changed between two versions of a diagram, in its own terms, and which findings came or went with it |
 | `render` | The diagram as SVG |
 | `discover` | What a repository holds, as a snapshot to [bring in](connected-sources.md#bring-in-a-snapshot) or compare |
 
-[Command line](../reference/command-line.md) has every command and option, the report formats,
-rules and waivers, exit codes and what the tool will not read.
-
-### As a GitHub Action
-
-```yaml
-on: pull_request
-permissions:
-  contents: read
-jobs:
-  architecture:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0 # the base revision has to be in the checkout
-      - uses: acltabontabon/draft-canvas@v2.0.0
-```
-
-The action downloads the command-line tool attached to the release it is pinned to, checks it
-against that release's checksum and build attestation, runs `review` against the pull request's
-base commit and writes the report to the job summary. It fails the step when a new finding
-reaches `fail-on`.
-
-It then runs `changes` against the same base and adds a **Source changes** section to the same
-summary: for every diagram [connected to a source](connected-sources.md), what the pull request
-makes the source read differently, with the file each was read from.
-
-It reads declarations, not one language. Compose files, OpenAPI and AsyncAPI documents and build
-files are read on any stack, so a repository in Go, Python, TypeScript or anything else that keeps
-one of them is read. A Spring Boot project is also read from its Java source.
-[What is read](../reference/source-readers.md#what-is-read) says what each gives.
-
-- What is read from source never fails the step. Only `review` and `fail-on` decide how it ends,
-  even when the source could not be read.
-- With nothing to look at, it is one line and not a section.
-- It needs no setup beyond the diagram: a diagram that lists one connected source is matched to
-  the repository it is kept in.
-- It needs no diagram either. In a repository where none is connected to a source, the section
-  says what the pull request adds or takes away between the parts of the system: which
-  application now calls, publishes to, consumes from or depends on what, with the file each was
-  read from. It is at most twelve lines, one line when nothing of that kind changed, and it ends
-  by saying how to draw what was read.
-
-| Input | Default | |
-| --- | --- | --- |
-| `version` | the tag the action is pinned to | The release whose tool to use, such as `v2.0.0` |
-| `base` | the pull request's base commit | The revision to compare with |
-| `repo` | `.` | The checked-out repository |
-| `fail-on` | `error` | `error`, `warning`, `info` or `never` |
-| `source-changes` | `true` | `false` leaves the **Source changes** section out |
-| `source` | | Which connected source the repository is, by id or name, for a diagram that lists several |
-| `cli-path` | | An already-built `draftcanvas.mjs` to use instead of downloading one |
-
-- Use the `pull_request` event with read permissions. The action runs nothing from the repository
-  under review, so a pull request from a fork is safe to review; it needs no secrets.
-- The only thing that leaves the runner is the download of the release file. No diagram, finding or
-  file from your repository is sent anywhere; the report stays in the job summary.
-- Pin it to a release tag, or to a commit with `version` set, so the tool it runs cannot change
-  under you.
+Add `--json` for the same report as data. [Command line](../reference/command-line.md) has every
+command and option, the report formats, exit codes and what the tool will not read.

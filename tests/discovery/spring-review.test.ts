@@ -657,9 +657,9 @@ describe('work across files in proportion to what is read', () => {
 });
 
 /**
- * What replaying merged pull requests of repositories this project did not write found
- * (`benchmark/source-replay.ts`): each read as a change something that was none, or as nothing
- * something that was there.
+ * What replaying merged pull requests of repositories this project did not write found: each read
+ * as a change something that was none, or as nothing something that was there. Kept as the
+ * reader's regression cases.
  */
 describe('replayed over other people\u2019s repositories', () => {
   const applications = (snapshot: Snapshot): string[] => lines(snapshot, (line) => line.startsWith('F application'));

@@ -10,8 +10,8 @@ import { main } from '../cli/main';
 import { applyUpdate } from '../src/agent/patch';
 import { diffForReview } from '../src/agent/proposal';
 import { readDiagram } from '../src/agent/read';
-import { checkDiagram, impactOf, proposedSection } from '../src/checks';
-import { askedAbout, reachScope } from '../src/checks/impact';
+import { askedAbout, impactOf, reachScope } from '../src/checks/impact';
+import { proposedSection } from '../src/checks/proposed';
 import { builtinFindings } from '../src/checks/rules';
 import { createDocument, createEdge, createNode } from '../src/document/factory';
 import { cleanOwner, linkHost, parseLinks, webAddress } from '../src/document/partContext';
@@ -110,10 +110,8 @@ describe('checks, impact and the explore line read what exists', () => {
     expect(rules(true)).toContain('review/no-consumer');
   });
 
-  it('lists what is proposed beside a check, and says whether it was read', async () => {
-    const report = await checkDiagram(shop());
-    expect(report.checked).toMatchObject({ parts: 2, relations: 1 });
-    expect(report.proposed).toEqual({
+  it('lists what is proposed apart, and says whether it was read', () => {
+    expect(proposedSection(shop(), { proposed: false })).toEqual({
       included: false,
       parts: [
         { id: 'pay', shape: 'pay', name: 'Payments' },
@@ -125,9 +123,7 @@ describe('checks, impact and the explore line read what exists', () => {
         { id: 'e4', from: 'Web', to: 'Payments', edges: ['e4'] },
       ],
     });
-    const whole = await checkDiagram(shop(), { proposed: true });
-    expect(whole.checked).toMatchObject({ parts: 4, relations: 4 });
-    expect(whole.proposed?.included).toBe(true);
+    expect(proposedSection(shop(), { proposed: true })?.included).toBe(true);
   });
 
   it('reaches only what exists, unless asked of a proposed part or for the proposed design', () => {
@@ -183,13 +179,9 @@ describe('the command line', () => {
     expect('proposed' in JSON.parse((await main(['inspect', plain, '--json'])).stdout)).toBe(false);
   });
 
-  it('checks what exists unless --with-proposed', async () => {
-    const existing = JSON.parse((await main(['check', path, '--json', '--fail-on', 'never'])).stdout);
-    expect(existing.findings.map((entry: { rule: string }) => entry.rule)).not.toContain('review/no-consumer');
-    expect(existing.proposed.included).toBe(false);
-    const whole = JSON.parse((await main(['check', path, '--json', '--fail-on', 'never', '--with-proposed'])).stdout);
-    expect(whole.findings.map((entry: { rule: string }) => entry.rule)).toContain('review/no-consumer');
-    expect((await main(['check', path])).stdout).toContain('Proposed, not read');
+  it('says what is proposed and not read, beside what exists', async () => {
+    expect((await main(['inspect', path])).stdout).toContain('Proposed, not read');
+    expect((await main(['inspect', path, '--with-proposed'])).stdout).not.toContain('Proposed, not read');
   });
 
   it('refuses to read the impact of a proposed part as if it existed, and says how to', async () => {
