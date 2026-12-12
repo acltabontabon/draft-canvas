@@ -567,18 +567,24 @@ describe(`a document with ${NODE_COUNT} nodes and ~${EDGE_COUNT} edges`, () => {
    */
   it('places and builds every starter against a full document within budget', () => {
     const nodeCounts: number[] = [];
-    const started = performance.now();
+    const rounds: number[] = [];
     for (let i = 0; i < 20; i += 1) {
+      const started = performance.now();
       for (const starter of ARCHITECTURE_STARTERS) {
         const origin = freeOriginFor(doc, starterSize(starter));
         nodeCounts.push(buildStarter(starter, origin).nodes.length);
       }
+      rounds.push(performance.now() - started);
     }
-    const elapsed = performance.now() - started;
     // Measure placement/building, not hundreds of Vitest matcher calls: assertion overhead pushed
     // this over 200 ms under CI coverage even though the starter workload itself was within budget.
     for (const count of nodeCounts) expect(count).toBeGreaterThan(0);
-    expect(elapsed).toBeLessThan(200);
+    // The budget is the same 200 ms for the twenty rounds, held on the middle round and not on
+    // their sum. The sum failed on CI at 202 ms and again at 230 ms with nothing slower in the
+    // code (25 ms on a laptop, before and after): a pause on a busy runner lands in a round or
+    // two, while placement turning into a layout pass would slow every one of them.
+    rounds.sort((a, b) => a - b);
+    expect(rounds[Math.floor(rounds.length / 2)]!).toBeLessThan(10);
   });
 
   it('reuses the routing plan for an unchanged (nodes, edges) pair', () => {
