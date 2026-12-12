@@ -264,10 +264,11 @@ function regularNodeMenu(ctx: CommandContext, node: DraftNode, commands: Command
     pick(commands, ['edit-text', 'look-inside']),
     pick(commands, drawnAgain),
     pick(commands, ['add-consumer', 'add-dead-letter-queue', 'remove-dead-letter-queue', 'add-subscriber']),
-    // What stands in for it: the one its kind most often wants, which opens a preview and never a
-    // picker. The others are a keystroke away in the palette, and this menu is long enough.
-    pick(commands, [...(standIn ? [`add-${standIn}`] : []), 'stand-apart']),
     pick(commands, ATTACH),
+    // What stands in for it: the one its kind most often wants, which opens a preview and never a
+    // picker. The others are a keystroke away in the palette, and this menu is long enough. Below
+    // what was always first here, so the rows a hand already knows have not moved.
+    pick(commands, [...(standIn ? [`add-${standIn}`] : []), 'stand-apart']),
     pick(commands, PLACE),
     pick(commands, lastGroup),
     pick(commands, ['save-shape-default', 'reset-shape-default']),

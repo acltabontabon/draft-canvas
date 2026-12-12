@@ -669,14 +669,20 @@ function useFrameNotes(extent: Bounds | null, key: string, besideList = false) {
       // Room for the list at the left, on a canvas wide enough to spare it. Narrower than that, the
       // list overlaps and the person pans: halving the drawing to make room would be worse.
       const left = besideList && pane.width >= LIST_ROOM * 2.4 ? LIST_ROOM : 0;
+      // The card of a reading says what stays open once service is back, so it is as tall as that
+      // takes: what is written on the canvas clears the card as it stands, not a guess at it. Read
+      // once for each thing taken down, with the frame it decides. (The list is cleared at the
+      // left instead.) It used to be a fixed strip, and a longer card sat over a question's answers.
+      const card = besideList ? null : window.document.querySelector('.dc-outage-dock')?.getBoundingClientRect();
+      const bottom = Math.max(BOTTOM_CLEARANCE, card && card.height < pane.height / 2 ? pane.bottom - card.top + 12 : 0);
       const { x, y, zoom } = getViewport();
-      const fits = x + minX * zoom >= left && y + minY * zoom >= TOP_CLEARANCE && x + maxX * zoom <= pane.width && y + maxY * zoom <= pane.height - BOTTOM_CLEARANCE;
+      const fits = x + minX * zoom >= left && y + minY * zoom >= TOP_CLEARANCE && x + maxX * zoom <= pane.width && y + maxY * zoom <= pane.height - bottom;
       if (fits) return;
-      const next = Math.max(0.1, Math.min(zoom, (pane.width - left - FRAME_MARGIN * 2) / (maxX - minX), (pane.height - TOP_CLEARANCE - BOTTOM_CLEARANCE - FRAME_MARGIN) / (maxY - minY)));
+      const next = Math.max(0.1, Math.min(zoom, (pane.width - left - FRAME_MARGIN * 2) / (maxX - minX), (pane.height - TOP_CLEARANCE - bottom - FRAME_MARGIN) / (maxY - minY)));
       void setViewport(
         {
           x: left + (pane.width - left - (maxX - minX) * next) / 2 - minX * next,
-          y: TOP_CLEARANCE + (pane.height - TOP_CLEARANCE - BOTTOM_CLEARANCE - (maxY - minY) * next) / 2 - minY * next,
+          y: TOP_CLEARANCE + (pane.height - TOP_CLEARANCE - bottom - (maxY - minY) * next) / 2 - minY * next,
           zoom: next,
         },
         { duration: motionMs(CAMERA_MS.seek) },
