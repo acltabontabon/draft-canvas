@@ -46,8 +46,10 @@ import { accentOf, type Theme } from '../render/theme/tokens';
 import { selectNode } from '../store/selectors';
 import { junctionPeerCount } from '../store/junctions';
 import { drawingPeerCount } from '../store/appearances';
+import { focusedSet } from '../store/standing';
 import { sameMarkPlace } from './sameMark';
 import '../styles/appearances.css';
+import '../styles/standing.css';
 import { useUiStore } from '../store/uiStore';
 import { useAuthoring } from '../store/authoring';
 import { useDiagramStyle } from './useDiagramStyle';
@@ -180,6 +182,8 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
   // comparison for a shape that is its own thing, two lookups for one that is not
   // (`store/appearances.ts`). Canvas chrome only, like the ring: no export draws the mark.
   const samePeers = useEditorStore((state) => drawingPeerCount(state, node?.same));
+  // Beside the one selected member of its set: one lookup, and none for a shape in no set.
+  const standsWithSelected = useEditorStore((state) => (node?.standsWith ? focusedSet(state) === node.standsWith : false));
 
   const [editing, setEditing] = useState(false);
   const editorRef = useRef<HTMLTextAreaElement | null>(null);
@@ -625,6 +629,7 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
       data-link={node.link ? (linkPeers > 0 ? 'linked' : 'waiting') : undefined}
       data-link-pointed={node.link && linkPointed ? 'true' : undefined}
       data-same={samePeers > 0 ? 'true' : undefined}
+      data-stands-with={standsWithSelected && !selected ? 'true' : undefined}
       data-settle={settling ? 'true' : undefined}
       data-arriving={arriving && !settling ? 'true' : undefined}
       data-changed={changed ? 'true' : undefined}

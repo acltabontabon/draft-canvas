@@ -70,7 +70,7 @@ export type NodeCategory =
   | 'model'
   | 'generic';
 
-type CategorizableNode = Pick<DraftNode, 'type'> &
+export type CategorizableNode = Pick<DraftNode, 'type'> &
   Partial<Pick<DraftNode, 'serviceKind' | 'databaseKind' | 'queueKind' | 'deliveryRole' | 'componentKind' | 'actorKind' | 'artifactKind' | 'technology'>>;
 
 export function categoryOf(node: CategorizableNode): NodeCategory {

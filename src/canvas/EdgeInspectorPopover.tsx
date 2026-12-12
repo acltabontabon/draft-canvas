@@ -8,6 +8,8 @@ import {
   CONNECTOR_KINDS,
   EDGE_SEMANTICS,
   type ConnectorKind,
+  type DeliveryGuarantee,
+  type ReplicationMode,
   type DraftEdge,
   type DraftFlow,
   type DraftNode,
@@ -49,6 +51,7 @@ import { useLastPresent, usePopoverPresence } from './usePopoverPresence';
 import { usePopoverKeyboard } from './usePopoverKeyboard';
 import { useCanvasFocusReturn } from './canvasFocus';
 import { InspectorSelect, type InspectorSelectOption } from './InspectorSelect';
+import { copiesData, handsMessages } from '../document/standing';
 import { CADENCE_PRESETS, DATA_SEMANTICS } from '../document/dataFlow';
 import { isImeKeyEvent, overlayAboveCanvasIsOpen } from '../lib/isEditableTarget';
 const EDGE_SEMANTIC_LABELS: Record<EdgeSemantic, string> = {
@@ -102,6 +105,19 @@ const isStepped = (routing: EdgeRouting) => routing !== 'straight' && routing !=
 function routingPatch(edge: DraftEdge, routing: EdgeRouting): Partial<DraftEdge> {
   return edge.waypoints && isStepped(edge.routing) !== isStepped(routing) ? { routing, waypoints: undefined } : { routing };
 }
+
+const REPLICATION_OPTIONS: InspectorSelectOption[] = [
+  { value: '', label: 'Not said', description: 'The drawing does not say whether a write waits for its copy.' },
+  { value: 'sync', label: 'Synchronously', description: 'A write waits for the copy.' },
+  { value: 'async', label: 'Asynchronously', description: 'The copy follows the write.' },
+];
+
+const DELIVERY_OPTIONS: InspectorSelectOption[] = [
+  { value: '', label: 'Not said', description: 'The drawing does not say what this hand-off promises.' },
+  { value: 'at-most-once', label: 'At most once', description: 'A message is handed out once, and not again if that fails.' },
+  { value: 'at-least-once', label: 'At least once', description: 'A message is handed out again until it is acknowledged.' },
+  { value: 'exactly-once', label: 'Exactly once', description: 'As documented for this hand-off, and for nothing done with the message after.' },
+];
 
 const CONNECTOR_KIND_LABELS: Record<ConnectorKind, string> = {
   sync: 'Sync',
@@ -1689,6 +1705,37 @@ function ExpandedPanel({
             >
               +
             </Button>
+          </div>
+        </section>
+      )}
+
+      {/* Only on a connector that copies data: whether a write waits for its copy. A field of its
+          own, apart from the kind and the dashed line, and "not said" until someone says. */}
+      {copiesData(edge) && (
+        <section className="dc-inspector-section">
+          <span className="dc-inspector-section-label">Copies</span>
+          <div className="dc-inspector-section-row">
+            <InspectorSelect
+              value={edge.replicationMode ?? ''}
+              ariaLabel="Whether a write waits for its copy"
+              options={REPLICATION_OPTIONS}
+              onChange={(value) => useEditorStore.getState().setEdgeReplicationMode(edge.id, (value || undefined) as ReplicationMode | undefined)}
+            />
+          </div>
+        </section>
+      )}
+
+      {/* Only where messages are handed to what processes them: what that hand-off promises. */}
+      {handsMessages(edge, sourceNode, targetNode) && (
+        <section className="dc-inspector-section">
+          <span className="dc-inspector-section-label">Delivery</span>
+          <div className="dc-inspector-section-row">
+            <InspectorSelect
+              value={edge.delivery ?? ''}
+              ariaLabel="What this hand-off promises"
+              options={DELIVERY_OPTIONS}
+              onChange={(value) => useEditorStore.getState().setEdgeDelivery(edge.id, (value || undefined) as DeliveryGuarantee | undefined)}
+            />
           </div>
         </section>
       )}

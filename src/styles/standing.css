@@ -1,0 +1,103 @@
+/* How a part stands among others like it: the ring its set wears beside the one selected, and the
+   fields its Details adds. Loaded with `canvas/DraftNodeView.tsx`. */
+
+/* ---------------------------------------------------------- the ring -- */
+
+/* A set of stand-ins has no container: nothing is drawn round it. Select one member and the others
+   wear a quiet halo along their own outline, so "these stand in for each other" is seen without a
+   box that would have to grow, cross a Boundary or be routed round. Canvas chrome and deliberately
+   not part of the drawing: what stands with what is said in words by each shape's role, which every
+   export shows. */
+.dc-node[data-stands-with='true'] {
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--dc-selection-mark) 70%, transparent)) drop-shadow(0 0 1px var(--dc-selection-mark));
+}
+
+/* A presentation shows the drawing and nothing of the editor's selection. */
+.dc-editor:not([data-authoring]) .dc-node[data-stands-with='true'] {
+  filter: none;
+}
+
+/* ---------------------------------------------------- in the popover -- */
+
+/* Folded away until something is said: one line, with what was said beside it. */
+.dc-standing {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--dc-border);
+}
+
+.dc-standing-toggle {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dc-text-muted);
+  font: inherit;
+  font-size: var(--dc-popover-font);
+  text-align: left;
+  cursor: pointer;
+}
+
+.dc-standing-toggle::before {
+  content: '';
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: translateY(-2px) rotate(-45deg);
+}
+
+.dc-standing[data-open='true'] .dc-standing-toggle::before {
+  transform: translateY(-3px) rotate(45deg);
+}
+
+.dc-standing-toggle:hover,
+.dc-standing-toggle:focus-visible {
+  color: var(--dc-text);
+}
+
+.dc-standing-summary {
+  overflow: hidden;
+  color: var(--dc-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dc-standing-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dc-standing-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dc-standing-with {
+  margin: 0;
+  color: var(--dc-text-muted);
+  font-size: 11px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.dc-standing-leave {
+  margin-inline-start: 10px;
+}
+
+.dc-failure-domain-input {
+  width: 150px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dc-node[data-stands-with='true'] {
+    transition: filter var(--dc-dur) var(--dc-ease-out);
+  }
+}

@@ -15,6 +15,8 @@
  */
 import { LIMITS } from './limits';
 import { isArchitecture } from './architectureShapes';
+import { categoryOf, type CategorizableNode } from './connectorSemantics';
+import { MESSAGING_CATEGORIES } from './edgeSemantics';
 import {
   DELIVERY_GUARANTEES,
   DURABILITIES,
@@ -167,6 +169,24 @@ const COPIES: ReadonlySet<EdgeSemantic> = new Set<EdgeSemantic>(['replicates', '
 /** Whether a connector is a copy of data between two places, the only kind a replication mode is read on. */
 export function copiesData(edge: Pick<DraftEdge, 'semantic'>): boolean {
   return edge.semantic !== undefined && COPIES.has(edge.semantic);
+}
+
+/** The relations by which a queue, topic or stream hands a message to what processes it. */
+const HANDS_OFF: ReadonlySet<EdgeSemantic> = new Set<EdgeSemantic>(['consumes', 'deliversTo', 'fansOut']);
+
+/**
+ * Whether a connector is a hand-off of messages to something that processes them: the only kind a
+ * delivery guarantee is read on. One end holds messages and the other does not, whichever way the
+ * arrow is drawn ("consumes" points at the queue), and the relation is one that hands them on, or
+ * is left for the pairing to say.
+ */
+export function handsMessages(edge: Pick<DraftEdge, 'semantic'>, source: CategorizableNode | undefined, target: CategorizableNode | undefined): boolean {
+  if (!source || !target) return false;
+  const from = MESSAGING_CATEGORIES.has(categoryOf(source));
+  const to = MESSAGING_CATEGORIES.has(categoryOf(target));
+  if (from === to) return false;
+  if (edge.semantic === undefined) return from;
+  return HANDS_OFF.has(edge.semantic);
 }
 
 /** A role as it is shown: the word in the case it is drawn in. */

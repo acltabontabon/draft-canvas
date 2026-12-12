@@ -7,7 +7,7 @@
  */
 import { capabilityFor, type NodeCategory } from '../document/connectorSemantics';
 import { relationshipCaptionLabel } from '../document/edgeSemantics';
-import type { EdgeSemantic } from '../document/types';
+import type { DraftEdge, EdgeSemantic } from '../document/types';
 import type { InteractionKind } from './types';
 
 const GENERIC_FALLBACK: Record<InteractionKind, string> = {
@@ -21,6 +21,7 @@ export interface LabelableEdge {
   semantic?: EdgeSemantic;
   hasResponse?: boolean;
   deliveryAttempts?: number;
+  replicationMode?: DraftEdge['replicationMode'];
 }
 
 /**
@@ -43,6 +44,7 @@ export function resolveMessageLabel(
   const options = {
     hasResponse: edge.hasResponse,
     deliveryAttempts: edge.deliveryAttempts,
+    replicationMode: edge.replicationMode,
     source: sourceCategory,
     target: targetCategory,
   };

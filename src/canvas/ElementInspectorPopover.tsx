@@ -89,6 +89,7 @@ import { useFocusPill } from './useFocusPill';
 import { usePopoverDrag } from './usePopoverDrag';
 import { useLastPresent, usePopoverPresence } from './usePopoverPresence';
 import { InspectorSelect, type InspectorSelectOption } from './InspectorSelect';
+import { FailureDomainControl, StandingFields } from './StandingFields';
 import { InspectorColourButton, InspectorColourPalette } from './InspectorColour';
 import { TextFormatBar } from './TextFormatBar';
 import { usePopoverKeyboard } from './usePopoverKeyboard';
@@ -181,6 +182,12 @@ const SHARED_FIELD_WORDS: Partial<Record<SharedField, string>> = {
   replicas: 'instances',
   owner: 'who looks after it',
   links: 'links',
+  standsAs: 'role',
+  standsWith: 'what it stands with',
+  succession: 'what happens when one is lost',
+  successionOrder: 'place in line',
+  durability: 'what it keeps',
+  recovery: 'documented recovery',
 };
 
 const NAME_FIELDS: readonly SharedField[] = ['text', 'textOrigin'];
@@ -741,6 +748,7 @@ function C4DetailsPanel({ node, sources, forSources }: { node: DraftNode; source
       </label>
       <OwnerField node={node} />
       <LinksField node={node} readOnly={locked} />
+      <StandingFields node={node} readOnly={locked} />
       <ProposedToggle node={node} readOnly={locked} />
       <SourceEvidenceDetails sources={sources} open={forSources} />
     </div>
@@ -1124,6 +1132,7 @@ const ElementInspectorRow = memo(function ElementInspectorRow({
           />
         )}
         {node.type === 'service' && <ReplicaStepper nodeId={node.id} replicas={node.replicas ?? 1} />}
+        {node.type === 'group' && <FailureDomainControl node={node} preferredDirection={menuDirection} getAvoidRect={getMenuAvoidRect} />}
         {node.type === 'actor' && (
           <InspectorSelect
             ariaLabel="Actor frame"

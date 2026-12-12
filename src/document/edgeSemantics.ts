@@ -1,5 +1,5 @@
 import type { NodeCategory } from './connectorSemantics';
-import type { DraftEdge, EdgeSemantic } from './types';
+import type { DraftEdge, EdgeSemantic, ReplicationMode } from './types';
 
 /** A short, editable reply when someone asks to show the return path for the first time. */
 export function defaultResponseFor(edge: Pick<DraftEdge, 'semantic' | 'label'>): string {
@@ -39,12 +39,15 @@ export function defaultResponseFor(edge: Pick<DraftEdge, 'semantic' | 'label'>):
  * and `edges/describe.ts`) so they can't quietly disagree.
  */
 export function relationshipCaptionLabel(semantic: EdgeSemantic, options: CaptionOptions = {}): string {
-  const { hasResponse, deliveryAttempts, source, target } = options;
+  const { hasResponse, deliveryAttempts, replicationMode, source, target } = options;
   if (hasResponse && semantic === 'calls') return 'requests';
   // A protocol-neutral count beats the generic label the moment one is set — "after 3 attempts"
   // says what's actually being modeled without claiming a specific retry mechanism. See
   // `DraftEdge.deliveryAttempts`'s own doc comment for why it isn't called `retryAttempts`.
   if (semantic === 'deadLetters' && deliveryAttempts) return `after ${deliveryAttempts} attempts`;
+  // Said only where someone said it, and only of a relation that copies data: "replicates to ·
+  // async". A copy with no mode reads as it always did, which is the drawing not saying.
+  if (replicationMode && COPYING.has(semantic)) return `${relationLabel(semantic, source, target)} · ${replicationMode}`;
   return relationLabel(semantic, source, target);
 }
 
@@ -77,6 +80,7 @@ export function effectiveConnectorText(
     semantic?: EdgeSemantic;
     hasResponse?: boolean;
     deliveryAttempts?: number;
+    replicationMode?: ReplicationMode;
   },
   endpoints: { source?: NodeCategory; target?: NodeCategory } = {},
 ): string | undefined {
@@ -86,6 +90,7 @@ export function effectiveConnectorText(
   return relationshipCaptionLabel(edge.semantic, {
     hasResponse: edge.hasResponse,
     deliveryAttempts: edge.deliveryAttempts,
+    replicationMode: edge.replicationMode,
     source: endpoints.source,
     target: endpoints.target,
   });
@@ -96,9 +101,14 @@ export function effectiveConnectorText(
  * categories (resolved through junctions where the caller has the graph) — without them the
  * caption falls back to the active wording, which is right for every arrow a doer starts.
  */
+/** The relations that copy data from one store or broker to another (`document/standing.ts`'s `copiesData`). */
+const COPYING: ReadonlySet<EdgeSemantic> = new Set<EdgeSemantic>(['replicates', 'syncs', 'cdc']);
+
 export interface CaptionOptions {
   hasResponse?: boolean;
   deliveryAttempts?: number;
+  /** Whether a write waits for its copy, where someone said: shown after a copying relation's words. */
+  replicationMode?: ReplicationMode;
   source?: NodeCategory;
   target?: NodeCategory;
 }
