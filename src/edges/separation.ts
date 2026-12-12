@@ -28,10 +28,10 @@
 
 import type { DraftEdge, DraftNode } from '../document/types';
 import { routingPlan } from './bundles';
-import { edgeRoutes, rawRouteInputs, type EdgeRouteInputs } from './edgeRoutes';
+import { edgeRoutes, rawRouteInputs } from './edgeRoutes';
 import { labelLook } from './labelLook';
 import { polylineClear, type Box, type Point } from './pathfinder';
-import { flattenPath, roundedStepPath, shiftRuns, type Track } from './routing';
+import { flattenPath, ownBlockers, roundedStepPath, shiftRuns, type Track } from './routing';
 import { sameRouteGeometry, type PlanScope } from './sameGeometry';
 import { stepPolyline } from './waypoints';
 
@@ -121,14 +121,6 @@ function boundsOf(points: readonly Point[]): Box {
 const meets = (a: Box, b: Box, pad = 0) => a.x - pad <= b.x + b.width && b.x - pad <= a.x + a.width && a.y - pad <= b.y + b.height && b.y - pad <= a.y + a.height;
 
 /** The part of a shape a line lands on — `routing.ts`'s rule, for checking a moved line. */
-function glyph(rect: EdgeRouteInputs['source']): Box {
-  const band = rect.anchorBand;
-  if (!band) return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
-  const left = band.left ?? rect.x;
-  const right = band.right ?? rect.x + rect.width;
-  const top = band.glyphTop ?? rect.y;
-  return { x: left, y: top, width: right - left, height: rect.y + rect.height - top };
-}
 
 function compute(nodes: readonly DraftNode[], edges: readonly DraftEdge[], scope: PlanScope): SeparationPlan {
   if (edges.length < 2 && !edges.some((e) => e.hasResponse)) return EMPTY;
@@ -154,7 +146,7 @@ function compute(nodes: readonly DraftNode[], edges: readonly DraftEdge[], scope
         role,
         corners,
         movable: stepped && !spine,
-        blockers: [...inputs.obstacles, glyph(inputs.source), glyph(inputs.target)],
+        blockers: [...inputs.obstacles, ...ownBlockers(inputs.source), ...ownBlockers(inputs.target)],
         spine: spine?.id,
         label: role === 'request' && look ? `${edge.source}:${route.source.side}:${look}` : undefined,
         bounds: boundsOf(corners),
