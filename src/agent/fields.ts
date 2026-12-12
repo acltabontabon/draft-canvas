@@ -62,7 +62,7 @@ export const SET_FIELDS = {
 /** What each object of a create request (and of an `add` op) may carry. The skill's checker
  *  (`skills/draft-canvas/scripts/check_diagram.py`) restates these; `tests/agent-skill.test.ts` keeps it so. */
 export const CREATE_FIELDS = {
-  request: ['requestId', 'title', 'project', 'starter', ...ROOM_FIELDS, 'layout', 'open', 'allowDuplicateTitle', 'fallbackType'],
+  request: ['requestId', 'title', 'project', 'starter', ...ROOM_FIELDS, 'layout', 'open', 'picture', 'allowDuplicateTitle', 'fallbackType'],
   group: ['id', 'label', 'kind', 'parent', 'color'],
   element: ['id', 'type', 'label', 'description', 'technology', 'replicas', 'link', 'group', 'color', 'attachments', 'inside', 'evidence', 'place', 'proposed', 'owner', 'links'],
   relationship: ['id', 'from', 'to', 'label', 'semantic', 'kind', 'directed', 'async', 'condition', 'color', 'lineStyle', 'response', 'deliveryAttempts', 'compensationFor', 'compensationVisible', 'compensationName', 'compensationProtocol', 'compensationDescription', 'attachments', 'evidence', 'route', 'proposed'],

@@ -12,7 +12,7 @@ import { walkGraphs } from '../depth/tree';
 import { deserializeDocument, serializeDocument } from '../export/project';
 import { AgentError } from './errors';
 import { readCreate, type CreateSpec, type LayoutSpec, type RoomSpec } from './input';
-import { hasPeerCalls } from '../layout/layered';
+import { hasPeerCalls, WRAP_FAN } from '../layout/layered';
 import { captionSizer, measureContext, placeRoom, type PlacedRoom } from './place';
 import { silent, type Report } from './progress';
 import { asDrawn, checkFit, isBetterCandidate, isCleanCandidate, checkQuality, renderedBoundsOf, smallestFontPresent, type FitReport, type QualityIssue, type QualityReport } from './quality';
@@ -294,6 +294,56 @@ function chooseArrangement(
     if (hasLabelledTrunk(row.placed) && !pastDeadline()) keepRow(judge({ ...found, peers: 'layer', fans: 'unlabelled' }));
     if (hasSharedSideTrunk(row.placed) && !pastDeadline()) keepRow(judge({ ...found, peers: 'layer', fans: 'unshared' }));
   }
+  // Words cut short or left out. A connector's label is drawn on its line, and a line shorter than
+  // its words shows them with an ellipsis, or not at all. It hides nothing the gate counts (the
+  // connector is there, and says what it is on hover), so an arrangement that cut a caption was as
+  // good as one that did not, and the receipt's advice was to arrange again, which laid out the
+  // same thing. The same arrangement a spacing roomier, and without a shared trunk where it has one,
+  // is judged beside it: kept where it shows more of the words, hides nothing more and crosses
+  // nothing more.
+  if (best && !starter && !pastDeadline()) {
+    const cut = (c: Candidate) => proportionFindings(c.placed, ctx).filter((finding) => finding.kind === 'hidden-caption').length;
+    const chosen = best as Candidate;
+    const before = cut(chosen);
+    if (before > 0) {
+      const errorsOnly = (c: Candidate) => ({ report: { errors: c.found.errors, warnings: [] }, fit: c.fit });
+      const roomier = chosen.layout.spacing === 'compact' ? ('comfortable' as const) : chosen.layout.spacing === 'comfortable' ? ('spacious' as const) : undefined;
+      const { fans: _fans, ...plain } = chosen.layout;
+      const layouts: LayoutSpec[] = [
+        ...(roomier ? [{ ...chosen.layout, spacing: roomier }] : []),
+        ...(hasLabelledTrunk(chosen.placed) ? [{ ...plain, fans: 'unlabelled' as const }] : []),
+      ];
+      for (const layout of layouts) {
+        if (pastDeadline()) break;
+        const shown = judge(layout);
+        if (cut(shown) >= before || isBetterCandidate(errorsOnly(chosen), errorsOnly(shown)) || shown.legibility.crossings > chosen.legibility.crossings) continue;
+        best = shown;
+        break;
+      }
+    }
+  }
+  // A hub that calls many shapes which call nothing: all of them in one file make a strip down a
+  // view taller than a screen. The same arrangement with the fan staggered in two files is judged
+  // beside it, and kept where it hides nothing more, crosses nothing more and fits a screen
+  // clearly better. Only a view big enough for its proportions to matter (`fitsBetterWrapped`).
+  if (best && !starter && hasLongFan(room) && !pastDeadline()) {
+    const single = best as Candidate;
+    const errorsOnly = (c: Candidate) => ({ report: { errors: c.found.errors, warnings: [] }, fit: c.fit });
+    const worth = (wrapped: Candidate) =>
+      !isBetterCandidate(errorsOnly(single), errorsOnly(wrapped)) &&
+      wrapped.legibility.crossings <= single.legibility.crossings &&
+      fitsBetterWrapped(extentOf(wrapped.placed.nodes), extentOf(single.placed.nodes), single.layout.viewport);
+    // With the trunk the single file had, then without one: a trunk's spine runs down the first
+    // line of the fan, and the connectors to the second line have to get past it.
+    const { fans: _fans, ...found } = single.layout;
+    for (const layout of [{ ...single.layout, wrap: true }, { ...found, wrap: true, fans: 'unlabelled' as const }, { ...found, wrap: true }]) {
+      if (pastDeadline()) break;
+      const wrapped = judge(layout);
+      if (!worth(wrapped)) continue;
+      best = wrapped;
+      break;
+    }
+  }
   const repaired = tried - 1;
   if (!best) throw new AgentError('INTERNAL', 'Nothing was laid out.');
   // Choose the reading direction and trunk layout before polishing individual connectors. Otherwise
@@ -422,6 +472,31 @@ export function fitsClearlyBetter(other: Proportioned, same: Proportioned): bool
   // 25 were asked, 0.58 of the view filled where 0.64 was. Two near misses the same way are one
   // clear answer, so half the outright gain is enough from a direction that also fits better.
   return sameFill < FILL_ENOUGH && otherFill > sameFill && other.crossings <= same.crossings && other.cost < same.cost * CLEARLY_BETTER && same.cost - other.cost > MIN_GAIN / 2;
+}
+
+/** Whether a request has a fan long enough to stagger (`LayoutInput.wrap`): `WRAP_FAN` or more
+ *  shapes that one shape calls, each called by nothing else and calling nothing. Read from the
+ *  request alone, so it costs nothing to ask before another arrangement is laid out. */
+function hasLongFan(room: RoomSpec): boolean {
+  const calls = new Map<string, string[]>();
+  const calledBy = new Map<string, Set<string>>();
+  for (const r of room.relationships) {
+    if (r.from === r.to) continue;
+    calls.set(r.from, [...(calls.get(r.from) ?? []), r.to]);
+    calledBy.set(r.to, (calledBy.get(r.to) ?? new Set()).add(r.from));
+  }
+  return [...calls.values()].some((targets) => new Set(targets.filter((id) => !calls.has(id) && calledBy.get(id)?.size === 1)).size >= WRAP_FAN);
+}
+
+/** A staggered fan has to fill this much more of the view than the single file to be worth its longer lines. */
+const WRAP_GAIN = 1.2;
+
+/** Whether the arrangement with its fan staggered fits the view clearly better than the one without:
+ *  of a view big enough for that to matter, as `fitsClearlyBetter` has it. */
+function fitsBetterWrapped(wrapped: { width: number; height: number }, single: { width: number; height: number }, viewport?: readonly [number, number]): boolean {
+  const [w, h] = viewOf(viewport);
+  if (Math.max(single.width / w, single.height / h) < FILL_MATTERS) return false;
+  return fillOf(wrapped.width, wrapped.height, viewport) >= fillOf(single.width, single.height, viewport) * WRAP_GAIN;
 }
 
 /**

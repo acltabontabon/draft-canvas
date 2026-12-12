@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { measureContext, sizeToFit } from '../../src/agent/place';
 import { proportionAdvice, proportionFindings, proportionReceipt } from '../../src/agent/proportion';
 import { dataStoreScale } from '../../src/document/dataStoreGeometry';
-import { createNode, defaultSizeFor } from '../../src/document/factory';
+import { createEdge, createNode, defaultSizeFor } from '../../src/document/factory';
 import type { DraftNode } from '../../src/document/types';
 
 /**
@@ -39,6 +39,25 @@ describe('a glyph keeps its size under its words', () => {
     // It held this as a column six lines deep in a box 176 across.
     expect(card.width).toBeGreaterThan(176);
     expect(card.height).toBeLessThanOrEqual(card.width * 0.85);
+  });
+});
+
+describe('what a receipt says of a long fan', () => {
+  const service = (id: string, x: number, y: number) => createNode({ id, type: 'service', text: id, x, y });
+  const calls = (targets: DraftNode[]) => targets.map((target) => createEdge({ id: `e-${target.id}`, source: 'hub', target: target.id, semantic: 'calls', kind: 'sync' }));
+
+  it('names a shape whose six targets stand in one file, and not one whose targets are staggered in two', () => {
+    const hub = service('hub', 0, 300);
+    const file = Array.from({ length: 6 }, (_, i) => service(`t${i}`, 400, i * 122));
+    const single = proportionFindings({ nodes: [hub, ...file], edges: calls(file) }, measureContext());
+    expect(single.filter((finding) => finding.kind === 'deep-fan').map((finding) => finding.id)).toEqual(['hub']);
+    expect(proportionReceipt(single)).toMatchObject({ deepFans: ['hub'] });
+    expect(proportionAdvice(single).join('\n')).toContain('"hub" calls six or more shapes that stand in one file');
+    // Every second one a layer on, half a step down: each overlaps the next, none overlaps them all.
+    const staggered = file.map((node, i) => (i % 2 ? { ...node, x: 650, y: node.y - 61 } : node));
+    expect(proportionFindings({ nodes: [hub, ...staggered], edges: calls(staggered) }, measureContext()).filter((finding) => finding.kind === 'deep-fan')).toEqual([]);
+    // Five in a file are a fan.
+    expect(proportionFindings({ nodes: [hub, ...file.slice(0, 5)], edges: calls(file.slice(0, 5)) }, measureContext()).filter((finding) => finding.kind === 'deep-fan')).toEqual([]);
   });
 });
 

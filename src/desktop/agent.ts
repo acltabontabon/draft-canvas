@@ -166,6 +166,35 @@ class AppliedButFailed extends Error {
   }
 }
 
+/** The largest picture a create sends back with its receipt: past it, the agent asks for a render. */
+export const CREATE_PICTURE_MAX_BYTES = 1024 * 1024;
+
+/**
+ * A new diagram's top view as a PNG, for its receipt.
+ *
+ * An agent used to get numbers back and no picture unless it asked for one in a second call, which
+ * most did not: a diagram was reported done that nobody, the agent included, had looked at. Drawn
+ * on the page by the renderer the app exports with, as `render_diagram` is, in the light theme at
+ * scale 1. Never a reason for a create to fail: a view too big for the canvas, or a PNG over a
+ * megabyte, comes back without one, and the agent can still render it, focused or as SVG.
+ */
+async function pictureOf(text: string): Promise<{ mimeType: 'image/png'; data: string; width: number; height: number; bytes: number } | undefined> {
+  try {
+    const parsed = deserializeDocument(text);
+    if (!parsed.ok) return undefined;
+    const view = parsed.document;
+    await loadTechnologyIcons(view.nodes);
+    const rendered = renderDocumentSvg(view, { theme: 'light', preset: deviceHand(), deviceStyle: deviceStyle() });
+    if (fittedScale(rendered.width, rendered.height, 1) < 1) return undefined;
+    const blob = await rasterizeSvg(rendered.svg, { width: rendered.width, height: rendered.height, scale: 1, background: themeFor('light').canvas });
+    const png = new Uint8Array(await blob.arrayBuffer());
+    if (png.byteLength > CREATE_PICTURE_MAX_BYTES) return undefined;
+    return { mimeType: 'image/png', data: toBase64(png), width: Math.round(rendered.width), height: Math.round(rendered.height), bytes: png.byteLength };
+  } catch {
+    return undefined;
+  }
+}
+
 function composed(result: JobResult) {
   if (result.kind !== 'compose') throw new AgentError('INTERNAL', 'The diagram could not be composed.');
   return result.composed;
@@ -254,9 +283,10 @@ async function run(api: DesktopApi, host: AgentHost, event: Request): Promise<un
       const starter = await requestedStarter(args);
       const result = composed(await runOffThread({ kind: 'compose', raw: args, diagramId: context.diagramId, ...(starter ? { starter } : {}) }, progressOf(api, event.id)));
       await passGate(api, event.id);
+      const picture = args.picture === false ? undefined : await pictureOf(result.text);
       // Shown as it was made, so it opens when written (the shell's `open_created`) — unless the
       // person has since opened something else, which is then theirs and stays.
-      return { ...result, ...(reveal && host.canReveal(false) ? { openAfter: true } : {}) };
+      return { ...result, ...(picture ? { picture } : {}), ...(reveal && host.canReveal(false) ? { openAfter: true } : {}) };
     }
     case 'open_created':
       return host.inTurn(async () => {

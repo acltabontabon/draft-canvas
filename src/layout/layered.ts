@@ -124,7 +124,18 @@ export interface LayoutInput {
    * compares the two and keeps the one that reads better.
    */
   peers?: 'rank' | 'layer';
+  /**
+   * A long fan stands in two lines, not one: of `WRAP_FAN` or more shapes that one shape calls and
+   * that call nothing themselves, every second one goes a layer on. Seven targets of one hub in a
+   * single file make a view taller than a screen with a strip of shapes down it; staggered in two
+   * files it is nearly half as deep. Never the default: an arrangement with it is judged beside the
+   * one without (`compile.ts`).
+   */
+  wrap?: boolean;
 }
+
+/** How many shapes one shape calls, each calling nothing, before `LayoutInput.wrap` staggers them. */
+export const WRAP_FAN = 6;
 
 /** Whether some connector joins two shapes one caller also calls: worth laying out with `peers: 'layer'` too. */
 export function hasPeerCalls(edges: readonly { source: string; target: string }[]): boolean {
@@ -378,7 +389,7 @@ export function layoutGraph(input: LayoutInput): LayoutOutput {
     return across(rect) + (bands.get(end) ?? (input.direction === 'right' ? rect.height : rect.width) / 2);
   };
   const first = new Set(input.boxes.filter((b) => b.first).map((b) => b.id));
-  const env: Env = { sizes, order, direction: input.direction, spacing: input.spacing, local, bands, alongLeads, ties: input.ties ?? 'align', peers: input.peers ?? 'rank', exits, enters, endLine, first, hangs, hangsMembers: (g) => get(members, g) };
+  const env: Env = { sizes, order, direction: input.direction, spacing: input.spacing, local, bands, alongLeads, ties: input.ties ?? 'align', peers: input.peers ?? 'rank', wrap: input.wrap === true, exits, enters, endLine, first, hangs, hangsMembers: (g) => get(members, g) };
   // A cluster's items and connectors, its satellites (and their connectors) taken out: they are laid
   // out with the boundary they hang off, as part of its block.
   const itemsOf = (cluster: string | undefined) => (children.get(cluster) ?? []).filter((id) => !satelliteIds.has(id));
@@ -553,6 +564,7 @@ interface Env {
   alongLeads: Map<string, number>;
   ties: 'align' | 'balance';
   peers: 'rank' | 'layer';
+  wrap: boolean;
   /** Items with an edge leaving the cluster they sit in (to somewhere outside it)… */
   exits: ReadonlySet<string>;
   /** …or arriving into it from outside. */
@@ -820,6 +832,24 @@ function layerComponent(ids: string[], edges: LiftedEdge[], env: Env): Block {
   for (const id of ids) {
     if (env.exits.has(id) && !feeds(id) && fed(id)) rank.set(id, lastRank);
     else if (env.enters.has(id) && !fed(id) && !env.exits.has(id)) rank.set(id, Math.min(...ids.map((other) => get(rank, other))));
+  }
+  // A long fan in two lines (`LayoutInput.wrap`): the leaves one shape calls, where they share a
+  // layer, alternately stay and go a layer on. The connector to one that went on passes between two
+  // that stayed, on a placeholder of its own (step 4), so the two lines come out staggered.
+  if (env.wrap) {
+    const fans = new Map<string, string[]>();
+    for (const id of ids) {
+      const by = [...get(callers, id)].filter((caller) => caller !== id);
+      if (by.length !== 1 || feeds(id)) continue;
+      const key = `${by[0]}\u0000${get(rank, id)}`;
+      fans.set(key, [...(fans.get(key) ?? []), id]);
+    }
+    for (const leaves of fans.values()) {
+      if (leaves.length < WRAP_FAN) continue;
+      leaves.sort((a, b) => idx(a) - idx(b)).forEach((id, i) => {
+        if (i % 2 === 1) rank.set(id, get(rank, id) + 1);
+      });
+    }
   }
   const minRank = Math.min(...ids.map((id) => get(rank, id)));
   for (const id of ids) rank.set(id, get(rank, id) - minRank);

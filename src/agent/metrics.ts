@@ -18,15 +18,13 @@ import type { DescribeContext } from '../nodes/describe';
 import type { Legibility } from './legibility';
 import { lineOf } from './place';
 import { formOf, proportionFindings } from './proportion';
-export { COLUMN_CARD, formOf, LARGE_GLYPH, type Form } from './proportion';
+export { COLUMN_CARD, DEEP_FAN, formOf, LARGE_GLYPH, type Form } from './proportion';
 import { drawnRoute } from './route';
 import { lengthOf } from './routeMetrics';
 
 type View = { nodes: readonly DraftNode[]; edges: readonly DraftEdge[] };
 type Direction = 'right' | 'down';
 
-/** This many of one shape's targets in a single file is a list, not a picture. */
-export const DEEP_FAN = 6;
 /** Shapes of one line whose connector lines differ by more than this are visibly not level… */
 const UNLEVEL_MIN = 3;
 /** …and by more than this they are not meant to be one line at all. */
@@ -41,7 +39,7 @@ export interface ViewMetrics {
   hiddenCaptions: string[];
   /** Names wrapped into a column a wider box would hold in fewer lines (`proportion.ts`). */
   stackedNames: string[];
-  /** Shapes with `DEEP_FAN` or more of their targets in one file across the reading direction. */
+  /** Shapes with `DEEP_FAN` or more of their targets in one file (`proportion.ts`). */
   deepFans: string[];
   /** Targets of one shape that share a line but do not sit level on it, a group of ids each. */
   unlevel: string[][];
@@ -83,12 +81,10 @@ export function viewMetrics(view: View, ctx: DescribeContext, direction: Directi
     if (!list.includes(target)) list.push(target);
     targets.set(edge.source, list);
   }
-  const deepFans: string[] = [];
   const unlevel: string[][] = [];
   const seen = new Set<string>();
-  for (const [source, list] of targets) {
+  for (const list of targets.values()) {
     for (const line of linesOf(list, direction)) {
-      if (line.length >= DEEP_FAN) deepFans.push(source);
       if (line.length < 2) continue;
       // Level means the lines connectors meet them on agree: a glyph's band, a card's middle.
       const at = line.map((node) => (direction === 'right' ? lineOf(node).x : lineOf(node).y));
@@ -110,7 +106,7 @@ export function viewMetrics(view: View, ctx: DescribeContext, direction: Directi
   }
   const aspect = bottom > top ? Math.round(((right - left) / (bottom - top)) * 100) / 100 : 1;
 
-  return { largeGlyphs: of('large-glyph'), columnCards: of('column-card'), hiddenCaptions: of('hidden-caption'), stackedNames: of('stacked-name'), deepFans: [...new Set(deepFans)], unlevel, aspect };
+  return { largeGlyphs: of('large-glyph'), columnCards: of('column-card'), hiddenCaptions: of('hidden-caption'), stackedNames: of('stacked-name'), deepFans: of('deep-fan'), unlevel, aspect };
 }
 
 /** A new shape further than this from every shape it connects to was not put beside any of them. */

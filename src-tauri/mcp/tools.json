@@ -356,7 +356,7 @@
   {
     "name": "create_diagram",
     "title": "Create a diagram",
-    "description": "Create a new diagram from what exists and how it connects. Never positions or sizes: shapes are sized to their words and the view is laid out. Supply nodes and relationships in reading order, plus flows; layout.primaryFlow names the main path. Then read the receipt before reporting: apply the ops its advisories give (kinds, junctions, inside views), and render_diagram to look. Common fields below; advanced fields: get_capabilities({tool:\"create_diagram\"}). Keep receipt id/revision for follow-ups.",
+    "description": "Create a new diagram from what exists and how it connects. Never positions or sizes: shapes are sized to their words and the view is laid out. Supply nodes and relationships in reading order, plus flows; layout.primaryFlow names the main path. The answer is the receipt and a picture of the top view: look at it, and apply the ops its advisories give (kinds, junctions, inside views) before reporting. Common fields below; advanced fields: get_capabilities({tool:\"create_diagram\"}). Keep receipt id/revision for follow-ups.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -578,6 +578,9 @@
           "description": "Optional direction right|down, spacing compact|comfortable|spacious, primaryFlow id. Advanced fields: get_capabilities({tool:\"create_diagram\"})."
         },
         "open": {
+          "type": "boolean"
+        },
+        "picture": {
           "type": "boolean"
         },
         "allowDuplicateTitle": {

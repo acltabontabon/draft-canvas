@@ -22,6 +22,13 @@ test('real MCP sidecar: create smart attachments, render them, and accept a prop
   try {
     const created = await client.call('create_diagram', { requestId: 'nearby-create', ...nearbyServicesRequest() });
     expect(created.ok).toBe(true);
+    // A picture of what was drawn comes back with the receipt, as image content: the PNG itself is
+    // not in the receipt, only its size.
+    expect(created.images).toHaveLength(1);
+    expect(created.images[0]!.mimeType).toBe('image/png');
+    expect(created.images[0]!.data.startsWith('iVBORw0KGgo')).toBe(true);
+    expect(created.value.data).toBeUndefined();
+    expect(created.value.picture).toEqual({ width: expect.any(Number), height: expect.any(Number) });
     await page.getByRole('button', { name: 'Open file…' }).click();
     await chooseWorkFile(page, 'MCP nearby services');
     await expect(page.locator('.dc-editor')).toBeVisible();
