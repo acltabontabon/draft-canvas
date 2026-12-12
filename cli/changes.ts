@@ -15,6 +15,11 @@
  * read from it reads the same, the record is counted among what raised nothing and not listed
  * (`untouched`). It is still said, so an unread file never passes for an all-clear.
  *
+ * Where no diagram is connected to a source there is nothing drawn to set the readings against, so
+ * the source is read on its own (`src/living/outline.ts`): what reads differently among the parts of
+ * the system and between them, and no deeper. It is the reading a repository gets before anyone has
+ * drawn it, and it asks for nothing.
+ *
  * It changes no diagram and writes nothing but the report. A record is something to read, never a
  * failure: this exits 0 whatever it found.
  *
@@ -24,13 +29,15 @@
 
 import { createHash } from 'node:crypto';
 import { lstatSync } from 'node:fs';
-import { join } from 'node:path';
-import { compareSnapshots, discover, DiscoveryError, PROVIDERS, REPO_LIMITS, type Snapshot } from '../src/discovery';
+import { basename, join } from 'node:path';
+import { compareSnapshots, discover, DiscoveryError, PROVIDERS, REPO_LIMITS, shortHash, type Snapshot } from '../src/discovery';
 import { LIMITS } from '../src/document/limits';
+import { cleanSourceName } from '../src/document/sources';
 import type { DocumentSource, DraftDocument } from '../src/document/types';
 import { deserializeDocument } from '../src/export/project';
 import type { ChangeRecord, Drift } from '../src/living/contract';
 import { driftOf } from '../src/living/drift';
+import { outlineOf, type Outline } from '../src/living/outline';
 import { fileSystemReader, hasSecondName } from './repo';
 import { baseOf, md, ReviewError } from './review';
 import { revisionReader, type RevisionReader } from './revision';
@@ -40,6 +47,8 @@ import type { RepoReader } from '../src/checks/evidence/reader';
 const MAX_DIAGRAMS = 200;
 /** Records of each kind listed for one diagram. */
 const MAX_LINES = 40;
+/** Lines of a reading with no diagram: short on purpose, the rest counted. */
+const MAX_OUTLINE_LINES = 12;
 /** Files hashed to tell one that moved with its bytes; past it, a move is told by its name alone. */
 const MAX_HASHED = 2_000;
 
@@ -75,6 +84,26 @@ export interface Changes {
   skipped: number;
   /** The folder has more files than are listed, so a diagram may have been missed. */
   incomplete: boolean;
+  /**
+   * The source read on its own, where no diagram here is connected to one: what reads differently
+   * among the parts of the system and between them. Absent wherever a diagram is connected, could
+   * not be read or was asked for by name.
+   */
+  outline?: SourceOutline;
+}
+
+/** The folder read as a source nobody has connected, at the base and as it is. */
+export interface SourceOutline extends Omit<Outline, 'uncompared'> {
+  /** What the folder is called, and the id a snapshot of it from `discover` carries. */
+  source: { id: string; name: string };
+  /** Parts and relationships that could not be compared, and that this change touches a file of. */
+  uncompared: number;
+  /** The files this change touches that those were read from: one of them was not read to its end. In path order, the first twenty. */
+  uncomparedIn: string[];
+  /** Those it touches no file of: the same at the base as in the folder, and reading the same. Counted, as `untouched` is for a diagram. */
+  untouched: number;
+  /** Whether each reading listed every file. What one did not read is said to be not compared. */
+  complete: { base: boolean; now: boolean };
 }
 
 export interface ChangesOptions {
@@ -209,6 +238,15 @@ const sizeIn =
     }
   };
 
+/**
+ * The id a run from the terminal gives its source: worked out from the name alone, so two runs
+ * under one name can be compared. It is not the id of a source connected in the editor, which is
+ * minted when the connection is made, and it never stands in for one: the prefix says so.
+ */
+export function cliSourceId(name: string): string {
+  return `cli_${shortHash('cli-source', name)}`;
+}
+
 /** The source of `document` the folder is read as, or why none is. */
 function sourceOf(document: DraftDocument, wanted: string | undefined): DocumentSource | { status: 'unconnected' | 'unmatched'; problem: string } {
   const sources = document.sources ?? [];
@@ -283,7 +321,31 @@ export async function changes(options: ChangesOptions): Promise<Changes> {
     const { drift, untouched } = await driftFor(parsed.document, source.id, reading);
     diagrams.push({ path, status: 'compared', source: { id: source.id, name: source.name }, drift, ...(untouched.length > 0 ? { untouched } : {}), baseComplete: reading.baseline.listing.complete });
   }
-  return { base: options.base, commit, scope, diagrams, skipped: Math.max(0, paths.length - MAX_DIAGRAMS), incomplete: listing.truncated };
+  const skipped = Math.max(0, paths.length - MAX_DIAGRAMS);
+  // No diagram to set the readings against, and none that was asked about or could not be read:
+  // the source is read on its own, under the folder's name, as `discover` would read it.
+  let outline: SourceOutline | undefined;
+  if (options.diagram === undefined && skipped === 0 && diagrams.every((diagram) => diagram.status === 'unconnected')) {
+    const name = cleanSourceName(basename(dir));
+    const source = { id: cliSourceId(name), name };
+    let reading: Reading;
+    try {
+      reading = await readingFor(source);
+    } catch (error) {
+      if (error instanceof DiscoveryError) throw new ReviewError(error.message);
+      throw error;
+    }
+    const { uncompared: open, ...read } = outlineOf({ baseline: reading.baseline, current: reading.current, files: reading.files });
+    let untouched = 0;
+    const touched = new Set<string>();
+    for (const paths of open) {
+      const steady = await Promise.all(paths.map((path) => reading.steady(path)));
+      if (paths.length > 0 && steady.every(Boolean)) untouched += 1;
+      else for (const [index, path] of paths.entries()) if (!steady[index]) touched.add(path);
+    }
+    outline = { source, ...read, uncompared: open.length - untouched, uncomparedIn: [...touched].sort().slice(0, 20), untouched, complete: { base: reading.baseline.listing.complete, now: reading.current.listing.complete } };
+  }
+  return { base: options.base, commit, scope, diagrams, skipped, incomplete: listing.truncated, ...(outline ? { outline } : {}) };
 }
 
 const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
@@ -354,12 +416,50 @@ function listedOf(diagram: DiagramChanges): { certain: ChangeRecord[]; potential
  */
 function nothingToSay(result: Changes): boolean {
   if (result.incomplete || result.skipped > 0) return false;
+  const outline = result.outline;
+  if (outline && (outline.lines.length > 0 || outline.uncompared > 0 || outline.notes.length > 0 || !outline.complete.base || !outline.complete.now)) return false;
   return result.diagrams.every((diagram) => {
     if (diagram.status === 'unconnected') return true;
     if (diagram.status !== 'compared' || !diagram.drift) return false;
     const listed = listedOf(diagram);
     return listed.certain.length + listed.potential.length + listed.unknown.length === 0 && diagram.drift.notes.length === 0 && diagram.drift.current.complete && diagram.baseComplete !== false;
   });
+}
+
+/** Where a person reads how a folder becomes a diagram. */
+const DRAWING_GUIDE = 'https://draftcanvas.dev/docs/connected-sources/#connect-a-source';
+
+/**
+ * The source read on its own, as the lines of a report: what it is, the few lines it has, what it
+ * could not say, and one line on drawing what was read. That line is there only when something was
+ * said: nothing here asks for a diagram.
+ */
+function outlineLines(outline: SourceOutline, base: string): string[] {
+  const lines = [`No diagram here is connected to a source, so ${md(outline.source.name, 120)} was read on its own: its applications, what they talk to and through, their stores, and what is between them.`, ''];
+  if (outline.parts.before + outline.parts.now === 0) lines.push('Nothing read from the source names one of those, so there was nothing to compare.', '');
+  else if (outline.lines.length === 0) lines.push('Nothing among them reads differently.', '');
+  else {
+    const total = outline.lines.length + outline.more;
+    lines.push(`**Reads differently** (${total})`, '');
+    for (const line of outline.lines.slice(0, MAX_OUTLINE_LINES)) {
+      const [first, ...rest] = line.refs;
+      lines.push(`- ${md(line.says, 400)}${first ? ` — ${code(first.path)}${rest.length > 0 ? ` and ${rest.length} more` : ''}` : ''}`);
+    }
+    if (total > MAX_OUTLINE_LINES) lines.push(`- …and ${total - MAX_OUTLINE_LINES} more`);
+    lines.push('');
+  }
+  // Said, never dropped: what was not read to its end is neither new nor gone, and not an all-clear.
+  if (outline.uncompared > 0) {
+    const files = outline.uncomparedIn;
+    const from = files.length === 0 ? '' : ` — ${files.slice(0, 3).map((path) => code(path)).join(', ')}${files.length > 3 ? ' and others' : ''}`;
+    lines.push(`${outline.uncompared} could not be compared: a file ${outline.uncompared === 1 ? 'it was' : 'they were'} read from was not read to its end in one of the two reads.${from}`, '');
+  }
+  if (outline.untouched > 0) lines.push(`${outline.untouched} read from a file that is not read to its end, and the same as at the base: not compared.`, '');
+  for (const note of outline.notes) lines.push(md(note, 400), '');
+  if (!outline.complete.now) lines.push('The folder was not read to its end: nothing unread is said to be gone.', '');
+  if (!outline.complete.base) lines.push(`${md(base, 120)} was not read to its end: what it did not read is compared with nothing.`, '');
+  if (outline.lines.length > 0) lines.push(`Draft Canvas can draw what was read here: connect this folder as a source and choose what to add ([how](${DRAWING_GUIDE})). A diagram kept in this repository and connected to it is compared in place of this.`, '');
+  return lines;
 }
 
 export interface MarkdownOptions {
@@ -371,12 +471,22 @@ export function changesMarkdown(result: Changes, options: MarkdownOptions = {}):
   const compared = result.diagrams.filter((diagram) => diagram.status === 'compared');
   const against = `${code(result.base, 80)} (${result.commit.slice(0, 12)})${result.scope ? `, inside ${code(result.scope, 200)}` : ''}`;
   if (options.brief && nothingToSay(result)) {
+    const outline = result.outline;
+    if (compared.length === 0 && outline) {
+      // Nothing of the kind to compare is not the same as nothing reading differently, and is not said as it.
+      if (outline.parts.before + outline.parts.now === 0) return `**Source changes:** no diagram here is connected to a source, and nothing read from the source names a part of a system to compare with ${against}.\n`;
+      return `**Source changes:** no diagram here is connected to a source. Read on its own, nothing among the parts of ${md(outline.source.name, 120)} or between them reads differently from ${against}.\n`;
+    }
     if (compared.length === 0) return `**Source changes:** no diagram here is connected to a source, so nothing was compared with ${against}.\n`;
     return `**Source changes:** nothing ${compared.length === 1 ? 'the connected diagram draws' : `the ${compared.length} connected diagrams draw`} reads differently from ${against}.\n`;
   }
   const lines = ['## Source changes', ''];
   const partial = result.incomplete ? 'The folder has more files than are listed, so a diagram or a source file may be missing here.' : undefined;
   const footer = `Compared with ${against}. Read from source as written; nothing here was measured, and no diagram was changed.`;
+  if (result.outline) {
+    lines.push(...outlineLines(result.outline, result.base), ...(partial ? [partial, ''] : []), footer);
+    return `${lines.join('\n')}\n`;
+  }
   if (result.diagrams.length === 0) {
     lines.push('No diagram here is connected to a source.', ...(partial ? ['', partial] : []), '', footer);
     return `${lines.join('\n')}\n`;

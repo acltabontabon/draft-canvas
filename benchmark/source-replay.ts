@@ -5,7 +5,9 @@
  *
  * Each is then set against the diagram a team would have had at the earlier commit: the overview
  * discovery offers, drawn and connected, with every relationship it found. What `draftcanvas
- * changes` would have written for that pull request is what comes out (`living/drift.ts`).
+ * changes` would have written for that pull request is what comes out (`living/drift.ts`). And
+ * against no diagram at all: the few lines a repository nobody has drawn would get
+ * (`living/outline.ts`).
  *
  * It is how the readers are measured on code this project did not write: how often a pull request
  * reads as a change, what each record says, how long a read takes and which limits it met. It
@@ -33,6 +35,7 @@ import { createDocument } from '../src/document/factory';
 import { withSources } from '../src/document/sources';
 import type { DraftDocument } from '../src/document/types';
 import type { Drift } from '../src/living/contract';
+import { outlineOf } from '../src/living/outline';
 import { StaticTextMeasurer, setMeasurer } from '../src/render/text/measure';
 
 export const REPLAY_SCHEMA = 'draftcanvas.source-replay/1';
@@ -75,6 +78,8 @@ export interface ReplayedCommit {
   records: ReplayRecord[];
   /** Against the diagram drawn at the earlier commit: its records, and what was read and left quiet. */
   drawn: { shapes: number; connectors: number; records: DrawnRecord[]; quiet: Drift['quiet']; notes: readonly string[] };
+  /** With no diagram: the lines `changes` would have written, and what it counted without listing. */
+  outline: { lines: { kind: string; certainty: string; says: string; path?: string }[]; uncompared: number; untouched: number; parts: { before: number; now: number } };
 }
 
 const PULL_REQUEST = /\(#\d+\)\s*$|^Merge pull request #\d+/;
@@ -144,6 +149,9 @@ export async function replayCommit(dir: string, commit: string, parent: string, 
   const { drift, untouched } = await driftFor(file, source.id, reading);
   const driftMs = performance.now() - started;
   const quiet = new Set(untouched);
+  const { uncompared: open, ...outline } = outlineOf({ baseline: base, current: head, files: reading.files });
+  let steady = 0;
+  for (const paths of open) if (paths.length > 0 && (await Promise.all(paths.map((path) => reading.steady(path)))).every(Boolean)) steady += 1;
   return {
     commit,
     parent,
@@ -160,6 +168,12 @@ export async function replayCommit(dir: string, commit: string, parent: string, 
       records: drift.records.map((record) => ({ certainty: record.certainty, kind: record.kind, says: record.says, ...(record.refs[0] ? { path: record.refs[0].path } : {}), ...(quiet.has(record.id) ? { untouched: true as const } : {}) })),
       quiet: drift.quiet,
       notes: drift.notes,
+    },
+    outline: {
+      lines: outline.lines.map((line) => ({ kind: line.kind, certainty: line.certainty, says: line.says, ...(line.refs[0] ? { path: line.refs[0].path } : {}) })),
+      uncompared: open.length - steady,
+      untouched: steady,
+      parts: outline.parts,
     },
   };
 }
@@ -218,10 +232,12 @@ async function main(argv: readonly string[]): Promise<number> {
     const one = await replayCommit(dir, commit, parent, subject, name);
     replayed.push(one);
     const listed = one.drawn.records.filter((record) => !record.untouched);
-    const said = `${one.records.length} read differently, ${listed.length} for the diagram`;
-    console.log(`${commit.slice(0, 10)}  ${String(one.ms.read + one.ms.drift).padStart(6)} ms  ${said.padEnd(44)} ${subject.slice(0, 90)}`);
+    const said = `${one.records.length} read differently, ${listed.length} for the diagram, ${one.outline.lines.length} with none`;
+    console.log(`${commit.slice(0, 10)}  ${String(one.ms.read + one.ms.drift).padStart(6)} ms  ${said.padEnd(58)} ${subject.slice(0, 90)}`);
     if (verbose) for (const record of one.records) console.log(`    ${record.standing.padEnd(12)} ${record.what} ${record.kind}: ${record.says}${record.path ? `  ${record.path}${record.line ? `:${record.line}` : ''}` : ''}${record.reader ? '  (reader changed)' : ''}${record.why ? `  [${record.why}]` : ''}`);
     for (const record of listed) console.log(`    ${record.certainty.padEnd(10)} ${record.says}${record.path ? `  ${record.path}` : ''}`);
+    for (const line of one.outline.lines) console.log(`    no diagram ${line.certainty === 'potential' ? '(potential) ' : ''}${line.says}${line.path ? `  ${line.path}` : ''}`);
+    if (one.outline.uncompared > 0) console.log(`    no diagram ${one.outline.uncompared} could not be compared`);
   }
   const records = replayed.flatMap((one) => one.records);
   const by = (standing: ReplayRecord['standing']) => records.filter((record) => record.standing === standing).length;
@@ -231,6 +247,8 @@ async function main(argv: readonly string[]): Promise<number> {
   console.log(`\n${replayed.length} replayed.`);
   console.log(`Read differently: ${replayed.filter((one) => one.records.length === 0).length} silent; ${by('new')} new, ${by('gone')} no longer found, ${by('changed')} changed, ${by('inconclusive')} not compared.`);
   console.log(`For the diagram:  ${replayed.filter((one) => one.drawn.records.every((record) => record.untouched)).length} silent; ${sure('confirmed')} to review, ${sure('potential')} to look at, ${sure('unknown')} could not be compared.`);
+  const bare = replayed.map((one) => one.outline);
+  console.log(`With no diagram:  ${bare.filter((one) => one.lines.length === 0 && one.uncompared === 0).length} silent; ${bare.reduce((sum, one) => sum + one.lines.length, 0)} lines, ${bare.filter((one) => one.uncompared > 0).length} with something not compared.`);
   if (times.length > 0) console.log(`Both reads and the comparison: median ${times[Math.floor(times.length / 2)]} ms, slowest ${times[times.length - 1]} ms.`);
   const output = flag(argv, 'output');
   if (output) fs.writeFileSync(output, `${JSON.stringify({ schema: REPLAY_SCHEMA, source: name, commits: replayed }, null, 2)}\n`);

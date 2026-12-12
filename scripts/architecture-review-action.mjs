@@ -1,7 +1,9 @@
 // The architecture review action (`action.yml`): fetches the headless CLI a release attached,
 // checks that it is the file that release built, runs `draftcanvas review` on the checked-out
 // repository and writes the report to the job summary. Then `draftcanvas changes`: what the source
-// reads differently for the diagrams connected to it, in the same summary.
+// reads differently for the diagrams connected to it, in the same summary. In a repository where no
+// diagram is connected to a source, `changes` reads the source on its own, so the same call says
+// what the pull request changes between the parts of the system.
 //
 // Only `review` decides how the step ends. What is read from source is something to read, never a
 // failure: `changes` cannot fail the step, whatever it finds and even when it cannot finish.
