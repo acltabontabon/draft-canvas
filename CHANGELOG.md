@@ -118,6 +118,10 @@ account, no server that sees a diagram, and no method you have to follow.
   agent and what you add from the Sources panel routed every connector again for each arrangement
   they tried. A change of fifty shapes now gets twice as far in the time it has, and comes out
   with fewer connectors left crossing a shape.
+- **A connector no longer runs through its own shape's words** — A line leaving the side of a
+  shape drawn as a picture (a gateway, a service, a data store) could turn inside that shape's box
+  and cross its own name or description. It now keeps clear of the words, on the canvas and in
+  exports.
 
 ## [2.0.0-rc.1] - 2026-12-11
 
