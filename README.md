@@ -1,9 +1,5 @@
 <h1 align="center"><img src="www/public/favicon.svg" width="40" height="40" alt="" align="absmiddle">&nbsp;Draft Canvas</h1>
 
-<p align="center">
-<img width="100%" alt="Draft Canvas 2.0. Beyond boxes and arrows. Draw architecture. Understand systems. Beside it, an ordering domain across two zones: the primary orders-db is down and the Orders API carries on by its standby. Below that, a Sources panel with one change to review, and the Orders API opened to its components." src="docs/media/banner.png">
-</p>
-
 <!-- release-badges:start -->
 <p align="center">
 <a href="https://github.com/acltabontabon/draft-canvas/releases/tag/v2.0.0"><img alt="Release v2.0.0" src="https://img.shields.io/badge/release-v2.0.0-0b6e65?style=flat-square"></a>
