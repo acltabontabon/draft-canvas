@@ -234,7 +234,7 @@
     }
   },
   "case/label-corners": {
-    "obstruction": 1,
+    "obstruction": 0,
     "overlap": 0,
     "crossings": 0,
     "cost": 2003,
@@ -757,7 +757,7 @@
     "obstruction": 0,
     "overlap": 0,
     "crossings": 0,
-    "cost": 2636,
+    "cost": 2700,
     "violations": {
       "endpoint": 0,
       "continuity": 0,
@@ -1118,10 +1118,10 @@
     }
   },
   "gallery/22-credit-card-batch": {
-    "obstruction": 1,
+    "obstruction": 2,
     "overlap": 611,
     "crossings": 2,
-    "cost": 16763,
+    "cost": 16764,
     "violations": {
       "endpoint": 0,
       "continuity": 0,
@@ -1139,12 +1139,12 @@
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
-      "words": 1,
+      "words": 2,
       "marks": 0
     }
   },
   "gallery/23-credit-card-batch-ungrouped": {
-    "obstruction": 1,
+    "obstruction": 0,
     "overlap": 0,
     "crossings": 0,
     "cost": 7046,
@@ -1352,10 +1352,10 @@
     }
   },
   "gallery/26-shared-fan-out/system": {
-    "obstruction": 1,
-    "overlap": 2069,
-    "crossings": 23,
-    "cost": 18828,
+    "obstruction": 0,
+    "overlap": 4690,
+    "crossings": 18,
+    "cost": 18881,
     "violations": {
       "endpoint": 0,
       "continuity": 0,
@@ -1363,7 +1363,7 @@
       "pins": 0
     },
     "unresolved": {
-      "blocked": 1,
+      "blocked": 0,
       "budget": 0,
       "crowded": 0,
       "skipped": 3
@@ -1536,8 +1536,8 @@
   "scatter/9-shapes-25": {
     "obstruction": 0,
     "overlap": 0,
-    "crossings": 2,
-    "cost": 6603,
+    "crossings": 5,
+    "cost": 6433,
     "violations": {
       "endpoint": 0,
       "continuity": 0,
@@ -1588,8 +1588,8 @@
   "scatter/9-shapes-47": {
     "obstruction": 0,
     "overlap": 0,
-    "crossings": 6,
-    "cost": 7464,
+    "crossings": 8,
+    "cost": 7280,
     "violations": {
       "endpoint": 0,
       "continuity": 0,
