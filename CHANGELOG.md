@@ -26,6 +26,11 @@ account, no server that sees a diagram, and no method you have to follow.
   summary as the review. It never fails a build, and is one line when there is nothing to look
   at. `source-changes: false` leaves it out. See
   [As a GitHub Action](docs/guides/checking-a-diagram.md#as-a-github-action).
+- **Source changes before a diagram exists** — In a repository where no diagram is connected to a
+  source, `draftcanvas changes` and the GitHub Action now read the source on its own and say, in
+  a few lines, what a pull request adds or takes away between the parts of the system. It ends by
+  saying how to draw what was read. See
+  [With no diagram](docs/reference/command-line.md#with-no-diagram).
 
 #### Changed
 

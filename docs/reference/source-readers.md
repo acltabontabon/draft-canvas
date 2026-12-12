@@ -743,6 +743,8 @@ npm run replay:sources -- --repo clone --count 60 --verbose --output replay.json
 - The two readings are set against the diagram a team would have had at the earlier commit: the
   overview the Sources panel offers, drawn and connected, with every relationship found between
   what is drawn.
+- They are also read with no diagram at all, as a repository nobody has drawn is: the lines
+  [`changes` writes there](command-line.md#with-no-diagram), marked `no diagram`.
 - It prints, for each pull request, how many facts and links read differently and the records
   `changes` would have listed, then how many were silent and how long both reads and the
   comparison took. `--verbose` lists every fact and link that reads differently, drawn or not.

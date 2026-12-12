@@ -216,7 +216,7 @@ function portableOf(fact: Fact): string {
 /** The names a fact was read under, apart from where. */
 const symbolsOf = (fact: Fact): string[] => [...new Set(fact.refs.map((ref) => ref.symbol).filter((symbol): symbol is string => symbol !== undefined))].sort();
 
-interface Pairing {
+export interface Pairing {
   /** Baseline fact id to the current fact it moved to, and why. */
   pairs: Map<string, { to: string; because: IdentitySignal }>;
   /** Baseline facts with more than one candidate that has a signal: the current candidates. */
@@ -233,7 +233,7 @@ interface Pairing {
  * - `same-relations`: the same parent and the same non-empty set of relationships, once the other
  *   moves are taken into account. The weakest: what it pairs is `potential`.
  */
-function pairFacts(gone: readonly Fact[], fresh: readonly Fact[], before: Snapshot, now: Snapshot, files: ReadonlyMap<string, string>): Pairing {
+export function pairFacts(gone: readonly Fact[], fresh: readonly Fact[], before: Snapshot, now: Snapshot, files: ReadonlyMap<string, string>): Pairing {
   const pairs = new Map<string, { to: string; because: IdentitySignal }>();
   const open = new Map<string, string[]>();
   const symbolUse = new Map<string, number>();

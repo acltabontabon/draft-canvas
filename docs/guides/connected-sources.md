@@ -245,6 +245,10 @@ example report.
 The [GitHub Action](checking-a-diagram.md#as-a-github-action) runs it on every pull request, after
 the review, and adds what it finds to the same job summary. It never fails a build.
 
+Before any diagram is connected, `changes` reads the repository
+[on its own](../reference/command-line.md#with-no-diagram): a few lines on what reads differently
+between the parts of the system. Once a diagram here is connected, it is compared in place of that.
+
 ## Source references in a diagram
 
 A shape or connector brought in from a source cites it: the file, the line and the name there,

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import git from 'isomorphic-git';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { changes, changesMarkdown } from '../../cli/changes';
+import { changes, changesMarkdown, cliSourceId, type SourceOutline } from '../../cli/changes';
 import { main } from '../../cli/main';
 import { revisionReader } from '../../cli/revision';
 import { fileSystemReader, hasSecondName } from '../../cli/repo';
@@ -125,6 +125,8 @@ describe('draftcanvas changes', () => {
     expect(report.diagrams).toHaveLength(1);
     expect(report.diagrams[0]).toMatchObject({ path: DIAGRAM, status: 'compared', source: { id: SOURCE.id } });
     expect(report.diagrams[0]!.drift!.records).toEqual([]);
+    // A diagram is connected: the source is not also read on its own.
+    expect(report).not.toHaveProperty('outline');
   }, READ_TIMEOUT);
 
   it('says what the working tree reads differently, in the records the editor reviews', async () => {
@@ -316,5 +318,137 @@ describe('draftcanvas changes, where a file is not read to its end', () => {
     } finally {
       writeFileSync(join(odd, 'compose.yaml'), COMPOSE);
     }
+  }, READ_TIMEOUT);
+});
+
+/**
+ * A repository nobody has drawn: no diagram, or none connected to a source. The source is read on
+ * its own, and what reads differently among the parts of the system is said in a few lines.
+ */
+describe('draftcanvas changes, where no diagram is connected to a source', () => {
+  const bare = join(dir, 'bare');
+  const COMPOSE = ['services:', '  web:', '    image: nginx:1.27', '    depends_on:', '      - api', '  api:', '    build: ./api', ''].join('\n');
+  const WITH_CACHE = `${COMPOSE.replace('    build: ./api\n', '    build: ./api\n    depends_on:\n      - cache\n')}  cache:\n    image: redis:7\n`;
+  const run = (...args: string[]) => main(['changes', '--repo', bare, '--base', 'main', ...args]);
+  const outlineOf = async (...args: string[]): Promise<SourceOutline | undefined> => (JSON.parse((await run('--json', ...args)).stdout) as { outline?: SourceOutline }).outline;
+
+  beforeAll(async () => {
+    mkdirSync(bare, { recursive: true });
+    writeFileSync(join(bare, 'compose.yaml'), COMPOSE);
+    writeFileSync(join(bare, 'README.md'), 'Bare.\n');
+    await git.init({ fs, dir: bare, defaultBranch: 'main' });
+    for (const path of filesUnder(bare)) await git.add({ fs, dir: bare, filepath: path });
+    await git.commit({ fs, dir: bare, message: 'base', author });
+  }, READ_TIMEOUT);
+
+  it('is one line with --brief while nothing among the parts reads differently, and asks for nothing', async () => {
+    writeFileSync(join(bare, 'README.md'), 'Bare, and described.\n');
+    try {
+      const brief = await run('--brief');
+      expect(brief).toMatchObject({ code: 0, stderr: '' });
+      expect(brief.stdout).toMatch(/^\*\*Source changes:\*\* no diagram here is connected to a source\. Read on its own, nothing among the parts of bare or between them reads differently from `main` \([0-9a-f]{12}\)\.\n$/);
+      const whole = (await run()).stdout;
+      expect(whole).toContain('No diagram here is connected to a source, so bare was read on its own');
+      expect(whole).toContain('Nothing among them reads differently.');
+      expect(whole).not.toContain('Draft Canvas can draw');
+      const outline = await outlineOf();
+      expect(outline).toMatchObject({ source: { id: cliSourceId('bare'), name: 'bare' }, lines: [], more: 0, uncompared: 0, uncomparedIn: [], untouched: 0, parts: { before: 2, now: 2 }, complete: { base: true, now: true } });
+    } finally {
+      writeFileSync(join(bare, 'README.md'), 'Bare.\n');
+    }
+  }, READ_TIMEOUT);
+
+  it('says what reads differently between the parts, where it was read, and how to draw it', async () => {
+    writeFileSync(join(bare, 'compose.yaml'), WITH_CACHE);
+    try {
+      const said = await run('--brief');
+      expect(said).toMatchObject({ code: 0, stderr: '' });
+      expect(said.stdout).toBe((await run()).stdout);
+      expect(said.stdout).toContain('## Source changes');
+      expect(said.stdout).toContain('**Reads differently** (1)');
+      expect(said.stdout).toContain('- “api” depends on “cache” is new in bare. — `compose.yaml`');
+      // The part the relationship names is not said a second time.
+      expect(said.stdout).not.toContain('- “cache” is new');
+      expect(said.stdout).toContain('Draft Canvas can draw what was read here: connect this folder as a source and choose what to add ([how](https://draftcanvas.dev/docs/connected-sources/#connect-a-source)).');
+      expect(said.stdout).toMatch(/Compared with `main` \([0-9a-f]{12}\)\. Read from source as written; nothing here was measured, and no diagram was changed\.\n$/);
+      const outline = await outlineOf();
+      expect(outline!.lines).toMatchObject([{ kind: 'link-new', certainty: 'confirmed', says: '“api” depends on “cache” is new in bare.', refs: [{ path: 'compose.yaml' }] }]);
+    } finally {
+      writeFileSync(join(bare, 'compose.yaml'), COMPOSE);
+    }
+  }, READ_TIMEOUT);
+
+  it('keeps the list short, and counts the rest', async () => {
+    const many = Array.from({ length: 15 }, (_, index) => `  worker-${String(index).padStart(2, '0')}:\n    image: busybox\n`).join('');
+    writeFileSync(join(bare, 'compose.yaml'), COMPOSE + many);
+    try {
+      const said = (await run()).stdout;
+      expect(said).toContain('**Reads differently** (15)');
+      expect(said.split('\n').filter((line) => line.startsWith('- “worker'))).toHaveLength(12);
+      expect(said).toContain('- …and 3 more');
+      // The data holds every line.
+      expect((await outlineOf())!.lines).toHaveLength(15);
+    } finally {
+      writeFileSync(join(bare, 'compose.yaml'), COMPOSE);
+    }
+  }, READ_TIMEOUT);
+
+  it('reads the source on its own beside a diagram that lists no source, and never for one asked about by name', async () => {
+    mkdirSync(join(bare, 'docs'), { recursive: true });
+    writeFileSync(join(bare, 'docs/plain.draftcanvas'), serializeDocument({ ...diagram, sources: undefined } as DraftDocument));
+    writeFileSync(join(bare, 'compose.yaml'), WITH_CACHE);
+    try {
+      const report = JSON.parse((await run('--json')).stdout) as { diagrams: { status: string }[]; outline?: SourceOutline };
+      expect(report.diagrams.map((entry) => entry.status)).toEqual(['unconnected']);
+      expect(report.outline!.lines.map((line) => line.says)).toEqual(['“api” depends on “cache” is new in bare.']);
+      expect(await run(join(bare, 'docs/plain.draftcanvas'))).toMatchObject({ code: 2, stdout: '', stderr: expect.stringContaining('it lists no connected source') });
+      // A diagram that names a source, however many, is somebody's connection: it is said, and the source is not read on its own.
+      writeFileSync(join(bare, 'docs/two.draftcanvas'), serializeDocument({ ...diagram, sources: [SOURCE, { id: 'src_other', name: 'other' }] }));
+      const two = JSON.parse((await run('--json')).stdout) as { outline?: SourceOutline };
+      expect(two).not.toHaveProperty('outline');
+      expect((await run()).stdout).toContain('Not compared: it lists 2 connected sources');
+    } finally {
+      rmSync(join(bare, 'docs'), { recursive: true, force: true });
+      writeFileSync(join(bare, 'compose.yaml'), COMPOSE);
+    }
+  }, READ_TIMEOUT);
+
+  it('never takes a file it did not read to its end for an all-clear, nor for something gone', async () => {
+    // A service name that is not kept: the Compose reader says the file is not fully accounted for.
+    const ODD = `${COMPOSE}  "db password=hunter2":\n    image: postgres\n`;
+    const odd = join(dir, 'odder');
+    mkdirSync(odd, { recursive: true });
+    writeFileSync(join(odd, 'compose.yaml'), ODD);
+    writeFileSync(join(odd, 'README.md'), 'Odd.\n');
+    await git.init({ fs, dir: odd, defaultBranch: 'main' });
+    for (const path of filesUnder(odd)) await git.add({ fs, dir: odd, filepath: path });
+    await git.commit({ fs, dir: odd, message: 'base', author });
+    const at = (...args: string[]) => main(['changes', '--repo', odd, '--base', 'main', ...args]);
+    // A change that does not touch the file: counted, said, and still one line in a summary.
+    writeFileSync(join(odd, 'README.md'), 'Odd, and described.\n');
+    const untouched = (await at()).stdout;
+    expect(untouched).toContain('Nothing among them reads differently.');
+    expect(untouched).toMatch(/\d+ read from a file that is not read to its end, and the same as at the base: not compared\./);
+    expect((await at('--brief')).stdout).toMatch(/^\*\*Source changes:\*\* no diagram here is connected to a source\. Read on its own, nothing among the parts of odder /);
+    // One that does: a service taken out of it is not compared, and is never said to be gone.
+    writeFileSync(join(odd, 'compose.yaml'), ODD.replace('  api:\n    build: ./api\n', '').replace('    depends_on:\n      - api\n', ''));
+    const touched = (await at('--brief')).stdout;
+    expect(touched).toContain('## Source changes');
+    expect(touched).not.toContain('no longer found');
+    // With the file, so a reader who has never seen the tool knows where to look.
+    expect(touched).toMatch(/\d+ could not be compared: a file (it was|they were) read from was not read to its end in one of the two reads\. — `compose\.yaml`\n/);
+  }, READ_TIMEOUT);
+
+  it('says there was nothing of the kind to compare where no reader finds a part of a system', async () => {
+    const notes = join(dir, 'notes');
+    mkdirSync(notes, { recursive: true });
+    writeFileSync(join(notes, 'README.md'), 'Notes.\n');
+    await git.init({ fs, dir: notes, defaultBranch: 'main' });
+    await git.add({ fs, dir: notes, filepath: 'README.md' });
+    await git.commit({ fs, dir: notes, message: 'base', author });
+    writeFileSync(join(notes, 'README.md'), 'Notes, longer.\n');
+    const brief = (await main(['changes', '--repo', notes, '--base', 'main', '--brief'])).stdout;
+    expect(brief).toMatch(/^\*\*Source changes:\*\* no diagram here is connected to a source, and nothing read from the source names a part of a system to compare with `main` \([0-9a-f]{12}\)\.\n$/);
+    expect((await main(['changes', '--repo', notes, '--base', 'main'])).stdout).toContain('Nothing read from the source names one of those, so there was nothing to compare.');
   }, READ_TIMEOUT);
 });

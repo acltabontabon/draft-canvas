@@ -17,7 +17,7 @@ import { basename, resolve } from 'node:path';
 import { checkDiagram, builtinFindings, countBySeverity, impactOf, parseConfig, proposedLines, proposedSection, reaches, sortFindings, SEVERITIES, type CheckConfig, type CheckReport, type Finding, type ProposedSection, type RepoReader, type Severity } from '../src/checks';
 import { viewOf } from '../src/depth/tree';
 import { candidatesAcross, candidateWords, keyWords } from '../src/discovery/across';
-import { compareSnapshots, comparisonText, discover as runDiscovery, DiscoveryError, DISCOVERY_LIMITS, normalizeScope, parseSnapshot, PROVIDERS, REPO_LIMITS, shortHash, snapshotText, type Snapshot } from '../src/discovery';
+import { compareSnapshots, comparisonText, discover as runDiscovery, DiscoveryError, DISCOVERY_LIMITS, normalizeScope, parseSnapshot, PROVIDERS, REPO_LIMITS, snapshotText, type Snapshot } from '../src/discovery';
 import { LIMITS } from '../src/document/limits';
 import { CURRENT_VERSION, type DraftDocument } from '../src/document/types';
 import { realRepairs } from '../src/document/validate';
@@ -26,7 +26,7 @@ import { isEmptyDiff, semanticDiff } from '../src/evolution/diff';
 import { deserializeDocument } from '../src/export/project';
 import { architectureChangesOf, connectionCount, drawingsOf, labelOf, modelOf, partOf, type ArchModel, type Entity } from '../src/model';
 import { renderDocumentSvg } from '../src/render/svg/document';
-import { changes as changesOf, changesMarkdown, CHANGES_SCHEMA } from './changes';
+import { changes as changesOf, changesMarkdown, CHANGES_SCHEMA, cliSourceId } from './changes';
 import { excluding, fileSystemReader, pathInside, RepoError } from './repo';
 import { review as reviewRepo, reviewMarkdown, ReviewError } from './review';
 
@@ -521,14 +521,8 @@ function render(args: Args): Outcome {
 
 // --- discover --------------------------------------------------------------------------------
 
-/**
- * The id a run from the terminal gives its source: worked out from the name alone, so two runs
- * under one name can be compared. It is not the id of a source connected in the editor, which is
- * minted when the connection is made, and it never stands in for one: the prefix says so.
- */
-export function cliSourceId(name: string): string {
-  return `cli_${shortHash('cli-source', name)}`;
-}
+// Where it has always been imported from; `changes` reads a source nobody connected under the same id.
+export { cliSourceId };
 
 function snapshotFrom(path: string | undefined, what: string): Snapshot {
   if (!path) throw new UsageError(`Name ${what}: a snapshot file written by discover.`);

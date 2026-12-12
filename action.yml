@@ -2,7 +2,8 @@ name: Draft Canvas architecture review
 description: >-
   Says what a pull request changes about the architecture in every .draftcanvas diagram of the
   repository, which findings came with it, and what the source reads differently for the diagrams
-  connected to it. Reads files only: no code from the repository is run and nothing is uploaded.
+  connected to it, or between the parts of the system where no diagram is. Reads files only: no
+  code from the repository is run and nothing is uploaded.
 author: Draft Canvas
 branding:
   icon: git-pull-request
@@ -30,7 +31,9 @@ inputs:
   source-changes:
     description: >-
       Also say what the source reads differently since the base, for every diagram connected to
-      it. Something to read, never a failure: it cannot fail the step. Set to false to leave it out.
+      it. Where no diagram is connected to a source, a few lines on what reads differently between
+      the parts of the system. Something to read, never a failure: it cannot fail the step. Set to
+      false to leave it out.
     required: false
     default: 'true'
   source:
