@@ -40,7 +40,7 @@ import { defaultSizeFor } from '../../document/factory';
 import { technologyStart } from '../../document/technologyKind';
 import { DEFAULTS } from '../../document/limits';
 import { pathKey } from '../../depth/tree';
-import { boundsOf, placeNear } from '../../document/operations';
+import { boundsOf, placeNewShape } from '../../document/operations';
 import { naturalCodeSize, describeContext } from '../../nodes/describe';
 import { isActivatableTarget, isEditableTarget, isInOwnKeyboardRegion, isTextChord } from '../../lib/isEditableTarget';
 import { followJunction, junctionKey, type JunctionKeyAction } from '../../commands/junctions';
@@ -55,7 +55,7 @@ import { sequenceActions, sequenceSeatAt } from '../../store/sequenceActions';
 import { isLinkable } from '../../document/sequenceLinks';
 import { displayNameFor as nameOfShape } from '../../document/factory';
 import type { SeqParticipant } from '../../document/types';
-import { centerOf, overlapArea } from '../../lib/math';
+import { centerOf } from '../../lib/math';
 import { logDiagnostic } from '../../lib/diagnostics';
 import { flowFitViewNodes, hasSomethingToFit, lensFlow, roomFor, useEditorStore, viewLevel } from '../../store/editorStore';
 import { pointer, pointerFlow, useUiStore, viewingIn, type ContextMenuTarget } from '../../store/uiStore';
@@ -489,9 +489,9 @@ function EditorScreen({ session }: { session: DocumentSession }) {
   );
 
   /**
-   * Places a new element under the cursor (beside whatever already sits there), near the current
-   * selection, or in the middle of the view — in that order. The middle tier exists for a keyboard-only sequence with no mouse
-   * movement between creations (⌘K "Add X", "Add Y", "Add Z" with nothing in between to move
+   * Places a new element under the cursor, near the current selection, or in the middle of the
+   * view, in that order, and beside whatever already sits there (`placeNewShape`). The selection
+   * tier exists for a keyboard-only sequence with no mouse movement between creations (⌘K "Add X", "Add Y", "Add Z" with nothing in between to move
    * `pointer`): without it, every one of those lands on the exact same viewport-center point and
    * stacks perfectly on top of the last, since `pointer.known` never becomes true. Reusing
    * `placeNear` — the same collision-avoiding companion search Intent Continuation and
@@ -504,27 +504,15 @@ function EditorScreen({ session }: { session: DocumentSession }) {
       const { nodes: selectedNodes } = state.selection;
       const host = selectedNodes.length === 1 ? state.document.nodes.find((n) => n.id === selectedNodes[0]) : undefined;
       const size = defaultSizeFor(preset.type);
-      const at = pointer.known ? pointerFlow() : { x: 0, y: 0 };
-      const atPointer = { x: at.x - 88, y: at.y - 34 };
-      // Pressing the key again without moving the mouse put each new shape exactly on an earlier one:
-      // beside the shape under the pointer instead, wherever there is room.
-      const box = { x: atPointer.x + 88 - size.width / 2, y: atPointer.y + 34 - size.height / 2, ...size };
-      const underPointer = pointer.known
-        ? state.document.nodes.find((node) => node.type !== 'group' && overlapArea(node, box) > 0)
-        : undefined;
-      // `placeNear` answers a top-left for the real size; `createAt` takes the default-centred one.
-      const beside = (near: DraftNode) => {
-        const at = placeNear(state.document, near, size);
-        return { x: at.x - 88 + size.width / 2, y: at.y - 34 + size.height / 2 };
-      };
-      const middle = screenToFlowPosition(canvasCenter());
-      const position = underPointer
-        ? beside(underPointer)
-        : pointer.known
-          ? atPointer
-          : host
-            ? beside(host)
-            : { x: middle.x - 88, y: middle.y - 34 };
+      // Under the pointer, near the selection or in the middle of the view, and never on top of a
+      // shape already there (`placeNewShape`).
+      const spot = placeNewShape(state.document, size, {
+        pointer: pointer.known ? pointerFlow() : undefined,
+        host,
+        middle: screenToFlowPosition(canvasCenter()),
+      });
+      // That is a top-left for the real size; `createAt` takes the default-centred one.
+      const position = { x: spot.x - 88 + size.width / 2, y: spot.y - 34 + size.height / 2 };
       // Both of this function's own call sites (the bare-letter shortcut, the palette's "Add
       // <type>") are keyboard/command-driven, never a mouse gesture — so unlike `createAt` itself,
       // this one always opens the new element ready to name.
