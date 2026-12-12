@@ -55,6 +55,11 @@ account, no server that sees a diagram, and no method you have to follow.
   `bootstrap.yml` is read by that name. An application written the way Spring Boot first was, and
   a Feign client under its older name, are now found. The first read of a source after updating
   says the reader changed.
+- **A step an agent adds to a path goes into the path** — When an agent puts a new shape between
+  two that were connected (a gateway between an app and its API), what stands past it slides along
+  to make room, as **Make room** does, and the new shape sits on the line. It used to be set down
+  beside the path with the path doubling back through it. Nothing is laid out again, a shape whose
+  position you locked stays, and the agent is told what moved.
 - **A technology with no logo is written on its shape** — "Kotlin + Ktor", "Go, gRPC" or
   "In-house rules engine" used to show as the same plain mark, with the words only in Details. They
   are now written under the shape's name wherever it has a line for them, and a shape sized by an

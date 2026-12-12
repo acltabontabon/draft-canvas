@@ -69,6 +69,8 @@ export type JobResult =
       legibility?: Legibility;
       /** What reads badly in the edited view although its lines are clean (see `proportion.ts`). */
       proportion?: ProportionFinding[];
+      /** Where an add opened a gap for a step put into a path (`PatchResult['madeRoom']`). */
+      madeRoom?: PatchResult['madeRoom'];
     }
   | { kind: 'proposal'; prepared: PreparedProposal }
   | { kind: 'arrange'; result: ArrangePlanResult }
@@ -92,7 +94,9 @@ export function runJob(job: Job, deadline: number, report: Report = silent): Job
   }
   return withDeadline(deadline, () => {
     report('preparing');
-    const result = applyUpdate(job.file, job.path, job.projected === true && Array.isArray(job.ops) ? trustEvidence(job.ops) : job.ops, job.layout, job.scope);
+    // What is read from a source is set down beside what is drawn and never moves it: no room is made.
+    const layout = job.projected === true ? { ...(job.layout && typeof job.layout === 'object' ? job.layout : {}), makeRoom: false } : job.layout;
+    const result = applyUpdate(job.file, job.path, job.projected === true && Array.isArray(job.ops) ? trustEvidence(job.ops) : job.ops, layout, job.scope);
     const view = viewOf(result.file, job.path);
     // The edited view whole, as it would be committed: what the preview shows while it is checked.
     if (view && result.file !== job.file) report('routing', { nodes: view.nodes, edges: view.edges, flows: view.flows });
@@ -133,6 +137,7 @@ export function runJob(job: Job, deadline: number, report: Report = silent): Job
       quality: strained.length ? { errors: result.quality.errors, warnings: [...result.quality.warnings, ...strained] } : result.quality,
       ...(legibility ? { legibility } : {}),
       ...(proportion ? { proportion } : {}),
+      ...(result.madeRoom ? { madeRoom: result.madeRoom } : {}),
     };
   });
 }

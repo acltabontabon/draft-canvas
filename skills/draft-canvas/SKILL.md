@@ -2,7 +2,7 @@
 name: draft-canvas
 description: Create, read and edit architecture diagrams in the Draft Canvas desktop app through its MCP tools. Use when asked to draw, diagram, map or sketch a system, an architecture, a C4 context, container or component view, a request or event flow, or a repository's runtime architecture; to update, rename, extend, tidy or review an existing Draft Canvas diagram; or to propose a design change on one for a person to accept.
 metadata:
-  version: "105"
+  version: "106"
   contract: "4"
 ---
 

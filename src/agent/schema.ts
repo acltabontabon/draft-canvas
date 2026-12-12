@@ -313,7 +313,13 @@ const layout: Schema = {
  *  create-only concerns there. */
 const layoutBrief: Schema = {
   type: 'object',
-  properties: { direction: { enum: ['right', 'down'] }, spacing: { enum: ['compact', 'comfortable', 'spacious'] }, normalizePeerSizes, viewport },
+  properties: {
+    direction: { enum: ['right', 'down'] },
+    spacing: { enum: ['compact', 'comfortable', 'spacious'] },
+    normalizePeerSizes,
+    viewport,
+    makeRoom: { type: 'boolean', description: 'A step added between two connected elements opens a gap for itself: what stands past it slides along the reading direction (nothing is laid out again, position-locked shapes stay, the receipt lists what moved under madeRoom). false keeps every existing element where it is. Default true.' },
+  },
   additionalProperties: false,
 };
 

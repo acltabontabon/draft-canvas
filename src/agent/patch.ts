@@ -97,6 +97,7 @@ import {
 import { anchorRectOf, attachNote, captionSizer, connectorFor, edgeLabelSize, flowFromSpec, lineOf, measureContext, noteNode, placeBlock, placeRoom, sizeToFit, spacingOf, type PlacedRoom } from './place';
 import { pastDeadline, relaxLayoutAnchors, repairAnchors } from './route';
 import { arrangeView, fitGroups, placeBeside, placeInGroup, readArrange, readingDirectionOf, scopeOf } from './arrange';
+import { makeRoom } from '../document/makeRoom';
 import { legibilityOf, type Legibility } from './legibility';
 import { disturbedBy, updateMetrics, usualLength } from './metrics';
 import { arrangeFreshRoom } from './compile';
@@ -128,6 +129,15 @@ export interface PatchResult {
   /** Errors and warnings among `touched` and whatever it touches — a partial check, never the whole
    *  file (see `qualityReceipt`'s `'touched'` scope). */
   quality: QualityReport;
+  /** Where an add opened a gap for a step put into a path: what slid, how far and which way. */
+  madeRoom?: MadeRoom[];
+}
+
+/** One gap an add opened (`addBlock`'s `roomFor`): everything in `moved` slid `delta` along `axis`. */
+export interface MadeRoom {
+  axis: 'x' | 'y';
+  delta: number;
+  moved: string[];
 }
 
 type Json = Record<string, unknown>;
@@ -330,6 +340,7 @@ function applyUpdateWithin(file: DraftDocument, path: DepthPath, rawOps: unknown
   const explicit = new Set<string>();
   const counts: PatchResult['counts'] = { added: 0, updated: 0, removed: 0 };
   const advisories: string[] = [];
+  const madeRoom: MadeRoom[] = [];
   // One request, one label per new group, whichever of its adds a junction comes in: read per add,
   // a group split over two adds was made reading two ways, which one add is refused for.
   const junctionLabels: NonNullable<RoomContext['junctionLabels']> = new Map();
@@ -448,8 +459,9 @@ function applyUpdateWithin(file: DraftDocument, path: DepthPath, rawOps: unknown
       // And it reads the way the view already does, when the request names no direction: a new
       // target in a view that reads down the page went to its caller's right, across the flow.
       const reads = layout.directionChosen || !view.edges.length ? layout.direction : readingDirectionOf(view);
-      const blockLayout: LayoutSpec = { ...layout, direction: reads, normalizePeerSizes: layout.normalizePeerSizes ?? true };
-      view = addToView(view, room, blockLayout, ctx, touched, advisories);
+      // No room is made under a captured selection: what would slide is outside it.
+      const blockLayout: LayoutSpec = { ...layout, direction: reads, normalizePeerSizes: layout.normalizePeerSizes ?? true, ...(scope ? { makeRoom: false } : {}) };
+      view = addToView(view, room, blockLayout, ctx, touched, advisories, madeRoom);
       // The per-request caps bound one batch; the document's own limits are file-wide, across every
       // room. Validation would otherwise drop what is over them on the next open, silently — so an
       // add that would pass one is refused here instead.
@@ -848,7 +860,7 @@ function applyUpdateWithin(file: DraftDocument, path: DepthPath, rawOps: unknown
     advisories.push(...technologyAdvice(view.nodes.filter((n) => touched.has(n.id) && n.technology && n.technology !== was.get(n.id))));
   }
   if (r.evidenceDropped) advisories.push(EVIDENCE_ORIGIN_DROPPED);
-  return { file: nextFile, touched, counts, advisories, quality };
+  return { file: nextFile, touched, counts, advisories, quality, ...(madeRoom.length ? { madeRoom } : {}) };
 }
 
 /**
@@ -1598,9 +1610,10 @@ function addToView(
   ctx: ReturnType<typeof measureContext>,
   touched: Set<string>,
   advisories: string[],
+  madeRoom: MadeRoom[] = [],
 ): DraftDocument {
   let next = view;
-  for (const part of partsOf(view, room, layout.direction)) next = addBlock(next, part, layout, ctx, touched, advisories);
+  for (const part of partsOf(view, room, layout.direction)) next = addBlock(next, part, layout, ctx, touched, advisories, madeRoom);
   return next;
 }
 
@@ -1612,7 +1625,15 @@ interface Attempt {
   squarely?: boolean;
   /** Only on the end of the line the host's other targets stand in: past `node`, or before it. */
   beside?: { node: DraftNode; before: boolean; gap: number };
+  /** The view with a gap opened for the part (`roomFor`): it is placed in this, not in the view as it was. */
+  room?: DraftDocument;
+  /** The part is laid out across the reading direction though it is placed along it: a step with
+   *  something hanging off it goes into a path with the step on the line and the rest beside it. */
+  turned?: boolean;
 }
+
+/** How far an add may slide what is past a new step to make room for it: further is an arrange. */
+const MOST_ROOM = 480;
 
 /**
  * Adds one part of an add: laid out on its own, then placed as one block beside the existing
@@ -1626,6 +1647,7 @@ function addBlock(
   ctx: ReturnType<typeof measureContext>,
   touched: Set<string>,
   advisories: string[],
+  madeRoom: MadeRoom[],
 ): DraftDocument {
   const existingIds = new Set(view.nodes.map((n) => n.id));
   const newIds = new Set([...room.nodes.map((n) => n.id), ...room.groups.map((g) => g.id), ...room.notes.map((n) => n.id), ...room.sequences.map((s) => s.id)]);
@@ -1724,20 +1746,81 @@ function addBlock(
   };
 
   /**
+   * The view with a gap opened for a step put into a path, or nothing when the part is not one.
+   *
+   * A part is a step when `host` calls it and it calls an element that was already there, ahead of
+   * the host along the reading direction and on its line. Between two shapes a caption apart there
+   * is no room for it, and since nothing that exists moves for an add, it was set down beside the
+   * path with the path doubling back through it: a gateway added between an app and its API stood
+   * above the API. Everything from the element ahead onward slides along by what the step needs
+   * (`makeRoom`: the editor's own Make room, which stretches a boundary the line passes through
+   * and stops at a position-locked shape), and the step goes in the gap, on the host's line.
+   * Nothing is laid out again.
+   */
+  const roomFor = (host: string): { room: DraftDocument; turned: boolean } | undefined => {
+    const from = view.nodes.find((n) => n.id === host);
+    if (!hasBlock || !from || feedsHost(host)) return undefined;
+    const right = layout.direction === 'right';
+    const start = (n: DraftNode) => (right ? n.x : n.y);
+    const end = (n: DraftNode) => (right ? n.x + n.width : n.y + n.height);
+    const level = (n: DraftNode) => (right ? lineOf(n).y : lineOf(n).x);
+    const deep = (n: DraftNode) => (right ? n.height : n.width);
+    const byId = new Map(view.nodes.map((n) => [n.id, n]));
+    // What the part goes on to call, among what was there: the nearest ahead of the host, on its line.
+    const ahead = bridging
+      .filter((e) => newIds.has(e.from) && existingIds.has(e.to) && e.to !== host)
+      .map((e) => byId.get(e.to))
+      .filter((n): n is DraftNode => !!n && n.type !== 'group' && start(n) >= end(from) && Math.abs(level(n) - level(from)) <= Math.max(deep(n), deep(from)) / 2)
+      .sort((a, b) => start(a) - start(b))[0];
+    if (!ahead) return undefined;
+    // The step itself is what stands between the two: every new shape on the way from the host to
+    // the element ahead. Anything else the part brings (what the step calls on the side) hangs
+    // across the flow, so the part is laid out across it and only the step is on the line.
+    const onward = new Map<string, string[]>();
+    for (const e of room.relationships) onward.set(e.from, [...(onward.get(e.from) ?? []), e.to]);
+    const reaches = (id: string, seen = new Set<string>()): boolean =>
+      id === ahead.id || (!seen.has(id) && newIds.has(id) && (seen.add(id), (onward.get(id) ?? []).some((next) => reaches(next, seen))));
+    const turned = spec.nodes.some((n) => !reaches(n.id));
+    const block = blockFor(turned ? (right ? 'down' : 'right') : layout.direction) as PlacedRoom;
+    const along = right ? Math.max(...block.nodes.map((n) => n.x + n.width)) - Math.min(...block.nodes.map((n) => n.x)) : Math.max(...block.nodes.map((n) => n.y + n.height)) - Math.min(...block.nodes.map((n) => n.y));
+    // A caption's gap before the step and one after, as an arrangement leaves between two shapes.
+    const lookup = new Map([...view.nodes, ...block.nodes].map((node) => [node.id, node]));
+    const captionRoom = Math.max(0, ...bridging.map((e) => {
+      const s = lookup.get(e.from);
+      const t = lookup.get(e.to);
+      return s && t ? edgeLabelSize(connectorFor(e, s, t, []), s, t, ctx).width : 0;
+    }));
+    const gap = Math.max(72, captionRoom + 40);
+    const delta = Math.round(along + gap * 2 - (start(ahead) - end(from)));
+    if (delta <= 0 || delta > MOST_ROOM) return undefined;
+    const axis = right ? 'x' : 'y';
+    const next = makeRoom(view, { axis, at: start(ahead), delta });
+    const moved = next.nodes.find((n) => n.id === ahead.id);
+    // Cut short by a locked shape: half a gap is no gap, and the part goes beside as it used to.
+    if (!moved || start(moved) - start(ahead) < delta) {
+      const held = view.nodes.filter((n) => n.held === true).map((n) => `"${n.text?.trim() || n.id}"`);
+      if (held.length) advisories.push(`No room was made for the new step between "${from.text?.trim() || from.id}" and "${ahead.text?.trim() || ahead.id}": ${held.slice(0, 3).join(', ')} ${held.length > 1 ? 'are' : 'is'} position-locked and would not move. It was placed beside the path; Unlock position, in ⌘K, frees ${held.length > 1 ? 'them' : 'it'}.`);
+      return undefined;
+    }
+    return { room: next, turned };
+  };
+
+  /**
    * The new part set beside its host (reading `direction`), and every connector to it anchored.
    * `undefined` when the attempt names one spot (`squarely`, `beside`) and it is taken.
    */
   const placeWith = (attempt: Attempt, notes: string[]): DraftDocument | undefined => {
     const { host, direction } = attempt;
-    const block = blockFor(direction);
+    const base = attempt.room ?? view;
+    const block = blockFor(attempt.turned ? (direction === 'right' ? 'down' : 'right') : direction);
     const placedNodes: DraftNode[] = [];
     if (block) {
-      const hostNode = host ? view.nodes.find((n) => n.id === host) : undefined;
+      const hostNode = host ? base.nodes.find((n) => n.id === host) : undefined;
       const minX = Math.min(...block.nodes.map((n) => n.x));
       const minY = Math.min(...block.nodes.map((n) => n.y));
       const size = { width: Math.max(...block.nodes.map((n) => n.x + n.width)) - minX, height: Math.max(...block.nodes.map((n) => n.y + n.height)) - minY };
       // Far enough from the host for the widest caption on a connector into the block to sit clear.
-      const lookup = new Map([...view.nodes, ...block.nodes].map((node) => [node.id, node]));
+      const lookup = new Map([...base.nodes, ...block.nodes].map((node) => [node.id, node]));
       const captionRoom = Math.max(
         0,
         ...bridging.map((e) => {
@@ -1752,19 +1835,19 @@ function addBlock(
       const lead = meets && { x: meets.x - minX, y: meets.y - minY };
       const spot = attempt.beside
         ? // On the end of the line its host's other targets stand in, across the flow, level with them.
-          placeBlock(view, attempt.beside.node, size, direction === 'right' ? 'down' : 'right', hostGroup, attempt.beside.gap, attempt.beside.before, [], lead, 'ahead')
+          placeBlock(base, attempt.beside.node, size, direction === 'right' ? 'down' : 'right', hostGroup, attempt.beside.gap, attempt.beside.before, [], lead, 'ahead')
         : hostNode
-          ? placeBlock(view, hostNode, size, direction, hostGroup, gap, feedsHost(host), [], lead, attempt.squarely ? 'ahead' : 'square')
+          ? placeBlock(base, hostNode, size, direction, hostGroup, gap, feedsHost(host), [], lead, attempt.squarely ? 'ahead' : 'square')
           : undefined;
       if (!spot && (attempt.beside || attempt.squarely)) return undefined;
-      const origin = spot ?? freeOriginFor(view, size);
+      const origin = spot ?? freeOriginFor(base, size);
       for (const n of block.nodes) {
         const moved = { ...n, x: Math.round(n.x - minX + origin.x), y: Math.round(n.y - minY + origin.y) };
         if (!moved.parentId && hostGroup && intoExisting.some((s) => s.id === n.id)) moved.parentId = hostGroup;
         placedNodes.push(moved);
       }
     }
-    let candidate: DraftDocument = { ...view, nodes: [...view.nodes, ...placedNodes], edges: [...view.edges, ...(block?.edges.map((e) => ({ ...e })) ?? [])] };
+    let candidate: DraftDocument = { ...base, nodes: [...base.nodes, ...placedNodes], edges: [...base.edges, ...(block?.edges.map((e) => ({ ...e })) ?? [])] };
     if (hostGroup) candidate = fitGroups(candidate, intoExisting[0]?.id as string);
     // Connectors between new and existing elements, anchored from where both ended up.
     const byId = new Map(candidate.nodes.map((n) => [n.id, n]));
@@ -1784,8 +1867,10 @@ function addBlock(
   // keeps it close ends the search).
   const other = layout.direction === 'right' ? 'down' : 'right';
   const main = hosts[0];
+  const opened = hasBlock && main && layout.makeRoom !== false ? roomFor(main) : undefined;
   const tries: Attempt[] = main
     ? [
+        ...(opened ? [{ host: main, direction: layout.direction, squarely: true, room: opened.room, turned: opened.turned }] : []),
         ...(hasBlock ? [{ host: main, direction: layout.direction, squarely: true }, ...lineEnds(main).map((beside) => ({ host: main, direction: layout.direction, beside }))] : []),
         { host: main, direction: layout.direction },
         ...(hasBlock ? [{ host: main, direction: other as LayoutSpec['direction'] }] : []),
@@ -1812,7 +1897,7 @@ function addBlock(
     const crossings = Math.max(0, now.crossings - was.crossings);
     return change.farAdded.length + change.longConnectors.length + change.backward.length + change.offPath.length + disturbedBy(was, now, wasEdges).length + crossings;
   };
-  let best: { view: DraftDocument; report: QualityReport; strain: number; notes: string[]; direction: LayoutSpec['direction'] } | undefined;
+  let best: { view: DraftDocument; report: QualityReport; strain: number; notes: string[]; direction: LayoutSpec['direction']; room?: boolean } | undefined;
   for (const attempt of tries) {
     if (best && pastDeadline()) break;
     const notes: string[] = [];
@@ -1825,11 +1910,26 @@ function addBlock(
     const report = checkQuality(candidate.nodes, candidate.edges, ctx, judged);
     const strain = strainOf(candidate);
     // Readable first, as ever; between two as readable, the one that keeps the new part close.
-    if (!best || isBetterReport(report, best.report) || (!isBetterReport(best.report, report) && strain < best.strain)) best = { view: candidate, report, strain, notes, direction: attempt.direction };
+    if (!best || isBetterReport(report, best.report) || (!isBetterReport(best.report, report) && strain < best.strain)) best = { view: candidate, report, strain, notes, direction: attempt.turned ? other : attempt.direction, ...(attempt.room ? { room: true } : {}) };
     if (isClean(report) && strain === 0) break;
   }
   const block = blockFor(best!.direction);
   if (block) advisories.push(...block.advisories);
+  // Room was made: what slid is part of this change, judged with it and listed in its receipt.
+  if (best!.room) {
+    const was = new Map(view.nodes.map((n) => [n.id, n]));
+    const slid = best!.view.nodes.filter((n) => {
+      const before = was.get(n.id);
+      return before && (before.x !== n.x || before.y !== n.y || before.width !== n.width || before.height !== n.height);
+    });
+    for (const n of slid) touched.add(n.id);
+    const first = slid.find((n) => n.type !== 'group');
+    const before = first ? was.get(first.id) : undefined;
+    if (first && before) {
+      const right = layout.direction === 'right';
+      madeRoom.push({ axis: right ? 'x' : 'y', delta: right ? first.x - before.x : first.y - before.y, moved: slid.map((n) => n.id) });
+    }
+  }
   advisories.push(...best!.notes);
   let next = best!.view;
   // New connectors may release provisional layout pins for a simpler readable picture; every
