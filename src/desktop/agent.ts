@@ -35,6 +35,7 @@ import { renderFocus } from '../agent/focus';
 import { diffForPreview } from '../agent/proposal';
 import { holdPreview, readPreview, clearPreviews } from './agentPreviews';
 import { capabilities } from '../agent/capabilities';
+import { constrainedHint } from '../agent/advice';
 import { advisoriesReceipt, gate, gateChange, legibilityReceipt, qualityReceipt } from '../agent/compile';
 import { AgentError, toAgentError } from '../agent/errors';
 import { HistoryToolError, historyTool, type HistoryToolArgs } from '../store/evolution/agentTool';
@@ -653,9 +654,7 @@ function receiptCounts(result: Extract<JobResult, { kind: 'update' }>) {
 
 function layoutConstrained(result: Extract<JobResult, { kind: 'update' }>) {
   return new AgentError('LAYOUT_CONSTRAINED', `The change would leave the diagram unreadable: ${result.problems[0]}`, {
-    hint: result.elsewhere
-      ? `Nothing changed. ${result.elsewhere} Don't create a replacement diagram.`
-      : 'Nothing changed. Existing shapes are only moved by an arrange op: add {op:"arrange"} (for the view, or a scope) to the same request, or shorten long text. Don\'t create a replacement diagram.',
+    hint: constrainedHint(result.elsewhere, result.arranged),
     details: { problems: result.problems.slice(0, 10), ...(result.suggestedOp ? { suggestedOp: result.suggestedOp } : {}) },
   });
 }

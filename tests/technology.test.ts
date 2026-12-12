@@ -112,6 +112,22 @@ describe('Quiet corner rendering', () => {
     expect(renderDocumentSvg({ ...createDocument('Known'), nodes: [{ ...node, technology: 'PostgreSQL 16' }] }).svg).not.toContain('[PostgreSQL');
   });
 
+  it('does not write a technology the name already says', () => {
+    // An agent drew SendGrid as a shape called "SendGrid" with SendGrid as its technology: the box read
+    // "SendGrid [SendGrid]".
+    const sendGrid = createNode({ type: 'service', x: 0, y: 0, text: 'SendGrid', technology: 'SendGrid' });
+    expect(technologyWritten(sendGrid)).toBe(false);
+    expect(technologyWritten({ ...sendGrid, text: 'SendGrid email' })).toBe(false);
+    expect(technologyWritten({ ...sendGrid, text: 'Mail-Sender', technology: 'mail sender' })).toBe(false);
+    const { svg } = renderDocumentSvg({ ...createDocument('Named'), nodes: [sendGrid] });
+    expect(svg).not.toContain('[SendGrid]');
+    // The plain mark stays: the file still says a technology was typed.
+    expect(svg).toContain(GENERIC_TECHNOLOGY_ICON.path);
+    // Only whole words count: "Sender" does not say "SendGrid", nor "Mail" say "In-house mailer".
+    expect(technologyWritten({ ...sendGrid, text: 'Sender' })).toBe(true);
+    expect(technologyWritten({ ...sendGrid, text: 'Mail', technology: 'In-house mailer' })).toBe(true);
+  });
+
   it('writes it only where the shape has a line to spare, and never at the cost of its description', () => {
     const described = createNode({ type: 'service', x: 0, y: 0, text: 'Pricing', description: 'Works out what an order costs.', technology: 'Internal engine' });
     // A box sized before technologies were written holds its description and no more: nothing is taken from it.

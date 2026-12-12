@@ -250,3 +250,39 @@ export function changeWarnings(change: UpdateMetrics, disturbed: readonly string
     ...disturbed.map((id): QualityIssue => ({ kind: 'disturbed', ids: [id, ...ends(id)], message: `Connector ${id}, between ${ends(id).map(name).join(' and ')}, was drawn clear before this change and now goes round or across another: something was set down where it ran.` })),
   ];
 }
+
+/** What an update's own `arrange` op asked for (`arrangeAsked`), when the request had one. */
+export interface ArrangeAsked {
+  primaryFlow?: string;
+  direction?: string;
+  scoped: boolean;
+}
+
+/** The first `arrange` op among `ops`, as far as a refusal needs to know it. */
+export function arrangeAsked(ops: unknown): ArrangeAsked | undefined {
+  if (!Array.isArray(ops)) return undefined;
+  const op = ops.find((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === 'object' && (entry as Record<string, unknown>).op === 'arrange');
+  if (!op) return undefined;
+  return {
+    ...(typeof op.primaryFlow === 'string' ? { primaryFlow: op.primaryFlow } : {}),
+    ...(typeof op.direction === 'string' ? { direction: op.direction } : {}),
+    scoped: op.scope !== undefined,
+  };
+}
+
+/**
+ * What a refusal of an unreadable update tells the agent to do. One that already arranged was told to
+ * "add {op:"arrange"}" (a real agent asked for an arrange along its main flow, was refused with that, and
+ * found the plain arrange that worked only by trying it): say what its arrange held fixed instead.
+ */
+export function constrainedHint(elsewhere: string | undefined, asked: ArrangeAsked | undefined): string {
+  if (elsewhere) return `Nothing changed. ${elsewhere} Don't create a replacement diagram.`;
+  if (!asked) return 'Nothing changed. Existing shapes are only moved by an arrange op: add {op:"arrange"} (for the view, or a scope) to the same request, or shorten long text. Don\'t create a replacement diagram.';
+  const held = [
+    ...(asked.primaryFlow ? [`primaryFlow "${asked.primaryFlow}"`] : []),
+    ...(asked.direction ? [`direction "${asked.direction}"`] : []),
+    ...(asked.scoped ? ['its scope'] : []),
+  ];
+  const instead = held.length ? `arrange again without ${held.join(' or ')} (details.suggestedOp)` : 'arrange again with spacing "spacious"';
+  return `Nothing changed. The arrange in this request still leaves this: ${instead}, or shorten long text. Don't create a replacement diagram.`;
+}

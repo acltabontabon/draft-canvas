@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { junctionAdvice, kindAdvice, technologyAdvice } from '../../src/agent/advice';
+import { arrangeAsked, constrainedHint, junctionAdvice, kindAdvice, technologyAdvice } from '../../src/agent/advice';
 import { compose } from '../../src/agent/compile';
 import { applyUpdate } from '../../src/agent/patch';
 import { deserializeDocument } from '../../src/export/project';
@@ -153,5 +153,26 @@ describe('advice about junctions', () => {
     expect(junctionAdvice(room, { detours: [], crossed: [['near', 'x'], ['near', 'y'], ['z', 'near']] })[0]).toContain('"near"');
     expect(junctionAdvice(room, { detours: [], crossed: [['near', 'x'], ['near', 'y']] })).toEqual([]);
     expect(junctionAdvice(room, { detours: ['step'], crossed: [] })).toEqual([]);
+  });
+});
+
+describe('what a refused update is told to do', () => {
+  it('tells a request that arranged what its arrange held fixed, never to add one', () => {
+    // A real agent sent {op:"arrange", primaryFlow:"f1"}, was refused and told to "add {op:"arrange"}".
+    const asked = arrangeAsked([{ op: 'add', nodes: [] }, { op: 'arrange', primaryFlow: 'f1' }]);
+    expect(asked).toEqual({ primaryFlow: 'f1', scoped: false });
+    const hint = constrainedHint(undefined, asked);
+    expect(hint).not.toContain('add {op:"arrange"}');
+    expect(hint).toContain('without primaryFlow "f1"');
+    expect(hint).toContain('details.suggestedOp');
+    expect(constrainedHint(undefined, arrangeAsked([{ op: 'arrange', direction: 'down', scope: { ids: ['a'] } }]))).toContain('without direction "down" or its scope');
+    expect(constrainedHint(undefined, arrangeAsked([{ op: 'arrange' }]))).toContain('spacing "spacious"');
+  });
+
+  it('keeps the old advice for a request without an arrange, and the other view’s for one elsewhere', () => {
+    expect(arrangeAsked([{ op: 'add' }])).toBeUndefined();
+    expect(arrangeAsked(undefined)).toBeUndefined();
+    expect(constrainedHint(undefined, undefined)).toContain('add {op:"arrange"}');
+    expect(constrainedHint('Fix it inside orders.', { scoped: false })).toBe("Nothing changed. Fix it inside orders. Don't create a replacement diagram.");
   });
 });

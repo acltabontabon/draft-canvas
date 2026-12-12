@@ -78,7 +78,8 @@ account, no server that sees a diagram, and no method you have to follow.
 - **A technology with no logo is written on its shape** — "Kotlin + Ktor", "Go, gRPC" or
   "In-house rules engine" used to show as the same plain mark, with the words only in Details. They
   are now written under the shape's name wherever it has a line for them, and a shape sized by an
-  agent or by Arrange is given that line. A product with a logo is still its logo.
+  agent or by Arrange is given that line. A product with a logo is still its logo, and a name
+  that already says the technology ("SendGrid") does not repeat it.
 - **An agent knows how to draw before its first call** — A connected agent is now shown every
   operation with its arguments, each shape type by name, and how long a name and a description
   read well, where it was shown one tool and had to ask twice. The Draft Canvas skill says what it
