@@ -970,6 +970,22 @@ describe('architecture starters', () => {
     expect(top(query)).toBe(id);
   });
 
+  // A keyword is nothing but a name, so it always earned the bonus for being typed from its start;
+  // a title that begins "Add" never could. "tls" led with Add Reverse Proxy, for its keyword "tls
+  // termination", and "firewall" with Add WAF.
+  it.each([
+    ['tls', 'Add TLS Certificate'],
+    ['firewall', 'Add Firewall'],
+    ['sidecar', 'Add Sidecar'],
+    ['web app', 'Add Web App'],
+    ['cron', 'Add Cron Job'],
+    ['third party', 'Add Third Party'],
+    ['token', 'Add Token'],
+    ['mobile', 'Add Mobile App'],
+  ])('"%s" leads with the shape called that: %s', (query, title) => {
+    expect(rank(query, commandsFor(stubContext()))[0]!.entry.title).toBe(title);
+  });
+
   it('a selected service\'s own continuations never take "data store" or "service" away from creation', () => {
     const state = useEditorStore.getState();
     const gateway = state.addNode({ type: 'service', serviceKind: 'gateway', x: 0, y: 0 });

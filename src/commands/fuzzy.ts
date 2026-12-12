@@ -159,9 +159,20 @@ export interface RankedEntry<T extends CommandOption> {
 /** A keyword hit is a good hit, but a title hit should win a tie. */
 const KEYWORD_PENALTY = 2;
 
+/**
+ * What a title earns for being typed from the start of the name in it: "tls" in "Add TLS
+ * Certificate". `fuzzyMatch` gives the prefix bonus only at the first character, which every "Add
+ * …" title spends on its verb, while a keyword is nothing but a name and always earns it. So a
+ * keyword that began with what was typed outranked the command actually called that: "tls" led
+ * with Add Reverse Proxy, for its keyword "tls termination", over Add TLS Certificate.
+ */
+function nameBonus(entry: CommandOption, title: FuzzyMatch): number {
+  return entry.nameStart !== undefined && entry.nameStart > 0 && title.indices[0] === entry.nameStart ? PREFIX_BONUS : 0;
+}
+
 function scoreEntry<T extends CommandOption>(query: string, entry: T): RankedEntry<T> | null {
   const title = fuzzyMatch(query, entry.title);
-  let best: RankedEntry<T> | null = title ? { entry, score: title.score, indices: title.indices } : null;
+  let best: RankedEntry<T> | null = title ? { entry, score: title.score + nameBonus(entry, title), indices: title.indices } : null;
   for (const keyword of entry.keywords ?? []) {
     const match = fuzzyMatch(query, keyword);
     if (!match) continue;

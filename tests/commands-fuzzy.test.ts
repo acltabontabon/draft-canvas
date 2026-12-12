@@ -191,3 +191,25 @@ describe('rankLoose — one slip forgiven, when nothing else matched', () => {
     expect(performance.now() - started).toBeLessThan(1000);
   });
 });
+
+describe('rank — the start of the name in a title', () => {
+  const proxy = entry('Add Reverse Proxy', ['tls termination', 'nginx']);
+  const certificate = { ...entry('Add TLS Certificate', ['ssl', 'https']), nameStart: 4 };
+
+  it('counts as the start of the title, so a keyword that begins the same way does not outrank it', () => {
+    expect(rank('tls', [proxy, certificate])[0]!.entry.title).toBe('Add TLS Certificate');
+    expect(rank('tl', [proxy, certificate])[0]!.entry.title).toBe('Add TLS Certificate');
+    // Without it the title can never earn what the keyword does: this is the order that was wrong.
+    expect(rank('tls', [proxy, { ...certificate, nameStart: undefined }])[0]!.entry.title).toBe('Add Reverse Proxy');
+  });
+
+  it('is earned only at the start of the name, not at a later word of it', () => {
+    const plain = { ...certificate, nameStart: undefined };
+    expect(rank('cert', [certificate])[0]!.score).toBe(rank('cert', [plain])[0]!.score);
+    expect(rank('tls', [certificate])[0]!.score).toBeGreaterThan(rank('tls', [plain])[0]!.score);
+  });
+
+  it('still shows what was typed in the title', () => {
+    expect(rank('tls', [certificate])[0]!.indices).toEqual([4, 5, 6]);
+  });
+});
