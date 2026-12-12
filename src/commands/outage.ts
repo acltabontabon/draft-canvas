@@ -47,15 +47,53 @@ export function toggleOutage(): void {
 
 /** What a fix is called on its button. */
 export function outageFixLabel(fix: OutageFix): string {
-  if (fix.kind === 'dead-letter') return 'Add a dead-letter queue';
-  if (fix.kind === 'replay') return 'Draw the replay route';
-  return 'Run two instances';
+  switch (fix.kind) {
+    case 'dead-letter':
+      return 'Add a dead-letter queue';
+    case 'replay':
+      return 'Draw the replay route';
+    case 'instances':
+      return 'Run two instances';
+    case 'holds':
+      return 'It holds the work';
+    case 'takeover':
+      return 'Let it take over';
+    case 'failover-path':
+      return 'Draw the path to it';
+    default: {
+      // A fix nobody named here would otherwise be offered under another's words.
+      const unnamed: never = fix;
+      return unnamed;
+    }
+  }
 }
 
+/** Each fix is one store action, and so one undo step: the walk reads again from what it left. */
 export function applyOutageFix(fix: OutageFix, editor: Editor = useEditorStore.getState()): void {
-  if (fix.kind === 'dead-letter') editor.addDeadLetterQueue(fix.queue);
-  else if (fix.kind === 'replay') editor.addReplayRoute(fix.from, fix.to);
-  else editor.updateNodeById(fix.node, { replicas: 2 }, 'Run two instances');
+  switch (fix.kind) {
+    case 'dead-letter':
+      editor.addDeadLetterQueue(fix.queue);
+      return;
+    case 'replay':
+      editor.addReplayRoute(fix.from, fix.to);
+      return;
+    case 'instances':
+      editor.updateNodeById(fix.node, { replicas: 2 }, 'Run two instances');
+      return;
+    case 'holds':
+      editor.updateNodeById(fix.node, { succession: 'holds' }, 'Say it holds the work');
+      return;
+    case 'takeover':
+      editor.letTakeOver(fix.node, fix.holder);
+      return;
+    case 'failover-path':
+      editor.addFailoverPath(fix.from, fix.to, fix.like);
+      return;
+    default: {
+      const unnamed: never = fix;
+      return unnamed;
+    }
+  }
 }
 
 /**

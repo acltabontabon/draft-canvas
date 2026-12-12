@@ -379,9 +379,14 @@ export interface OutageView {
   down: string | null;
   whole: boolean;
   cut: string | null;
+  /** Shapes and Boundaries down along with `down`, in the order they were taken. Empty beside `cut`. */
+  also: readonly string[];
 }
 
-export const OUTAGE_OFF: OutageView = { active: false, down: null, whole: false, cut: null };
+/** One empty list for every walk with one thing down: a selector comparing it sees no change. */
+const NOTHING_ELSE: readonly string[] = Object.freeze([]);
+
+export const OUTAGE_OFF: OutageView = { active: false, down: null, whole: false, cut: null, also: NOTHING_ELSE };
 
 /**
  * An edge counts as focused if it was explicitly added, or if both of its
@@ -650,6 +655,12 @@ export interface EditorStore {
   standTogether: (ids: readonly string[]) => boolean;
   /** Takes shapes out of their set, keeping each shape, its role and its connectors. */
   standApart: (ids: readonly string[]) => boolean;
+  /**
+   * Says that `heirId` can take over from `holderId`: puts the two in one set if they are not, marks
+   * the holder as holding the work where nothing was said of it, and the heir as a candidate. One
+   * undo step. What a person already said of either is kept.
+   */
+  letTakeOver: (heirId: string, holderId: string) => boolean;
   /**
    * Draws a path held in reserve from `fromId` to `toId` (`kind: 'failover'`): what `fromId` is
    * drawn to use once what it usually reaches is lost. `like` names the connector it stands in
@@ -1020,6 +1031,10 @@ export interface EditorStore {
   takeDown: (nodeId: string, whole?: boolean) => void;
   /** Takes a connector down: its two ends stay up, and nothing travels between them. */
   cutConnector: (edgeId: string) => void;
+  /** Takes another shape or Boundary down beside what is already down: several at once. */
+  alsoTakeDown: (nodeId: string) => void;
+  /** Brings one of the things that are down back up. The last one leaves the walk open, with nothing down. */
+  bringBack: (nodeId: string) => void;
   endOutage: () => void;
 
   /* Depth */
@@ -2963,6 +2978,20 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     return get().document !== before;
   },
 
+  letTakeOver(heirId, holderId) {
+    const before = get().document;
+    get().apply('Let it take over', (doc) => {
+      let next = standTogetherOp(doc, [holderId, heirId]);
+      const holder = next.nodes.find((n) => n.id === holderId);
+      const heir = next.nodes.find((n) => n.id === heirId);
+      if (!holder?.standsWith || holder.standsWith !== heir?.standsWith) return doc;
+      if (holder.succession === undefined) next = updateNode(next, holderId, { succession: 'holds' });
+      if (heir.succession !== 'candidate') next = updateNode(next, heirId, { succession: 'candidate' });
+      return next;
+    });
+    return get().document !== before;
+  },
+
   standApart(ids) {
     const before = get().document;
     get().apply('Stop standing in', (doc) => standApartOp(doc, ids));
@@ -4772,7 +4801,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     set((s) => {
       if (s.mode === 'present' || s.outage.active) return s;
       return {
-        outage: { active: true, down: null, whole: false, cut: null },
+        outage: { active: true, down: null, whole: false, cut: null, also: NOTHING_ELSE },
         focus: s.focus.active ? { active: false, nodeIds: [], edgeIds: [] } : s.focus,
       };
     });
@@ -4781,10 +4810,10 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   takeDown(nodeId, whole = false) {
     set((s) => {
       if (s.mode === 'present') return s;
-      if (s.outage.down === nodeId && s.outage.whole === whole) return s;
+      if (s.outage.down === nodeId && s.outage.whole === whole && s.outage.also.length === 0) return s;
       if (!s.document.nodes.some((node) => node.id === nodeId)) return s;
       return {
-        outage: { active: true, down: nodeId, whole, cut: null },
+        outage: { active: true, down: nodeId, whole, cut: null, also: NOTHING_ELSE },
         focus: s.focus.active ? { active: false, nodeIds: [], edgeIds: [] } : s.focus,
       };
     });
@@ -4795,9 +4824,34 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       if (s.mode === 'present' || s.outage.cut === edgeId) return s;
       if (!s.document.edges.some((edge) => edge.id === edgeId)) return s;
       return {
-        outage: { active: true, down: null, whole: false, cut: edgeId },
+        outage: { active: true, down: null, whole: false, cut: edgeId, also: NOTHING_ELSE },
         focus: s.focus.active ? { active: false, nodeIds: [], edgeIds: [] } : s.focus,
       };
+    });
+  },
+
+  alsoTakeDown(nodeId) {
+    set((s) => {
+      if (s.mode === 'present' || !s.outage.active || s.outage.cut !== null) return s;
+      if (!s.document.nodes.some((node) => node.id === nodeId)) return s;
+      // The first thing down is simply taken down: there is nothing yet for it to be beside.
+      if (s.outage.down === null) return { outage: { active: true, down: nodeId, whole: false, cut: null, also: NOTHING_ELSE } };
+      if (s.outage.down === nodeId || s.outage.also.includes(nodeId)) return s;
+      // Several down at once are each down whole: one instance of several is a reading of its own.
+      return { outage: { ...s.outage, whole: true, also: [...s.outage.also, nodeId] } };
+    });
+  },
+
+  bringBack(nodeId) {
+    set((s) => {
+      if (!s.outage.active || s.outage.cut !== null) return s;
+      if (s.outage.down === nodeId) {
+        const [next, ...rest] = s.outage.also;
+        return { outage: { active: true, down: next ?? null, whole: next !== undefined && rest.length > 0, cut: null, also: rest.length > 0 ? rest : NOTHING_ELSE } };
+      }
+      if (!s.outage.also.includes(nodeId)) return s;
+      const rest = s.outage.also.filter((id) => id !== nodeId);
+      return { outage: { ...s.outage, whole: rest.length > 0 ? s.outage.whole : false, also: rest.length > 0 ? rest : NOTHING_ELSE } };
     });
   },
 

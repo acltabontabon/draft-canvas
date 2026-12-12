@@ -12,7 +12,9 @@ import { useEditorStore } from '../store/editorStore';
 import { outageIn, outageReviewIn, runtimeOf } from '../store/outage';
 import { editingLockedIn, useUiStore } from '../store/uiStore';
 import type { Outage, OutageFlow, OutageNote, OutageReviewEntry } from '../traffic';
-import { outageSummary } from '../traffic/outage';
+import { listOf, outageNameOf, outageSummary } from '../traffic/outage';
+import { useShallow } from 'zustand/react/shallow';
+import standingCss from '../styles/outage-standing.css?inline';
 import { arrowFor, placeSketches, type Rect, type SketchRequest } from '../traffic/sketchLayout';
 import { markerArrow, markerLoop } from './sketchPaths';
 
@@ -85,6 +87,12 @@ const MORE_GAP = 24;
 /** Room under an unfolded sentence for the line that says where a product's behaviour was read. */
 const SOURCE_ROOM = 22;
 const PICK = 'Pick a service, queue, data store, boundary or connector to take down.';
+
+const NO_NAMES: readonly string[] = [];
+const NO_NOTES: readonly OutageNote[] = [];
+const NO_STATES: ReadonlySet<string> = new Set();
+/** The few words the walk gives a flow that carries on by a stand-in (`traffic/outage.ts`). */
+const STAND_IN_NOTE = 'goes by its stand-in';
 
 export const OutageLayer = memo(function OutageLayer() {
   const analysis = useEditorStore(runtimeOf);
@@ -310,25 +318,57 @@ export function OutageDock() {
     return node?.type === 'service' ? (node.replicas ?? 1) : 1;
   });
   const editor = useEditorStore.getState;
+  const names = useEditorStore(useShallow((state) => (outage && outage.targets.length > 1 ? outage.targets.map((id) => outageNameOf(state.document.nodes.find((node) => node.id === id))) : NO_NAMES)));
+  const several = !!outage && outage.targets.length > 1;
   // The title carries on from the list's: "If it goes down" becomes "While it's down".
-  const title = outage ? (outage.connector ? "While it's cut off" : outage.instances ? 'While one is down' : "While it's down") : listed ? 'If it goes down' : 'Outage';
+  const title = outage ? (outage.connector ? "While it's cut off" : outage.instances ? 'While one is down' : several ? "While they're down" : "While it's down") : listed ? 'If it goes down' : 'Outage';
+  // What the walk leaves open once service is back, whatever took over: named apart, never folded
+  // into "it carries on".
+  const lasting = outage ? outage.notes.filter((note) => note.lasts) : NO_NOTES;
+  const states = outage ? new Set(outage.nodes.values()) : NO_STATES;
+  const standsIn = states.has('covering') || states.has('standing-in') || states.has('rerouted');
   return (
     <Panel position="bottom-left" className="dc-outage-dock nodrag nopan nowheel" aria-label="Outage walk" data-dc-keyboard-region="">
+      {/* The rules for what stands in, in the page only while a walk is open. */}
+      <style data-dc-outage-standing="">{standingCss}</style>
       <section className="dc-outage-card" data-listing={(!outage && listed) || undefined} aria-label={outage ? 'What this outage does' : 'What each outage would do'}>
         <h2 className="dc-outage-card-title dc-hand" style={{ fontFamily: familyOf('hand') }}>{title}</h2>
         {outage ? (
           <div className="dc-outage-card-body">
-            {instances >= 2 && (
+            {several && (
+              <ul className="dc-outage-down" aria-label="What is down">
+                {outage.targets.map((id, index) => (
+                  <li key={id}>
+                    <button type="button" title="Bring this one back up" onClick={() => editor().bringBack(id)}>{names[index]}</button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {!several && instances >= 2 && (
               <div className="dc-outage-extent" role="group" aria-label="How much of it is down">
                 <button type="button" aria-pressed={!whole} onClick={() => editor().takeDown(outage.target, false)}>One instance</button>
                 <button type="button" aria-pressed={whole} onClick={() => editor().takeDown(outage.target, true)}>All {instances}</button>
               </div>
             )}
             <OutageFlows flows={outage.flows} />
+            {lasting.length > 0 && (
+              <>
+                <h3 id="dc-outage-lasting">Still open once it's back</h3>
+                <ul className="dc-outage-rows dc-outage-lasting" aria-labelledby="dc-outage-lasting">
+                  {lasting.map((note) => (
+                    <li key={note.id} data-tone={note.tone === 'shield' ? 'quiet' : 'absorbs'} title={note.text}>
+                      <span>{note.text}</span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
             <h3 id="dc-outage-legend">On the canvas</h3>
             <ul className="dc-outage-legend" aria-labelledby="dc-outage-legend">
               <li data-key="fails">fails</li>
               <li data-key="absorbs">absorbs it</li>
+              {standsIn && <li data-key="stands">stands in</li>}
+              {states.has('unsettled') && <li data-key="open">not settled</li>}
               <li data-key="quiet">goes quiet</li>
             </ul>
           </div>
@@ -337,7 +377,7 @@ export function OutageDock() {
         )}
         <p className="dc-outage-card-foot">
           <button type="button" onClick={() => editor().endOutage()}>{outage ? 'Bring it back up' : 'Done'}</button>
-          <span>{outage ? 'or click anything else to take that down instead' : 'Read from the drawing alone: no load or timing is assumed'}</span>
+          <span>{outage ? (outage.connector ? 'or click anything else to take that down instead' : 'or click anything else to take that down instead; right-click to take it down as well') : 'Read from the drawing alone: no load or timing is assumed'}</span>
         </p>
       </section>
     </Panel>
@@ -357,6 +397,8 @@ function OutageReviewList() {
   useEffect(() => () => point(null), [point]);
   if (!review || review.entries.length + review.connectors.length === 0) return null;
   const { covered, spared, connectors } = review;
+  const instanced = covered.filter((item) => item.instances !== undefined);
+  const stoodIn = covered.filter((item) => item.by !== undefined);
   const seen = review.entries.filter((entry) => entry.reaches.length > 0);
   const inside = review.entries.filter((entry) => entry.reaches.length === 0);
   const editor = useEditorStore.getState;
@@ -409,7 +451,12 @@ function OutageReviewList() {
       </div>
       {(covered.length > 0 || spared.length > 0) && (
         <p className="dc-outage-card-rest">
-          {covered.length > 0 && <span>{covered.map((item) => `${item.name} ×${item.instances}`).join(', ')}: losing one instance changes nothing drawn.</span>}
+          {instanced.length > 0 && <span>{instanced.map((item) => `${item.name} ×${item.instances}`).join(', ')}: losing one instance changes nothing drawn.</span>}
+          {stoodIn.map((item) => (
+            <span key={item.id}>
+              {item.name}: {listOf(item.by!)} {item.by!.length === 1 ? 'stands' : 'stand'} in, as drawn.
+            </span>
+          ))}
           {spared.length > 0 && <span>Nothing else drawn changes without {spared.map((item) => item.name).join(', ')}.</span>}
         </p>
       )}
@@ -428,7 +475,8 @@ function OutageFlows({ flows }: { flows: readonly OutageFlow[] }) {
   const rest = flows.filter((flow) => flow.state === 'unaffected');
   const tone = { breaks: 'fails', recovery: 'absorbs', unaffected: 'quiet' } as const;
   const row = (flow: OutageFlow) => (
-    <li key={flow.id} data-tone={tone[flow.state]} title={flow.text}>
+    // A flow that carries on by a stand-in is not absorbing a failure: it reads in the calm key.
+    <li key={flow.id} data-tone={flow.note === STAND_IN_NOTE ? 'stands' : tone[flow.state]} title={flow.text}>
       <strong>{flow.title}</strong> <span>{flow.note}</span>
     </li>
   );

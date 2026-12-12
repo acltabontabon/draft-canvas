@@ -253,7 +253,7 @@ function regularNodeMenu(ctx: CommandContext, node: DraftNode, commands: Command
   const outgoing = ctx.editor.document.edges.filter((edge) => edge.source === node.id);
   // Of the questions a part can be asked, only the widest is here: one way at a time and the flows
   // are in the shape's popover and the palette, and this menu is long enough.
-  const lastGroup = outgoing.length === 1 ? ['spotlight', 'show-lineage', AROUND, 'take-down', 'take-down-all', 'flow-start-here'] : ['spotlight', 'show-lineage', AROUND, 'take-down', 'take-down-all'];
+  const lastGroup = outgoing.length === 1 ? ['spotlight', 'show-lineage', AROUND, 'take-down', 'take-down-all', 'take-down-also', 'bring-back-up', 'flow-start-here'] : ['spotlight', 'show-lineage', AROUND, 'take-down', 'take-down-all', 'take-down-also', 'bring-back-up'];
   // One part in more than one view. Where else it is and making it its own thing exist only for a
   // part drawn again; drawing it again is offered once the diagram has a second view to draw it in,
   // so a canvas of boxes and arrows keeps the menu it had. The palette offers it for any part.
@@ -280,7 +280,7 @@ function boundaryMenu(node: DraftNode, commands: Command[]): ContextMenuEntry[] 
     pick(commands, ['edit-text', 'select-contents', 'arrange-selection']),
     pick(commands, ATTACH),
     pick(commands, PLACE),
-    pick(commands, ['spotlight', 'take-down']),
+    pick(commands, ['spotlight', 'take-down', 'take-down-also', 'bring-back-up']),
     pick(commands, ['ungroup', 'delete']),
   ]);
 }

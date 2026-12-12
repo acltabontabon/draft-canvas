@@ -85,12 +85,12 @@ export function runtimeOf(state: View): TrafficAnalysis | null {
   return analysis;
 }
 
-const outages = new WeakMap<TrafficAnalysis, { down: string; whole: boolean; connector: boolean; flows: readonly DraftFlow[]; outage: Outage | null }>();
+const outages = new WeakMap<TrafficAnalysis, { down: string; whole: boolean; connector: boolean; also: readonly string[]; flows: readonly DraftFlow[]; outage: Outage | null }>();
 
 /** The outage being walked — identity-stable until the graph, the shape or its extent changes.
  *  `null` while nothing is down yet, or once the shape taken down is gone or no longer runs. */
 export function outageIn(state: View): Outage | null {
-  const { whole, cut } = state.outage;
+  const { whole, cut, also } = state.outage;
   // A shape or a connector: whichever is taken down, one reading at a time.
   const down = cut ?? state.outage.down;
   const connector = cut !== null;
@@ -100,9 +100,9 @@ export function outageIn(state: View): Outage | null {
   const known = outages.get(analysis);
   // Flows are read against the outage too, and editing one leaves the graph's reading as it was.
   const { flows } = state.document;
-  if (known && known.down === down && known.whole === whole && known.connector === connector && known.flows === flows) return known.outage;
-  const outage = outageOf(analysis, memo.read.nodes, memo.read.edges, connector ? { id: down, connector } : { id: down, whole }, flows);
-  outages.set(analysis, { down, whole, connector, flows, outage });
+  if (known && known.down === down && known.whole === whole && known.connector === connector && known.also === also && known.flows === flows) return known.outage;
+  const outage = outageOf(analysis, memo.read.nodes, memo.read.edges, connector ? { id: down, connector } : { id: down, whole, ...(also.length > 0 ? { also } : {}) }, flows);
+  outages.set(analysis, { down, whole, connector, also, flows, outage });
   return outage;
 }
 

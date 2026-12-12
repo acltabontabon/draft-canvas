@@ -32,11 +32,20 @@ export interface ImpactReach {
   truncated: boolean;
 }
 
+type StandsIn = 'covering' | 'standing-in' | 'rerouted';
+const standsIn = (state: OutageState): state is StandsIn => state === 'covering' || state === 'standing-in' || state === 'rerouted';
+
 export interface ImpactOutage {
   /** One sentence, in the diagram's own names. */
   headline: string;
   /** What the outage does to each part that takes part, the ones it leaves alone left out. */
-  affected: { id: string; state: Exclude<OutageState, 'unaffected'> }[];
+  affected: { id: string; state: Exclude<OutageState, 'unaffected' | StandsIn> }[];
+  /**
+   * Parts that take the work of what is down, as drawn: one already reached that keeps taking it,
+   * one said to be next in line, a caller whose work is drawn to go to a stand-in. Apart from
+   * `affected`, because none of them is harmed. Absent when nothing stands in.
+   */
+  standsIn?: { id: string; state: StandsIn }[];
   /** What happens, what stops it spreading, and what the drawing leaves open, in that order. */
   notes: { tone: 'effect' | 'shield' | 'question'; text: string; focus: string[] }[];
   flows: { id: string; title: string; state: 'breaks' | 'recovery' | 'unaffected'; note: string }[];
@@ -139,9 +148,11 @@ export function impactOf(whole: DraftDocument, id: string, given?: ArchModel, op
     const { nodes, edges } = room.graph;
     const read = outageOf(analyzeTraffic({ nodes, edges }), nodes, edges, { id: asked?.id ?? id, whole: true }, room.graph.flows);
     if (read) {
+      const stoodIn = [...read.nodes].flatMap(([node, state]) => (standsIn(state) ? [{ id: node, state }] : []));
       outage = {
         headline: read.headline,
-        affected: [...read.nodes].flatMap(([node, state]) => (state === 'unaffected' ? [] : [{ id: node, state }])).slice(0, IMPACT_LIMIT),
+        affected: [...read.nodes].flatMap(([node, state]) => (state === 'unaffected' || standsIn(state) ? [] : [{ id: node, state }])).slice(0, IMPACT_LIMIT),
+        ...(stoodIn.length > 0 ? { standsIn: stoodIn.slice(0, IMPACT_LIMIT) } : {}),
         notes: read.notes.slice(0, IMPACT_LIMIT).map((note) => ({ tone: note.tone, text: note.text, focus: note.focus })),
         flows: read.flows.map((flow) => ({ id: flow.id, title: flow.title, state: flow.state, note: flow.note })),
         ...(drawings.length > 1 ? { room: [...room.path] } : {}),

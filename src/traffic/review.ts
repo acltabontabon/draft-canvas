@@ -48,8 +48,11 @@ export interface OutageReview {
   entries: OutageReviewEntry[];
   /** Connectors whose loss changes something drawn, in the same order. Both ends stay up. */
   connectors: OutageReviewEntry[];
-  /** Services drawn with several instances: losing one changes nothing drawn. */
-  covered: { id: string; name: string; instances: number }[];
+  /**
+   * What is lost without anything drawn changing for the worse: a Service drawn with several
+   * instances (`instances`), or a shape something stands in for, as drawn (`by`).
+   */
+  covered: { id: string; name: string; instances?: number; by?: string[] }[];
   /** Shapes that run and take part, whose loss changes nothing else drawn. */
   spared: { id: string; name: string }[];
 }
@@ -69,7 +72,9 @@ export function outageReview(
    */
   const entryOf = (outage: OutageGlance, kind: OutageReviewEntry['kind'], label: string, lead: string): OutageReviewEntry | null => {
     const { affected, reaches, breaks: broken, questions } = outage;
-    if (affected === 0 && broken.length === 0 && (kind !== 'connector' || questions === 0)) return null;
+    // Nothing changes for the worse, so it is not listed, unless the drawing still leaves a question
+    // about a severed route or about what stands in.
+    if (affected === 0 && broken.length === 0 && (questions === 0 || (kind !== 'connector' && !outage.cover))) return null;
     const seen = reaches.map(name);
     // One shape lost leaves "other" shapes; a Boundary or a connector lost is not itself a shape.
     const shapes = `${affected} ${kind === 'shape' ? 'other ' : ''}${affected === 1 ? 'shape' : 'shapes'}`;
@@ -115,6 +120,8 @@ export function outageReview(
     }
     const entry = entryOf(outage, 'shape', label, `Without ${label}`);
     if (entry) review.entries.push(entry);
+    // Something stands in for it, as drawn, and nothing else changes: said as that, not as "spared".
+    else if (outage.cover) review.covered.push({ id: node.id, name: label, by: outage.cover.map(name) });
     else review.spared.push({ id: node.id, name: label });
   }
   for (const edge of edges) {

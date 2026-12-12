@@ -412,14 +412,28 @@ function impactRead(file: DraftDocument, input: ReadArgs['impact'], withProposed
   };
 }
 
+const STANDS_IN: ReadonlySet<string> = new Set(['covering', 'standing-in', 'rerouted']);
+
 function outageFacts(outage: Outage): Record<string, unknown> {
+  const stoodIn = [...outage.nodes].filter(([, state]) => STANDS_IN.has(state)).map(([id, state]) => ({ id, state }));
   return {
     basis: 'Read from the drawing alone: no load, timing or likelihood is assumed.',
     ...(outage.instances ? { instances: outage.instances } : {}),
     headline: outage.headline,
-    affected: [...outage.nodes].filter(([, state]) => state !== 'unaffected').map(([id, state]) => ({ id, state })),
+    ...(outage.targets.length > 1 ? { down: outage.targets } : {}),
+    affected: [...outage.nodes].filter(([, state]) => state !== 'unaffected' && !STANDS_IN.has(state)).map(([id, state]) => ({ id, state })),
+    // What takes the work of what is down, as drawn: never listed as affected, because none of it is harmed.
+    ...(stoodIn.length > 0 ? { standsIn: stoodIn } : {}),
     unaffected: [...outage.nodes].filter(([, state]) => state === 'unaffected').map(([id]) => id),
-    notes: outage.notes.map((note) => ({ kind: note.tone, ids: note.focus, text: note.text, ...(note.ask ? { open: note.ask } : {}), ...(note.sources ? { sources: note.sources.map((source) => source.url) } : {}) })),
+    notes: outage.notes.map((note) => ({
+      kind: note.tone,
+      ids: note.focus,
+      text: note.text,
+      ...(note.ask ? { open: note.ask } : {}),
+      // Still true once service is back: a take-over never clears it.
+      ...(note.lasts ? { lasts: true } : {}),
+      ...(note.sources ? { sources: note.sources.map((source) => source.url) } : {}),
+    })),
     ...(outage.flows.length > 0
       ? { flows: outage.flows.map((flow) => ({ id: flow.id, state: flow.state, ...(flow.step ? { step: flow.step } : {}), of: flow.of, text: flow.text })) }
       : {}),

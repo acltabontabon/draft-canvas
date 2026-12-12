@@ -2501,11 +2501,35 @@ export function arrangeSelectionCommands(ctx: CommandContext): Command[] {
 function takeDownCommands(ctx: CommandContext, node: DraftNode): Command[] {
   const { document, outage } = ctx.editor;
   if (!mayTakeDown(document.nodes, node.id)) return [];
-  if (node.type !== 'group' && !document.edges.some((edge) => edge.source === node.id || edge.target === node.id)) return [];
+  // A shape with no connectors says nothing by going down, unless it stands in for something.
+  if (node.type !== 'group' && !node.standsWith && !document.edges.some((edge) => edge.source === node.id || edge.target === node.id)) return [];
   const keywords = ['outage', 'failure', 'what if', 'down', 'blast radius', 'resilience', 'fails', 'break'];
   const several = node.type === 'service' && (node.replicas ?? 1) >= 2;
   const isDown = outage?.down === node.id;
+  const alsoDown = outage?.also.includes(node.id) ?? false;
   const commands: Command[] = [];
+  // With something already down, this one can go down beside it: two things lost at once.
+  if (outage?.active && outage.down !== null && outage.cut === null && !isDown && !alsoDown) {
+    commands.push({
+      id: 'take-down-also',
+      title: node.type === 'group' ? 'Also take everything inside down' : 'Also take down',
+      group: 'selection',
+      hint: 'What happens if this fails as well',
+      keywords: [...keywords, 'both', 'together', 'as well', 'simultaneous'],
+      run: (inner) => inner.editor.alsoTakeDown(node.id),
+    });
+  }
+  if (outage?.active && (isDown || alsoDown) && outage.also.length > 0) {
+    commands.push({
+      id: 'bring-back-up',
+      title: 'Bring back up',
+      group: 'selection',
+      hint: 'Leave the rest down',
+      keywords: [...keywords, 'restore', 'recover', 'up'],
+      run: (inner) => inner.editor.bringBack(node.id),
+    });
+  }
+  if (alsoDown) return commands;
   if (!isDown || (several && outage.whole)) {
     commands.push({
       id: 'take-down',

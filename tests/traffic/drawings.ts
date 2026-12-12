@@ -169,3 +169,48 @@ export function tangle(seed: number, size: number): Drawing {
   }));
   return { nodes, edges, flows };
 }
+
+/**
+ * `tangle`, with what was said of how its parts stand sprinkled over it by a generator of its own,
+ * so the drawing underneath is the one `tangle` gives for the seed: sets of stand-ins, some with a
+ * holder, candidates in and out of order and members said never to take over; paths held in
+ * reserve, some with a condition; connectors that copy data, with and without a mode; durability,
+ * delivery guarantees and failure domains. Nothing here is consistent on purpose: a walk has to
+ * read a set nobody finished saying anything about as readily as a tidy one.
+ */
+export function standing(seed: number, size: number): Drawing {
+  const drawing = tangle(seed, size);
+  const next = random(seed * 7919 + 13);
+  const pick = <T,>(list: readonly T[]) => list[Math.floor(next() * list.length)]!;
+  const parts = drawing.nodes.filter((node) => node.type === 'service' || node.type === 'database' || node.type === 'queue');
+  const places: Array<DraftNode['succession']> = [undefined, 'holds', 'holds', 'candidate', 'candidate', 'never'];
+  const nodes = drawing.nodes.map((node): DraftNode => {
+    if (node.type === 'group') return next() < 0.6 ? { ...node, failureDomain: pick(['zone', 'region', 'Cage 4']) } : node;
+    if (!parts.includes(node) || next() < 0.45) return node;
+    const succession = pick(places);
+    return {
+      ...node,
+      standsWith: `set${Math.floor(next() * Math.max(1, Math.ceil(size / 4)))}`,
+      ...(succession ? { succession } : {}),
+      ...(succession === 'candidate' && next() < 0.6 ? { successionOrder: 1 + Math.floor(next() * 3) } : {}),
+      ...(next() < 0.3 ? { standsAs: pick(['primary', 'replica', 'standby', 'Blue (live)']) } : {}),
+      ...(node.type !== 'service' && next() < 0.4 ? { durability: pick(['durable', 'ephemeral'] as const) } : {}),
+      ...(next() < 0.15 ? { recovery: 'RPO 5 min · RTO 1 h' } : {}),
+    };
+  });
+  const ids = parts.map((node) => node.id);
+  const edges = drawing.edges.map((edge): DraftEdge => {
+    const roll = next();
+    if (roll < 0.12) return { ...edge, kind: 'failover', ...(next() < 0.35 ? { condition: 'health check fails' } : {}) };
+    if (roll < 0.2) return { ...edge, delivery: pick(['at-most-once', 'at-least-once', 'exactly-once'] as const) };
+    return edge;
+  });
+  if (ids.length > 1) {
+    for (let index = 0; index < Math.ceil(size / 5); index += 1) {
+      const mode = pick([undefined, 'sync', 'async'] as const);
+      edges.push({ ...createEdge({ id: `copy${index}`, source: pick(ids), target: pick(ids), semantic: pick(['replicates', 'syncs', 'cdc'] as const) }), ...(mode ? { replicationMode: mode } : {}) });
+      edges.push({ ...createEdge({ id: `held${index}`, source: pick(ids), target: pick(ids), semantic: pick(['calls', 'writes', 'reads', undefined] as const), kind: 'failover' }) });
+    }
+  }
+  return { nodes, edges, flows: drawing.flows };
+}

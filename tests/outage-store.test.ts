@@ -45,7 +45,7 @@ describe('outage walk in the store', () => {
     expect(outageNodeReading(store.getState(), 'external')).toBeNull();
 
     store.getState().startOutage();
-    expect(store.getState().outage).toEqual({ active: true, down: null, whole: false, cut: null });
+    expect(store.getState().outage).toEqual({ active: true, down: null, whole: false, cut: null, also: [] });
     expect(outageIn(store.getState())).toBeNull();
     expect(outageNodeReading(store.getState(), 'external')).toBeNull();
     expect(outageEdgeOf(store.getState(), 'call-external')).toBeNull();
@@ -117,7 +117,7 @@ describe('outage walk in the store', () => {
 describe('ways in', () => {
   it('takes the selected shape down, or opens the walk to wait for one', () => {
     toggleOutage();
-    expect(store.getState().outage).toEqual({ active: true, down: null, whole: false, cut: null });
+    expect(store.getState().outage).toEqual({ active: true, down: null, whole: false, cut: null, also: [] });
     toggleOutage();
     expect(store.getState().outage.active).toBe(false);
 
@@ -204,7 +204,7 @@ describe('answering a question by drawing it', () => {
     store.getState().takeDown('external');
     store.getState().cutConnector('call-external');
 
-    expect(store.getState().outage).toEqual({ active: true, down: null, whole: false, cut: 'call-external' });
+    expect(store.getState().outage).toEqual({ active: true, down: null, whole: false, cut: 'call-external', also: [] });
     expect(outageIn(store.getState())?.connector).toEqual({ from: ['integration-worker'], to: ['external'] });
     expect(outageEdgeOf(store.getState(), 'call-external')).toBe('cut');
     expect(outageEdgeOf(store.getState(), 'consume-integration')).toBe('failing');

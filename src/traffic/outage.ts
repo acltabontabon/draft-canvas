@@ -1,7 +1,8 @@
 import { linkedCompensations } from '../document/compensation';
 import { categoryOf, type NodeCategory } from '../document/connectorSemantics';
 import { displayNameFor } from '../document/factory';
-import type { DraftEdge, DraftFlow, DraftNode, EdgeSemantic } from '../document/types';
+import { copiesData, failureDomainNoun, sharedFailureDomain } from '../document/standing';
+import { FAILURE_DOMAIN_WORDS, type DraftEdge, type DraftFlow, type DraftNode, type EdgeSemantic, type ReplicationMode } from '../document/types';
 import { stronglyConnected } from './analyze';
 import { trafficRoleOf } from './eligibility';
 import { outageFact, sourceOf, type OutageFact, type OutageSource } from './technology';
@@ -31,6 +32,17 @@ import type { TrafficAnalysis, TrafficInteraction } from './types';
  * single instance) the result is a question for the person — with the edit that would answer it
  * when one exists — never a guess.
  *
+ * What stands in is read the same way, from what someone said (`document/standing.ts`) and never
+ * from a role word. Shapes that share a set stand in for one another: a caller that already reaches
+ * another member for the same operation carries on there, a path held in reserve comes into use
+ * when it leads to a member that still runs, and a member said to be next in line is drawn to take
+ * over from one said to hold the work. Each is only as settled as the drawing makes it: a path
+ * with a condition, several candidates with no order, or a member nobody said anything of leaves
+ * the outcome open, which is its own answer and neither a recovery nor a failure. A stand-in that
+ * is down, or that waits on what is down, stands in for nothing. And what was lost with the shape
+ * is not given back by what takes over from it: copies that had not arrived, messages taken and
+ * not finished, state that was only ever in memory are said apart (`lasts`), and stay said.
+ *
  * Imports `document/` only: no React, store, canvas or DOM.
  */
 
@@ -42,17 +54,54 @@ import type { TrafficAnalysis, TrafficInteraction } from './types';
  * fallback or dead-letter route now leads. `stale`: a store still read but no longer written.
  * `quiet`: nothing reaches it any more. `unaffected`: carries on as before.
  */
-export type OutageState = 'down' | 'failing' | 'degraded' | 'holding' | 'retrying' | 'catching' | 'stale' | 'quiet' | 'unaffected';
+export type OutageState =
+  | 'down'
+  | 'failing'
+  | 'degraded'
+  | 'holding'
+  | 'retrying'
+  | 'catching'
+  | 'stale'
+  | 'quiet'
+  | 'unaffected'
+  /** Stands with what is down and takes its work over a route already drawn to it. */
+  | 'covering'
+  /** Said to be next in line for what is down, which was said to hold the work. */
+  | 'standing-in'
+  /** Its work is drawn to go to a stand-in, over a path held in reserve. */
+  | 'rerouted'
+  /** A way round is drawn, and the drawing does not settle whether it is taken: a condition nobody
+   *  said is met, candidates with no order, a member nothing was said of. Neither recovered nor failed. */
+  | 'unsettled';
+
+/** The states that say work carries on somewhere else: never counted as something the outage harms. */
+const CALM: ReadonlySet<OutageState> = new Set<OutageState>(['covering', 'standing-in', 'rerouted']);
+
+/** Whether a state is one the outage harms, or leaves open: not down itself, not carrying on. */
+export function isAffected(state: OutageState): boolean {
+  return state !== 'unaffected' && state !== 'down' && !CALM.has(state);
+}
 
 /** `failing`: a call or delivery that now fails. `stopped`: nothing travels it. `recovery`: a
  *  fallback or dead-letter route the outage brings into use. */
-export type OutageEdgeState = 'failing' | 'stopped' | 'recovery';
+export type OutageEdgeState =
+  | 'failing'
+  | 'stopped'
+  | 'recovery'
+  /** It led to what is down, and its work is drawn to go to a stand-in instead. */
+  | 'rerouted';
 
 /** An edit that would answer a question — applied by the editor as one ordinary, undoable step. */
 export type OutageFix =
   | { kind: 'dead-letter'; queue: string }
   | { kind: 'replay'; from: string; to: string }
-  | { kind: 'instances'; node: string };
+  | { kind: 'instances'; node: string }
+  /** Say that `node` holds the work the candidates in its set would take over. */
+  | { kind: 'holds'; node: string }
+  /** Say that `node` can take over from `holder`, which holds the work. */
+  | { kind: 'takeover'; node: string; holder: string }
+  /** Draw a path held in reserve from `from` to `to`, carrying what the connector `like` does. */
+  | { kind: 'failover-path'; from: string; to: string; like?: string };
 
 export interface OutageNote {
   /** Stable for the same outage: `${kind}:${subject ids}`. */
@@ -69,6 +118,12 @@ export interface OutageNote {
   fix?: OutageFix;
   /** Where a product's documented behaviour quoted in `text` was read from. */
   sources?: OutageSource[];
+  /**
+   * Still true once what is down is back, or something has taken over from it: data that may not
+   * have been copied, work done twice or not at all, state that is gone. Service returning never
+   * clears one of these, so a reading lists them apart.
+   */
+  lasts?: true;
 }
 
 /**
@@ -102,10 +157,14 @@ export interface OutageTarget {
   id: string;
   whole?: boolean;
   connector?: boolean;
+  /** More shapes and Boundaries down at the same time. Never beside `connector`. */
+  also?: readonly string[];
 }
 
 export interface Outage {
   target: string;
+  /** Everything taken down: `target`, then what was taken down with it. */
+  targets: string[];
   /** Set when the target is a connector: the shapes that can no longer reach each other across it.
    *  One at each end, unless it is a trunk several routes share on the way into or out of a junction. */
   connector?: { from: string[]; to: string[] };
@@ -216,14 +275,18 @@ export interface OutageGlance {
   breaks: { id: string; title: string }[];
   /** Questions the drawing leaves open about it. */
   questions: number;
+  /** Shapes that stand in for what is down, where any do: its loss is taken up, as drawn. */
+  cover?: string[];
 }
 
 /** A whole reading, kept to what a review reads of it. */
 export function glanceOf(outage: Outage, analysis: TrafficAnalysis): OutageGlance {
   let affected = 0;
   const reaches: string[] = [];
+  const cover: string[] = [];
   for (const [id, state] of outage.nodes) {
-    if (state === 'unaffected' || state === 'down') continue;
+    if (state === 'covering' || state === 'standing-in') cover.push(id);
+    if (!isAffected(state)) continue;
     affected += 1;
     if (state === 'failing' && analysis.nodes.get(id)?.role === 'origin') reaches.push(id);
   }
@@ -235,6 +298,7 @@ export function glanceOf(outage: Outage, analysis: TrafficAnalysis): OutageGlanc
     reaches,
     breaks: outage.flows.filter((flow) => flow.state === 'breaks').map((flow) => ({ id: flow.id, title: flow.title })),
     questions: outage.notes.filter((note) => note.tone === 'question').length,
+    ...(cover.length > 0 ? { cover } : {}),
   };
 }
 
@@ -276,6 +340,39 @@ function readsOver(item: TrafficInteraction, edgeById: ReadonlyMap<string, Draft
   });
 }
 
+/** What was said of the set of one thing that is down: who is left, and in which place. */
+interface StandIn {
+  /** It was said to hold the work the others would take over. */
+  holds: boolean;
+  /** The candidates still running that are first in line: one, or several with nothing to tell them apart. */
+  next: string[];
+  /** Candidates that are down as well. */
+  fallen: string[];
+  /** Members still running that were said to hold the same work. */
+  peers: string[];
+  /** Members still running of which nothing was said. */
+  unsaid: string[];
+  /** Members still running said never to take over. */
+  never: string[];
+}
+
+/** One route's work taken somewhere else: by a member already reached, or over a path held in reserve. */
+interface Cover {
+  item: TrafficInteraction;
+  /** What the route led to. */
+  lost: string;
+  /** What stands in for it. */
+  to: string;
+  /** The route the work is drawn to take instead. */
+  route: TrafficInteraction;
+  /** Over a path held in reserve, rather than a route already carrying work. */
+  path: boolean;
+  /** The drawing settles it: nothing about it is conditional or left unsaid. */
+  settled: boolean;
+  /** Taken back: what stood in turned out to be failing too. */
+  void: boolean;
+}
+
 /** What every reading of one graph shares: indexes of the drawing, and of how work travels it. */
 interface Graph {
   analysis: TrafficAnalysis;
@@ -303,6 +400,22 @@ interface Graph {
   lostBy: (id: string) => string[];
   /** A shape as an outage names it, remembered: a review names the same shapes again and again. */
   name: (id: string) => string;
+  /** The set of stand-ins a runtime shape belongs to, and a set's runtime members as drawn. */
+  setOf: (id: string) => string | undefined;
+  membersOf: (set: string) => readonly string[];
+  /** Paths held in reserve, by the shape they leave. */
+  failovers: (id: string) => readonly TrafficInteraction[];
+  /** Connectors that copy data into a shape, and out of one. */
+  copiesInto: (id: string) => readonly Copy[];
+  copiesOutOf: (id: string) => readonly Copy[];
+}
+
+/** One connector that copies data from a store or broker to another, as drawn. */
+interface Copy {
+  from: string;
+  to: string;
+  /** Whether a write waits for the copy; absent when nobody said. */
+  mode?: ReplicationMode;
 }
 
 function graphOf(analysis: TrafficAnalysis, nodes: readonly DraftNode[], edges: readonly DraftEdge[]): Graph {
@@ -317,6 +430,30 @@ function graphOf(analysis: TrafficAnalysis, nodes: readonly DraftNode[], edges: 
   let replaying: Set<string> | null = null;
   let retries: Map<string, TrafficInteraction[]> | null = null;
   let failures: Map<string, TrafficInteraction[]> | null = null;
+  let sets: Map<string, string[]> | null = null;
+  let reserve: Map<string, TrafficInteraction[]> | null = null;
+  let copies: { into: Map<string, Copy[]>; outOf: Map<string, Copy[]> } | null = null;
+  const members = () => {
+    sets = new Map();
+    for (const node of nodes) {
+      if (!node.standsWith || !analysis.nodes.has(node.id)) continue;
+      const list = sets.get(node.standsWith);
+      if (list) list.push(node.id);
+      else sets.set(node.standsWith, [node.id]);
+    }
+    return sets;
+  };
+  const copying = () => {
+    const into = new Map<string, Copy[]>();
+    const outOf = new Map<string, Copy[]>();
+    for (const edge of edges) {
+      if (!edge.directed || !copiesData(edge) || !analysis.nodes.has(edge.source) || !analysis.nodes.has(edge.target)) continue;
+      const copy: Copy = { from: edge.source, to: edge.target, ...(edge.replicationMode ? { mode: edge.replicationMode } : {}) };
+      into.set(copy.to, [...(into.get(copy.to) ?? []), copy]);
+      outOf.set(copy.from, [...(outOf.get(copy.from) ?? []), copy]);
+    }
+    return (copies = { into, outOf });
+  };
   const index = () => {
     carried = new Map();
     order = new Map();
@@ -355,6 +492,14 @@ function graphOf(analysis: TrafficAnalysis, nodes: readonly DraftNode[], edges: 
       if (known === undefined) names.set(id, (known = outageNameOf(drawn.get(id))));
       return known;
     },
+    setOf: (id) => {
+      const set = drawn.get(id)?.standsWith;
+      return set && analysis.nodes.has(id) ? set : undefined;
+    },
+    membersOf: (set) => (sets ?? members()).get(set) ?? [],
+    failovers: (id) => (reserve ??= group(analysis.interactions.filter((item) => item.class === 'failover'), (item) => item.from)).get(id) ?? [],
+    copiesInto: (id) => (copies ?? copying()).into.get(id) ?? [],
+    copiesOutOf: (id) => (copies ?? copying()).outOf.get(id) ?? [],
   };
 }
 
@@ -613,10 +758,15 @@ function readOutage(graph: Graph, flows: readonly FlowSteps[], target: OutageTar
   // A review takes every connector down, so it indexes them; one reading looks once.
   const cut = new Set(!severed ? [] : reach ? graph.carrying(severed.id) : analysis.interactions.filter((item) => item.edgeIds.includes(severed.id)));
   const targetNode = target.connector ? undefined : drawn.get(target.id);
-  const lost = targetNode ? graph.lostBy(target.id).filter((id) => analysis.nodes.has(id)) : [];
+  // More than one thing down at once: the shapes and Boundaries named beside the first. What each
+  // stands for is lost together, so a stand-in that is among them stands in for nothing.
+  const others = target.connector ? [] : (target.also ?? []).filter((id, index, all) => id !== target.id && all.indexOf(id) === index && drawn.has(id));
+  const targets = [target.id, ...others];
+  const lost = targetNode ? [...new Set(targets.flatMap((id) => graph.lostBy(id)))].filter((id) => analysis.nodes.has(id)) : [];
   // A dead-letter or fallback route carries nothing until something fails, and can still be severed.
   if (target.connector ? ![...cut].some((item) => carries(item) || item.class === 'failure') : !targetNode || lost.length === 0) return null;
   const down = new Set(lost);
+  const many = others.length > 0;
   /** This route no longer arrives: what it leads to is down, or the connector it runs over is. */
   const gone = (item: TrafficInteraction) => down.has(item.to) || cut.has(item);
 
@@ -633,8 +783,12 @@ function readOutage(graph: Graph, flows: readonly FlowSteps[], target: OutageTar
   const toName = ends ? listOf(ends.to.map(name)) : '';
   // A trunk leads to several shapes, and the sentences about its far end have to agree with that.
   const far = ends && ends.to.length > 1 ? { it: 'them', they: 'they', gets: 'get', its: 'their' } : { it: 'it', they: 'it', gets: 'gets', its: 'its' };
-  const targetName = ends ? `the connection from ${fromName} to ${toName}` : name(target.id);
-  const outName = targetNode?.type === 'group' ? `everything in ${targetName}` : targetName;
+  const targetName = ends ? `the connection from ${fromName} to ${toName}` : listOf(targets.map(name));
+  /** What is down, as a sentence names it: a shape by its name, a Boundary by what is inside it. */
+  const outPart = (id: string) => (drawn.get(id)?.type === 'group' ? `everything in ${name(id)}` : name(id));
+  const outName = ends ? targetName : listOf(targets.map(outPart));
+  /** "is" for one thing down and "are" for several: the sentences about it have to agree. */
+  const be = many ? 'are' : 'is';
   /** How a shape that work can no longer reach is spoken of: it is down, or it is only cut off. */
   const away = (id: string) => (severed ? `${name(id)} can't be reached` : `${name(id)} is down`);
   const meanwhile = severed ? "while it couldn't be reached" : 'while it was down';
@@ -645,6 +799,7 @@ function readOutage(graph: Graph, flows: readonly FlowSteps[], target: OutageTar
   const takesPart = (id: string) => takesPartIn(analysis, id);
   const finish = (headline: string, instances?: Outage['instances']): Outage => ({
     target: target.id,
+    targets,
     ...(ends ? { connector: ends } : {}),
     lost,
     ...(instances ? { instances } : {}),
@@ -653,7 +808,7 @@ function readOutage(graph: Graph, flows: readonly FlowSteps[], target: OutageTar
     edges: edgeState,
     notes,
     // One instance of several changes nothing drawn, so no flow meets anything that is down.
-    flows: flowsThrough(flows, edgeState, instances ? new Set() : down, name, outName),
+    flows: flowsThrough(flows, edgeState, instances ? new Set() : down, name, `${outName} ${be} down`),
   });
   /** What a review keeps of the reading, which `finish` would give in full: `breaks` says which
    *  flows break, by their place in the list. */
@@ -665,10 +820,16 @@ function readOutage(graph: Graph, flows: readonly FlowSteps[], target: OutageTar
     reaches: [...state].filter(([id, value]) => value === 'failing' && roleOf(id) === 'origin').map(([id]) => id),
     breaks: flows.filter((_, index) => breaks(index)).map(({ flow, title }) => ({ id: flow.id, title })),
     questions: notes.filter((note) => note.tone === 'question').length + asked,
+    ...standingCover(),
   });
+  /** The shapes that stand in, as a glance lists them: in the order the reading met them. */
+  const standingCover = (): { cover?: string[] } => {
+    const cover = [...state].filter(([, value]) => value === 'covering' || value === 'standing-in').map(([id]) => id);
+    return cover.length > 0 ? { cover } : {};
+  };
 
   // A Service drawn with several instances loses one before it loses all of them.
-  const instanceCount = targetNode?.type === 'service' ? (targetNode.replicas ?? 1) : 1;
+  const instanceCount = targetNode?.type === 'service' && !many ? (targetNode.replicas ?? 1) : 1;
   if (instanceCount >= 2 && !target.whole) {
     // Everything else carries on, which a review's reading leaves unsaid.
     if (!reach) for (const node of analysis.nodes.values()) if (takesPart(node.id)) state.set(node.id, 'unaffected');
@@ -698,25 +859,101 @@ function readOutage(graph: Graph, flows: readonly FlowSteps[], target: OutageTar
   const mark = (item: TrafficInteraction, value: OutageEdgeState) => {
     for (const id of item.edgeIds) if (edgeState.get(id) !== 'recovery') edgeState.set(id, value);
   };
+  const unmark = (item: TrafficInteraction, value: OutageEdgeState) => {
+    for (const id of item.edgeIds) if (edgeState.get(id) === value) edgeState.delete(id);
+  };
   const semanticsOf = (item: TrafficInteraction) => item.edgeIds.map((id) => edgeById.get(id)?.semantic);
   // An unlabelled data connector may be either; a labelled one says which.
   const writes = (item: TrafficInteraction) => writesOver(item, edgeById);
   const reads = (item: TrafficInteraction) => readsOver(item, edgeById);
 
+  // 0. What stands in for each thing that is down, read from what was said of its set before
+  //    anything is walked: who is left, who was said to be next in line, and who was said never to
+  //    be. Nothing here is taken from a role word.
+  const placeOf = (id: string) => drawn.get(id)?.succession;
+  const standing = new Map<string, StandIn>();
+  for (const id of lost) {
+    const set = graph.setOf(id);
+    const mates = set ? graph.membersOf(set).filter((other) => other !== id) : [];
+    if (mates.length === 0) continue;
+    const live = mates.filter((other) => !down.has(other));
+    const candidates = live.filter((other) => placeOf(other) === 'candidate');
+    // Candidates with a place come before those without; the first place is the lowest said.
+    const placed = candidates.filter((other) => drawn.get(other)?.successionOrder !== undefined);
+    const first = placed.length > 0 ? Math.min(...placed.map((other) => drawn.get(other)!.successionOrder!)) : undefined;
+    standing.set(id, {
+      holds: placeOf(id) === 'holds',
+      next: first === undefined ? candidates : placed.filter((other) => drawn.get(other)!.successionOrder === first),
+      fallen: mates.filter((other) => down.has(other) && placeOf(other) === 'candidate'),
+      peers: live.filter((other) => placeOf(other) === 'holds'),
+      unsaid: live.filter((other) => placeOf(other) === undefined),
+      never: live.filter((other) => placeOf(other) === 'never'),
+    });
+  }
+  /** The one shape drawn to take over from `id`: said to be next in line, alone, for a holder. */
+  const heirOf = (id: string): string | undefined => {
+    const stand = standing.get(id);
+    return stand?.holds && stand.next.length === 1 ? stand.next[0] : undefined;
+  };
+  /** Whether the drawing settles that `to` takes `id`'s work: it holds the same work, or is its heir. */
+  const settledFor = (id: string, to: string) => placeOf(to) === 'holds' || heirOf(id) === to;
+  /** Where a path held in reserve is tried first: a peer that holds the work, then whoever is next in line. */
+  const rankFor = (id: string, to: string) => (placeOf(to) === 'holds' ? 0 : heirOf(id) === to ? 1 : standing.get(id)?.next.includes(to) ? 2 : placeOf(to) === 'candidate' ? 3 : 4);
+  /** Whether `route` carries what `lostRoute` did: the same kind of work, and of data, at least the same operations. */
+  const sameOperation = (lostRoute: TrafficInteraction, route: TrafficInteraction) =>
+    lostRoute.class !== 'data' || ((!writes(lostRoute) || writes(route)) && (!reads(lostRoute) || reads(route)));
+  const covers: Cover[] = [];
+  /**
+   * What takes the work of a route that no longer arrives, when what it led to stands with others:
+   * a member its caller already reaches for the same operation, else a path held in reserve to a
+   * member that still runs. A member that is down, or failing with it, stands in for nothing.
+   */
+  const standInFor = (item: TrafficInteraction): Pick<Cover, 'to' | 'route' | 'path' | 'settled'> | undefined => {
+    const set = graph.setOf(item.to);
+    if (!set) return undefined;
+    const usable = (to: string) => to !== item.to && !down.has(to) && state.get(to) !== 'failing' && graph.setOf(to) === set;
+    for (const route of outOf.get(item.from) ?? []) {
+      if (route !== item && route.class === item.class && !gone(route) && usable(route.to) && sameOperation(item, route)) return { to: route.to, route, path: false, settled: true };
+    }
+    const paths = graph.failovers(item.from).filter((route) => !cut.has(route) && usable(route.to) && placeOf(route.to) !== 'never' && sameOperation(item, route));
+    if (paths.length === 0) return undefined;
+    const route = paths.reduce((best, next) => (rankFor(item.to, next.to) < rankFor(item.to, best.to) ? next : best));
+    // A path with a condition is drawn, not taken: nothing says the condition is met.
+    return { to: route.to, route, path: true, settled: route.certainty !== 'possible' && settledFor(item.to, route.to) };
+  };
+  /** Takes a route's work to its stand-in, where it has one. `true` when it did. */
+  const stoodIn = (item: TrafficInteraction, otherwise: OutageEdgeState): boolean => {
+    const stand = standInFor(item);
+    if (!stand) return false;
+    covers.push({ item, lost: item.to, ...stand, void: false });
+    // Settled, the work is drawn to go elsewhere. Unsettled, the way round is only drawn: as it
+    // stands the route still does not arrive.
+    mark(item, stand.settled ? 'rerouted' : otherwise);
+    if (stand.path && stand.settled) mark(stand.route, 'recovery');
+    return true;
+  };
+
   // 1. Whoever waits on it fails with it, hop by hop, until a fallback or a partial route stops it.
   const direct: string[] = [];
+  const directOn = new Map<string, TrafficInteraction>();
   const further: string[] = [];
   const people: string[] = [];
   const partial: string[] = [];
   const fellBack: { from: string; to: string[] }[] = [];
   const failed = [...lost];
+  /** What has failed so far, as the walk finds it: the same shapes as `failed`, for asking. */
+  const failing = new Set(failed);
   /** One route that waits on something now failing: its caller fails with it, or is shielded. */
   const wait = (item: TrafficInteraction) => {
     const at = item.to;
     if (!waitsOn(item) || state.has(item.from)) return;
+    // What it led to is gone, and something stands in for that: the caller is said nothing of
+    // here, so another route of its own can still fail it.
+    if (gone(item) && stoodIn(item, 'failing')) return;
     mark(item, 'failing');
     const caller = item.from;
-    const fallback = roleOf(caller) === 'messaging' ? [] : (escapes.get(caller) ?? []).filter((route) => !cut.has(route));
+    // A fallback that leads to something down is no way out.
+    const fallback = roleOf(caller) === 'messaging' ? [] : (escapes.get(caller) ?? []).filter((route) => !cut.has(route) && !down.has(route.to));
     if (fallback.length > 0) {
       state.set(caller, 'degraded');
       for (const route of fallback) {
@@ -743,30 +980,63 @@ function readOutage(graph: Graph, flows: readonly FlowSteps[], target: OutageTar
       });
       return;
     }
-    if (item.certainty === 'possible') {
+    // Only some of its work goes this way: the rest gets through, while there is a rest. A route
+    // taken on a condition says so itself; one of several a gateway, a Junction or a shared queue
+    // spreads work over is partial only while another of them still arrives somewhere that runs.
+    if (item.certainty === 'possible' && (item.uncertainty === 'conditional' || (outOf.get(caller) ?? []).some((other) => other !== item && other.class === item.class && !gone(other) && !failing.has(other.to)))) {
       state.set(caller, 'degraded');
       partial.push(caller);
       return;
     }
     state.set(caller, 'failing');
     failed.push(caller);
+    failing.add(caller);
     if (roleOf(caller) === 'origin') people.push(caller);
-    else (gone(item) ? direct : further).push(caller);
+    else if (gone(item)) {
+      direct.push(caller);
+      directOn.set(caller, item);
+    } else further.push(caller);
+  };
+  let walked = 0;
+  const spread = () => {
+    for (; walked < failed.length; walked += 1) for (const item of into.get(failed[walked]!) ?? []) if (!cut.has(item)) wait(item);
   };
   for (const item of cut) if (carries(item)) wait(item);
-  for (let head = 0; head < failed.length; head += 1) {
-    for (const item of into.get(failed[head]!) ?? []) if (!cut.has(item)) wait(item);
+  spread();
+  // A stand-in that turns out to be failing itself (it waits on the same thing) stands in for
+  // nothing: what it covered is read again without it, and whatever fails for that travels on.
+  // Failures only ever grow, so this ends.
+  for (let again = true; again; ) {
+    again = false;
+    for (const cover of covers) {
+      if (cover.void || state.get(cover.to) !== 'failing') continue;
+      cover.void = true;
+      unmark(cover.item, 'rerouted');
+      unmark(cover.item, 'failing');
+      if (cover.path && cover.settled) unmark(cover.route, 'recovery');
+      wait(cover.item);
+      again = true;
+    }
+    spread();
   }
-  const failing = new Set(failed);
+  // A caller that fails on something whose stand-in still runs, with nothing drawn to take it there.
+  const stranded: { caller: string; lost: string; to: string; item: TrafficInteraction }[] = [];
+  for (const caller of direct) {
+    const item = directOn.get(caller)!;
+    const to = heirOf(item.to) ?? standing.get(item.to)?.peers.find((peer) => !failing.has(peer));
+    if (to !== undefined && !failing.has(to) && !severed) stranded.push({ caller, lost: item.to, to, item });
+  }
+  const strandedCallers = new Set(stranded.map((entry) => entry.caller));
+  const bare = direct.filter((caller) => !strandedCallers.has(caller));
   if (direct.length > 0) {
     const outside = lost.length === 1 && categoryAt(lost[0]!) === 'external';
-    notes.push({
-      id: `no-fallback:${direct.join(',')}`,
+    if (bare.length > 0) notes.push({
+      id: `no-fallback:${bare.join(',')}`,
       tone: 'question',
       note: 'calls fail — no fallback drawn',
-      text: `${listOf(direct.map(name))} ${direct.length === 1 ? 'waits' : 'wait'} on ${ends ? `${toName} and can't reach ${far.it}` : outName}, and nothing drawn says what happens instead.${outside ? ` ${targetName} is outside your system, so its recovery isn't yours to speed up.` : ''}`,
-      focus: direct,
-      ask: ends ? `What should ${name(direct[0]!)} do while it can't reach ${toName}?` : `What should ${name(direct[0]!)} do while ${targetName} is down?`,
+      text: `${listOf(bare.map(name))} ${bare.length === 1 ? 'waits' : 'wait'} on ${ends ? `${toName} and can't reach ${far.it}` : outName}, and nothing drawn says what happens instead.${outside ? ` ${targetName} is outside your system, so its recovery isn't yours to speed up.` : ''}`,
+      focus: bare,
+      ask: ends ? `What should ${name(bare[0]!)} do while it can't reach ${toName}?` : `What should ${name(bare[0]!)} do while ${targetName} ${be} down?`,
     });
     // The retries the failing callers make, in the order the analysis lists them.
     const hammering = direct
@@ -782,7 +1052,7 @@ function readOutage(graph: Graph, flows: readonly FlowSteps[], target: OutageTar
         note: 'retries pile onto it',
         text: ends
           ? `${listOf(callers.map(name))} ${callers.length === 1 ? 'retries' : 'retry'} as drawn, so once ${far.they} can be reached again ${toName} ${far.gets} ${far.its} normal work plus every retry that queued up meanwhile.`
-          : `${listOf(callers.map(name))} ${callers.length === 1 ? 'retries' : 'retry'} as drawn, so ${targetName} comes back to its normal work plus every retry that queued up meanwhile.`,
+          : `${listOf(callers.map(name))} ${callers.length === 1 ? 'retries' : 'retry'} as drawn, so ${targetName} ${many ? 'come back to their' : 'comes back to its'} normal work plus every retry that queued up meanwhile.`,
         focus: callers,
       });
     }
@@ -804,6 +1074,176 @@ function readOutage(graph: Graph, flows: readonly FlowSteps[], target: OutageTar
       text: `${name(from)} has a fallback drawn, so the failure stops here.`,
       focus: [from],
     });
+  }
+  // What stands in, as far as the drawing settles it.
+  const both = (a: string, b: string) => {
+    const shared = sharedFailureDomain(drawn.get(a)!, drawn.get(b)!, drawn);
+    return shared ? ` Both sit in ${name(shared.id)}.` : '';
+  };
+  /** How `to` stands toward `id`, in words: it holds the same work, or is drawn to take over. */
+  const standsAs = (id: string, to: string) => (placeOf(to) === 'holds' ? `${name(to)} is drawn as holding the same work` : `${name(to)} is drawn to take over from ${name(id)}`);
+  /** Why a path held in reserve does not settle anything, and the edit that would where there is one. */
+  const unsettledBy = (cover: Cover): { why: string; fix?: OutageFix } => {
+    if (cover.route.certainty === 'possible') {
+      const condition = cover.route.edgeIds.map((id) => edgeById.get(id)?.condition?.trim()).find((value) => !!value);
+      return { why: condition ? `The path is drawn for when “${condition}”, and nothing drawn says that is met.` : 'The path is drawn as taken only sometimes, and nothing drawn says when.' };
+    }
+    const stand = standing.get(cover.lost);
+    if (placeOf(cover.to) === 'candidate' && stand && !stand.holds) {
+      return { why: `${name(cover.to)} is drawn as able to take over, but nothing drawn says ${name(cover.lost)} is what it takes over from.`, fix: { kind: 'holds', node: cover.lost } };
+    }
+    if (placeOf(cover.to) === 'candidate' && stand && stand.next.length > 1) {
+      return { why: `${listOf(stand.next.map(name))} are drawn as able to take over from ${name(cover.lost)}, and nothing drawn says which does.` };
+    }
+    return { why: `Nothing drawn says ${name(cover.to)} takes over from ${name(cover.lost)}.`, fix: { kind: 'takeover', node: cover.to, holder: cover.lost } };
+  };
+  const noteCovers = (list: readonly Cover[]) => {
+    const groups = new Map<string, Cover[]>();
+    for (const cover of list) {
+      if (cover.void) continue;
+      const key = `${cover.path ? (cover.settled ? 'path' : 'open') : 'peer'}:${cover.to}:${cover.lost}`;
+      groups.set(key, [...(groups.get(key) ?? []), cover]);
+    }
+    for (const [key, group] of groups) {
+      const { to, lost: gone } = group[0]!;
+      const callers = [...new Set(group.map((cover) => cover.item.from))];
+      const who = listOf(callers.map(name));
+      if (!group[0]!.path) {
+        notes.push({
+          id: `covers:${key}`,
+          tone: 'shield',
+          note: `${name(to)} keeps taking it`,
+          text: `${who} already ${callers.length === 1 ? 'reaches' : 'reach'} ${name(to)}, which stands with ${name(gone)}, so that work carries on there. Nothing drawn says whether it can take all the work.${both(gone, to)}`,
+          focus: [to],
+        });
+      } else if (group[0]!.settled) {
+        notes.push({
+          id: `rerouted:${key}:${callers.join(',')}`,
+          tone: 'shield',
+          note: `goes to ${name(to)} instead`,
+          text: `${who} ${callers.length === 1 ? 'has' : 'have'} a path held in reserve to ${name(to)}, and ${standsAs(gone, to)}, so that work goes there while ${away(gone)}.${both(gone, to)}`,
+          focus: callers,
+        });
+      } else {
+        const { why, fix } = unsettledBy(group[0]!);
+        notes.push({
+          id: `unsettled:${key}:${callers.join(',')}`,
+          tone: 'question',
+          note: `may go to ${name(to)} — not settled`,
+          text: `${who} ${callers.length === 1 ? 'has' : 'have'} a path held in reserve to ${name(to)}. ${why}`,
+          focus: callers,
+          ask: `Does the work of ${name(callers[0]!)} reach ${name(to)} when ${away(gone)}?`,
+          ...(fix ? { fix } : {}),
+        });
+      }
+    }
+  };
+  noteCovers(covers);
+  const noted = covers.length;
+  for (const { caller, lost: gone, to, item } of stranded) {
+    notes.push({
+      id: `no-path:${caller}:${to}`,
+      tone: 'question',
+      note: 'no path to its stand-in drawn',
+      text: `${name(caller)} waits on ${name(gone)}. ${standsAs(gone, to)}, but nothing drawn takes the work of ${name(caller)} to it.${both(gone, to)}`,
+      focus: [caller],
+      ask: `How does ${name(caller)} reach ${name(to)} when ${away(gone)}?`,
+      fix: { kind: 'failover-path', from: caller, to, ...(item.edgeIds[0] ? { like: item.edgeIds[0] } : {}) },
+    });
+  }
+  // What was said of each set, for what is down: who takes over, who cannot, and what nobody said.
+  for (const [id, stand] of standing) {
+    const heir = heirOf(id);
+    const usedBy = covers.some((cover) => !cover.void && cover.lost === id);
+    if (stand.holds) {
+      if (heir !== undefined) {
+        notes.push(failing.has(heir)
+          ? {
+              id: `takeover-fails:${heir}:${id}`,
+              tone: 'effect',
+              note: 'its stand-in fails too',
+              text: `${name(heir)} is drawn to take over from ${name(id)}, but it waits on something that is failing as well.`,
+              focus: [heir],
+            }
+          : {
+              id: `takeover:${heir}:${id}`,
+              tone: 'shield',
+              note: `drawn to take over from ${name(id)}`,
+              text: `${name(heir)} is drawn to take over from ${name(id)}.${both(id, heir)}`,
+              focus: [heir],
+            });
+      } else if (stand.next.length > 1) {
+        notes.push({
+          id: `takeover-which:${id}`,
+          tone: 'question',
+          note: 'one of them takes over — which?',
+          text: `${listOf(stand.next.map(name))} are drawn as able to take over from ${name(id)}, and nothing drawn says which does.`,
+          focus: stand.next.slice(0, 4),
+          ask: `Which of ${listOf(stand.next.map(name))} takes over from ${name(id)} first?`,
+        });
+      } else if (stand.fallen.length > 0) {
+        notes.push({
+          id: `takeover-down:${id}`,
+          tone: 'effect',
+          note: 'nothing left to take over',
+          text: `${listOf(stand.fallen.map(name))} ${stand.fallen.length === 1 ? 'is' : 'are'} drawn to take over from ${name(id)}, and ${stand.fallen.length === 1 ? 'is' : 'are'} down too.`,
+          focus: [id],
+        });
+      } else if (stand.unsaid.length > 0 && !usedBy && stand.peers.length === 0) {
+        notes.push({
+          id: `no-heir:${id}`,
+          tone: 'question',
+          note: 'stands with it — takes over?',
+          text: `${name(id)} stands with ${listOf(stand.unsaid.map(name))}, but nothing drawn says ${stand.unsaid.length === 1 ? 'it takes' : 'one of them takes'} over.`,
+          focus: [id],
+          ask: `Does ${name(stand.unsaid[0]!)} take over when ${away(id)}?`,
+          ...(stand.unsaid.length === 1 ? { fix: { kind: 'takeover' as const, node: stand.unsaid[0]!, holder: id } } : {}),
+        });
+      } else if (stand.never.length > 0 && !usedBy && stand.peers.length === 0 && stand.unsaid.length === 0) {
+        notes.push({
+          id: `never:${id}`,
+          tone: 'effect',
+          note: 'nothing drawn to take over',
+          text: `${listOf(stand.never.map(name))} ${stand.never.length === 1 ? 'stands' : 'stand'} with ${name(id)} and ${stand.never.length === 1 ? 'is' : 'are'} drawn as never taking over, so nothing does.`,
+          focus: [id],
+        });
+      }
+      continue;
+    }
+    if (placeOf(id) === undefined && stand.next.length > 0) {
+      notes.push({
+        id: `holds:${id}`,
+        tone: 'question',
+        note: 'takes over from this?',
+        text: `${listOf(stand.next.map(name))} ${stand.next.length === 1 ? 'is' : 'are'} drawn as able to take over, but nothing drawn says ${name(id)} is what ${stand.next.length === 1 ? 'it takes' : 'they take'} over from.`,
+        focus: [id],
+        ask: `Does ${name(id)} hold the work ${listOf(stand.next.map(name))} would take over?`,
+        fix: { kind: 'holds', node: id },
+      });
+      continue;
+    }
+    if (placeOf(id) === undefined && stand.unsaid.length > 0 && stand.peers.length === 0 && !usedBy) {
+      notes.push({
+        id: `set-unsaid:${id}`,
+        tone: 'question',
+        note: 'stands with others — then what?',
+        text: `${name(id)} stands with ${listOf(stand.unsaid.map(name))}. Nothing drawn says what happens when one is lost.`,
+        focus: [id],
+        ask: `What takes over when ${away(id)}?`,
+        ...(stand.unsaid.length === 1 ? { fix: { kind: 'takeover' as const, node: stand.unsaid[0]!, holder: id } } : {}),
+      });
+      continue;
+    }
+    // What stood by is what went down: whatever it stood by for has nothing in line now.
+    if (placeOf(id) === 'candidate' && stand.peers.length > 0 && stand.next.length === 0) {
+      notes.push({
+        id: `exposed:${stand.peers.join(',')}:${id}`,
+        tone: 'effect',
+        note: 'nothing stands by now',
+        text: `${name(id)} was drawn to take over from ${listOf(stand.peers.map(name))}. While it is down nothing is.`,
+        focus: stand.peers.slice(0, 4),
+      });
+    }
   }
   if (partial.length > 0) {
     notes.push({
@@ -838,6 +1278,8 @@ function readOutage(graph: Graph, flows: readonly FlowSteps[], target: OutageTar
     const read = delivery(item);
     if (!read) return;
     const { queue, consumer, category, fact, said, cite } = read;
+    // Another consumer stands in for the one that is gone: what was being handed to it goes there.
+    if (stoodIn(item, 'stopped')) return;
     mark(item, 'stopped');
     // Messaging feeding messaging (a topic into a queue that is down) has no stated behaviour.
     if (roleOf(consumer) === 'messaging') {
@@ -909,7 +1351,7 @@ function readOutage(graph: Graph, flows: readonly FlowSteps[], target: OutageTar
         note: 'keeps redelivering — no dead-letter drawn',
         text: `${name(consumer)} can't finish its work, so ${name(queue)} gets every message back. Nothing drawn says where they go after that.${said}`,
         focus: [queue],
-        ask: `What happens to messages ${name(consumer)} keeps failing while ${targetName} is down?`,
+        ask: `What happens to messages ${name(consumer)} keeps failing while ${targetName} ${be} down?`,
         ...(category === 'queue' ? { fix: { kind: 'dead-letter' as const, queue } } : {}),
         ...cite,
       });
@@ -941,9 +1383,9 @@ function readOutage(graph: Graph, flows: readonly FlowSteps[], target: OutageTar
             id: `no-replay:${dlq}`,
             tone: 'question',
             note: 'messages stay here — no replay drawn',
-            text: `Failed messages end up in ${name(dlq)}. Nothing drawn brings them back once ${targetName} recovers.`,
+            text: `Failed messages end up in ${name(dlq)}. Nothing drawn brings them back once ${targetName} ${many ? 'recover' : 'recovers'}.`,
             focus: [dlq],
-            ask: `How are messages in ${name(dlq)} replayed once ${targetName} is back?`,
+            ask: `How are messages in ${name(dlq)} replayed once ${targetName} ${be} back?`,
             fix: { kind: 'replay', from: dlq, to: queue },
           });
     }
@@ -1058,7 +1500,9 @@ function readOutage(graph: Graph, flows: readonly FlowSteps[], target: OutageTar
   // 4. Messaging that is down, or cut off, takes its producers' hand-off with it, and a
   //    dead-letter queue that can't be reached leaves failures with nowhere to go. Neither has a
   //    drawn answer.
-  const refused = (id: string, publishing: TrafficInteraction[], fact?: OutageFact | null) => {
+  const refused = (id: string, all: TrafficInteraction[], fact?: OutageFact | null) => {
+    // What a publisher hands to a broker that stands with another goes to that one, where it is drawn to.
+    const publishing = all.filter((item) => state.has(item.from) || !stoodIn(item, 'failing'));
     const publishers = [...new Set(publishing.filter((item) => !state.has(item.from)).map((item) => item.from))];
     for (const item of publishing) mark(item, 'failing');
     for (const publisher of publishers) state.set(publisher, 'degraded');
@@ -1122,8 +1566,26 @@ function readOutage(graph: Graph, flows: readonly FlowSteps[], target: OutageTar
     });
   }
 
-  // Step 6's question about a single instance, asked once what the outage affects is counted.
-  const single = (affected: number) => lost.length === 1 && targetNode?.type === 'service' && instanceCount === 1 && categoryAt(target.id) !== 'external' && affected > 0;
+  // What the steps after the first found standing in.
+  noteCovers(covers.slice(noted));
+  // Who stands in is written last, and only where nothing above said otherwise: every rule above
+  // reads a shape by whether anything has been said of it, so a stand-in named any earlier would
+  // have been passed over by the rule that should have read it (a queue next in line that is also
+  // holding, a stand-in that fails on something of its own).
+  for (const cover of covers) {
+    if (cover.void) continue;
+    if (!state.has(cover.to)) state.set(cover.to, heirOf(cover.lost) === cover.to ? 'standing-in' : 'covering');
+    if (cover.path && !state.has(cover.item.from)) state.set(cover.item.from, cover.settled ? 'rerouted' : 'unsettled');
+  }
+  for (const id of standing.keys()) {
+    const heir = heirOf(id);
+    if (heir !== undefined && !state.has(heir)) state.set(heir, 'standing-in');
+  }
+
+  // Step 6's question about a single instance, asked once what the outage affects is counted. A
+  // shape that stands with others is asked about them instead, above.
+  const single = (affected: number) =>
+    lost.length === 1 && targetNode?.type === 'service' && instanceCount === 1 && categoryAt(target.id) !== 'external' && affected > 0 && !standing.has(target.id);
 
   // A review's reading stops here. What steps 5 and 6 would add, it works out from `reach` — how
   // far work reached with nothing down — visiting only what this outage changes.
@@ -1158,7 +1620,7 @@ function readOutage(graph: Graph, flows: readonly FlowSteps[], target: OutageTar
     for (const item of cut) if (carries(item) && item.class === 'data') changed.add(item.to);
     let stores = reach.stale.size;
     for (const id of changed) stores += Number(stale(id)) - Number(reach.stale.has(id));
-    const affected = [...state.values()].filter((value) => value !== 'down').length + quiet + stores;
+    const affected = [...state.values()].filter(isAffected).length + quiet + stores;
     // So too a connector, and a flow unless one of its connectors or shapes changed.
     const reread = new Set<number>();
     if (flows.length > 0) {
@@ -1259,7 +1721,7 @@ function readOutage(graph: Graph, flows: readonly FlowSteps[], target: OutageTar
   }
 
   // 6. One instance drawn, and something depends on it.
-  const affected = [...state.values()].filter((value) => value !== 'unaffected' && value !== 'down').length;
+  const affected = [...state.values()].filter(isAffected).length;
   if (single(affected)) {
     notes.push({
       id: `single:${target.id}`,
@@ -1274,18 +1736,29 @@ function readOutage(graph: Graph, flows: readonly FlowSteps[], target: OutageTar
 
   // Named in the order they were drawn, which is the order the diagram is read in.
   const unaffected = nodes.filter((node) => state.get(node.id) === 'unaffected').map((node) => node.id);
-  const rest = unaffected.length === 0
-    ? 'Nothing drawn carries on without it.'
-    : affected === 0
-      ? 'Nothing else drawn depends on it.'
-      : `${listOf(unaffected.map(name), 2)} ${unaffected.length === 1 ? 'carries' : 'carry'} on.`;
+  // Named apart from what merely carries on: something drawn takes the work of what is down.
+  const stoodBy = nodes.filter((node) => state.get(node.id) === 'covering' || state.get(node.id) === 'standing-in').map((node) => node.id);
+  const rest = stoodBy.length > 0 && affected === 0
+    ? `${listOf(stoodBy.map(name), 2)} ${stoodBy.length === 1 ? 'stands' : 'stand'} in, as drawn.`
+    : unaffected.length === 0
+      ? `Nothing drawn carries on without ${many ? 'them' : 'it'}.`
+      : affected === 0
+        ? `Nothing else drawn depends on ${many ? 'them' : 'it'}.`
+        : `${listOf(unaffected.map(name), 2)} ${unaffected.length === 1 ? 'carries' : 'carry'} on.`;
+  // A Boundary someone marked as failing together is named for what it is: a zone lost whole is
+  // one event, where a plain Boundary taken down is several shapes that happen to share a frame.
+  const scope = targetNode?.type === 'group' && !many ? targetNode.failureDomain : undefined;
   const subject = ends
     ? `${fromName} can't reach ${toName}.`
-    : targetNode?.type === 'group'
-      ? `Everything in ${targetName} is down.`
-      : instanceCount >= 2
-        ? `All ${instanceCount} ${targetName} instances are down.`
-        : `${targetName} is down.`;
+    : many
+      ? `${outName.charAt(0).toUpperCase()}${outName.slice(1)} are down.`
+      : targetNode?.type === 'group'
+        ? scope && (FAILURE_DOMAIN_WORDS as readonly string[]).includes(scope)
+          ? `${targetName}, the whole ${failureDomainNoun(scope)}, is down.`
+          : `Everything in ${targetName} is down.`
+        : instanceCount >= 2
+          ? `All ${instanceCount} ${targetName} instances are down.`
+          : `${targetName} is down.`;
   return finish(`${subject} ${rest}`);
 }
 
@@ -1362,11 +1835,11 @@ function flowsThrough(
   edgeState: EdgeStates,
   down: ReadonlySet<string>,
   name: (id: string) => string,
-  outName: string,
+  outDown: string,
 ): OutageFlow[] {
   const read: OutageFlow[] = [];
   for (const flow of flows) {
-    const reading = flowThrough(flow, edgeState, down, name, outName);
+    const reading = flowThrough(flow, edgeState, down, name, outDown);
     if (reading) read.push(reading);
   }
   return read;
@@ -1398,6 +1871,7 @@ function verdictsOf({ leaving }: FlowSteps, edgeState: EdgeStates, down: Readonl
     if (state === 'stopped') result = 'stops';
     // A connector the walk leaves unmarked (a call nobody waits on) still cannot happen when it
     // touches what is down: sent to it, the call fails; from it, nothing leaves.
+    // A connector whose work is drawn to go to a stand-in is said nothing of here: the step happens.
     else if (state === undefined) result = down.has(edge.target) ? 'fails' : down.has(edge.source) ? 'stops' : null;
     else if (state === 'failing') {
       const next = down.has(edge.target) ? [] : (leaving.get(edge.target) ?? []);
@@ -1423,13 +1897,15 @@ function flowThrough(
   edgeState: EdgeStates,
   down: ReadonlySet<string>,
   name: (id: string) => string,
-  outName: string,
+  outDown: string,
 ): OutageFlow | null {
   const { flow, title, steps } = prepared;
   const of = flow.steps.length;
   if (readsNothing(prepared, down)) return null;
   const verdict = verdictsOf(prepared, edgeState, down);
   let recovery = false;
+  // A step over a connector whose work is drawn to go to a stand-in: it happens, somewhere else.
+  let standIn = false;
   let first: { step: number; fails: boolean; label: string } | undefined;
   let later = 0;
   const sidestepped = new Set<string>();
@@ -1439,6 +1915,7 @@ function flowThrough(
     const shown = (step.extraNodeIds ?? []).filter((id) => down.has(id));
     if (outcomes.every((value) => value === null) && shown.length === 0) {
       if (edges.some((edge) => edgeState.get(edge.id) === 'recovery')) recovery = true;
+      if (edges.some((edge) => edgeState.get(edge.id) === 'rerouted')) standIn = true;
       for (const edge of edges) if (edgeState.get(edge.id) === 'failing') sidestepped.add(edge.target);
       return;
     }
@@ -1458,9 +1935,10 @@ function flowThrough(
       step: first.step,
       of,
       note: `breaks at step ${first.step} of ${of}`,
-      text: `Step ${first.step} of ${of} in ${title} (${first.label}) ${first.fails ? 'fails' : `doesn't happen: nothing travels it while ${outName} is down`}.${more}`,
+      text: `Step ${first.step} of ${of} in ${title} (${first.label}) ${first.fails ? 'fails' : `doesn't happen: nothing travels it while ${outDown}`}.${more}`,
     };
   }
+  if (standIn) return { id: flow.id, title, state: 'recovery', of, note: 'goes by its stand-in', text: `${title} carries on where a step's work is drawn to go to what stands in while ${outDown}.` };
   if (recovery) return { id: flow.id, title, state: 'recovery', of, note: 'comes into use', text: `${title} runs over a fallback or dead-letter route this outage brings into use.` };
   const aside = [...sidestepped].map(name);
   return {
