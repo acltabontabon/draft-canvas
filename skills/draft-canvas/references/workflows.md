@@ -1,8 +1,8 @@
 # Draft Canvas workflows
 
-Call operations through `diagram_tool({tool: "NAME", args: {...}})`. `tool: "help", args: {}` lists
-operations; `args: {tool: "NAME"}` returns their common arguments. The examples below show the
-operation and its args; wrap them in `diagram_tool` unless the client uses `--full-tools`.
+Each operation is a tool of its own (`create_diagram`, `update_diagram`, `read_diagram`, …). A
+session started with `--entry-tool` offers one wrapper instead: call
+`diagram_tool({tool: "NAME", args: {...}})`, with `tool: "help"` to list the operations.
 
 Use an explicit or known `diagramId`, `list_diagrams.active` for the open diagram, or a title query
 for an existing diagram. Ask when the target is ambiguous. Discover the tools before concluding
@@ -10,6 +10,52 @@ they are unavailable. Common fields are in the tool catalog; use `get_capabiliti
 `{tool: "update_diagram"}` for advanced fields, and `topics` for unfamiliar vocabulary.
 If disconnected, guide the person to **Settings → AI agents → Allow agent access**, enable the
 destination folder, then **Add to …** and start a new session. Local requests are drafts until sent.
+
+## Draw from a description
+
+For "draw the checkout flow", "sketch our ingestion pipeline", or any system described in words or
+known from the conversation. No repository scan and no scripts: one `create_diagram`.
+
+1. List the parts, entry point first, in the order the story is told. Give each the type that says
+   what it is ([vocabulary](vocabulary.md)): the person who starts it, the gateway or API they
+   reach, the services, each store by its kind, each queue or topic, each system that is not theirs
+   as `external-system`. A name of a few words; a one-sentence description where it adds something;
+   `technology` when you know the product.
+2. Connect them with relationships labelled by what happens ("Places order", "Publishes
+   OrderPlaced"). Leave `semantic` out: it is read from the two ends. Mark what does not wait for
+   an answer with `async: true`.
+3. Group only a real boundary (the system, a domain), and leave people and external systems out
+   of it. Past about 15 parts, keep the main ones and put the rest in an element's `inside` view.
+4. Add one flow for the main path, its steps the relationship ids in order, and pass its id as
+   `layout.primaryFlow`. Leave `layout.direction` out.
+5. Send it. Send no positions, sizes or routes.
+6. Read the receipt, then [finish](#finish).
+
+A small request, whole:
+
+```json
+{
+  "requestId": "<new UUID>",
+  "title": "Checkout",
+  "nodes": [
+    {"id": "shopper", "type": "person", "label": "Shopper"},
+    {"id": "web", "type": "service", "label": "Storefront", "technology": "Next.js"},
+    {"id": "api", "type": "api", "label": "Orders API", "description": "Validates carts and creates orders"},
+    {"id": "db", "type": "sql-database", "label": "Orders DB", "technology": "PostgreSQL"},
+    {"id": "events", "type": "topic", "label": "Order events"},
+    {"id": "pay", "type": "external-system", "label": "Payment provider"}
+  ],
+  "relationships": [
+    {"id": "browse", "from": "shopper", "to": "web", "label": "Shops"},
+    {"id": "order", "from": "web", "to": "api", "label": "Places order"},
+    {"id": "charge", "from": "api", "to": "pay", "label": "Charges card"},
+    {"id": "save", "from": "api", "to": "db", "label": "Saves order"},
+    {"id": "publish", "from": "api", "to": "events", "label": "Publishes OrderPlaced", "async": true}
+  ],
+  "flows": [{"id": "checkout", "title": "Checkout", "steps": ["browse", "order", "charge", "save", "publish"]}],
+  "layout": {"primaryFlow": "checkout"}
+}
+```
 
 ## New repository map
 
@@ -31,8 +77,8 @@ multiple folders make the destination ambiguous. Keep the returned id and revisi
 
 ## Existing diagram
 
-- For an exact-label rename, use `rename_element` with `diagramId`, a new UUID `requestId`,
-  `from` and `to`. No read is needed. Duplicate labels refuse; optional `view.inside` narrows the room.
+- For an exact-label rename, use `update_diagram` with `diagramId`, a new UUID `requestId` and
+  `rename: {from, to}`. No read is needed. Duplicate labels refuse; optional `view.inside` narrows the room.
   This directly applies the edit; use a proposal for review-only work.
 - For other named edits, use `read_diagram({diagramId, query: "name"})`: compact matches across all
   rooms with ids, view paths and revision. Refine ambiguous/truncated matches before editing.
@@ -62,8 +108,19 @@ update failure. See the [MCP playbook](mcp-playbook.md) for ops and recovery.
 
 ## Finish
 
-Check receipt quality, advisories and legibility, including affected inside views. Render for new
-maps, visual requests or when a receipt leaves a layout question. Use PNG at default scale and
-focus it when possible. Batch justified fixes and stop after two polish rounds. Preserve real
-relationships even when they cross. For routine edits, use the receipt to verify the change.
-Report what changed, where to open it, and any material uncertainty.
+Read the receipt before reporting:
+
+- `advisories` name what to change, most with the op to send: a plain `service` to give its kind, a
+  connector to replace with a pair of linked junctions, a boundary to ungroup, detail to move
+  inside. Apply the ones that fit in one `update_diagram` per view.
+- `quality.warningProblems` on an update say where what you added landed badly (`far-added`,
+  `off-path`, `backward`, `long-connector`, `disturbed`). Send the `suggestedOp` beside them.
+- `legibility` lists what reads badly although nothing is hidden: `hiddenCaptions` and
+  `stackedNames` (shorten the label), `columnCards` (shorten the description or move it to a note),
+  `largeGlyphs`, `crossings`, and each inside view's under `views`.
+
+Then `render_diagram` for a new diagram, a visual request or a receipt that leaves a question, at
+the default scale, focused when the change was local, and look at it as a reader would. Batch
+justified fixes and stop after two rounds. Preserve real relationships even when they cross. For a
+routine text edit the receipt is enough.
+Report what changed, where to open it, and anything you are unsure of.

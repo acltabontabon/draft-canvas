@@ -43,6 +43,12 @@ account, no server that sees a diagram, and no method you have to follow.
   `bootstrap.yml` is read by that name. An application written the way Spring Boot first was, and
   a Feign client under its older name, are now found. The first read of a source after updating
   says the reader changed.
+- **An agent knows how to draw before its first call** — A connected agent is now shown every
+  operation with its arguments, each shape type by name, and how long a name and a description
+  read well, where it was shown one tool and had to ask twice. The Draft Canvas skill says what it
+  is for, so an agent reaches for it when you ask for a diagram without naming it, and it opens
+  with the handful of rules that decide how a diagram comes out, and how to draw one from a
+  description. Agents you have already connected pick both up when the app updates.
 - **An agent is steered to the shapes that say more** — A request that sends everything as a plain
   service is answered with the kinds its own names point to (an API, a gateway, a worker, a cache,
   a queue), each with the change to make. A connector that runs round the whole diagram comes with
