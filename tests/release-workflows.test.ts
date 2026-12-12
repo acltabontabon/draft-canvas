@@ -62,6 +62,16 @@ describe('release workflows', () => {
     }
   });
 
+  // Was: 2.0.0's release run could not deploy the web (the called workflow saw no Cloudflare
+  // credentials), and no dispatch could bring a newer release: bootstrap refuses once records exist
+  // and rollback only goes back. A dispatched release is built from its tag like those two are, and
+  // the same rules decide.
+  it('let a published release be dispatched to a channel, built from its own tag', () => {
+    const pages = read('pages.yml');
+    expect(pages).toContain('options: [site, release, rollback, bootstrap]');
+    expect(job(pages, 'build')).toContain('release | rollback | bootstrap)');
+  });
+
   it('run the deploy from a trusted checkout, never from the artifact', () => {
     const deploy = job(read('pages.yml'), 'cloudflare');
     expect(deploy).toContain("name: ${{ inputs.channel || 'production' }}");
