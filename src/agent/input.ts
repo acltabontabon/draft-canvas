@@ -40,7 +40,8 @@ import { safeId } from '../document/validationValues';
 import { Problems } from './errors';
 import { starterFor, starterIds, starterTaken, type AgentStarter } from './starter';
 import { isEvidence, EVIDENCE_LIMIT, provenanceAsHeld } from '../document/evidence';
-import type { SourceEvidence } from '../document/types';
+import { DELIVERY_GUARANTEES, DURABILITIES, REPLICATION_MODES, SUCCESSIONS, type DeliveryGuarantee, type Durability, type ReplicationMode, type SourceEvidence, type Succession } from '../document/types';
+import { cleanFailureDomain, cleanRecovery, cleanStandsAs } from '../document/standing';
 import { CREATE_FIELDS, ROOM_FIELDS, unknownFieldHint } from './fields';
 import { readPlace, readRoute, type PlaceSpec, type RouteSpec } from './placement';
 import { readSequences, SEQUENCE_LIMITS, type SequenceSpec } from './sequences';
@@ -113,6 +114,13 @@ export interface NodeSpec {
   proposed?: true;
   owner?: string;
   links?: NodeLink[];
+  /** How it stands among others like it (`document/standing.ts`): what a person or a source said. */
+  standsAs?: string;
+  standsWith?: string;
+  succession?: Succession;
+  successionOrder?: number;
+  durability?: Durability;
+  recovery?: string;
   group?: string;
   color?: Accent;
   attachments?: AttachmentSpec[];
@@ -147,12 +155,18 @@ export interface RelationshipSpec {
   compensationName?: string;
   compensationProtocol?: 'http' | 'calls' | 'grpc';
   compensationDescription?: string;
+  /** On a connector that copies data: whether a write waits for the copy. */
+  replicationMode?: ReplicationMode;
+  /** On a hand-off of messages: what it promises. */
+  delivery?: DeliveryGuarantee;
 }
 
 export interface GroupSpec {
   id: string;
   label: string;
   kind: keyof typeof GROUP_KINDS;
+  /** What fails together inside it, where someone said (`DraftNode.failureDomain`). */
+  failureDomain?: string;
   parent?: string;
   color?: Accent;
 }
@@ -185,16 +199,44 @@ export interface StepSpec {
   inside?: { shape: string; flow?: string };
   /** What of a proposed change the step shows while presenting — `DraftFlowStep.show`. */
   show?: StepShow;
+  /** What is down while the step is told — `DraftFlowStep.down`. */
+  down?: string[];
   extraNodeIds?: string[];
   extraEdgeIds?: string[];
+}
+
+/**
+ * What a step takes down while it is told: ids of elements or groups of its view, each once.
+ * `undefined` when refused, with the reason said.
+ */
+export function readStepDown(r: Reader, raw: unknown, at: string, nodeIds: ReadonlySet<string>): string[] | undefined {
+  if (!Array.isArray(raw) || raw.some((id) => typeof id !== 'string')) {
+    r.problems.add('INVALID_INPUT', at, 'is a list of element or group ids of this view');
+    return undefined;
+  }
+  const ids = [...new Set(raw as string[])];
+  if (ids.length > LIMITS.maxStepDown) {
+    r.problems.add('LIMIT_EXCEEDED', at, `takes at most ${LIMITS.maxStepDown} ids: a scenario, not an inventory`);
+    return undefined;
+  }
+  const missing = ids.find((id) => !nodeIds.has(id));
+  if (missing !== undefined) {
+    r.problems.add('INVALID_REFERENCE', at, `no element or group "${missing}" in this view`);
+    return undefined;
+  }
+  return ids;
 }
 
 /**
  * A step's `note` and `inside` as a new flow gives them. `inside.shape` must be an element of this
  * view; the flow it names is in another view and is looked up when the flow is placed.
  */
-export function readStepExtras(r: Reader, step: Json, at: string, known: Lightable): Pick<StepSpec, 'note' | 'inside' | 'show'> {
-  const out: Pick<StepSpec, 'note' | 'inside' | 'show'> = {};
+export function readStepExtras(r: Reader, step: Json, at: string, known: Lightable): Pick<StepSpec, 'note' | 'inside' | 'show' | 'down'> {
+  const out: Pick<StepSpec, 'note' | 'inside' | 'show' | 'down'> = {};
+  if (step.down !== undefined && step.down !== null) {
+    const down = readStepDown(r, step.down, `${at}/down`, known.nodeIds);
+    if (down && down.length > 0) out.down = down;
+  }
   if (step.show !== undefined && step.show !== null) {
     const show = r.oneOf(step.show, `${at}/show`, STEP_SHOWS);
     if (show) out.show = show;
@@ -566,7 +608,8 @@ export function readRoom(r: Reader, raw: Json, path: string, ctx: RoomContext): 
     const parent = typeof item.parent === 'string' ? item.parent : undefined;
     if (item.parent !== undefined && parent === undefined) r.problems.add('INVALID_INPUT', `${at}/parent`, 'must be a group id');
     const color = r.oneOf(item.color, `${at}/color`, ACCENTS);
-    if (id && label) groups.push({ id, label, kind, ...(parent ? { parent } : {}), ...(color ? { color } : {}) });
+    const failureDomain = readFailureDomain(r, item.failureDomain, `${at}/failureDomain`);
+    if (id && label) groups.push({ id, label, kind, ...(failureDomain ? { failureDomain } : {}), ...(parent ? { parent } : {}), ...(color ? { color } : {}) });
   });
   const groupIds = new Set([...groups.map((g) => g.id), ...(ctx.existing?.groups ?? [])]);
   groups.forEach((g, i) => {
@@ -638,6 +681,9 @@ export function readRoom(r: Reader, raw: Json, path: string, ctx: RoomContext): 
     const proposed = readProposed(r, item.proposed, `${at}/proposed`, shape?.type);
     const owner = readOwner(r, item.owner, `${at}/owner`, shape?.type);
     const links = readLinks(r, item.links, `${at}/links`, shape?.type);
+    const standing = readStanding(r, item, at, shape?.type);
+    if (standing.succession && !standing.standsWith) r.problems.add('INVALID_INPUT', `${at}/succession`, 'says its place in a set, so it needs standsWith: the set it stands in');
+    if (standing.successionOrder && standing.succession !== 'candidate') r.problems.add('INVALID_INPUT', `${at}/successionOrder`, 'is the place in line of a candidate (succession: "candidate")');
     if (link && label) {
       const labels = (ctx.junctionLabels ??= new Map());
       const first = labels.get(link);
@@ -683,6 +729,12 @@ export function readRoom(r: Reader, raw: Json, path: string, ctx: RoomContext): 
         ...(proposed ? { proposed } : {}),
         ...(owner ? { owner } : {}),
         ...(links ? { links } : {}),
+        ...(standing.standsAs ? { standsAs: standing.standsAs } : {}),
+        ...(standing.standsWith ? { standsWith: standing.standsWith } : {}),
+        ...(standing.succession ? { succession: standing.succession } : {}),
+        ...(standing.successionOrder ? { successionOrder: standing.successionOrder } : {}),
+        ...(standing.durability ? { durability: standing.durability } : {}),
+        ...(standing.recovery ? { recovery: standing.recovery } : {}),
         ...(group ? { group } : {}),
         ...(color ? { color } : {}),
         ...(attachments ? { attachments } : {}),
@@ -719,6 +771,8 @@ export function readRoom(r: Reader, raw: Json, path: string, ctx: RoomContext): 
     const lineStyle = r.oneOf(item.lineStyle, `${at}/lineStyle`, LINE_STYLE_NAMES);
     const response = readResponse(r, item.response, `${at}/response`);
     const deliveryAttempts = readDeliveryAttempts(r, item.deliveryAttempts, `${at}/deliveryAttempts`);
+    const replicationMode = r.oneOf(item.replicationMode, `${at}/replicationMode`, REPLICATION_MODES);
+    const delivery = r.oneOf(item.delivery, `${at}/delivery`, DELIVERY_GUARANTEES);
     const compensationFor = r.text(item.compensationFor, `${at}/compensationFor`, AGENT_LIMITS.idLength, { singleLine: true });
     const compensationVisible = r.bool(item.compensationVisible, `${at}/compensationVisible`);
     const compensationName = r.text(item.compensationName, `${at}/compensationName`, LIMITS.maxCompensationNameLength, { singleLine: true });
@@ -743,6 +797,8 @@ export function readRoom(r: Reader, raw: Json, path: string, ctx: RoomContext): 
       ...(lineStyle ? { lineStyle } : {}),
       ...(response !== undefined && response !== null ? { response } : {}),
       ...(deliveryAttempts !== undefined && deliveryAttempts !== null ? { deliveryAttempts } : {}),
+      ...(replicationMode ? { replicationMode } : {}),
+      ...(delivery ? { delivery } : {}),
       ...(compensationFor ? { compensationFor } : {}),
       ...(compensationVisible !== undefined ? { compensationVisible } : {}),
       ...(compensationName ? { compensationName } : {}),
@@ -757,7 +813,7 @@ export function readRoom(r: Reader, raw: Json, path: string, ctx: RoomContext): 
     const same = pairs.get(key) ?? [];
     // Recovery actions can share a direction; ordinary relationships still have one line per pair.
     if (spec.semantic !== 'compensates' && same.some((edge) => edge.semantic !== 'compensates')) {
-      r.problems.add('UNSUPPORTED', at, `an ordinary relationship already runs from "${from}" to "${to}"; merge the labels, or draw the reverse direction`);
+      r.problems.add('UNSUPPORTED', at, `an ordinary relationship already runs from "${from}" to "${to}"; draw it once and tell each exchange in a flow step's caption, or draw the reverse direction`);
       return;
     }
     same.push(spec);
@@ -966,7 +1022,7 @@ function readFlow(r: Reader, item: Json, at: string, taken: Set<string> | null, 
       return;
     }
     if (step.spotlight !== undefined || step.relationship === undefined) {
-      r.fields(step, stepAt, ['spotlight', 'caption', 'note', 'inside', 'show']);
+      r.fields(step, stepAt, ['spotlight', 'caption', 'note', 'inside', 'show', 'down']);
       if (step.spotlight === undefined) {
         r.problems.add('INVALID_INPUT', `${stepAt}/relationship`, 'is required (or spotlight: the ids a step lights without a relationship)');
         return;
@@ -977,7 +1033,7 @@ function readFlow(r: Reader, item: Json, at: string, taken: Set<string> | null, 
       if (lit && lit.nodes.length + lit.edges.length > 0) steps.push({ ...extrasOf(lit), ...(caption ? { caption } : {}), ...readStepExtras(r, step, stepAt, known) });
       return;
     }
-    r.fields(step, stepAt, ['relationship', 'caption', 'highlight', 'note', 'inside', 'show']);
+    r.fields(step, stepAt, ['relationship', 'caption', 'highlight', 'note', 'inside', 'show', 'down']);
     const relationship = typeof step.relationship === 'string' ? step.relationship : undefined;
     if (!relationship || !known.relationshipIds.has(relationship)) {
       r.problems.add('INVALID_REFERENCE', `${stepAt}/relationship`, relationship ? `no relationship "${relationship}" in this view` : 'must be a relationship id');
@@ -1031,6 +1087,83 @@ export function readProposed(r: Reader, value: unknown, at: string, type?: strin
     return undefined;
   }
   return true;
+}
+
+/** What an element says of how it stands, each as read: a value, `null` to clear it, or absent when not sent. */
+export interface StandingRead {
+  standsAs?: string | null;
+  standsWith?: string | null;
+  succession?: Succession | null;
+  successionOrder?: number | null;
+  durability?: Durability | null;
+  recovery?: string | null;
+}
+
+/**
+ * How an element stands among others like it (`document/standing.ts`): its role as written, the set
+ * it stands in (a name the agent chooses, as a junction's `link` is), its place when one of the set
+ * is lost, what a store keeps and an objective someone documented. Architecture elements only, and
+ * `durability` only on a data store or a queue. `null` clears a field. Nothing here is checked
+ * against another element: a set is a name each member carries.
+ */
+export function readStanding(r: Reader, item: Record<string, unknown>, at: string, type?: string): StandingRead {
+  const read: StandingRead = {};
+  const part = type === undefined || isArchitecture({ type: type as DraftNodeType });
+  const only = (field: string, ok: boolean, who: string): boolean => {
+    if (ok) return true;
+    r.problems.add('UNSUPPORTED', `${at}/${field}`, `${field} belongs to ${who}`);
+    return false;
+  };
+  if (item.standsAs !== undefined) {
+    if (item.standsAs === null) read.standsAs = null;
+    else {
+      const text = r.text(item.standsAs, `${at}/standsAs`, LIMITS.maxRoleLength, { singleLine: true });
+      if (text !== undefined && only('standsAs', part, 'an architecture element')) read.standsAs = cleanStandsAs(text) ?? null;
+    }
+  }
+  if (item.standsWith !== undefined) {
+    if (item.standsWith === null) read.standsWith = null;
+    else {
+      const text = r.text(item.standsWith, `${at}/standsWith`, AGENT_LIMITS.idLength, { singleLine: true });
+      if (text !== undefined && only('standsWith', part, 'an architecture element')) read.standsWith = text.trim() || null;
+    }
+  }
+  if (item.succession !== undefined) {
+    if (item.succession === null) read.succession = null;
+    else {
+      const value = r.oneOf(item.succession, `${at}/succession`, SUCCESSIONS);
+      if (value && only('succession', part, 'an architecture element')) read.succession = value;
+    }
+  }
+  if (item.successionOrder !== undefined) {
+    if (item.successionOrder === null) read.successionOrder = null;
+    else if (typeof item.successionOrder !== 'number' || !Number.isInteger(item.successionOrder) || item.successionOrder < 1 || item.successionOrder > LIMITS.maxSuccessionOrder) {
+      r.problems.add('INVALID_INPUT', `${at}/successionOrder`, `must be a whole number from 1 to ${LIMITS.maxSuccessionOrder}`);
+    } else if (only('successionOrder', part, 'an architecture element')) read.successionOrder = item.successionOrder;
+  }
+  if (item.durability !== undefined) {
+    if (item.durability === null) read.durability = null;
+    else {
+      const value = r.oneOf(item.durability, `${at}/durability`, DURABILITIES);
+      if (value && only('durability', type === undefined || type === 'database' || type === 'queue', 'a data store or a queue')) read.durability = value;
+    }
+  }
+  if (item.recovery !== undefined) {
+    if (item.recovery === null) read.recovery = null;
+    else {
+      const text = r.text(item.recovery, `${at}/recovery`, LIMITS.maxRecoveryLength, { singleLine: true });
+      if (text !== undefined && only('recovery', part, 'an architecture element')) read.recovery = cleanRecovery(text) ?? null;
+    }
+  }
+  return read;
+}
+
+/** What fails together inside a group, as written; `null` clears it. */
+export function readFailureDomain(r: Reader, value: unknown, at: string): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  const text = r.text(value, at, LIMITS.maxRoleLength, { singleLine: true });
+  return text === undefined ? undefined : (cleanFailureDomain(text) ?? null);
 }
 
 /** Who looks after an element, in a few words; `null` clears it. Architecture elements only. */
@@ -1162,13 +1295,28 @@ export function readOpenPoints(r: Reader, value: unknown, path: string, taken: S
   return out;
 }
 
+/** Layout objects Draft Canvas made itself that may keep a layout the readability check refused. */
+const DEGRADED_ALLOWED = new WeakSet<object>();
+
+/**
+ * Lets `layout` keep a layout the readability check refuses (`LayoutSpec.allowDegraded`). Only Draft
+ * Canvas's own importers ask for that — a Mermaid flowchart is drawn as it was written, and there is no
+ * one to send it again — never an agent: tool input is never such an object, so `allowDegraded` in an
+ * agent's request is never read, whatever got past the schema.
+ */
+export function allowDegraded<T extends object>(layout: T): T & { allowDegraded: true } {
+  const marked = { ...layout, allowDegraded: true as const };
+  DEGRADED_ALLOWED.add(marked);
+  return marked;
+}
+
 export function readLayout(r: Reader, value: unknown, path: string, flowIds: Set<string>): LayoutSpec {
   const raw = value === undefined ? {} : r.object(value, path) ?? {};
   const direction = r.oneOf(raw.direction, `${path}/direction`, ['right', 'down'] as const) ?? 'right';
   const spacing = r.oneOf(raw.spacing, `${path}/spacing`, ['compact', 'comfortable', 'spacious'] as const) ?? 'comfortable';
   const primaryFlow = typeof raw.primaryFlow === 'string' ? raw.primaryFlow : undefined;
   if (primaryFlow !== undefined && !flowIds.has(primaryFlow)) r.problems.add('INVALID_REFERENCE', `${path}/primaryFlow`, `no flow "${primaryFlow}"`);
-  const allowDegraded = r.bool(raw.allowDegraded, `${path}/allowDegraded`) ?? false;
+  const allowDegraded = typeof value === 'object' && value !== null && DEGRADED_ALLOWED.has(value) && raw.allowDegraded === true;
   const normalizePeerSizes = r.bool(raw.normalizePeerSizes, `${path}/normalizePeerSizes`);
   const viewport = readViewport(r, raw.viewport, `${path}/viewport`);
   const makeRoom = r.bool(raw.makeRoom, `${path}/makeRoom`);

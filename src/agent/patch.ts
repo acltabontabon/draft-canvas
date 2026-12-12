@@ -14,6 +14,9 @@
  *   `n_…` ones included — are addressed as they are.
  */
 
+import { copiesData, handsMessages } from '../document/standing';
+import { DELIVERY_GUARANTEES, REPLICATION_MODES } from '../document/types';
+import { callersOf, canStandIn, planStandIn, refused as standInRefused, standInChoices, type StandInRequest } from '../resilience/plan';
 import {
   addOpenPoint,
   addOpenPointReply,
@@ -65,7 +68,7 @@ import { classOfField } from '../document/fieldClasses';
 import { DEFAULTS, LIMITS } from '../document/limits';
 import type { Accent, AttachableType, Attachment, DraftDocument, DraftEdge, DraftFlow, DraftFlowStep, DraftInside, DraftNode, DraftSequence } from '../document/types';
 import { ACCENTS, CODE_LANGUAGES, CONNECTOR_KINDS, EDGE_SEMANTICS, STEP_SHOWS } from '../document/types';
-import { canCreateInside, embed, hasInside, samePath, totals, viewOf, walkGraphs, type DepthPath, type Graph } from '../depth/tree';
+import { canCreateInside, embed, hasInside, roomsOf, samePath, totals, viewOf, walkGraphs, type DepthPath, type Graph } from '../depth/tree';
 import { effectiveLevel, inheritedLevel } from '../depth/level';
 import { assignAnchors } from '../layout/anchors';
 import { naturalCodeSize, naturalTextSize } from '../nodes/describe';
@@ -78,6 +81,9 @@ import {
   readLink, readReplicas,
   readLinks,
   readOwner,
+  readStanding,
+  readStepDown,
+  readFailureDomain,
   readProposed,
   readEvidence,
   evidenceTrusted,
@@ -95,14 +101,16 @@ import {
   type RoomSpec,
 } from './input';
 import { anchorRectOf, attachNote, captionSizer, connectorFor, edgeLabelSize, flowFromSpec, lineOf, measureContext, noteNode, placeBlock, placeRoom, sizeToFit, spacingOf, type PlacedRoom } from './place';
-import { pastDeadline, relaxLayoutAnchors, repairAnchors } from './route';
+import { pastDeadline, relaxLayoutAnchors, repairAnchors, withBudget } from './route';
 import { arrangeView, fitGroups, placeBeside, placeInGroup, readArrange, readingDirectionOf, scopeOf } from './arrange';
 import { makeRoom } from '../document/makeRoom';
 import { legibilityOf, type Legibility } from './legibility';
 import { disturbedBy, updateMetrics, usualLength } from './metrics';
 import { arrangeFreshRoom } from './compile';
 import { withRouteMemo } from '../edges/edgeRoutes';
-import { asDrawn, checkQuality, isBetterReport, isClean, type QualityIssue, type QualityReport } from './quality';
+import { asDrawn, boundaryHeaderRows, checkQuality, denseCrossings, isBetterReport, isClean, isStructural, newProblems, settleCosmetic, weightOf, type QualityIssue, type QualityReport } from './quality';
+import { repairCaptions } from './captions';
+import { visibleEdges } from '../document/compensation';
 import { moveInside, moveOutside } from './restructure';
 import { newFindings, REVIEW_LIMIT, reviewView } from './review';
 import { technologyAdvice } from './advice';
@@ -349,7 +357,7 @@ function applyUpdateWithin(file: DraftDocument, path: DepthPath, rawOps: unknown
     const at = `/ops/${i}`;
     const op = r.object(raw, at);
     if (!op || !view) return;
-    const kind = r.oneOf(op.op, `${at}/op`, ['add', 'update', 'remove', 'setLevel', 'arrange', 'moveInside', 'moveOutside'] as const);
+    const kind = r.oneOf(op.op, `${at}/op`, ['add', 'update', 'remove', 'setLevel', 'arrange', 'moveInside', 'moveOutside', 'standIn'] as const);
     if (!kind) { problems.add('INVALID_INPUT', `${at}/op`, 'is required'); return; }
     r.fields(op, at, OP_FIELDS[kind]!);
     if (!problems.empty) return;
@@ -501,6 +509,28 @@ function applyUpdateWithin(file: DraftDocument, path: DepthPath, rawOps: unknown
       }
       counts.added += view.nodes.length - before.nodes.length + (view.edges.length - before.edges.length) + (view.flows.length - before.flows.length);
       counts.added += room.notes.filter((n) => n.attachTo).length;
+      return;
+    }
+    if (kind === 'standIn') {
+      // A replica, a standby or a peer of what is named, composed by the planner the editor's own
+      // gesture runs (`resilience/plan.ts`): the same roles, the same connectors, the same place.
+      const request = readStandIn(r, op, at, view, taken);
+      if (!request || !problems.empty) return;
+      const outside = outOfScope(scope, request.of, 'nodes');
+      if (outside.length > 0) { refuseOutOfScope(r, at, outside); return; }
+      const plan = planStandIn(view, request);
+      if (standInRefused(plan)) {
+        problems.add(plan.refused === 'no-room' || plan.refused === 'locked' ? 'LAYOUT_CONSTRAINED' : plan.refused === 'full' ? 'LIMIT_EXCEEDED' : 'INVALID_INPUT', at, plan.why);
+        return;
+      }
+      view = plan.document;
+      for (const id of [...plan.nodes, ...plan.edges, ...plan.boundaries, ...request.of]) {
+        touched.add(id);
+        taken.add(id);
+      }
+      for (const id of [...plan.nodes, ...plan.boundaries]) explicit.add(id);
+      counts.added += plan.nodes.length + plan.edges.length + plan.boundaries.length;
+      counts.updated += request.of.length;
       return;
     }
     if (kind === 'setLevel') {
@@ -816,8 +846,18 @@ function applyUpdateWithin(file: DraftDocument, path: DepthPath, rawOps: unknown
     }
     problems.throwIfAny();
   }
+  // The words of what this request changed, moved clear where they can be before anything is judged
+  // (`repairCaptions`): along their own line, or a connector of its own re-attached — never a shape
+  // moved, and never words a person (or an earlier repair) already placed.
+  const worded = repairEditedCaptions(file, nextFile, touched, explicit, ctx);
+  if (worded.file !== nextFile) {
+    nextFile = worded.file;
+    view = viewOf(nextFile, path) ?? view;
+    if (worded.moved) advisories.push(`Moved the words of ${worded.moved === 1 ? 'one connector' : `${worded.moved} connectors`} along ${worded.moved === 1 ? 'its' : 'their'} own line, clear of what covered them.`);
+  }
   // Only what this request could plausibly have broken — `touched` plus, through `checkQuality`'s
-  // pairwise checks, anything untouched it collides with — never a claim the whole file is clean.
+  // pairwise checks, anything untouched it collides with — never a claim the whole file is clean;
+  // and only what it broke: measured against the same part of the view as it was (`judgedAgainst`).
   const quality: QualityReport = { errors: [], warnings: [] };
   const tight = new Set<string>();
   walkGraphs(nextFile, (graph, graphPath) => {
@@ -828,7 +868,7 @@ function applyUpdateWithin(file: DraftDocument, path: DepthPath, rawOps: unknown
     // nothing this request touched has nothing for a focused check to judge — skip its whole pass.
     if (!inTouchedRoom && !graph.nodes.some((n) => touched.has(n.id)) && !graph.edges.some((e) => touched.has(e.id))) return;
     // Judged as the canvas will draw it (`asDrawn`): this request's repairs re-anchored connectors in place.
-    const report = checkQuality(graph.nodes, asDrawn(graph.edges), ctx, inTouchedRoom ? undefined : touched, explicit);
+    const report = judgedAgainst(file, graph, graphPath, inTouchedRoom ? undefined : touched, explicit, ctx);
     // A problem in another view (a linked junction renamed there) says which, as a create's do: an
     // arrange of this view, the op it was otherwise answered with, can't reach it.
     const elsewhere = !samePath(graphPath, path);
@@ -861,6 +901,98 @@ function applyUpdateWithin(file: DraftDocument, path: DepthPath, rawOps: unknown
   }
   if (r.evidenceDropped) advisories.push(EVIDENCE_ORIGIN_DROPPED);
   return { file: nextFile, touched, counts, advisories, quality, ...(madeRoom.length ? { madeRoom } : {}) };
+}
+
+/** Problems with shapes themselves: never let through when an update brings them in or makes them
+ *  worse, whatever else it clears. */
+const CRITICAL: ReadonlySet<QualityIssue['kind']> = new Set(['invalid-geometry', 'overlap', 'outside-group', 'clipped-text']);
+
+/**
+ * The room `graph` (at `graphPath` of the edited file) judged as an update is: on `focus` (or whole),
+ * after the caption repair (cosmetic problems are warnings, `settleCosmetic`), with its crossings
+ * counted (`denseCrossings`), and against the same part of the room as it was in `file`:
+ *
+ * - a problem the room already had, no worse, is a warning ("already there");
+ * - a problem with a shape (`CRITICAL`) that is new, or materially worse (`newProblems`), is an error;
+ * - any other new or worse problem with what is drawn is an error unless the change leaves less wrong
+ *   with what is drawn there than there was — an arrange that clears nine problems may move a tenth —
+ *   in which case it is a warning.
+ *
+ * The room as it was is found by its path, or by its owner when the owner moved (a room's id path
+ * changes with it); a room that did not exist has nothing to compare with, so all of it is new. Shapes
+ * moved into the room from elsewhere are not in the room as it was, so what they bring is new there.
+ */
+function judgedAgainst(file: DraftDocument, graph: Graph, graphPath: DepthPath, focus: ReadonlySet<string> | undefined, explicit: ReadonlySet<string>, ctx: ReturnType<typeof measureContext>): QualityReport {
+  const after = settleCosmetic(checkQuality(graph.nodes, asDrawn(graph.edges), ctx, focus, explicit));
+  const crowding = denseCrossings(legibilityOf(graph.nodes, graph.edges), visibleEdges(graph.edges).length);
+  const errors = crowding ? [...after.errors, crowding] : after.errors;
+  if (!errors.length) return after;
+  const was = viewOf(file, graphPath) ?? roomOwnedBy(file, graphPath[graphPath.length - 1]);
+  if (!was) return { errors, warnings: after.warnings };
+  const existed = new Set([...was.nodes.map((n) => n.id), ...was.edges.map((e) => e.id)]);
+  const wasFocus = focus && new Set([...focus].filter((id) => existed.has(id)));
+  const before = settleCosmetic(checkQuality(was.nodes, asDrawn(was.edges), ctx, wasFocus, explicit)).errors;
+  const crowdedBefore = crowding && denseCrossings(legibilityOf(was.nodes, was.edges), visibleEdges(was.edges).length);
+  const baseline = crowdedBefore ? [...before, crowdedBefore] : before;
+  const { added, worse, kept } = newProblems(baseline, errors);
+  const brought = [...added, ...worse];
+  const critical = brought.filter((issue) => CRITICAL.has(issue.kind));
+  const lighter = weightOf(errors) < weightOf(baseline);
+  const refused = lighter ? critical : brought;
+  const excused = lighter ? brought.filter((issue) => !CRITICAL.has(issue.kind)) : [];
+  return {
+    errors: refused,
+    warnings: [
+      ...after.warnings,
+      ...kept.map((issue) => ({ ...issue, message: `${issue.message.replace(/\.$/, '')} (already there before this change).` })),
+      ...excused.map((issue) => ({ ...issue, message: `${issue.message.replace(/\.$/, '')} (left by this change, which cleared more than it left).` })),
+    ],
+  };
+}
+
+/** The inside view owned by `owner` in `file`, wherever it is: a room keeps its owner when its path changes. */
+function roomOwnedBy(file: DraftDocument, owner: string | undefined): Graph | undefined {
+  if (owner === undefined) return undefined;
+  const rooms = roomsOf(file).filter((room) => room.path[room.path.length - 1] === owner);
+  return rooms.length === 1 ? rooms[0]!.graph : undefined;
+}
+
+/** Work the caption repair of an edit may spend: a budget, not a clock (`withBudget`). */
+const EDIT_CAPTION_WORK = 3_000;
+
+/**
+ * The edited rooms of `nextFile` with the words of what the request touched moved clear where they
+ * can be: connectors it touched, or that meet a shape it touched. Words placed before the request
+ * (`captionAt` in `file`) are the person's, or an earlier repair's, and stay. No shape is nudged. A
+ * room whose repair would leave more wrong with what is drawn than it found is kept as it was.
+ */
+function repairEditedCaptions(file: DraftDocument, nextFile: DraftDocument, touched: ReadonlySet<string>, explicit: ReadonlySet<string>, ctx: ReturnType<typeof measureContext>): { file: DraftDocument; moved: number } {
+  const placedBefore = new Set<string>();
+  walkGraphs(file, (graph) => {
+    for (const edge of graph.edges) if (edge.captionAt !== undefined) placedBefore.add(edge.id);
+  });
+  const rooms: { path: DepthPath; edges: Set<string> }[] = [];
+  walkGraphs(nextFile, (graph, graphPath) => {
+    const original = viewOf(file, graphPath);
+    if (original?.nodes === graph.nodes && original?.edges === graph.edges) return;
+    const edges = new Set(graph.edges.filter((e) => touched.has(e.id) || touched.has(e.source) || touched.has(e.target)).map((e) => e.id));
+    if (edges.size) rooms.push({ path: graphPath, edges });
+  });
+  if (!rooms.length) return { file: nextFile, moved: 0 };
+  const structural = (g: Graph) => weightOf(checkQuality(g.nodes, asDrawn(g.edges), ctx, undefined, explicit).errors.filter(isStructural));
+  return withBudget({ work: EDIT_CAPTION_WORK }, () => {
+    let out = nextFile;
+    let moved = 0;
+    for (const { path: at, edges } of rooms) {
+      const room = viewOf(out, at);
+      if (!room) continue;
+      const repair = repairCaptions(room, undefined, { edges, frozen: placedBefore, nudge: false, titles: boundaryHeaderRows(room.nodes, ctx) });
+      if (repair.view === room || structural(repair.view) > structural(room)) continue;
+      out = embed(out, at, { ...room, nodes: repair.view.nodes, edges: repair.view.edges });
+      moved += repair.captions.length + repair.reattached.length;
+    }
+    return { file: out, moved };
+  }).value;
 }
 
 /**
@@ -934,7 +1066,7 @@ function readEnds(r: Reader, view: DraftDocument, edge: DraftEdge, set: Json, at
   }
   const same = view.edges.filter((e) => e.id !== edge.id && e.source === source && e.target === target);
   if (semantic !== 'compensates' && same.some((candidate) => candidate.semantic !== 'compensates')) {
-    r.problems.add('UNSUPPORTED', at, `an ordinary relationship already runs from "${source}" to "${target}"; merge the labels or draw the reverse direction`);
+    r.problems.add('UNSUPPORTED', at, `an ordinary relationship already runs from "${source}" to "${target}"; draw it once and tell each exchange in a flow step's caption, or draw the reverse direction`);
     return undefined;
   }
   return { source, target };
@@ -1191,6 +1323,26 @@ function updateOne(
       if (owner === null) patch.owner = undefined;
       else if (owner !== undefined) patch.owner = owner;
     }
+    // How it stands among others like it: each field as sent, `null` clearing it. A place in a set
+    // needs the set, and an order a candidate, read against the element as it will be.
+    if (node.type !== 'group') {
+      const standing = readStanding(r, set, at, node.type);
+      for (const field of ['standsAs', 'standsWith', 'succession', 'successionOrder', 'durability', 'recovery'] as const) {
+        const value = standing[field];
+        if (value !== undefined) Object.assign(patch, { [field]: value === null ? undefined : value });
+      }
+      const will = <K extends 'standsWith' | 'succession'>(field: K) => (field in patch ? patch[field] : node[field]);
+      if (standing.succession && !will('standsWith')) r.problems.add('INVALID_INPUT', `${at}/succession`, 'says its place in a set, so it needs standsWith: the set it stands in');
+      if (standing.successionOrder && will('succession') !== 'candidate') r.problems.add('INVALID_INPUT', `${at}/successionOrder`, 'is the place in line of a candidate (succession: "candidate")');
+    }
+    if (set.failureDomain !== undefined) {
+      if (node.type !== 'group') r.problems.add('UNSUPPORTED', `${at}/failureDomain`, 'failureDomain belongs to a group: what fails together is said of a boundary');
+      else {
+        const failureDomain = readFailureDomain(r, set.failureDomain, `${at}/failureDomain`);
+        if (failureDomain === null) patch.failureDomain = undefined;
+        else if (failureDomain !== undefined) patch.failureDomain = failureDomain;
+      }
+    }
     if (set.links !== undefined) {
       const links = readLinks(r, set.links, `${at}/links`, node.type);
       if (links === null) patch.links = undefined;
@@ -1429,6 +1581,19 @@ function updateOne(
       const semantic = 'semantic' in patch ? patch.semantic : current.semantic;
       if (semantic !== 'deadLetters') r.problems.add('UNSUPPORTED', `${at}/deliveryAttempts`, 'delivery attempts belong to a dead-letter route (semantic "deadLetters")');
       else patch.deliveryAttempts = attempts;
+    }
+    const meant = { semantic: 'semantic' in patch ? patch.semantic : current.semantic };
+    if (set.replicationMode === null) patch.replicationMode = undefined;
+    else if (set.replicationMode !== undefined) {
+      const mode = r.oneOf(set.replicationMode, `${at}/replicationMode`, REPLICATION_MODES);
+      if (mode && !copiesData(meant)) r.problems.add('UNSUPPORTED', `${at}/replicationMode`, 'replicationMode belongs to a relationship that copies data (semantic "replicates", "syncs" or "cdc")');
+      else if (mode) patch.replicationMode = mode;
+    }
+    if (set.delivery === null) patch.delivery = undefined;
+    else if (set.delivery !== undefined) {
+      const delivery = r.oneOf(set.delivery, `${at}/delivery`, DELIVERY_GUARANTEES);
+      if (delivery && !handsMessages(meant, byId.get(current.source), byId.get(current.target))) r.problems.add('UNSUPPORTED', `${at}/delivery`, 'delivery belongs to a queue, topic or stream handing messages to what processes them');
+      else if (delivery) patch.delivery = delivery;
     }
     if (!r.problems.empty) return undefined;
     if (!Object.keys(set).every((field) => field === 'evidence')) touched.add(id);
@@ -2290,6 +2455,14 @@ function flowStepsFor(r: Reader, raw: unknown, at: string, flow: DraftFlow, know
       if (!show) return false;
       base.show = show;
     }
+    // What is down while the step is told: ids of this view, replaced whole; null takes nothing down.
+    if (step.down === null) delete base.down;
+    else if (step.down !== undefined) {
+      const down = readStepDown(r, step.down, `${stepAt}/down`, known.nodeIds);
+      if (!down) return false;
+      if (down.length > 0) base.down = down;
+      else delete base.down;
+    }
     if (step.pinnedView !== undefined) {
       const pinned = r.bool(step.pinnedView, `${stepAt}/pinnedView`);
       if (pinned === false) {
@@ -2307,7 +2480,7 @@ function flowStepsFor(r: Reader, raw: unknown, at: string, flow: DraftFlow, know
     const step = typeof item === 'string' ? { relationship: item } : r.object(item, stepAt);
     if (!step) return;
     if (step.frame !== undefined || step.spotlight !== undefined || step.relationship === undefined) {
-      r.fields(step, stepAt, ['frame', 'spotlight', 'caption', 'note', 'inside', 'show', 'pinnedView']);
+      r.fields(step, stepAt, ['frame', 'spotlight', 'caption', 'note', 'inside', 'show', 'down', 'pinnedView']);
       let base: DraftFlowStep;
       if (step.frame !== undefined) {
         const frame = typeof step.frame === 'string' ? unused.find((s) => s.id === step.frame && !s.edgeId) : undefined;
@@ -2340,7 +2513,7 @@ function flowStepsFor(r: Reader, raw: unknown, at: string, flow: DraftFlow, know
       out.push(base);
       return;
     }
-    r.fields(step, stepAt, ['relationship', 'caption', 'note', 'highlight', 'inside', 'show', 'pinnedView']);
+    r.fields(step, stepAt, ['relationship', 'caption', 'note', 'highlight', 'inside', 'show', 'down', 'pinnedView']);
     const relationship = typeof step.relationship === 'string' ? step.relationship : undefined;
     if (!relationship || !known.relationshipIds.has(relationship)) {
       r.problems.add('INVALID_REFERENCE', `${stepAt}/relationship`, relationship ? `no relationship "${relationship}" in this view` : 'must be a relationship id');
@@ -2399,4 +2572,86 @@ function insideSize(inside: DraftInside): { nodes: number; edges: number; flows:
     size.flows += nested.flows;
   }
   return size;
+}
+
+/**
+ * A `standIn` op as the planner takes it (`resilience/plan.ts`'s `StandInRequest`). `for` names one
+ * element or several; `as` is what to add; `in` is where: a group of this view, `"new"` for a
+ * failure domain made for it, `"same"` for beside its source, and left out for the first place the
+ * drawing offers, which is what the editor shows first. Nothing is assumed that the request does
+ * not say: `takesOver` for a replica, `replication` for whether a write waits, `pathsFrom` for who
+ * reaches it.
+ */
+function readStandIn(r: Reader, op: Record<string, unknown>, at: string, view: DraftDocument, taken: ReadonlySet<string>): StandInRequest | undefined {
+  const named = typeof op.for === 'string' ? [op.for] : Array.isArray(op.for) ? op.for : undefined;
+  if (!named || named.length === 0 || named.some((id) => typeof id !== 'string')) {
+    r.problems.add('INVALID_INPUT', `${at}/for`, 'is the id of an element of this view, or a list of them');
+    return undefined;
+  }
+  const of = named as string[];
+  const missing = of.find((id) => !view.nodes.some((node) => node.id === id));
+  if (missing !== undefined) {
+    r.problems.add('INVALID_REFERENCE', `${at}/for`, `no element "${missing}" in this view`);
+    return undefined;
+  }
+  const as = r.oneOf(op.as, `${at}/as`, ['replica', 'standby', 'peer'] as const);
+  if (!as) {
+    if (op.as === undefined) r.problems.add('INVALID_INPUT', `${at}/as`, 'is required: "replica", "standby" or "peer"');
+    return undefined;
+  }
+  const refusedFor = of.find((id) => !canStandIn(view.nodes.find((node) => node.id === id)!, as));
+  if (refusedFor !== undefined) {
+    r.problems.add('UNSUPPORTED', `${at}/for`, `"${refusedFor}" cannot have a ${as}: a replica is of a data store or a queue, a standby or a peer of a service, a data store or a queue`);
+    return undefined;
+  }
+  let where: StandInRequest['where'] | undefined;
+  if (op.in === undefined) where = standInChoices(view, of)[0]?.where;
+  else if (op.in === 'new') where = { kind: 'new-domain' };
+  else if (op.in === 'same') where = { kind: 'beside' };
+  else if (typeof op.in === 'string') {
+    if (!view.nodes.some((node) => node.id === op.in && node.type === 'group')) {
+      r.problems.add('INVALID_REFERENCE', `${at}/in`, `no group "${op.in}" in this view (or "new" for a failure domain made for it, "same" for beside its source)`);
+      return undefined;
+    }
+    where = { kind: 'domain', id: op.in };
+  } else r.problems.add('INVALID_INPUT', `${at}/in`, 'is a group id, "new" or "same"');
+  if (!where) return undefined;
+  const ids = op.id === undefined ? undefined : typeof op.id === 'string' ? [op.id] : Array.isArray(op.id) ? op.id : null;
+  if (ids === null || (ids && (ids.length !== of.length || ids.some((id) => typeof id !== 'string' || !id.trim())))) {
+    r.problems.add('INVALID_INPUT', `${at}/id`, 'is one new id for each element named in for, in the same order');
+    return undefined;
+  }
+  const clash = (ids as string[] | undefined)?.find((id, index, all) => taken.has(id) || all.indexOf(id) !== index);
+  if (clash !== undefined) {
+    r.problems.add('DUPLICATE_ID', `${at}/id`, `"${clash}" is already used in this diagram`);
+    return undefined;
+  }
+  const takesOver = r.bool(op.takesOver, `${at}/takesOver`);
+  const replication = r.oneOf(op.replication, `${at}/replication`, ['none', 'sync', 'async'] as const);
+  const pathsFrom = op.pathsFrom === undefined ? undefined : Array.isArray(op.pathsFrom) && op.pathsFrom.every((id) => typeof id === 'string') ? (op.pathsFrom as string[]) : null;
+  if (pathsFrom === null) {
+    r.problems.add('INVALID_INPUT', `${at}/pathsFrom`, 'is a list of element ids that already reach what is named in for');
+    return undefined;
+  }
+  if (pathsFrom) {
+    const callers = new Set(callersOf(view, of).map((caller) => caller.id));
+    const stranger = pathsFrom.find((id) => !callers.has(id));
+    if (stranger !== undefined) {
+      r.problems.add('INVALID_REFERENCE', `${at}/pathsFrom`, `"${stranger}" has no relationship into what is named in for, so there is nothing for its path to stand in for`);
+      return undefined;
+    }
+  }
+  if (takesOver !== undefined && as !== 'replica') {
+    r.problems.add('INVALID_INPUT', `${at}/takesOver`, 'is said of a replica only: a standby can take over and a peer already holds the work');
+    return undefined;
+  }
+  return {
+    of,
+    as,
+    where,
+    ...(takesOver !== undefined ? { canTakeOver: takesOver } : {}),
+    ...(replication ? { replication } : {}),
+    ...(pathsFrom ? { pathsFrom } : {}),
+    ...(ids ? { ids: { nodes: ids as string[] } } : {}),
+  };
 }

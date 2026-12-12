@@ -32,6 +32,7 @@ const REFERS = {
   caption: null,
   note: null,
   show: null,
+  down: 'shapes of its room, taken down while it is told',
 } as const satisfies Record<keyof DraftFlowStep, string | null>;
 
 type IdField = { [K in keyof typeof REFERS]: (typeof REFERS)[K] extends null ? never : K }[keyof typeof REFERS];
@@ -49,10 +50,11 @@ const FULL: DraftFlowStep = {
   enter: { nodeId: 'n_shop', flowId: 'f_inner' },
   caption: 'Paying',
   note: 'Slowly.',
+  down: ['n_pay'],
 };
 
 /** And one a view down, which does the same there. */
-const INNER: DraftFlowStep = { id: 's_inner', edgeId: 'e_in', extraEdgeIds: ['e_back'], extraNodeIds: ['n_till'], enter: { nodeId: 'n_cart', flowId: 'f_deep' } };
+const INNER: DraftFlowStep = { id: 's_inner', edgeId: 'e_in', extraEdgeIds: ['e_back'], extraNodeIds: ['n_till'], enter: { nodeId: 'n_cart', flowId: 'f_deep' }, down: ['n_till'] };
 
 /** Shop → Pay → Bank; inside Shop, Cart ⇄ Till; inside Cart, Item → Price. A flow in each view. */
 function world(): DraftDocument {
@@ -93,11 +95,12 @@ function named(room: Graph, step: DraftFlowStep) {
     extraEdgeIds: step.extraEdgeIds?.map(edge),
     extraNodeIds: step.extraNodeIds?.map(node),
     enter: step.enter ? { nodeId: node(step.enter.nodeId), ...(step.enter.flowId === undefined ? {} : { flowId: flow(step.enter.flowId) }) } : undefined,
+    down: step.down?.map(node),
   };
 }
 
-const TOP = { edgeId: 'Pays', extraEdgeIds: ['Settles'], extraNodeIds: ['Bank'], enter: { nodeId: 'Shop', flowId: 'Inner' } };
-const BELOW = { edgeId: 'Rings up', extraEdgeIds: ['Returns'], extraNodeIds: ['Till'], enter: { nodeId: 'Cart', flowId: 'Deep' } };
+const TOP = { edgeId: 'Pays', extraEdgeIds: ['Settles'], extraNodeIds: ['Bank'], enter: { nodeId: 'Shop', flowId: 'Inner' }, down: ['Pay'] };
+const BELOW = { edgeId: 'Rings up', extraEdgeIds: ['Returns'], extraNodeIds: ['Till'], enter: { nodeId: 'Cart', flowId: 'Deep' }, down: ['Till'] };
 
 type Checks = Record<IdField, () => void>;
 
@@ -113,6 +116,7 @@ function carried(run: () => { room: Graph; step: DraftFlowStep; was: ReturnType<
     extraEdgeIds: field('extraEdgeIds'),
     extraNodeIds: field('extraNodeIds'),
     enter: field('enter'),
+    down: field('down'),
   };
 }
 
@@ -146,6 +150,7 @@ function pruned(prune: (removed: { edges?: string[]; nodes?: string[] }) => Draf
     extraEdgeIds: () => expect(prune({ edges: ['e_bank'] })).toEqual({ ...FULL, extraEdgeIds: undefined }),
     extraNodeIds: () => expect(prune({ nodes: ['n_bank'] })).toEqual({ ...FULL, extraNodeIds: undefined }),
     enter: () => expect(prune({ nodes: ['n_shop'] })).toEqual({ ...FULL, enter: undefined }),
+    down: () => expect(prune({ nodes: ['n_pay'] })).toEqual({ ...FULL, down: undefined }),
   };
 }
 
@@ -164,7 +169,7 @@ const PATHS: Record<string, Checks> = {
     const copy = pasted.nodes.find((node) => node.text === 'Shop' && node.id !== 'n_shop')!;
     const step = onlyStep(copy.inside);
     // It points at the copies, never back at what it was copied from.
-    for (const id of [step.id, step.edgeId, ...step.extraEdgeIds!, ...step.extraNodeIds!, step.enter!.nodeId, step.enter!.flowId]) expect(JSON.stringify(INNER)).not.toContain(`"${id}"`);
+    for (const id of [step.id, step.edgeId, ...step.extraEdgeIds!, ...step.extraNodeIds!, step.enter!.nodeId, step.enter!.flowId, ...step.down!]) expect(JSON.stringify(INNER)).not.toContain(`"${id}"`);
     return { room: copy.inside!, step, was: BELOW };
   }),
   'a whole diagram added to another (pasteDocument)': carried(() => {
@@ -202,7 +207,7 @@ const PATHS: Record<string, Checks> = {
     const back: DraftFlowStep = { ...step };
     if (FULL.edgeId && lost.has(FULL.edgeId)) back.edgeId = FULL.edgeId;
     if (FULL.extraEdgeIds!.some((id) => lost.has(id))) back.extraEdgeIds = FULL.extraEdgeIds;
-    return JSON.parse(JSON.stringify({ id: back.id, edgeId: back.edgeId, extraEdgeIds: back.extraEdgeIds, extraNodeIds: back.extraNodeIds, frame: back.frame, enter: back.enter, caption: back.caption, note: back.note }));
+    return JSON.parse(JSON.stringify({ id: back.id, edgeId: back.edgeId, extraEdgeIds: back.extraEdgeIds, extraNodeIds: back.extraNodeIds, frame: back.frame, enter: back.enter, caption: back.caption, note: back.note, down: back.down }));
   }),
 };
 

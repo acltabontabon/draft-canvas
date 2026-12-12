@@ -7672,3 +7672,123 @@ button.dc-open-points-main:focus-visible .dc-open-points-kind {
   }
 }
 
+
+/* Adding a replica, a standby or a peer: the Tidy bar's own strip, with a second row for where it
+   goes and the one or two things the action does not assume (`ComposeBar`). A card, like Arrange's,
+   because two rows of choices do not fit a pill. */
+.dc-compose-bar {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  width: max-content;
+  padding: 0;
+  border-color: var(--dc-border);
+  border-radius: var(--dc-radius-lg);
+}
+
+.dc-compose-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 6px 6px 6px 14px;
+}
+
+.dc-compose-choices {
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 6px 10px 8px;
+  border-top: 1px solid var(--dc-border);
+  background: color-mix(in srgb, var(--dc-surface-sunken, var(--dc-surface)) 55%, transparent);
+  border-radius: 0 0 var(--dc-radius-lg) var(--dc-radius-lg);
+}
+
+.dc-compose-choices + .dc-compose-choices {
+  border-top-style: dashed;
+}
+
+/* Where it goes: one of a few, as a segmented row. */
+.dc-compose-places {
+  display: inline-flex;
+  border: 1px solid var(--dc-border);
+  border-radius: var(--dc-radius-pill);
+  overflow: hidden;
+}
+
+.dc-compose-places button,
+.dc-compose-toggle,
+.dc-compose-more {
+  height: 26px;
+  padding: 0 11px;
+  border: 0;
+  background: none;
+  color: var(--dc-text-muted);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dc-compose-places button + button {
+  border-left: 1px solid var(--dc-border);
+}
+
+.dc-compose-places button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--dc-selection) 14%, transparent);
+  color: var(--dc-text);
+  font-weight: 600;
+}
+
+.dc-compose-toggle {
+  border: 1px solid var(--dc-border);
+  border-radius: var(--dc-radius-pill);
+}
+
+/* Said, not assumed: a tick in the words' own ink when it is on. */
+.dc-compose-toggle[aria-pressed='true'] {
+  border-color: var(--dc-selection);
+  background: color-mix(in srgb, var(--dc-selection) 12%, transparent);
+  color: var(--dc-text);
+}
+
+.dc-compose-toggle[aria-pressed='true']::before {
+  content: '✓ ';
+}
+
+.dc-compose-more {
+  margin-inline-start: auto;
+  text-decoration: underline;
+  text-decoration-color: var(--dc-border-strong);
+  text-underline-offset: 2px;
+}
+
+.dc-compose-places button:hover,
+.dc-compose-toggle:hover,
+.dc-compose-more:hover,
+.dc-compose-places button:focus-visible,
+.dc-compose-toggle:focus-visible,
+.dc-compose-more:focus-visible {
+  color: var(--dc-text);
+  outline: none;
+}
+
+.dc-compose-places button:focus-visible,
+.dc-compose-toggle:focus-visible {
+  box-shadow: inset 0 0 0 1.5px var(--dc-selection);
+}
+
+.dc-compose-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--dc-text-muted);
+}
+
+.dc-compose-field select {
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--dc-border);
+  border-radius: var(--dc-radius-pill);
+  background: var(--dc-surface-raised);
+  color: var(--dc-text);
+  font: inherit;
+}

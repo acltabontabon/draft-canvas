@@ -1,3 +1,6 @@
+import { mayTakeDown } from '../../traffic';
+import { listOf, outageNameOf } from '../../traffic/outage';
+import { useShallow } from 'zustand/react/shallow';
 import { Fragment, useEffect, useId, useRef, useState, type FocusEvent, type KeyboardEvent, type RefObject } from 'react';
 import { useReactFlow, useReactFlowStoreApi } from '@xyflow/react';
 import { canCreateInside, hasInside } from '../../depth/tree';
@@ -711,6 +714,8 @@ function StepRow({
   const extraEdges = (step.extraEdgeIds ?? [])
     .map((id) => edges.get(id))
     .filter((e): e is NonNullable<typeof e> => Boolean(e));
+  // What the step takes down while it is told, of what is still drawn here.
+  const down = (step.down ?? []).map((id) => nodes.get(id)).filter((n): n is NonNullable<typeof n> => Boolean(n));
   // The shape this step goes inside, and the flows of that shape's own room it could tell there.
   const entered = step.enter ? nodes.get(step.enter.nodeId) : undefined;
   const innerFlows = entered?.inside?.flows ?? [];
@@ -749,7 +754,7 @@ function StepRow({
           : 'Empty step';
   // A scene that is only its view keeps it: taking it away would leave a step that shows nothing.
   const viewIsAll = !edge && extraNodes.length === 0 && extraEdges.length === 0 && !entered;
-  const hasExtras = extraNodes.length > 0 || extraEdges.length > 0 || (pinned && !viewIsAll) || entered !== undefined || step.show !== undefined;
+  const hasExtras = extraNodes.length > 0 || extraEdges.length > 0 || (pinned && !viewIsAll) || entered !== undefined || step.show !== undefined || down.length > 0;
   const store = () => useEditorStore.getState();
   // The part of the canvas this step shows, outlined there while its row is being looked at.
   const showFrame = () => {
@@ -978,6 +983,19 @@ function StepRow({
               />
             </span>
           )}
+          {down.length > 0 && (
+            <span className="dc-flow-step-chip" data-down="true">
+              <span className="dc-flow-step-chip-label">If {listOf(down.map((node) => outageNameOf(node)), 2)} {down.length === 1 ? 'is' : 'are'} down</span>
+              <Button
+                icon="close"
+                variant="quiet"
+                aria-label="Take nothing down at this step"
+                title="Take nothing down"
+                disabled={readOnly}
+                onClick={() => store().setFlowStepDown(flow.id, step.id, undefined)}
+              />
+            </span>
+          )}
           {step.show && (
             <span className="dc-flow-step-chip" data-show={step.show}>
               <span className="dc-flow-step-chip-label">{step.show === 'existing' ? 'Shows the design as it is' : 'Shows the design as proposed'}</span>
@@ -1059,6 +1077,8 @@ function StepRow({
           >
             {pinned ? 'Update pinned view' : 'Pin this view'}
           </Button>
+          {/* An outage at this step: offered only while something that can be taken down is selected. */}
+          <StepDownTool flowId={flow.id} stepId={step.id} />
           {/* What of a proposed change this step shows: the two it does not show now, and back to everything. */}
           {(proposedHere || step.show) && (
             <>
@@ -1127,5 +1147,25 @@ function StepRow({
         </div>
       )}
     </li>
+  );
+}
+
+/**
+ * "Selection down here": makes a step an outage, with what is selected on the canvas down while it
+ * is told. Shown only while the selection holds something an outage can be read from (a shape that
+ * runs, a Boundary), so a flow about anything else never sees it. Mounted with a step's tools, so
+ * nothing reads the selection for the steps nobody has open.
+ */
+function StepDownTool({ flowId, stepId }: { flowId: string; stepId: string }) {
+  const ids = useEditorStore(useShallow((state) => state.selection.nodes.filter((id) => mayTakeDown(state.document.nodes, id))));
+  if (ids.length === 0) return null;
+  return (
+    <Button
+      variant="quiet"
+      title="Present this step as an outage: what is selected on the canvas is down while it is told, and the step shows what the drawing says follows"
+      onClick={() => useEditorStore.getState().setFlowStepDown(flowId, stepId, ids)}
+    >
+      Selection down here
+    </Button>
   );
 }

@@ -36,7 +36,7 @@ import { appearanceIndex, readingOf, regroupedId, SHARED_FIELDS, standIn, type A
 import { categoryOf, type NodeCategory } from '../document/connectorSemantics';
 import { productOf } from '../document/technologyKind';
 import { evidenceKey } from '../document/evidence';
-import type { BoundaryPreset, ConnectorKind, DraftDocument, DraftEdge, DraftNode, DraftNodeType, EdgeSemantic, SourceEvidence, ViewLevel } from '../document/types';
+import type { BoundaryPreset, ConnectorKind, DraftDocument, DraftEdge, DraftNode, DraftNodeType, EdgeSemantic, SourceEvidence, Succession, ViewLevel } from '../document/types';
 import { classify, systemBoundaryOf, type C4Classification } from '../depth/c4';
 import { effectiveLevel } from '../depth/level';
 import { roomsOf, samePath, type DepthPath } from '../depth/tree';
@@ -105,6 +105,14 @@ export interface Entity {
   description?: string;
   /** Instances drawn, when more than one. */
   replicas?: number;
+  /** The role it is labelled with among others like it (`DraftNode.standsAs`): a label, as written. */
+  standsAs?: string;
+  /** The set of stand-ins it belongs to (`DraftNode.standsWith`): parts sharing it stand in for one another. */
+  standsWith?: string;
+  /** Its place when one of the set is lost, where someone said (`DraftNode.succession`). */
+  succession?: Succession;
+  /** Beside a `candidate`: its place in line. */
+  successionOrder?: number;
   /** Boundaries around it in this room, innermost first. */
   boundaries: string[];
   /** It has a room of its own with parts in it. For a part drawn more than once, any drawing has. */
@@ -130,6 +138,8 @@ export interface Boundary {
   room: DepthPath;
   name: string;
   preset: BoundaryPreset;
+  /** What fails together inside it, where someone said (`DraftNode.failureDomain`). */
+  failureDomain?: string;
   /** The boundary this one sits in. */
   parent?: string;
 }
@@ -625,7 +635,7 @@ function readRoom(nodes: readonly DraftNode[], edges: readonly DraftEdge[], path
   for (const node of nodes) {
     if (node.type === 'group') {
       const parent = chainOf(node)[0];
-      boundaries.push({ id: node.id, room: path, name: nameOf(node), preset: node.boundaryPreset ?? 'boundary', ...(parent ? { parent } : {}) });
+      boundaries.push({ id: node.id, room: path, name: nameOf(node), preset: node.boundaryPreset ?? 'boundary', ...(node.failureDomain ? { failureDomain: node.failureDomain } : {}), ...(parent ? { parent } : {}) });
       continue;
     }
     if (PART_TYPES.has(node.type)) entities.push(entityOf(node, part));
@@ -730,6 +740,10 @@ function entityOf(node: DraftNode, part: Pick<RoomPart, 'path' | 'owner' | 'leve
     ...(product ? { product } : {}),
     ...(node.description ? { description: node.description } : {}),
     ...(node.replicas && node.replicas > 1 ? { replicas: node.replicas } : {}),
+    ...(node.standsAs ? { standsAs: node.standsAs } : {}),
+    ...(node.standsWith ? { standsWith: node.standsWith } : {}),
+    ...(node.standsWith && node.succession ? { succession: node.succession } : {}),
+    ...(node.standsWith && node.succession === 'candidate' && node.successionOrder ? { successionOrder: node.successionOrder } : {}),
     boundaries: part.chainOf(node),
     hasInside: (node.inside?.nodes.length ?? 0) > 0,
     evidence: node.evidence ?? [],

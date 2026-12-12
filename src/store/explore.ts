@@ -222,7 +222,7 @@ function readLine(state: FileState, file: DraftDocument, nodeId: string): Explor
   };
   // A step that goes inside the shape is told with it, whether or not it lights it as well.
   const flows = state.document.flows
-    .filter((flow) => flow.steps.some((step) => (step.edgeId !== undefined && onIt(step.edgeId)) || step.extraEdgeIds?.some(onIt) || step.extraNodeIds?.includes(nodeId) || step.enter?.nodeId === nodeId))
+    .filter((flow) => flow.steps.some((step) => (step.edgeId !== undefined && onIt(step.edgeId)) || step.extraEdgeIds?.some(onIt) || step.extraNodeIds?.includes(nodeId) || step.down?.includes(nodeId) || step.enter?.nodeId === nodeId))
     .map((flow) => ({ id: flow.id, title: flow.title }));
   // One way at a time: how far the arrows go in all (what a focus on it would count), and whether
   // that is any further than the neighbours the shape's own arrows already point at on screen. A

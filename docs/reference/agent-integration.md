@@ -163,6 +163,7 @@ is bound to the revision and read options; a change answers `CURSOR_STALE`.
 | `include: ["views"]` | An outline of every inside view. |
 | `outage: {element, allInstances?}` / `{connector}` | What the drawing says follows if that element or group goes down, or that relationship while both its ends stay up: `headline`, `affected` (id and state), `unaffected`, `notes` (an open question carrying `open`, a quoted product behaviour its `sources`) and `flows` (each flow's `state`, and the `step` it breaks at). First page only. |
 | `outage: {}` | Every element, group and relationship whose loss changes something drawn: `review` and `connectors` (each with `reaches`, `flows`, `affected`, `open` and a sentence), `oneInstanceOfSeveral` and `nothingElseChanges`. An order, not a severity. |
+| `outage: {elements: [ids]}` | Several elements or groups down at once, read the same way. A group with `failureDomain` is a whole zone or region lost. |
 | `impact: {element}` | What a change to that element or group touches, anywhere in the file: `reaches` and `reachedBy` (ids nearest first, with a `total`), `contains`, `crossings` (the boundaries its relationships cross), `shares`, `flows` and `openPoints`. Follows the relationships as drawn, through junctions and linked junctions into other views. Read from the drawing, never measured. |
 | `include: ["checks"]` | What the drawing itself says is unfinished or loops back on itself, across every view: `counts` by severity and `findings` (each with a stable `id`, `rule`, `class`, `severity`, `ids`, `view` and a sentence). The same findings `draftcanvas check` reports without a repository; evidence is not held against files here. |
 | `include: ["proposed"]` | Reads the design as it would be: proposed elements and relationships are in `elements` and `relationships`, each with `proposed: true`, and the review, `checks`, `outage` and `impact` read them. Without it they read what exists ([Proposed changes](#proposed-changes)). |
@@ -261,6 +262,7 @@ Ops run in order:
 | `{op:"setLevel", level}` | Sets the view's C4 level. `null` makes it a non-C4 view, also an inside view that would otherwise inherit one. |
 | `{op:"arrange", …}` | Re-lays out in place ([Arrange](#arrange)). |
 | `{op:"moveInside", owner, ids}` / `{op:"moveOutside", ids}` | One C4 level down or up ([C4 support](#c4-support)). |
+| `{op:"standIn", for, as, …}` | Adds a replica, a standby or a peer of what is named ([Resilience](#resilience)). |
 
 - `view.inside` names the view to change.
 - Existing elements stay where they are except by `arrange` or `set.place`, with one exception:
@@ -400,6 +402,45 @@ sketched; its proposal is reviewed like any other change.
 - A step's `show` (`"existing"` or `"proposed"`, `null` to clear) says what of a proposed change it
   presents: the design as it is, with proposed drawings unseen, or as proposed. Steps read back with
   it, and the review lists it.
+
+### Resilience
+
+A diagram can say that parts stand in for one another, which holds the work, and what is lost
+together. Every field is what a person or a source said: nothing is inferred from a role word, a
+product or a position, and an agent must not invent zones, replicas, guarantees or failover.
+`get_capabilities({topics: ["resilience"]})` has the same in full.
+
+- Elements read back with `standsAs` (a role label, as written), `standsWith` (the set it stands
+  in), `succession` (`holds` the work, `candidate` to take it over, or `never`; absent means nobody
+  said) and `successionOrder` (a candidate's place in line). Data stores and queues also take
+  `durability` (`durable` or `ephemeral`); any architecture element takes `recovery`, a documented
+  objective quoted as written. `set` and `add` take all of them; `succession` needs `standsWith`.
+- Groups take `failureDomain` (zone, region, datacenter, site, rack, host, cluster, or another
+  word): what is inside fails together. A group without it only groups.
+- Relationships take `kind: "failover"` (a path held in reserve; `condition` says when),
+  `replicationMode` (`sync` or `async`) on a relationship that copies data, and `delivery`
+  (`at-most-once`, `at-least-once`, `exactly-once`) from a queue, topic or stream to what
+  processes it. A field on a relationship that does not take it is refused with the reason.
+- `{op: "standIn", for, as: "replica" | "standby" | "peer", id?, in?, takesOver?, replication?,
+  pathsFrom?}` adds one through the planner the editor's own action runs, so the roles, the
+  connectors and the place are the same. `for` is one element id or several, placed as one block.
+  `in` is a group id, `"new"` (a failure domain made for it) or `"same"`. A replica is a copy and
+  nothing more unless `takesOver: true`; `replication` and `pathsFrom` are stated, never assumed.
+  It is refused, with the reason, where there is no clear place without moving something.
+- `read_diagram` with `include: ["resilience"]` returns `resilience`: each set with its members,
+  the failure domains round each, the innermost one they share, members drawn in other views and
+  what is `notSaid`; the failure domains; paths held in reserve; and copies with their mode, or
+  `"not said"`.
+- An `outage` read lists what stands in under `standsIn`, apart from `affected`, with the states
+  `covering`, `standing-in`, `rerouted` and `unsettled` (a way round is drawn and the drawing does
+  not settle it: neither recovered nor failed). A note with `lasts: true` is still true once
+  service is back. `partial: true` with `notRead: [{of, kind, ids, view}]` says part of what is
+  down stands with, or is drawn again as, something in another view: the read is of one view and
+  concludes nothing about those. Never report a system as failing over because a standby is drawn.
+- A flow step takes `down: ["<element or group ids of the view>"]` (at most 8; `null` clears it):
+  while that step is told, the view shows that outage and the step lights nothing of its own.
+  Steps read back with it and the review names it ("shown as an outage: Orders DB down"). It is a
+  scenario someone presents and marks nothing as down; use it only when asked to present a failure.
 
 ### Context and replies
 
@@ -560,7 +601,6 @@ retry and dead-letter paths step off them.
 | `direction` | `right` or `down` |
 | `spacing` | `compact`, `comfortable` or `spacious` |
 | `primaryFlow` | Lay out one flow as the main path |
-| `allowDegraded` | Keep a layout that fails the gate, with `degraded: true` |
 | `normalizePeerSizes` | One size for peer shapes; on for new content, off for `arrange` |
 | `makeRoom` | On an update: `false` keeps every existing element where it is when a step is added to a path |
 | `viewport: [width, height]` | Prefer layouts readable at that size; refuse if none is |
@@ -568,19 +608,44 @@ retry and dead-letter paths step off them.
 `update_diagram`, `preview_diagram` and `submit_proposal` take only `direction`, `spacing`,
 `normalizePeerSizes`, `viewport` and `makeRoom`; their `arrange` op takes `primaryFlow`.
 
-**Quality gate** (`src/agent/quality.ts`), checked on connectors as drawn:
+No request can keep a layout that fails the gate: `allowDegraded` was removed, and sending it is
+`INVALID_INPUT`. Only Draft Canvas's own Mermaid importer keeps one, with `degraded: true`.
+
+**Quality gate** (`src/agent/quality.ts`), checked on connectors as drawn. Every error is
+**structural** (about what is drawn) or **cosmetic** (only where a connector's words sit):
 
 | Class | Checks | On create | On update |
 | --- | --- | --- | --- |
-| Error | Overlapping shapes; a member outside its boundary; clipped text; a connector through a shape; a caption over a shape or another caption; a line through a caption; connectors overlapping for over 30 px; invalid geometry | Repaired, else `LAYOUT_FAILED` (or kept under `allowDegraded`) | Only touched content is judged. An error is `LAYOUT_CONSTRAINED`. |
+| Structural error | Overlapping shapes; a member outside its boundary; clipped text; a connector through a shape or a boundary's title; connectors overlapping for over 30 px; invalid geometry; more crossings than the view can be read through (`dense-crossings`) | Repaired, else `LAYOUT_FAILED` | Refused only if the change brings it in or makes it materially worse: `LAYOUT_CONSTRAINED` |
+| Cosmetic error | A caption over a shape, another caption or a boundary's header row; a line through a caption | The caption repair moves the words along their line; what is left is a warning | The same repair, on the change's own connectors; what is left is a warning |
 | Warning | A lone connector between facing sides that still steps sideways | Reported | Reported |
 | Warning | A new element set down far from what it connects to, beside the path it is a step of, or with a connector that runs long or against the reading direction (`src/agent/metrics.ts`) | Does not apply | Reported, with `suggestedOp` |
 
 - Repair tries re-anchoring, roomier spacing, then the other direction. It stops at a 6 s soft
   budget; a worker still busy at 20 s is ended. Either way nothing changes.
+- The caption repair is Tidy up's (`src/agent/captions.ts`), run on a fixed work budget so the same
+  request places the same words the same way on any machine. On a create it may move words, re-attach
+  a connector or nudge a shape the request did not place; on an update it moves only the words of the
+  change's own connectors, never words already placed (`captionAt`) and never a shape. A repair that
+  would leave more wrong with what is drawn is not kept. Labels are never shortened or dropped.
+- `dense-crossings`: a view whose connectors cross more than `max(12, 0.5 × connectors)` times. No
+  gallery view comes near it (at most 4 crossings, 0.21 per connector); a 40-connector online-store
+  view with 92 crossings was accepted before it existed.
+- An update is judged against the same part of the view as it was: a problem the view already had,
+  no worse, is a warning ("already there before this change"). A new or materially worse problem
+  (over 25% more, plus 4 px: the area two shapes share, how far one spills, the length two lines
+  share or a line runs through a shape, the crossings) is refused. One with a shape — overlap,
+  spilling out, clipped text, invalid geometry — is always refused; a new line problem is let through
+  only when the change leaves less wrong there than it found. A room whose path changed is found by
+  its owner; a new room, or shapes moved into one, have nothing to compare with.
+- A refusal's `details.problems` lists `{kind, class, ids, message, view?, extent?}`, and
+  `details.recovery` what to change: `move-inside` (a boundary drawn one level down, kept, with its
+  members), `arrange` (with the op, on an update), `route` (connectors to give sides) or
+  `shorten-text`. It never suggests removing an element or a boundary. The same request gives the
+  same answer.
 - An add into an empty view (a new inside view) is laid out like a new diagram's room, around its
   first flow.
-- Large one-shot requests (about 50+ elements) are often degraded or refused: build in steps or use
+- Large one-shot requests (about 50+ elements) are often refused: build in steps or use
   inside views.
 
 **Legibility** (`src/agent/legibility.ts`) ranks equal candidates and is reported per view:

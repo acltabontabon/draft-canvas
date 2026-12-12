@@ -833,12 +833,40 @@ describe('primaryCommandsFor — primary popover quick actions', () => {
 
   it('kinds with no dedicated shape-native command offer nothing — a graceful empty row', () => {
     const state = useEditorStore.getState();
-    const database = state.addNode({ type: 'database', x: 0, y: 0 });
     const actor = state.addNode({ type: 'actor', x: 0, y: 0 });
     const note = state.addNode({ type: 'note', x: 0, y: 0 });
-    for (const node of [database, actor, note]) {
+    for (const node of [actor, note]) {
       expect(primaryIds(node)).toEqual([]);
     }
+  });
+
+  it('a Data Store offers the copy a store most often gets, and nothing else new on any other shape', () => {
+    const state = useEditorStore.getState();
+    const database = state.addNode({ type: 'database', x: 0, y: 0 });
+    expect(primaryIds(database)).toEqual(['add-replica']);
+    // A standby or a peer is in the shape's menu and the palette: no Service or Queue gains a tile.
+    const service = state.addNode({ type: 'service', serviceKind: 'external', x: 200, y: 0 });
+    expect(primaryIds(service)).toEqual(['look-inside']);
+  });
+
+  it('offers a replica, a standby or a peer only of what can have one, each opening a preview and changing nothing', () => {
+    const state = useEditorStore.getState();
+    const database = state.addNode({ type: 'database', x: 0, y: 0, text: 'Orders DB' });
+    const service = state.addNode({ type: 'service', x: 300, y: 0, text: 'Checkout' });
+    const note = state.addNode({ type: 'note', x: 600, y: 0 });
+    const offered = (id: string) => {
+      state.setSelection({ nodes: [id], edges: [] });
+      return ids(stubContext()).filter((command) => command.startsWith('add-replica') || command.startsWith('add-standby') || command.startsWith('add-peer'));
+    };
+    expect(offered(database.id)).toEqual(['add-replica', 'add-standby', 'add-peer']);
+    expect(offered(service.id)).toEqual(['add-standby', 'add-peer']);
+    expect(offered(note.id)).toEqual([]);
+    state.setSelection({ nodes: [database.id], edges: [] });
+    const before = useEditorStore.getState().document;
+    void commandsFor(stubContext()).find((command) => command.id === 'add-replica')!.run(stubContext());
+    expect(useEditorStore.getState().document).toBe(before);
+    expect(useUiStore.getState().composePreview).toMatchObject({ as: 'replica', of: [database.id] });
+    useUiStore.getState().setComposePreview(null);
   });
 
   it('a Junction offers a link to start, and the way to where it continues once it has one', () => {

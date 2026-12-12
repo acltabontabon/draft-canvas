@@ -6,7 +6,7 @@ import type { DraftEdge, DraftFlow, DraftNode } from '../../src/document/types';
 import { parseDocument } from '../../src/document/validate';
 import { analyzeTraffic, lostBy, outageOf, outageReview, type OutageTarget } from '../../src/traffic';
 import { glanceOf, outageReadings } from '../../src/traffic/outage';
-import { landscape, tangle, type Drawing } from './drawings';
+import { landscape, tangle, type Drawing, standing } from './drawings';
 import { edge, node } from './helpers';
 
 /*
@@ -59,6 +59,12 @@ describe('outage review — each reading is the one taking that thing down gives
     // Loops, Junctions, Boundaries (one a parent loop), caches, topics, dead letters, fallbacks,
     // retries, recovery actions, instances and flows, at random.
     for (let seed = 1; seed <= 240; seed += 1) compare(tangle(seed, 6 + (seed % 30)));
+  });
+
+  it('on drawings where parts stand in for one another, in every state of being said', () => {
+    // Sets with and without a holder, candidates in and out of order, paths held in reserve with
+    // and without a condition, copies with and without a mode, failure domains, at random.
+    for (let seed = 1; seed <= 240; seed += 1) compare(standing(seed, 6 + (seed % 30)));
   });
 
   it('on a landscape where a loop leaves shapes no reading reaches', () => {

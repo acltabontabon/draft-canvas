@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { compose } from '../../src/agent/compile';
+import { allowDegraded } from '../../src/agent/input';
 import skillExample from '../../skills/draft-canvas/references/example-create.json';
 
 /**
@@ -48,7 +49,7 @@ describe('create receipt legibility', () => {
     const { legibility, advisories } = receiptOf({
       requestId: 'v3',
       title: 'Tangled inside',
-      layout: { allowDegraded: true },
+      layout: allowDegraded({}),
       nodes: [
         { id: 'user', type: 'person', label: 'User' },
         { id: 'sys', type: 'service', label: 'System', inside: { level: 'container', ...tangle('t', 3) } },
@@ -69,7 +70,7 @@ describe('create receipt legibility', () => {
     const { advisories } = receiptOf({
       requestId: 'v4',
       title: 'Tangled inside, with its path',
-      layout: { allowDegraded: true },
+      layout: allowDegraded({}),
       nodes: [
         { id: 'user', type: 'person', label: 'User' },
         {

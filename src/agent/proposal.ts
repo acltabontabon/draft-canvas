@@ -15,7 +15,8 @@ import type { Attachment, DraftDocument, DraftEdge, DraftFlow, DraftNode, OpenPo
 import { GEOMETRY_FIELDS } from '../document/fieldClasses';
 import { OPEN_POINT_LABELS } from '../document/openPoints';
 import { applyUpdate, type PatchResult } from './patch';
-import { elsewhereFix, smallestArrange, unreadableFix, type QualityIssue } from './quality';
+import { elsewhereFix, problemDetails, smallestArrange, unreadableFix, type QualityIssue } from './quality';
+import { recoveryFor, shapeOfView } from './advice';
 
 export interface EntitySnapshot {
   kind: 'node' | 'edge' | 'flow' | 'open point' | 'view';
@@ -91,7 +92,14 @@ export function unreadableProposal(issues: readonly QualityIssue[], view: DraftD
   const more = issues.length > 1 ? ` (and ${issues.length - 1} more)` : '';
   return new AgentError('LAYOUT_CONSTRAINED', `The proposal would leave unreadable content: ${first}${more}. ${elsewhere ?? unreadableFix(here, suggestedOp!)}`, {
     hint: 'Nothing was submitted. Move existing shapes with set.place or an arrange op in the same ops list; a top-level layout does not move them.',
-    details: { problems: issues, ...(suggestedOp ? { suggestedOp } : {}) },
+    details: {
+      problems: problemDetails(issues),
+      recovery: recoveryFor(issues, (at) => {
+        const room = at.length ? undefined : view;
+        return room && shapeOfView(room);
+      }, (found, at) => (!at.length && view ? smallestArrange(view, found) : undefined)),
+      ...(suggestedOp ? { suggestedOp } : {}),
+    },
   });
 }
 
@@ -276,8 +284,11 @@ function flowFields(flow: DraftFlow, view: DraftDocument | undefined, other?: Dr
           : '';
     // What of a proposed change the step shows: said on the side that has it, and "shows everything" on the one that lost it.
     const shown = step.show === 'existing' ? ' (shows the design as it is)' : step.show === 'proposed' ? ' (shows the design as proposed)' : was?.show ? ' (shows everything as drawn)' : '';
+    // What the step takes down while it is told: named on the side that has it, and said to be
+    // nothing on the one that lost it. A scenario someone presents, never a claim about the system.
+    const down = step.down?.length ? ` (shown as an outage: ${step.down.map(name).join(', ')} down)` : was?.down?.length ? ' (takes nothing down)' : '';
     if (step.note) notes.push(`${index + 1}. ${step.note}`);
-    return `${index + 1}. ${interaction}${step.caption ? ` — ${step.caption}` : ''}${highlights.length ? ` (also highlights ${highlights.join(', ')})` : ''}${inside}${shown}${pinned}`;
+    return `${index + 1}. ${interaction}${step.caption ? ` — ${step.caption}` : ''}${highlights.length ? ` (also highlights ${highlights.join(', ')})` : ''}${inside}${shown}${down}${pinned}`;
   }).join('\n') || undefined;
   if (notes.length) fields.notes = notes.join('\n');
   return fields;

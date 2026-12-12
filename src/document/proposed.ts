@@ -256,7 +256,7 @@ function existingRoom(room: RoomOf, set: ProposedSet): RoomOf {
 function existingFlows(flows: DraftFlow[], set: ProposedSet): DraftFlow[] {
   let out: DraftFlow[] | undefined;
   flows.forEach((flow, index) => {
-    const touched = flow.steps.some((step) => (step.edgeId && set.edges.has(step.edgeId)) || step.extraEdgeIds?.some((id) => set.edges.has(id)) || step.extraNodeIds?.some((id) => set.nodes.has(id)));
+    const touched = flow.steps.some((step) => (step.edgeId && set.edges.has(step.edgeId)) || step.extraEdgeIds?.some((id) => set.edges.has(id)) || step.extraNodeIds?.some((id) => set.nodes.has(id)) || step.down?.some((id) => set.nodes.has(id)));
     if (!touched) {
       out?.push(flow);
       return;
@@ -267,9 +267,11 @@ function existingFlows(flows: DraftFlow[], set: ProposedSet): DraftFlow[] {
       .map((step) => {
         const extraEdgeIds = step.extraEdgeIds?.filter((id) => !set.edges.has(id));
         const extraNodeIds = step.extraNodeIds?.filter((id) => !set.nodes.has(id));
-        if (extraEdgeIds?.length === step.extraEdgeIds?.length && extraNodeIds?.length === step.extraNodeIds?.length) return step;
-        const { extraEdgeIds: _e, extraNodeIds: _n, ...rest } = step;
-        return { ...rest, ...(extraEdgeIds?.length ? { extraEdgeIds } : {}), ...(extraNodeIds?.length ? { extraNodeIds } : {}) };
+        // What does not exist yet cannot be down.
+        const down = step.down?.filter((id) => !set.nodes.has(id));
+        if (extraEdgeIds?.length === step.extraEdgeIds?.length && extraNodeIds?.length === step.extraNodeIds?.length && down?.length === step.down?.length) return step;
+        const { extraEdgeIds: _e, extraNodeIds: _n, down: _d, ...rest } = step;
+        return { ...rest, ...(extraEdgeIds?.length ? { extraEdgeIds } : {}), ...(extraNodeIds?.length ? { extraNodeIds } : {}), ...(down?.length ? { down } : {}) };
       });
     out.push({ ...flow, steps });
   });

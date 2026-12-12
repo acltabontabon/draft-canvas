@@ -108,10 +108,21 @@ export function technologyIcon(technology: string | undefined, snapshot: Technol
  * By the name, never by whether a logo has been loaded yet: a size worked out before the logo
  * arrives has to be the size after.
  */
-export function technologyWritten(node: Pick<DraftNode, 'type' | 'technology'>): boolean {
+export function technologyWritten(node: Pick<DraftNode, 'type' | 'technology'> & Partial<Pick<DraftNode, 'text'>>): boolean {
   const technology = node.technology?.trim();
   if (!technology || !(C4_TEXT_TYPES as readonly string[]).includes(node.type)) return false;
-  return !(NAMES.get(normalizedName(technology)) ?? leadingProduct(technology));
+  if (NAMES.get(normalizedName(technology)) ?? leadingProduct(technology)) return false;
+  // Written only where it says something the name does not: a shape called "SendGrid" (or "SendGrid
+  // email") with SendGrid as its technology read "SendGrid [SendGrid]" when an agent tried it.
+  return !namesTechnology(node.text, technology);
+}
+
+const plainWords = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+/** Whether `name` already says `technology`, as whole words: "SendGrid email" says "SendGrid". */
+function namesTechnology(name: string | undefined, technology: string): boolean {
+  const said = plainWords(technology);
+  return Boolean(name && said && ` ${plainWords(name)} `.includes(` ${said} `));
 }
 
 const VERSION_WORD = /^v?\d+(?:\.\d+)*(?:\.x)?$/i;

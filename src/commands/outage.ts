@@ -12,9 +12,9 @@
 import { LIMITS } from '../document/limits';
 import { normalizeOpenPointText } from '../document/openPoints';
 import type { OpenPoint } from '../document/types';
-import { useEditorStore } from '../store/editorStore';
+import { fileOf, useEditorStore } from '../store/editorStore';
 import { useUiStore } from '../store/uiStore';
-import { mayTakeDown, type OutageFix, type OutageNote } from '../traffic';
+import { mayTakeDown, type OutageElsewhere, type OutageFix, type OutageNote } from '../traffic';
 
 type Editor = ReturnType<typeof useEditorStore.getState>;
 
@@ -47,15 +47,53 @@ export function toggleOutage(): void {
 
 /** What a fix is called on its button. */
 export function outageFixLabel(fix: OutageFix): string {
-  if (fix.kind === 'dead-letter') return 'Add a dead-letter queue';
-  if (fix.kind === 'replay') return 'Draw the replay route';
-  return 'Run two instances';
+  switch (fix.kind) {
+    case 'dead-letter':
+      return 'Add a dead-letter queue';
+    case 'replay':
+      return 'Draw the replay route';
+    case 'instances':
+      return 'Run two instances';
+    case 'holds':
+      return 'It holds the work';
+    case 'takeover':
+      return 'Let it take over';
+    case 'failover-path':
+      return 'Draw the path to it';
+    default: {
+      // A fix nobody named here would otherwise be offered under another's words.
+      const unnamed: never = fix;
+      return unnamed;
+    }
+  }
 }
 
+/** Each fix is one store action, and so one undo step: the walk reads again from what it left. */
 export function applyOutageFix(fix: OutageFix, editor: Editor = useEditorStore.getState()): void {
-  if (fix.kind === 'dead-letter') editor.addDeadLetterQueue(fix.queue);
-  else if (fix.kind === 'replay') editor.addReplayRoute(fix.from, fix.to);
-  else editor.updateNodeById(fix.node, { replicas: 2 }, 'Run two instances');
+  switch (fix.kind) {
+    case 'dead-letter':
+      editor.addDeadLetterQueue(fix.queue);
+      return;
+    case 'replay':
+      editor.addReplayRoute(fix.from, fix.to);
+      return;
+    case 'instances':
+      editor.updateNodeById(fix.node, { replicas: 2 }, 'Run two instances');
+      return;
+    case 'holds':
+      editor.updateNodeById(fix.node, { succession: 'holds' }, 'Say it holds the work');
+      return;
+    case 'takeover':
+      editor.letTakeOver(fix.node, fix.holder);
+      return;
+    case 'failover-path':
+      editor.addFailoverPath(fix.from, fix.to, fix.like);
+      return;
+    default: {
+      const unnamed: never = fix;
+      return unnamed;
+    }
+  }
 }
 
 /**
@@ -82,4 +120,17 @@ export function keepAsOpenPoint(note: OutageNote, editor: Editor = useEditorStor
   if (editor.document.openPoints.length < LIMITS.maxOpenPoints) return;
   // The same words the open-point popover uses at the limit.
   useUiStore.getState().notify('This canvas is holding as many open points as it can.', 'error');
+}
+
+/**
+ * Goes to what a walk could not read: a part something down stands with, or is drawn again as, in
+ * another view. The landing is the editor's own (`uiStore.pendingFocus`, taken by
+ * `usePendingFocus` through the one way to land on an element), so the room change, the camera
+ * and Back are what they are for any other jump. A walk is of the view it was opened in and ends
+ * with it; the person reads the other view by walking it.
+ */
+export function goToElsewhere(item: Pick<OutageElsewhere, 'nodes' | 'path'>): void {
+  const first = item.nodes[0];
+  if (!first) return;
+  useUiStore.getState().setPendingFocus({ entryId: '', documentId: fileOf(useEditorStore.getState()).metadata.id, opened: true, elementId: first.id, room: [...item.path], until: Date.now() + 10_000 });
 }

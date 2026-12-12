@@ -125,6 +125,7 @@ function prefixedRoom(room: Room, id: (value: string) => string, dx = 0, dy = 0)
       ...(step.edgeId ? { edgeId: id(step.edgeId) } : {}),
       ...(step.extraEdgeIds ? { extraEdgeIds: step.extraEdgeIds.map(id) } : {}),
       ...(step.extraNodeIds ? { extraNodeIds: step.extraNodeIds.map(id) } : {}),
+      ...(step.down ? { down: step.down.map(id) } : {}),
     })),
   }));
   return { nodes, edges, flows };

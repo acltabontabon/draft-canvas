@@ -80,7 +80,10 @@ describe('MCP tool definitions', () => {
     // 17,300 until it became what every agent is offered first, and said what it had left to a
     // topic nobody asked for: every element type by name (they sent five), the lengths a name and a
     // sentence read well at, what a junction pair and an inside view are for, and to read the receipt.
-    expect(Buffer.byteLength(JSON.stringify(TOOLS))).toBeLessThanOrEqual(18_800);
+    // 18,800 until an agent could say what stands in for what (2026-12-12): the names of the fields a
+    // shape, a boundary and a relationship take for it, one composed op (standIn), one read option and
+    // one topic, about 230 bytes. What each means is in the `resilience` topic, not here.
+    expect(Buffer.byteLength(JSON.stringify(TOOLS))).toBeLessThanOrEqual(19_000);
   });
 
   it('name the documented tools, each with an object input schema and annotations', () => {
@@ -132,7 +135,7 @@ describe('MCP tool definitions', () => {
   it('describe update_diagram ops as one closed schema per op, shared with submit_proposal', () => {
     const update = fullTool('update_diagram').inputSchema;
     const variants: Loose[] = update.properties.ops.items.oneOf;
-    expect(variants.map((v) => v.properties.op.enum)).toEqual([['add'], ['update'], ['remove'], ['setLevel'], ['arrange'], ['moveInside'], ['moveOutside']]);
+    expect(variants.map((v) => v.properties.op.enum)).toEqual([['add'], ['update'], ['remove'], ['setLevel'], ['arrange'], ['moveInside'], ['moveOutside'], ['standIn']]);
     for (const variant of variants) {
       expect(variant.additionalProperties).toBe(false);
       expect(variant.required).toContain('op');

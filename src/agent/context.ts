@@ -247,6 +247,7 @@ export function buildImplementationContext(
       }
       for (const id of step.extraNodeIds ?? []) aboutIds.add(id);
       for (const id of step.extraEdgeIds ?? []) aboutIds.add(id);
+      for (const id of step.down ?? []) aboutIds.add(id);
     }
   }
 

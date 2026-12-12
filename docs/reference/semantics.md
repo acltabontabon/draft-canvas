@@ -136,7 +136,7 @@ the active caption (Worker to Queue, "consumes from").
   `searches`, `indexes`, `routes`, `triggers`, `uses`, `implements`, `implementedBy`, `compensates`,
   `transforms`, `asks`, `delegates`, `escalates`, `notifies`. Drives the caption, never the colour.
 - **`ConnectorKind`**: how it behaves. `sync`, `async`, `event`, `callback`, `conditional`,
-  `retry`, `failure`, `fallback`. Drives line style and glyphs, not the caption.
+  `retry`, `failure`, `fallback`, `failover`. Drives line style and glyphs, not the caption.
 
 `event` appears in both by coincidence: a connector can be `semantic: 'event'` and `kind: 'retry'`
 at once.

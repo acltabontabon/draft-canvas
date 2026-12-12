@@ -1,3 +1,5 @@
+import { outageIn } from '../../../store/outage';
+import { displayNameFor } from '../../../document/factory';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useReactFlowStoreApi, useViewportStore } from '@xyflow/react';
 import type { DraftFlow, DraftNode } from '../../../document/types';
@@ -91,7 +93,11 @@ export function StepNarrative({
   const chips = chipsFor(step.edge, parallelOf(step.edges, nodes), crossed, {
     proposed,
     technologies: step.edge ? technologiesOf(nodes.get(step.edge.source), nodes.get(step.edge.target)) : [],
+    ...(step.down ? { down: step.down.map((node) => displayNameFor(node)) } : {}),
   });
+  // A step that takes something down is told in the outage's own sentence, under the author's:
+  // what the drawing says follows, read the way a walk reads it and worded by it.
+  const outage = useEditorStore((state) => (step.down ? (outageIn(state)?.headline ?? null) : null));
   const way = wayOf(story);
   // The code the step's connector carries, shown when asked for and only for this step.
   const detail = step.edge?.details?.code.trim() ? step.edge.details : undefined;
@@ -147,6 +153,7 @@ export function StepNarrative({
       {/* A Junction on the way is said as the way, under the two shapes the line really joins. */}
       {way && <span className="dc-present-way">{way}</span>}
       {story.caption && <span className="dc-present-text">{story.caption}</span>}
+      {outage && <span className="dc-present-text dc-present-outage">{outage}</span>}
       {chips.length > 0 && (
         <span className="dc-present-chips">
           {chips.map((chip) => (

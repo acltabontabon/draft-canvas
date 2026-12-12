@@ -40,6 +40,7 @@ export function renderFocus(view: DraftDocument, raw: unknown, selected?: readon
     for (const step of flow.steps) {
       for (const edge of view.edges) if (edge.id === step.edgeId || step.extraEdgeIds?.includes(edge.id)) { ids.add(edge.source); ids.add(edge.target); }
       for (const id of step.extraNodeIds ?? []) ids.add(id);
+      for (const id of step.down ?? []) ids.add(id);
     }
   }
   if (focus.neighbors !== undefined && typeof focus.neighbors !== 'boolean') throw new AgentError('INVALID_INPUT', 'focus.neighbors must be a boolean.');

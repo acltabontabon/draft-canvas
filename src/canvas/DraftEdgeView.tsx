@@ -43,6 +43,7 @@ import { wordsYield, wordsYieldStyle } from './wordsYield';
 import { CAPTION_PADDING_X, CAPTION_PADDING_Y, LABEL_PADDING_X, LABEL_PADDING_Y, fittedConnectorCaption, labelChipSize, layoutEdgeLabel, layoutEdgeResponse, layoutRecoveryLabel } from '../edges/labelLayout';
 import { RESPONSE_DASH, dashForEdge, markerVariantForEdge, resolveEdgeColor } from '../edges/kindStyle';
 import { proposedSleeve } from '../edges/proposed';
+import { RESERVE_LANE_OPACITY, heldInReserve, reserveLane, reserveLine } from '../edges/reserve';
 import { drawnAsProposed } from '../store/proposed';
 import { compensationLabelParts } from '../edges/compensationMarker';
 import { compensationDisplayLabel } from '../document/compensation';
@@ -986,6 +987,12 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
           : diagramStyle.connector.lineWidth);
   // A proposed connector's sleeve: the hatching along its drawn path (`edges/proposed.ts`).
   const proposedSleeveWidth = !portal && drawnProposed ? proposedSleeve(lineWidthNow) : null;
+  // A path held in reserve: a hairline down a pale lane (`edges/reserve.ts`). The hairline is drawn
+  // at a connector's own weight whenever something has thickened the line (a selection, a step,
+  // an outage walk bringing the path into use), so "in use" needs no second treatment.
+  const reserve = !portal && heldInReserve(edge);
+  const reserveLaneWidth = reserve && proposedSleeveWidth === null ? reserveLane(diagramStyle.connector.lineWidth) : null;
+  const lineWidthDrawn = reserve && lineWidthNow <= diagramStyle.connector.lineWidth ? reserveLine(lineWidthNow) : lineWidthNow;
 
   return (
     <g
@@ -1009,6 +1016,7 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
       data-changed={changed ? 'true' : undefined}
       data-lens-dimmed={lensDimmed ? 'true' : undefined}
       data-outage={outageReading ?? undefined}
+      data-reserve={reserve ? 'true' : undefined}
       data-lens-pulse={lensPulsing ? 'true' : undefined}
       data-hovered={hoverShown ? 'true' : undefined}
       data-recovery-associated={recoveryAssociated ? 'true' : undefined}
@@ -1051,7 +1059,7 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
       {hoverShown && (
         <path className="dc-edge-hover" d={drawnPath} fill="none" pointerEvents="none" stroke={theme.selectionMark} strokeLinecap="round" />
       )}
-      <RouteMorph id={id} line={lineRef} styledPath={styledPath} still={transient || usesHandDrawnArrow || arriving || Boolean(portal) || proposedSleeveWidth !== null} />
+      <RouteMorph id={id} line={lineRef} styledPath={styledPath} still={transient || usesHandDrawnArrow || arriving || Boolean(portal) || proposedSleeveWidth !== null || reserveLaneWidth !== null} />
       {/* A proposed connector is the line as it always is, over a sleeve of hatching along the very
           path drawn: square-ended so it stops at the shapes, never dashed, and never hit, so the
           connector's own hit path above stays its whole interactive area (`edges/proposed.ts`).
@@ -1069,6 +1077,21 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
           strokeLinejoin="round"
         />
       )}
+      {/* A path held in reserve: the lane kept open under its hairline. The sleeve's geometry without
+          the hatching, never hit. Mirrors `edges/describe.ts`. */}
+      {reserveLaneWidth !== null && (
+        <path
+          className="dc-edge-reserve"
+          d={drawnPath}
+          fill="none"
+          pointerEvents="none"
+          stroke={strokeColor}
+          strokeOpacity={RESERVE_LANE_OPACITY}
+          strokeWidth={reserveLaneWidth}
+          strokeLinecap="butt"
+          strokeLinejoin="round"
+        />
+      )}
       <path
         ref={lineRef}
         className="react-flow__edge-path dc-edge-line"
@@ -1080,7 +1103,7 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
         markerStart={edge.directed && !usesHandDrawnArrow ? originRef(strokeColor) : undefined}
         style={{
           stroke: strokeColor,
-          strokeWidth: lineWidthNow,
+          strokeWidth: lineWidthDrawn,
           strokeLinecap: 'round',
           strokeDasharray: dashForEdge(edge)?.join(' '),
         }}

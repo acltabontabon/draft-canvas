@@ -62,7 +62,7 @@ const DEPLOYABLE: ReadonlySet<NodeCategory> = new Set(['service', 'worker', 'sch
 const CALLERS: ReadonlySet<NodeCategory> = new Set(['service', 'external', 'worker', 'scheduler', 'gateway', 'loadBalancer', 'proxy', 'component']);
 const CALLS: ReadonlySet<EdgeSemantic> = new Set(['calls', 'http', 'grpc', 'query', 'uses', 'dependsOn']);
 /** Behaviours that make a connector something other than a call: a callback answers one. */
-const NOT_A_CALL = new Set(['async', 'event', 'callback', 'failure', 'fallback']);
+const NOT_A_CALL = new Set(['async', 'event', 'callback', 'failure', 'fallback', 'failover']);
 /** What an acting shape does when its arrow points at a queue, topic or stream and it is sending. */
 const SENDS: ReadonlySet<EdgeSemantic> = new Set(['publishes', 'command', 'event', 'compensates', 'notifies', 'triggers', 'writes', 'fansOut', 'deliversTo', 'routes', 'ingests']);
 const WRITES: ReadonlySet<EdgeSemantic> = new Set(['writes', 'readsWrites']);

@@ -12,11 +12,11 @@ import { applyUpdate, type PatchResult } from './patch';
 import { trustEvidence } from './input';
 import { prepareProposal, type PreparedProposal } from './proposal';
 import { silent, type Report } from './progress';
-import { elsewhereFix, smallestArrange, type QualityReport } from './quality';
+import { elsewhereFix, problemDetails, smallestArrange, type QualityReport } from './quality';
 import { planArrange, planTidy, type ArrangePlanResult, type ArrangePreset, type TidyPlanResult } from './layoutPlan';
 import { withDeadline } from './route';
 import { legibilityOf, type Legibility } from './legibility';
-import { changeWarnings, routingAdvice } from './advice';
+import { arrangeAsked, changeWarnings, recoveryFor, routingAdvice, shapeOfView, type ArrangeAsked, type Recovery } from './advice';
 import { readingDirectionOf } from './arrange';
 import { disturbedBy, updateMetrics } from './metrics';
 import { measureContext } from './place';
@@ -58,11 +58,15 @@ export type JobResult =
       advisories: string[];
       /** Readability problems the edit would leave, among what it touched. */
       problems: string[];
+      /** The same problems for a refusal to list (`problemDetails`), and what to change (`recoveryFor`). */
+      refusal?: { problems: ReturnType<typeof problemDetails>; recovery: Recovery[] };
       /** When there are problems, or what was added fits badly (`changeWarnings`): the smallest op
        *  that would make room (an `arrange` over a scope). */
       suggestedOp?: Record<string, unknown>;
       /** When every problem is in another view, which no op of this request reaches: what to do instead. */
       elsewhere?: string;
+      /** When there are problems and the request arranged: what its arrange held fixed (`constrainedHint`). */
+      arranged?: ArrangeAsked;
       /** Errors and warnings among what the request touched — see `PatchResult['quality']`. */
       quality: QualityReport;
       /** How the edited view reads as a whole (see `legibility.ts`) — absent when nothing changed. */
@@ -132,8 +136,28 @@ export function runJob(job: Job, deadline: number, report: Report = silent): Job
       // How the edit's own connectors could read better comes first: it is the advice to act on now.
       advisories: [...(view && legibility ? routingAdvice(view, legibility, result.touched) : []), ...(proportion ? proportionAdvice(proportion, mine, !wasSparse) : []), ...result.advisories],
       problems: issues.map((issue) => issue.message),
+      ...(issues.length
+        ? {
+            refusal: {
+              problems: problemDetails(issues, 10),
+              // An issue without a view is in the view this request changes.
+              recovery: recoveryFor(
+                issues,
+                (at) => {
+                  const room = viewOf(result.file, at.length ? [...at] : job.path);
+                  return room && shapeOfView(room);
+                },
+                (found, at) => {
+                  const room = viewOf(result.file, at.length ? [...at] : job.path);
+                  return room ? smallestArrange(room, found) : undefined;
+                },
+              ),
+            },
+          }
+        : {}),
       ...(suggestedOp ? { suggestedOp } : {}),
       ...(issues.length && !here.length ? { elsewhere: elsewhereFix(issues) } : {}),
+      ...(issues.length && arrangeAsked(job.ops) ? { arranged: arrangeAsked(job.ops) } : {}),
       quality: strained.length ? { errors: result.quality.errors, warnings: [...result.quality.warnings, ...strained] } : result.quality,
       ...(legibility ? { legibility } : {}),
       ...(proportion ? { proportion } : {}),

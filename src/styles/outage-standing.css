@@ -1,0 +1,107 @@
+/* What an outage walk shows of the parts that stand in for one another. In the page only while a
+   walk is open (`canvas/OutageLayer.tsx` mounts it): these rules reach shapes and connectors from
+   the canvas's root, which a browser keeps answered for as long as they exist. */
+
+/* Stands in, as drawn: a member already reached that keeps taking the work, one said to be next in
+   line, a caller whose work is drawn to go to a stand-in. Neither red nor amber, because nothing
+   here fails or is lessened: the selection's own calm ink, and written beside in words. */
+.dc-canvas[data-outage='on'] .dc-node[data-outage='covering'],
+.dc-canvas[data-outage='on'] .dc-node[data-outage='standing-in'],
+.dc-canvas[data-outage='on'] .dc-node[data-outage='rerouted'] {
+  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--dc-selection-mark) 78%, transparent)) drop-shadow(0 0 1px var(--dc-selection-mark));
+}
+
+/* Not settled by the drawing: a way round is drawn and nothing says it is taken. Its own look,
+   because it is its own answer: not carried on, not failed, not lessened. */
+.dc-canvas[data-outage='on'] .dc-node[data-outage='unsettled'] {
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--dc-text-muted) 75%, transparent)) drop-shadow(0 0 1px var(--dc-text-muted));
+}
+
+/* A connector whose work is drawn to go elsewhere: still there, no longer the way. */
+.dc-canvas[data-outage='on'] .dc-edge[data-outage='rerouted'] {
+  opacity: 0.4;
+  transition: opacity 180ms ease;
+}
+
+/* A path held in reserve that the outage brings into use carries the work on: calm, where a
+   fallback or a dead-letter route coming into use is amber. Its hairline is drawn at a
+   connector's full weight by the connector itself (`edges/reserve.ts`). */
+.dc-canvas[data-outage='on'] .dc-edge[data-outage='recovery'][data-reserve='true'] .dc-edge-line {
+  stroke: var(--dc-selection-mark) !important;
+}
+
+.dc-canvas[data-outage='on'] .dc-edge[data-outage='recovery'][data-reserve='true'] .dc-outage-flow {
+  color: var(--dc-selection-mark);
+}
+
+/* The card's key for both. */
+.dc-outage-card [data-tone='stands'],
+.dc-outage-legend [data-key='stands'] {
+  --dc-outage-dot: var(--dc-selection-mark);
+}
+
+.dc-outage-legend [data-key='open']::before {
+  border-color: var(--dc-text-muted);
+  background: transparent;
+}
+
+/* What is down, when it is more than one thing: each named, each with its own way back up. */
+.dc-outage-down {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin: 0;
+  padding: 2px 8px 6px;
+  list-style: none;
+}
+
+.dc-outage-down button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 7px;
+  border: 1px solid var(--dc-border);
+  border-radius: 999px;
+  background: none;
+  color: var(--dc-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.dc-outage-down button::after {
+  content: '×';
+  color: var(--dc-text-muted);
+}
+
+.dc-outage-down button:hover,
+.dc-outage-down button:focus-visible {
+  border-color: var(--dc-border-strong);
+  outline: none;
+}
+
+/* What stays open once service is back: named apart, in the card, in plain words. */
+.dc-outage-lasting li {
+  cursor: default;
+}
+
+/* A sentence about data and work, not a name beside a few words: read whole, on as many lines as
+   it takes, its dot beside the first. */
+.dc-outage-rows.dc-outage-lasting li {
+  grid-template-columns: 7px minmax(0, 1fr);
+  align-items: start;
+}
+
+.dc-outage-rows.dc-outage-lasting li::before {
+  margin-top: 0.45em;
+}
+
+.dc-outage-rows.dc-outage-lasting span {
+  overflow: visible;
+  white-space: normal;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-canvas[data-outage='on'] .dc-edge[data-outage='rerouted'] {
+    transition: none;
+  }
+}

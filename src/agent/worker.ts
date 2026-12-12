@@ -9,7 +9,7 @@
  * a copy of the view across the thread boundary). The final result follows as its own reply.
  */
 
-import { createOffscreenMeasurer, setMeasurer } from '../render/text/measure';
+import { createOffscreenMeasurer, measureSample, sameMeasure, setMeasurer } from '../render/text/measure';
 import { toAgentError } from './errors';
 import { runJob, type Job } from './jobs';
 import type { Report } from './progress';
@@ -18,18 +18,25 @@ interface Incoming {
   id: number;
   job: Job;
   budgetMs: number;
+  /** What the page measures for `measureSample`: this worker runs the job only if it measures the same. */
+  sample: readonly number[];
 }
 
 const CANDIDATE_EVERY_MS = 250;
 
 const measurer = createOffscreenMeasurer();
 if (measurer) setMeasurer(measurer);
+/** This worker's own answer to `measureSample`, worked out for the first job and kept. */
+let sample: number[] | null = null;
 
 const scope = self as unknown as { postMessage(message: unknown): void; onmessage: ((event: MessageEvent<Incoming>) => void) | null };
 
 scope.onmessage = (event) => {
   const { id, job, budgetMs } = event.data;
-  if (!measurer) {
+  // No canvas to measure with, or one that resolves the font stacks to other faces than the page
+  // does (Firefox on macOS, for `system-ui`): either way the widths here are not the ones the
+  // diagram is drawn with, and the page does the work itself.
+  if (!measurer || !sameMeasure((sample ??= measureSample(measurer)), event.data.sample)) {
     scope.postMessage({ id, unsupported: true });
     return;
   }

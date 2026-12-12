@@ -7,7 +7,7 @@
  * A client that ignores discovery still receives the same field-by-field validation errors.
  */
 
-import { ACCENTS, CODE_LANGUAGES, CONNECTOR_KINDS, EDGE_SEMANTICS, OPEN_POINT_KINDS, SIDES, STEP_SHOWS, TEXT_ALIGNS, TEXT_BACKGROUNDS, TEXT_FONTS, TEXT_ROLES } from '../document/types';
+import { ACCENTS, CODE_LANGUAGES, CONNECTOR_KINDS, DELIVERY_GUARANTEES, DURABILITIES, EDGE_SEMANTICS, OPEN_POINT_KINDS, REPLICATION_MODES, SIDES, STEP_SHOWS, SUCCESSIONS, TEXT_ALIGNS, TEXT_BACKGROUNDS, TEXT_FONTS, TEXT_ROLES } from '../document/types';
 import { EVIDENCE_VIA } from '../document/evidence';
 import { LIMITS } from '../document/limits';
 import { AGENT_LIMITS, NEW_ID } from './input';
@@ -105,8 +105,26 @@ const linksSchema: Schema = {
   maxItems: LIMITS.maxNodeLinks,
   items: { type: 'object', properties: { title: { type: 'string', maxLength: LIMITS.maxLinkTitleLength }, url: { type: 'string', maxLength: LIMITS.maxLinkUrlLength } }, required: ['url'], additionalProperties: false },
 };
+/**
+ * How an element stands among others like it, what a group fails as, and what a copying or
+ * hand-off relationship promises. Explained once, in `get_capabilities`' `resilience` topic, to keep
+ * the repeated schemas small: each is only ever what a person or a source said.
+ */
+const standsAsSchema: Schema = { type: 'string', maxLength: LIMITS.maxRoleLength };
+const standsWithSchema: Schema = { type: 'string', minLength: 1, maxLength: AGENT_LIMITS.idLength };
+const successionSchema: Schema = { enum: [...SUCCESSIONS] };
+const successionOrderSchema: Schema = { type: 'integer', minimum: 1, maximum: LIMITS.maxSuccessionOrder };
+const durabilitySchema: Schema = { enum: [...DURABILITIES] };
+const recoverySchema: Schema = { type: 'string', maxLength: LIMITS.maxRecoveryLength };
+const failureDomainSchema: Schema = { type: 'string', maxLength: LIMITS.maxRoleLength };
+const replicationModeSchema: Schema = { enum: [...REPLICATION_MODES] };
+const deliverySchema: Schema = { enum: [...DELIVERY_GUARANTEES] };
+
 /** What of a proposed change a step shows while presenting. */
 const stepShow = { anyOf: [{ enum: [...STEP_SHOWS] }, { type: 'null' }], description: 'existing: the design as it is (proposed drawings unseen); proposed: with the change. null shows everything as drawn.' };
+
+/** What a step takes down while it is told. Explained once, in the `resilience` topic. */
+const stepDown = { anyOf: [{ type: 'array', maxItems: LIMITS.maxStepDown, items: { type: 'string' } }, { type: 'null' }] };
 
 /** An element `depth` rooms below the top; with an `inside` while a room may still nest there. */
 const element = (depth: number): Schema => ({
@@ -122,6 +140,12 @@ const element = (depth: number): Schema => ({
     proposed: proposedSchema,
     owner: ownerSchema,
     links: linksSchema,
+    standsAs: standsAsSchema,
+    standsWith: standsWithSchema,
+    succession: successionSchema,
+    successionOrder: successionOrderSchema,
+    durability: durabilitySchema,
+    recovery: recoverySchema,
     group: { type: 'string', description: 'Id of the group/boundary it sits in.' },
     color: ref('accent'),
     evidence: ref('evidence'),
@@ -167,6 +191,8 @@ const relationship: Schema = {
     attachments: { type: 'array', maxItems: AGENT_LIMITS.attachmentsPerElement, items: ref('attachment') },
     route: ref('route'),
     proposed: proposedSchema,
+    replicationMode: replicationModeSchema,
+    delivery: deliverySchema,
   },
   required: ['id', 'from', 'to'],
   additionalProperties: false,
@@ -178,6 +204,7 @@ const group: Schema = {
     id: id('group'),
     label: text(AGENT_LIMITS.groupLabelLength),
     kind: { enum: Object.keys(GROUP_KINDS), description: '"system" is a C4 software-system boundary; "group" is purely visual. Default "boundary". Laid out as one block: never group external systems just to tidy them.' },
+    failureDomain: failureDomainSchema,
     parent: { type: 'string', description: 'Id of the group it nests in.' },
     color: ref('accent'),
   },
@@ -215,14 +242,14 @@ const steps: Schema = {
           { type: 'string' },
           {
             type: 'object',
-            properties: { relationship: { type: 'string' }, caption, note: stepNote, highlight: lit('More element, boundary or relationship ids lit with this step. null clears them.'), inside, show: stepShow, pinnedView },
+            properties: { relationship: { type: 'string' }, caption, note: stepNote, highlight: lit('More element, boundary or relationship ids lit with this step. null clears them.'), inside, show: stepShow, down: stepDown, pinnedView },
             required: ['relationship'],
             additionalProperties: false,
           },
-          { type: 'object', properties: { spotlight: lit('The element, boundary or relationship ids this step lights, with no relationship of its own.'), caption, note: stepNote, inside, show: stepShow }, required: ['spotlight'], additionalProperties: false },
+          { type: 'object', properties: { spotlight: lit('The element, boundary or relationship ids this step lights, with no relationship of its own.'), caption, note: stepNote, inside, show: stepShow, down: stepDown }, required: ['spotlight'], additionalProperties: false },
           {
             type: 'object',
-            properties: { frame: { type: 'string', description: 'Keeps an existing step with no relationship (as read_diagram returns it).' }, spotlight: lit('Replaces what it lights.'), caption, note: stepNote, inside, show: stepShow, pinnedView },
+            properties: { frame: { type: 'string', description: 'Keeps an existing step with no relationship (as read_diagram returns it).' }, spotlight: lit('Replaces what it lights.'), caption, note: stepNote, inside, show: stepShow, down: stepDown, pinnedView },
             required: ['frame'],
             additionalProperties: false,
           },
@@ -301,7 +328,6 @@ const layout: Schema = {
     direction: { enum: ['right', 'down'], description: 'Reading direction. Left out, the layout compares both (right preferred); give it only when asked.' },
     spacing: { enum: ['compact', 'comfortable', 'spacious'] },
     primaryFlow: { type: 'string', description: 'Id of the flow to lay out as the main path.' },
-    allowDegraded: { type: 'boolean', description: 'Accept a layout that failed the readability check instead of an error.' },
     normalizePeerSizes,
     viewport,
   },
@@ -309,8 +335,8 @@ const layout: Schema = {
 };
 
 /** The lighter `layout` object `update_diagram` and `submit_proposal` take at the request's top
- *  level — direction/spacing/peer-sizing only; `primaryFlow`/`allowDegraded` are `arrange`-op or
- *  create-only concerns there. */
+ *  level — direction/spacing/peer-sizing only; `primaryFlow` is the `arrange` op's there. No request
+ *  takes a degraded layout: one that is not readable is refused with what to change. */
 const layoutBrief: Schema = {
   type: 'object',
   properties: {
@@ -455,6 +481,9 @@ const setProperties: Record<string, Schema> = {
   about: { anyOf: [{ type: 'string' }, { type: 'array', minItems: 1, maxItems: 40, items: { type: 'string' } }] },
   near: { type: 'string' }, place: ref('place'), route: nullable(ref('route')), context: nullable(text(500)), resolved: { type: 'boolean' }, resolution: nullable(text(500)), evidence: nullable(ref('evidence')),
   proposed: nullable(proposedSchema), owner: nullable(ownerSchema),
+  standsAs: nullable(standsAsSchema), standsWith: nullable(standsWithSchema), succession: nullable(successionSchema), successionOrder: nullable(successionOrderSchema),
+  durability: nullable(durabilitySchema), recovery: nullable(recoverySchema), failureDomain: nullable(failureDomainSchema),
+  replicationMode: nullable(replicationModeSchema), delivery: nullable(deliverySchema),
   reply: { ...text(LIMITS.maxOpenPointReplyLength), description: 'Open point only: adds a reply after the others.' },
 };
 const setSchema: Schema = {
@@ -547,8 +576,26 @@ const opMoveOutside: Schema = {
   description: 'In an inside view: move shapes, with the connectors and flows told only with them, one C4 level up beside the owner, preserving IDs. A connector to a shape left inside meets the owner.',
 };
 
+const idOrIds = (max: number): Schema => ({ anyOf: [{ type: 'string' }, { type: 'array', minItems: 1, maxItems: max, items: { type: 'string' } }] });
+const opStandIn: Schema = {
+  type: 'object',
+  properties: {
+    op: { enum: ['standIn'] },
+    for: { ...idOrIds(40), description: 'The element it is for, or several: a data store or queue for a replica; a service, data store or queue for a standby or a peer.' },
+    as: { enum: ['replica', 'standby', 'peer'], description: 'replica: a copy, copied to, in no set. standby: next in line for what holds the work. peer: holds the same work.' },
+    id: { ...idOrIds(40), description: 'A new id for each element made, in the order of for.' },
+    in: { type: 'string', description: 'Where it goes: a group id, "new" for a failure domain made for it, "same" for beside its source. Left out: the first place the drawing offers.' },
+    takesOver: { type: 'boolean', description: 'A replica only: say it can take over from what it copies. Never assumed.' },
+    replication: { enum: ['none', 'sync', 'async'], description: 'Whether a write waits for the copy. Left out: a copy is drawn where one applies and the mode is not said.' },
+    pathsFrom: { type: 'array', maxItems: 40, items: { type: 'string' }, description: 'Callers to draw a way to it for: a path held in reserve, or for a peer the route they already use. Never assumed.' },
+  },
+  required: ['op', 'for', 'as'],
+  additionalProperties: false,
+  description: 'Adds a replica, a standby or a peer of what is named, with the roles, the set, the copy and the place the editor\'s own action gives it. Creates only what it says: takesOver, replication and pathsFrom are stated, never assumed.',
+};
+
 /** One op — the same object in `update_diagram` and `submit_proposal`, so the two can't drift. */
-const op: Schema = { oneOf: [opAdd, opUpdate, opRemove, opSetLevel, opArrange, opMoveInside, opMoveOutside] };
+const op: Schema = { oneOf: [opAdd, opUpdate, opRemove, opSetLevel, opArrange, opMoveInside, opMoveOutside, opStandIn] };
 
 const ops: Schema = {
   type: 'array',
@@ -603,7 +650,7 @@ const TOOL_INPUTS = [
         query: { anyOf: [text(200), { type: 'array', minItems: 1, maxItems: 8, items: text(200) }], description: 'Name substring across rooms. format:edit also accepts an array to find ALL targets in one read, includes connection endpoints and patch syntax; cursor pages results. Do not combine with view/focus/include. Without edit, only one string is accepted. Refine if ambiguous or truncated.' },
         view: { type: 'object', properties: { inside: { type: 'array', items: { type: 'string' }, maxItems: 3, description: 'Element ids from the top view down to the view to read.' } }, additionalProperties: false },
         focus: { type: 'object', properties: { nodes: { type: 'array', items: { type: 'string' }, maxItems: 200 }, group: { type: 'string' }, flow: { type: 'string' } }, additionalProperties: false },
-        include: { type: 'array', items: { enum: ['geometry', 'attachments', 'suggestions', 'fullText', 'views', 'checks', 'proposed'] }, description: 'views: an outline of every inside view in the file (path, owner, level, size) — the Depth map. checks: what the checks find in every view. proposed: read the design as it would be — proposed elements and relationships in the main lists (proposed: true), and review, checks, outage and impact reading them; without it they are listed apart under proposed and every reading is of what exists.' },
+        include: { type: 'array', items: { enum: ['geometry', 'attachments', 'suggestions', 'fullText', 'views', 'checks', 'proposed', 'resilience'] }, description: 'views: an outline of every inside view in the file (path, owner, level, size) — the Depth map. checks: what the checks find in every view. resilience: what the diagram says of what stands in for what and what fails together. proposed: read the design as it would be — proposed elements and relationships in the main lists (proposed: true), and review, checks, outage and impact reading them; without it they are listed apart under proposed and every reading is of what exists.' },
         // {element, allInstances?}: checked by `read.ts`, described above and in get_capabilities. Left
         // open here because the published catalog has a byte budget (`tests/agent/schema.test.ts`).
         outage: {},
@@ -908,7 +955,7 @@ const compactFlow: Schema = {
  */
 const compactOps: Schema = {
   type: 'array', items: { type: 'object', properties: { op: { enum: Object.keys(OP_FIELDS) } }, required: ['op'] },
-  description: `Ops run in order as one change. {op:"update",id,set:{field:value}} uses the id from read_diagram in the addressed view; null clears optional fields. set by target — ${SET_BY_TARGET}. {op:"add",nodes:[{id,type,label}],relationships:[{id,from,to}],groups:[{id,label}],flows:[{id,title,steps:[relationshipId]}],notes:[{id,text}],sequences:[{id,title,mermaid}],openPoints:[{kind,about}],level?}; omit unused lists. {op:"remove",ids,cascade?}; {op:"arrange",scope?,connectors?,move?,direction?,spacing?,primaryFlow?}; {op:"setLevel",level}; {op:"moveInside",owner,ids}; {op:"moveOutside",ids}. Full schema: get_capabilities({tool:"update_diagram"}).`,
+  description: `Ops run in order as one change. {op:"update",id,set:{field:value}} uses the id from read_diagram in the addressed view; null clears optional fields. set by target — ${SET_BY_TARGET}. {op:"add",nodes:[{id,type,label}],relationships:[{id,from,to}],groups:[{id,label}],flows:[{id,title,steps:[relationshipId]}],notes:[{id,text}],sequences:[{id,title,mermaid}],openPoints:[{kind,about}],level?}; omit unused lists. {op:"remove",ids,cascade?}; {op:"arrange",scope?,connectors?,move?,direction?,spacing?,primaryFlow?}; {op:"setLevel",level}; {op:"moveInside",owner,ids}; {op:"moveOutside",ids}; {op:"standIn",for,as:"replica"|"standby"|"peer",id?,in?,takesOver?,replication?,pathsFrom?}. Full schema: get_capabilities({tool:"update_diagram"}).`,
 };
 /** Where the same ops are taken again: the grammar is stated once, on update_diagram. */
 const sameOps: Schema = { type: 'array', items: { type: 'object' }, description: 'Same ops as update_diagram: help {tool:"update_diagram"}.' };

@@ -11,7 +11,7 @@ the same shape.
 | Field | Contents |
 | --- | --- |
 | `format` | Always `"draft-canvas"` |
-| `version` | Format version, currently **41** (`CURRENT_VERSION`) |
+| `version` | Format version, currently **42** (`CURRENT_VERSION`) |
 | `metadata` | `id`, `title`, `createdAt`, `updatedAt`, optional `projectId`, optional `origin` (`starter`, `sha256`: the gallery starter it began as) |
 | `nodes`, `edges`, `flows`, `viewport` | The top-level graph |
 | `ink` | Optional handwritten strokes (`DraftInk`). Absent when there are none |
@@ -124,6 +124,30 @@ the same shape.
   from the view around it (most Data Stores there are SQL), as a convention of the drawing and not
   a checked fact. Like `technology`, it lets a technology set later change the kind; picking a kind
   clears it. It came with v41.
+- An architecture shape may say how it stands among others like it (`src/document/standing.ts`).
+  `standsAs` is its role, one line of at most 24 characters, drawn as written: `primary`, `replica`,
+  `standby` and the other offered words are kept in lower case, and any other text is a role too.
+  Nothing is read from the word. `standsWith` is an opaque id: shapes sharing it stand in for one
+  another, with no container and no list of sets, and a value no other shape shares is a set of one.
+  `succession` (`holds`, `candidate`, `never`) is kept only beside `standsWith` and says the
+  member's place when one of the set is lost; absent means nobody said, which is not `holds`.
+  `successionOrder` (1 to 9) is kept only on a `candidate`. A Data Store or Queue may carry
+  `durability` (`durable`, `ephemeral`), and any architecture shape `recovery`: a documented
+  objective in the person's own words, at most 120 characters, quoted where it applies and never
+  interpreted. All of them are shared by every drawing of one thing. They came with v42.
+- A Boundary may carry `failureDomain`: what fails together inside it (`zone`, `region`,
+  `datacenter`, `site`, `rack`, `host`, `cluster`, or the person's own word, at most 24 characters).
+  It is apart from `boundaryPreset`, which is only how the Boundary looks, and a Boundary without it
+  says nothing about how its contents fail. It came with v42.
+- A connector may carry `replicationMode` (`sync`, `async`): whether a write waits for its copy,
+  read only on a connector that copies data (`replicates`, `syncs`, `cdc`). It is a field of its
+  own, apart from `kind` and from the dashed `async` line; absent means the drawing does not say.
+  A connector may carry `delivery` (`at-most-once`, `at-least-once`, `exactly-once`): what one
+  hand-off of a message promises, and nothing about what is done with the message after. The
+  connector kind `failover` is a path held in reserve. They came with v42.
+- A flow step may carry `down`: ids of shapes or Boundaries of its room, at most 8, lost together
+  while the step is told. Presentation only: nothing is marked as down, and an id that names
+  nothing in the room is dropped on open. It came with v42.
 - A shape may carry `held: true`: its position is locked (**Lock position**). A drag, a resize,
   Align, Arrange, Tidy up, a collaborator's move and an agent's all leave it where it is and work
   round it; its words, kind, connectors and style stay open. It belongs to that drawing alone, is

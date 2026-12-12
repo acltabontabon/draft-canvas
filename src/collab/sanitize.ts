@@ -502,6 +502,8 @@ function sanitizeFlow(raw: unknown, id: string): DraftFlow | null {
     if (primary) edgeIds.add(primary);
     for (const ref of strings(step.extraEdgeIds).slice(0, LIMITS.maxExtraMembersPerStep)) if (safeId(ref)) edgeIds.add(ref);
     for (const ref of strings(step.extraNodeIds).slice(0, LIMITS.maxExtraMembersPerStep)) if (safeId(ref, true)) nodeIds.add(ref);
+    // What a step takes down needs a stand-in as well, or validation drops it as dangling.
+    for (const ref of strings(step.down).slice(0, LIMITS.maxStepDown)) if (safeId(ref, true)) nodeIds.add(ref);
     // The shape a step goes inside needs a stand-in too, or validation drops `enter` as dangling.
     // Whether the real shape is there, and is one that can hold an inside (a stand-in always is),
     // is `repairReferences`'s question; the flow it names is in another room and is nobody's to
