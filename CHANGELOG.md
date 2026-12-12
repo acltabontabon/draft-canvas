@@ -42,6 +42,10 @@ account, no server that sees a diagram, and no method you have to follow.
 
 #### Changed
 
+- **An AsyncAPI document joins its application to its channels** — The application an AsyncAPI
+  document describes is now linked to each channel it sends to or receives from, where only its
+  operations were. A pull request that adds or takes away one is told so, with or without a
+  diagram. The first read of such a source after updating says the reader changed.
 - **A shorter source report** — `draftcanvas changes` says a sentence once when two readers found
   the same thing, and names a connector by its two ends. Something drawn from a file that is not
   read to its end is listed only when the change touches that file, and counted otherwise.
@@ -76,6 +80,13 @@ account, no server that sees a diagram, and no method you have to follow.
 
 #### Fixed
 
+- **A new shape no longer lands on another** — A shape added from `⌘K`, the toolbar or its key,
+  before the mouse had moved over the canvas and with nothing selected, went to the exact middle
+  of the view even when a shape was already there, which is where a diagram just opened usually
+  has one. It now goes beside it.
+- **`⌘K` leads with the shape you named** — Typing a shape's name now finds that shape first:
+  `tls` is Add TLS Certificate, not Add Reverse Proxy, and `firewall` is Add Firewall, not Add
+  WAF. A shape that had the word as one of its other names used to come out ahead.
 - **A build file that does not parse is no longer read as a removal** — A `pom.xml` whose tags
   stop matching is read up to there and said to be not read to its end. What it declares after
   that is not compared, where it used to read as no longer found.

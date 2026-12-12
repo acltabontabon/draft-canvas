@@ -178,3 +178,43 @@ describe('a Compose file read twice, with no diagram', () => {
     expect(outline.lines).toEqual([]);
   });
 });
+
+/**
+ * What a repository on any stack gets from the declarations it keeps, with no reader for its
+ * language: a Compose file (above), an AsyncAPI document, an OpenAPI document.
+ */
+describe('declarations any stack can keep, read twice with no diagram', () => {
+  const reading = (from: Record<string, string>, previous?: Snapshot) => discover(memoryReader(from), { source: SOURCE, providers: PROVIDERS, now: () => 0, ...(previous ? { previous } : {}) });
+  const between = async (before: Record<string, string>, now: Record<string, string>): Promise<Outline> => {
+    const earlier = await reading(before);
+    return outlineOf({ baseline: earlier, current: await reading(now, earlier) });
+  };
+  const ASYNC = ['asyncapi: 3.0.0', 'info:', '  title: orders-api', 'channels:', '  created:', '    address: orders.created.v1', 'operations:', '  publishOrderCreated:', '    action: send', '    channel:', "      $ref: '#/channels/created'", ''].join('\n');
+  const WITH_REFUNDS = ASYNC.replace('operations:\n', '  refunds:\n    address: orders.refunds\noperations:\n') + ['  onRefund:', '    action: receive', '    channel:', "      $ref: '#/channels/refunds'", ''].join('\n');
+  const OPEN = (paths: string) => `openapi: 3.0.3\ninfo:\n  title: payments\nservers:\n  - url: https://pay.shop.example.net\npaths:\n${paths}`;
+
+  it('says what an AsyncAPI document\'s application sends and receives, as relationships', async () => {
+    const added = await between({ 'asyncapi.yaml': ASYNC }, { 'asyncapi.yaml': WITH_REFUNDS });
+    expect(added.lines.map((line) => [line.kind, line.says])).toEqual([['link-new', '“orders-api” consumes from “orders.refunds” is new in shop.']]);
+    const taken = await between({ 'asyncapi.yaml': WITH_REFUNDS }, { 'asyncapi.yaml': ASYNC });
+    expect(said(taken)).toEqual(['“orders-api” consumes from “orders.refunds” is no longer found in shop.']);
+    // A second operation on a channel it already sends to is detail: the relationship was there.
+    const again = ASYNC + ['  republishOrderCreated:', '    action: send', '    channel:', "      $ref: '#/channels/created'", ''].join('\n');
+    expect(said(await between({ 'asyncapi.yaml': ASYNC }, { 'asyncapi.yaml': again }))).toEqual([]);
+  });
+
+  it('says a new OpenAPI document as the API it describes, and never its operations', async () => {
+    const one = OPEN('  /charges:\n    post:\n      operationId: charge\n');
+    expect(said(await between({ 'README.md': 'x\n' }, { 'README.md': 'x\n', 'api/openapi.yaml': one }))).toEqual(['“payments” is new in shop.']);
+    const more = OPEN('  /charges:\n    post:\n      operationId: charge\n  /refunds:\n    post:\n      operationId: refund\n');
+    const outline = await between({ 'api/openapi.yaml': one }, { 'api/openapi.yaml': more });
+    expect(outline.lines).toEqual([]);
+    expect(outline.parts).toEqual({ before: 1, now: 1 });
+  });
+
+  it('finds no part of a system in build files alone, and says so by its count', async () => {
+    const outline = await between({ 'package.json': '{"name":"shop"}\n', 'go.mod': 'module example.test/shop\n' }, { 'package.json': '{"name":"shop","version":"2.0.0"}\n', 'go.mod': 'module example.test/shop\n', 'api/package.json': '{"name":"api"}\n' });
+    expect(outline.parts).toEqual({ before: 0, now: 0 });
+    expect(outline.lines).toEqual([]);
+  });
+});

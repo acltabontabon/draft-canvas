@@ -7,13 +7,30 @@ things up.
 
 ## What is read
 
+Four of the five readers read declarations a team on any stack can keep: a Compose file, an OpenAPI
+document, an AsyncAPI document, a build file. None of them reads a programming language. The fifth
+reads one framework, Spring Boot, from its Java source, and is the only reader that goes that deep.
+
 | Reader | Reads | Finds |
 | --- | --- | --- |
 | `compose` | Docker Compose files (`compose.yml`, `docker-compose.*.yaml`), the 12 nearest the top | Each service as an application; a service whose image is a well-known database or cache as a store, and one whose image is a well-known message broker as a broker, both marked as inferred; each `depends_on` as a link |
-| `manifest` | `pom.xml`, `build.gradle(.kts)`, `settings.gradle(.kts)`, `package.json`, `go.mod`, `Cargo.toml`, `openapi.{yaml,yml,json}`, up to 400 | A module for each folder that holds one, and which kind of project it is |
-| `spring` | Maven and Gradle build files, `src/main/resources/application*.{properties,yml,yaml}` and `src/main/java/**/*.java`, up to 4,000 | What a Spring Boot project declares: see [Spring Boot](#spring-boot) |
 | `openapi` | `openapi*.{yaml,yml,json}` anywhere, and `openapi.*` and `swagger.*` at the top or under `api/`, `docs/`, `spec/`, `specs/` or `contracts/`, up to 32 | An application for each document, the hosts its servers list, and its operations: see [Specifications](#specifications) |
 | `asyncapi` | `asyncapi.{yaml,yml,json}` at the top or under `api/`, `docs/`, `spec/`, `specs/` or `contracts/`, up to 32 | An application for each document, its channels, and what it sends and receives on each: see [Specifications](#specifications) |
+| `manifest` | `pom.xml`, `build.gradle(.kts)`, `settings.gradle(.kts)`, `package.json`, `go.mod`, `Cargo.toml`, `openapi.{yaml,yml,json}`, up to 400 | A module for each folder that holds one, and which kind of project it is |
+| `spring` | Maven and Gradle build files, `src/main/resources/application*.{properties,yml,yaml}` and `src/main/java/**/*.java`, up to 4,000 | What a Spring Boot project declares: see [Spring Boot](#spring-boot) |
+
+What a repository gets depends on what it keeps, not on the language it is written in:
+
+| The repository keeps | Read as |
+| --- | --- |
+| A Compose file | Its services, the stores and brokers among them, and which depends on which |
+| An OpenAPI document | The API it describes, where it is served and its operations |
+| An AsyncAPI document | The application it describes, its channels, and what it sends to and receives from each |
+| Only build files | Which projects there are and of what kind. No part of a system is found in a build file alone |
+| A Spring Boot project | All of the above that it keeps, and what its source declares |
+
+No other language or framework is read from its source, and Kubernetes manifests, Helm charts and
+Terraform files are not read. In a repository that keeps none of the above, nothing is found.
 
 - A broker (Kafka, RabbitMQ, NATS) is the service that carries topics and queues, not one of them.
   A Compose file names no topic or queue, so none is found there. Redis is listed as a store: an
@@ -24,6 +41,40 @@ things up.
   specification: those are fixtures and dependencies, not the source's own.
 - The `manifest` reader reads a build file as text, to see that it is the kind of file its name
   says. It takes no name, dependency or setting from it, and nothing in it is run or resolved.
+
+### Specifications
+
+The `openapi` and `asyncapi` readers read a specification as data, with nothing printed and
+nothing run. A specification says what an API or an application is meant to offer, send and
+receive; it never says that anything answers or was sent.
+
+No `$ref` is followed, whether it points into the same file or another one, and nothing is fetched.
+What a reference points at is listed under the name of where it points (`orders.yaml`), not
+resolved, and the file is marked as not read to the end.
+
+- **The document.** One application for each document, named by its `info.title`. A title with
+  spaces is named with dashes for them, and says so; with no title that can be kept, the document
+  is named for its folder.
+- **Where it is served.** The host and the port of each of an OpenAPI document's `servers` (a
+  Swagger document's `host`), up to four. The scheme, the path, the query and the fragment are
+  dropped unread, and an address that says who to sign in as is refused whole, its host with it. An
+  address written with server variables (`https://{region}.payments.internal`) is not read as a
+  host, and says so.
+- **Its operations.** Each `METHOD /path` of an OpenAPI document, with its `operationId`, as a
+  detail of the application.
+- **Channels and operations.** Each channel of an AsyncAPI document by its address, and each
+  operation as what the application sends (a producer) or receives (a consumer). AsyncAPI 3 says
+  so with `send` and `receive`. AsyncAPI 2 says it the other way round, as its specification
+  defines: a channel's `subscribe` is what the application sends, and `publish` what it receives.
+  Each operation says which version it was read as. A channel with no address, or with a parameter
+  in it (`orders.{id}`), is listed under its key, not resolved. The protocol and the host of the
+  servers are listed with the application.
+- **What the application sends and receives.** What an operation sends or receives, its
+  application does: the application is linked to each channel once, however many operations say
+  it. An operation is a detail of its application and is never drawn, so this is the relationship
+  a diagram shows and a pull request is told about.
+
+A specification longer than 512 K characters (524,288) is not parsed, and is listed as skipped.
 
 ### Spring Boot
 
@@ -188,36 +239,6 @@ A Java file is read by a small reader of declarations, not by a compiler:
 - A file that reaches one of the reader's own limits (10,000 of the calls it looks for, 64 values
   in one annotation) is marked the same way.
 - A block under `if (false)` is stepped over.
-
-### Specifications
-
-The `openapi` and `asyncapi` readers read a specification as data, with nothing printed and
-nothing run. A specification says what an API or an application is meant to offer, send and
-receive; it never says that anything answers or was sent.
-
-No `$ref` is followed, whether it points into the same file or another one, and nothing is fetched.
-What a reference points at is listed under the name of where it points (`orders.yaml`), not
-resolved, and the file is marked as not read to the end.
-
-- **The document.** One application for each document, named by its `info.title`. A title with
-  spaces is named with dashes for them, and says so; with no title that can be kept, the document
-  is named for its folder.
-- **Where it is served.** The host and the port of each of an OpenAPI document's `servers` (a
-  Swagger document's `host`), up to four. The scheme, the path, the query and the fragment are
-  dropped unread, and an address that says who to sign in as is refused whole, its host with it. An
-  address written with server variables (`https://{region}.payments.internal`) is not read as a
-  host, and says so.
-- **Its operations.** Each `METHOD /path` of an OpenAPI document, with its `operationId`, as a
-  detail of the application.
-- **Channels and operations.** Each channel of an AsyncAPI document by its address, and each
-  operation as what the application sends (a producer) or receives (a consumer). AsyncAPI 3 says
-  so with `send` and `receive`. AsyncAPI 2 says it the other way round, as its specification
-  defines: a channel's `subscribe` is what the application sends, and `publish` what it receives.
-  Each operation says which version it was read as. A channel with no address, or with a parameter
-  in it (`orders.{id}`), is listed under its key, not resolved. The protocol and the host of the
-  servers are listed with the application.
-
-A specification longer than 512 K characters (524,288) is not parsed, and is listed as skipped.
 
 ## What is never read or stored
 

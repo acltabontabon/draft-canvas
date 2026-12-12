@@ -16,8 +16,14 @@
  * or one with parameters in it (`orders.{id}`), is not known by a name: it is kept under its key in
  * the document, unresolved. A server's protocol and the first of its hosts are attributes of the
  * application; a host is read as a host and nothing more, and one written with variables is not.
+ *
+ * What an operation sends or receives, its application sends or receives: beside the link from
+ * each operation there is one from the application to the channel, however many operations say it,
+ * read at each of them. An operation is a detail nobody draws; without the application's own link
+ * a document's application and its channels would be found with nothing between them.
  */
 
+import { DISCOVERY_LIMITS } from '../contract';
 import type { FoundFact, FoundLink, FoundUnit, Provider, ProviderContext, ProviderResult } from '../run';
 import type { Kept } from '../sanitize';
 import { ASYNCAPI_READER } from '../sentences';
@@ -54,6 +60,9 @@ export const asyncapiProvider: Provider = {
     return { facts, links, units };
   },
 };
+
+/** What one application sends to and receives from, for the link from the application itself: by kind and channel. */
+type Flows = Map<string, { kind: 'publishes' | 'consumes'; to: string | { unresolved: Kept }; refs: { path: string; line?: number }[] }>;
 
 interface Tally {
   steps: number;
@@ -118,8 +127,10 @@ function readDocument(context: ProviderContext, path: string, text: string, fact
   const appId = context.factId('application', key);
   facts.push({ kind: 'application', key, name: named.name, origin: named.origin, refs: [at], attrs, ...(named.sentence ? { why: because(named.sentence) } : {}) });
 
-  if (major === '2') readVersion2(context, parsed, path, appId, tally, facts, links);
-  else readVersion3(context, parsed, path, appId, tally, facts, links);
+  const flows: Flows = new Map();
+  if (major === '2') readVersion2(context, parsed, path, appId, tally, facts, links, flows);
+  else readVersion3(context, parsed, path, appId, tally, facts, links, flows);
+  for (const flow of flows.values()) links.push({ kind: flow.kind, from: appId, to: flow.to, origin: 'found', refs: flow.refs });
 
   if (tally.capped) return { unit: { path, state: 'unresolved', reason: because('firstChannels', MAX_CHANNELS) }, steps: tally.steps };
   if (tally.notFollowed) return { unit: { path, state: 'unresolved', reason: because('notFollowed') }, steps: tally.steps };
@@ -150,15 +161,23 @@ function channelFact(context: ProviderContext, path: string, appId: string, id: 
   return context.factId('channel', key);
 }
 
-function operationFact(context: ProviderContext, path: string, appId: string, kind: 'producer' | 'consumer', name: Kept, key: string, line: number | undefined, sentence: string, to: string | { unresolved: Kept }, facts: FoundFact[], links: FoundLink[]): void {
+function operationFact(context: ProviderContext, path: string, appId: string, kind: 'producer' | 'consumer', name: Kept, key: string, line: number | undefined, sentence: string, to: string | { unresolved: Kept }, facts: FoundFact[], links: FoundLink[], flows: Flows): void {
   const ref = { path, ...(line === undefined ? {} : { line }) };
   const id = context.factId(kind, key);
+  const does = kind === 'producer' ? 'publishes' : 'consumes';
   facts.push({ kind, key, name, origin: 'found', ...(typeof to === 'string' ? {} : { resolution: 'unresolved' as const }), within: appId, refs: [ref], why: context.because(sentence) });
-  links.push({ kind: kind === 'producer' ? 'publishes' : 'consumes', from: id, to, origin: 'found', refs: [ref] });
+  links.push({ kind: does, from: id, to, origin: 'found', refs: [ref] });
+  // And its application does: said once for each channel, at every operation that says it.
+  const flow = `${does}\u0000${typeof to === 'string' ? to : `?${to.unresolved}`}`;
+  const held = flows.get(flow);
+  if (held) {
+    // As many places as a link may be read at; an operation past them still has its own link.
+    if (held.refs.length < DISCOVERY_LIMITS.refs) held.refs.push(ref);
+  } else flows.set(flow, { kind: does, to, refs: [ref] });
 }
 
 /** AsyncAPI 2: operations sit on their channel, and their words are the other way round. */
-function readVersion2(context: ProviderContext, parsed: DataDocument, path: string, appId: string, tally: Tally, facts: FoundFact[], links: FoundLink[]): void {
+function readVersion2(context: ProviderContext, parsed: DataDocument, path: string, appId: string, tally: Tally, facts: FoundFact[], links: FoundLink[], flows: Flows): void {
   const { because, sanitize } = context;
   let channels = 0;
   for (const entry of entriesOf(valueAt(parsed.root, 'channels'))) {
@@ -190,7 +209,7 @@ function readVersion2(context: ProviderContext, parsed: DataDocument, path: stri
         tally.unkept += 1;
         continue;
       }
-      operationFact(context, path, appId, kind, name, `${path}#${operation.key}:${entry.key}`, parsed.line(operation.keyNode), kind === 'producer' ? 'sends2' : 'receives2', channel, facts, links);
+      operationFact(context, path, appId, kind, name, `${path}#${operation.key}:${entry.key}`, parsed.line(operation.keyNode), kind === 'producer' ? 'sends2' : 'receives2', channel, facts, links, flows);
     }
   }
 }
@@ -199,7 +218,7 @@ function readVersion2(context: ProviderContext, parsed: DataDocument, path: stri
 const unescaped = (part: string): string => part.replaceAll('~1', '/').replaceAll('~0', '~');
 
 /** AsyncAPI 3: channels and operations apart, an operation naming its channel by a pointer. */
-function readVersion3(context: ProviderContext, parsed: DataDocument, path: string, appId: string, tally: Tally, facts: FoundFact[], links: FoundLink[]): void {
+function readVersion3(context: ProviderContext, parsed: DataDocument, path: string, appId: string, tally: Tally, facts: FoundFact[], links: FoundLink[], flows: Flows): void {
   const { sanitize } = context;
   const byId = new Map<string, string>();
   let channels = 0;
@@ -251,7 +270,7 @@ function readVersion3(context: ProviderContext, parsed: DataDocument, path: stri
       continue;
     }
     const kind = action === 'send' ? 'producer' : 'consumer';
-    operationFact(context, path, appId, kind, name, `${path}#operation:${entry.key}`, parsed.line(entry.keyNode), kind === 'producer' ? 'sends3' : 'receives3', to, facts, links);
+    operationFact(context, path, appId, kind, name, `${path}#operation:${entry.key}`, parsed.line(entry.keyNode), kind === 'producer' ? 'sends3' : 'receives3', to, facts, links, flows);
   }
 }
 

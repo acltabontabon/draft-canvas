@@ -2,8 +2,10 @@ name: Draft Canvas architecture review
 description: >-
   Says what a pull request changes about the architecture in every .draftcanvas diagram of the
   repository, which findings came with it, and what the source reads differently for the diagrams
-  connected to it, or between the parts of the system where no diagram is. Reads files only: no
-  code from the repository is run and nothing is uploaded.
+  connected to it, or between the parts of the system where no diagram is. The source is read from
+  its declarations on any stack (Compose files, OpenAPI and AsyncAPI documents, build files), and
+  from a Spring Boot project's Java. Reads files only: no code from the repository is run and
+  nothing is uploaded.
 author: Draft Canvas
 branding:
   icon: git-pull-request
