@@ -3,6 +3,7 @@ import { commandsFor, isReadSafe, primaryCommandsFor, readSafeMenu } from '../sr
 import { contextMenuCommandsFor, menuItemsOf } from '../src/commands/contextMenu';
 import { isStage } from '../src/commands/types';
 import { rank } from '../src/commands/fuzzy';
+import { CONCEPT_PRESETS } from '../src/lib/conceptPresets';
 import { STARTER_IDS } from './fixtures/starters-v1';
 import { seedGallery } from './fixtures/gallery';
 import { useGalleryStore } from '../src/store/galleryStore';
@@ -970,20 +971,35 @@ describe('architecture starters', () => {
     expect(top(query)).toBe(id);
   });
 
-  // A keyword is nothing but a name, so it always earned the bonus for being typed from its start;
-  // a title that begins "Add" never could. "tls" led with Add Reverse Proxy, for its keyword "tls
-  // termination", and "firewall" with Add WAF.
+  // "tls" led with Add Reverse Proxy, for its keyword "tls termination", over Add TLS Certificate,
+  // and "firewall" with Add WAF over Add Firewall: a keyword typed from its start earns a bonus an
+  // "Add …" title cannot. A command that has always meant the word (Add Queue for "topic") may
+  // still lead; another shape-by-name may not, unless its own name starts with what was typed.
+  it('never gives a shape\'s name, or its first word, to another shape that only has it as a keyword', () => {
+    const commands = commandsFor(stubContext());
+    const taken: string[] = [];
+    for (const preset of CONCEPT_PRESETS) {
+      const name = preset.label.toLowerCase();
+      for (const query of new Set([name, name.split(' ')[0]!])) {
+        if (query.length < 3) continue;
+        const first = rank(query, commands)[0]!.entry;
+        const firstName = first.title.replace(/^Add /, '').toLowerCase();
+        if (first.id !== `add-${preset.id}` && first.id.startsWith('add-concept:') && !firstName.startsWith(query)) {
+          taken.push(`"${query}" leads with ${first.title}, not Add ${preset.label}`);
+        }
+      }
+    }
+    expect(taken).toEqual([]);
+  });
+
   it.each([
-    ['tls', 'Add TLS Certificate'],
-    ['firewall', 'Add Firewall'],
-    ['sidecar', 'Add Sidecar'],
-    ['web app', 'Add Web App'],
-    ['cron', 'Add Cron Job'],
-    ['third party', 'Add Third Party'],
-    ['token', 'Add Token'],
-    ['mobile', 'Add Mobile App'],
-  ])('"%s" leads with the shape called that: %s', (query, title) => {
-    expect(rank(query, commandsFor(stubContext()))[0]!.entry.title).toBe(title);
+    ['tls', 'Add TLS Certificate', 'Add Reverse Proxy'],
+    ['firewall', 'Add Firewall', 'Add WAF'],
+    ['sidecar', 'Add Sidecar', 'Add Pod'],
+  ])('"%s" leads with %s and still lists %s', (query, first, also) => {
+    const titles = rank(query, commandsFor(stubContext())).map((row) => row.entry.title);
+    expect(titles[0]).toBe(first);
+    expect(titles).toContain(also);
   });
 
   it('a selected service\'s own continuations never take "data store" or "service" away from creation', () => {

@@ -115,12 +115,6 @@ export interface CommandOption {
    */
   handicap?: number;
   /**
-   * Where in `title` the name of the thing starts, when the title leads with a verb: 4 in "Add TLS
-   * Certificate". Typing the start of that name counts as typing the start of the title
-   * (`fuzzy.ts`'s prefix bonus), which a title that begins "Add" could otherwise never earn.
-   */
-  nameStart?: number;
-  /**
    * The shape this row is about, as the toolbar draws it (a `ToolGlyph` id: `service`, `database`,
    * `boundary`): what a creation command makes, or the shape a jump goes to. Presentation only;
    * a row without one gets an icon for the kind of action it is (`ui/Editor/paletteGlyph.tsx`).

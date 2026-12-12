@@ -111,8 +111,6 @@ const CONCEPT_HANDICAP = 4;
 /** Less than any real difference between two matches: enough only to settle a tie for the family's first command. */
 const ARRANGE_VARIANT_HANDICAP = 0.5;
 
-const ADD = 'Add ';
-
 /**
  * "Add <shape>", for any preset `createAtPointer` can make: the built-in shapes, the same shapes by
  * the names people call them, and a shape offered as a technology (`technologyCommand`).
@@ -120,9 +118,7 @@ const ADD = 'Add ';
 function createCommand(preset: Preset): Command {
   return {
     id: `add-${preset.id}`,
-    title: `${ADD}${preset.label}`,
-    // The shape's own name is what people type: its start is the start that counts (`fuzzy.ts`).
-    nameStart: ADD.length,
+    title: `Add ${preset.label}`,
     group: 'create',
     // The shape it makes, drawn as the toolbar draws it: a Load Balancer leads with a Service.
     glyph: preset.glyph ?? basePresetFor(preset).id,
