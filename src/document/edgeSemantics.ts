@@ -174,10 +174,14 @@ const ROUTING_VERBS: Partial<Record<NodeCategory, string>> = {
 
 /**
  * What something does with each kind of Artifact, said the way it is said out loud. "Reads from" is
- * true of all four and tells a reader nothing: a service is *configured by* its config,
+ * true of all of them and tells a reader nothing: a service is *configured by* its config,
  * *authenticates with* a secret and *presents* a certificate, and whatever writes a secret or a
- * certificate *issues* it. `passive` is the same relationship with the arrow drawn from the
- * artifact. A plain File keeps the store wording, in both directions.
+ * certificate *issues* it. It is *built with* a package, which whatever writes it *publishes*; it
+ * *conforms to* a schema and is *governed by* a policy, which their owner *defines*; and what
+ * `uses` one of those two checks against it: a gateway *validates against* a schema and
+ * *enforces* a policy. It *loads* a model, which whatever writes it *trains*, and what `uses` one
+ * *runs* it. `passive` is the same relationship with the arrow drawn from the artifact.
+ * A plain File keeps the store wording, in both directions.
  */
 const ARTIFACT_CAPTIONS: Partial<Record<NodeCategory, Partial<Record<EdgeSemantic, { active: string; passive: string }>>>> = {
   artifact: {
@@ -200,6 +204,29 @@ const ARTIFACT_CAPTIONS: Partial<Record<NodeCategory, Partial<Record<EdgeSemanti
     writes: { active: 'issues', passive: 'issued by' },
     uses: { active: 'trusts', passive: 'trusted by' },
     watches: { active: 'watches for renewal', passive: 'watched by' },
+  },
+  package: {
+    reads: { active: 'built with', passive: 'built into' },
+    writes: { active: 'publishes', passive: 'published by' },
+    watches: { active: 'watches for releases', passive: 'watched by' },
+  },
+  schema: {
+    reads: { active: 'conforms to', passive: 'describes' },
+    writes: { active: 'defines', passive: 'defined by' },
+    uses: { active: 'validates against', passive: 'validates' },
+    watches: { active: 'watches for changes', passive: 'watched by' },
+  },
+  policy: {
+    reads: { active: 'governed by', passive: 'governs' },
+    writes: { active: 'defines', passive: 'defined by' },
+    uses: { active: 'enforces', passive: 'enforced by' },
+    watches: { active: 'watches for changes', passive: 'watched by' },
+  },
+  model: {
+    reads: { active: 'loads', passive: 'loaded by' },
+    writes: { active: 'trains', passive: 'trained by' },
+    uses: { active: 'runs', passive: 'run by' },
+    watches: { active: 'watches for new versions', passive: 'watched by' },
   },
 };
 

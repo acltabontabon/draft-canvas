@@ -1,7 +1,7 @@
 {
   "$schema": "./catalog.schema.json",
   "schema": 1,
-  "updated": "2026-11-25",
+  "updated": "2026-12-12",
   "starters": [
     {
       "id": "monolith",
@@ -752,9 +752,9 @@
       "licence": "Apache-2.0",
       "order": 10,
       "path": "styles/professional/professional.draftstyle",
-      "sha256": "d9fa0e1692b9119c11d96c01f696ab64970875261daa68da75ce87a35fe65b71",
-      "bytes": 74097,
-      "updated": "2026-11-23"
+      "sha256": "25bd337c1d7a2fd79b2e8ddf1161468a755aef77cd73dfedd4ff676454e99bc3",
+      "bytes": 81292,
+      "updated": "2026-12-12"
     },
     {
       "id": "geek",
@@ -764,9 +764,9 @@
       "licence": "Apache-2.0",
       "order": 20,
       "path": "styles/geek/geek.draftstyle",
-      "sha256": "6ac58e150aa36f5cc600052268d9f789301cbea0bcbee16792edb29f7bbc8daa",
-      "bytes": 96037,
-      "updated": "2026-11-23"
+      "sha256": "f11027db22c3dd765f971d15574f55bf41b71cc67d90c8e4407151e833e49c64",
+      "bytes": 104836,
+      "updated": "2026-12-12"
     },
     {
       "id": "arena",
@@ -776,9 +776,9 @@
       "licence": "Apache-2.0",
       "order": 30,
       "path": "styles/arena/arena.draftstyle",
-      "sha256": "a37f2bb01abf746046a9485ac48a6aaa86c4c860f4dde3539a37a8aee0ac94cf",
-      "bytes": 106870,
-      "updated": "2026-11-23"
+      "sha256": "3b9783480c31a83a8e4bd80608ed4bbdaf0065c4df2480282d696025877cc3f1",
+      "bytes": 116907,
+      "updated": "2026-12-12"
     },
     {
       "id": "high-seas",
@@ -788,9 +788,9 @@
       "licence": "Apache-2.0",
       "order": 40,
       "path": "styles/high-seas/high-seas.draftstyle",
-      "sha256": "2011a50b80fd0083f2e4cbcb62ff083f64dfe3a1f9c17745856db77fc90d0ed1",
-      "bytes": 82852,
-      "updated": "2026-11-23"
+      "sha256": "1985db193030d4e7a4b62858b3ac104a424fdfce1947e6498abf13e058762246",
+      "bytes": 91288,
+      "updated": "2026-12-12"
     },
     {
       "id": "high-fantasy",
@@ -800,9 +800,9 @@
       "licence": "Apache-2.0",
       "order": 50,
       "path": "styles/high-fantasy/high-fantasy.draftstyle",
-      "sha256": "99ae24632f2f6b52fcb1a1217e9509fb18c60c38b6c64c2636524e39040f844c",
-      "bytes": 83372,
-      "updated": "2026-11-23"
+      "sha256": "2d4c8b99ba4508361c98a88807f5cebb22e909bc4ac5d3313e3f78aa2f2edf44",
+      "bytes": 90891,
+      "updated": "2026-12-12"
     },
     {
       "id": "cyberpunk",
@@ -812,9 +812,9 @@
       "licence": "Apache-2.0",
       "order": 60,
       "path": "styles/cyberpunk/cyberpunk.draftstyle",
-      "sha256": "da962ab7dc63a5599f8a6bd150d0e4b2a728e08c54a4fa25059819ddcc4ad0d6",
-      "bytes": 81437,
-      "updated": "2026-11-23"
+      "sha256": "e3b121736e9f015a68022d447aee578498de969626d38501fcf092a4c6f84340",
+      "bytes": 91964,
+      "updated": "2026-12-12"
     },
     {
       "id": "cute",
@@ -824,9 +824,9 @@
       "licence": "Apache-2.0",
       "order": 70,
       "path": "styles/cute/cute.draftstyle",
-      "sha256": "bc1de5db9fe5907c809b1bcfacb21188f7ad46fccbe04ca18bc42d77eb34641e",
-      "bytes": 204068,
-      "updated": "2026-11-23"
+      "sha256": "1d66d5b918d7c356b27331243b68a656ca4932aac7315bd5ae459b9a6fe0ec9e",
+      "bytes": 223622,
+      "updated": "2026-12-12"
     },
     {
       "id": "weeb",
@@ -836,9 +836,9 @@
       "licence": "Apache-2.0",
       "order": 80,
       "path": "styles/weeb/weeb.draftstyle",
-      "sha256": "a358404e3b4b44e2d3326fa7a5f18fa244868e09cebe6b99d973728f965875a2",
-      "bytes": 86348,
-      "updated": "2026-11-23"
+      "sha256": "824b195c52f50733626c210741252a03396e613f71903936de5e2a2039adfece",
+      "bytes": 96085,
+      "updated": "2026-12-12"
     },
     {
       "id": "hardwood",
@@ -848,9 +848,9 @@
       "licence": "Apache-2.0",
       "order": 90,
       "path": "styles/hardwood/hardwood.draftstyle",
-      "sha256": "3ccbec1f1d952fd73079e44ca6fd63bd026e342bc644e16675584b6286208904",
-      "bytes": 62085,
-      "updated": "2026-11-23"
+      "sha256": "031179463cb6b1ede4cc336a9a33b3687198e671ce7170277c78a0e83d77414b",
+      "bytes": 70188,
+      "updated": "2026-12-12"
     },
     {
       "id": "match-point",
@@ -860,9 +860,9 @@
       "licence": "Apache-2.0",
       "order": 100,
       "path": "styles/match-point/match-point.draftstyle",
-      "sha256": "69bffa099bec07b47bb79f40a0720e75883eec02e7b80ef27d19ab1fd1adc6b4",
-      "bytes": 61572,
-      "updated": "2026-11-23"
+      "sha256": "bc3ef151358a5e021198f210d12bb6b071f72cceb5061c71a0a2fc42c2f03453",
+      "bytes": 67290,
+      "updated": "2026-12-12"
     }
   ]
 }

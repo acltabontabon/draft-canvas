@@ -200,6 +200,10 @@ const ARTIFACT_KIND_NAMES: Record<ArtifactKind, string> = {
   config: 'Config',
   secret: 'Secret',
   certificate: 'Certificate',
+  package: 'Package',
+  schema: 'Schema',
+  policy: 'Policy',
+  model: 'Model',
 };
 /** Doubles as the fallback display name and the auto-generated label a fresh Component starts
  *  with — same one-table discipline as `SERVICE_KIND_NAMES`. */

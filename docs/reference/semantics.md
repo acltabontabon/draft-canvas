@@ -26,14 +26,14 @@ keyed by:
 | `queue` / `topic` / `stream` | Queue shape with that `queueKind` |
 | `deadLetter` | Queue with `deliveryRole: 'dead-letter'` (what **Add DLQ** creates) |
 | `artifact` | Artifact shape, `artifactKind: 'file'` |
-| `config` / `secret` / `certificate` | Artifact with that `artifactKind` |
+| `config` / `secret` / `certificate` / `package` / `schema` / `policy` / `model` | Artifact with that `artifactKind` |
 | `junction` | Junction (ellipse) shape |
 | `generic` | Every other shape (text, note, code, group): no rules apply |
 
 A pairing without its own row borrows one (`capabilityFor`):
 
-- `loadBalancer` and `proxy` read as `gateway`, and `config`, `secret` and `certificate` as
-  `artifact` (`baseCategory`); only their captions differ.
+- `loadBalancer` and `proxy` read as `gateway`, and `config`, `secret`, `certificate`, `package`,
+  `schema`, `policy` and `model` as `artifact` (`baseCategory`); only their captions differ.
 - `external`, `worker`, `scheduler`, `gateway` and `component` fold to `service`; `agent` and
   `device` to `actor`; `stream` to `topic`; `deadLetter` to `queue`. `artifact` and `port` never
   fold.

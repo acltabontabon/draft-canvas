@@ -307,6 +307,14 @@ export function dataStoreGlyphBounds(node: { x: number; y: number; width: number
  *  width a cylinder would have had. */
 export const ARTIFACT_GLYPH_WIDTH = 36;
 
+/**
+ * How far back a Package's carton goes, across and up, at its normal size: the two corners of the
+ * glyph's box the drawing does not fill. Small on purpose. The glyph's anchor points are spread
+ * along its box (`anchorBandOf`), and a deeper carton would leave the outer top one in the air.
+ */
+export const PARCEL_DEPTH_X = 7;
+export const PARCEL_DEPTH_Y = 8;
+
 /** An Artifact's glyph: a Data Store's arrangement (same top, height and scale), at its own width. */
 export function artifactGlyphBounds(node: { x: number; y: number; width: number; height: number } & Kinded & Worded): DataStoreGlyphBounds {
   const bounds = dataStoreGlyphBounds(node);

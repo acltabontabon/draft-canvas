@@ -21,6 +21,14 @@ account, no server that sees a diagram, and no method you have to follow.
 
 #### Added
 
+- **Packages, schemas, policies and models** — An Artifact can now be a **Package** (a library, an
+  SDK, a container image), a **Schema** (an OpenAPI description, a protobuf file, an event's
+  shape), a **Policy** (an IAM role, an RBAC rule, a network policy) or a **Model** (a classifier,
+  an embedding model, model weights). A Package is drawn as a parcel, and each says what it is to
+  its neighbours: a service is *built with* a package, *conforms to* a schema, is *governed by* a
+  policy and *loads* a model. Find them by name in **Shapes** and `⌘K`: `sdk`, `openapi`,
+  `protobuf`, `iam role`, `embeddings` and more. See
+  [Shapes](docs/guides/shapes-and-connectors.md#shapes-and-kinds).
 - **Source changes in the architecture review** — The GitHub Action now also says what a pull
   request makes the source read differently for every diagram connected to it, in the same job
   summary as the review. It never fails a build, and is one line when there is nothing to look
