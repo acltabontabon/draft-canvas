@@ -55,6 +55,7 @@ const CLASS_ORDER: TrafficClass[] = [
   'deliver',
   'background',
   'failure',
+  'failover',
   'retry',
   'callback',
   'structural',
@@ -76,7 +77,7 @@ function mergeIds(existing: string[], next: readonly string[]): void {
 }
 
 /** The behaviour of a route is the most consequential one any of its segments has. */
-const BEHAVIOUR_ORDER: TrafficClass[] = ['retry', 'failure', 'callback'];
+const BEHAVIOUR_ORDER: TrafficClass[] = ['retry', 'failure', 'failover', 'callback'];
 
 /**
  * What a route through Junctions carries. Every segment is read with the route's two concrete ends,

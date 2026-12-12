@@ -1,4 +1,7 @@
-import { memo, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { useReactFlow } from '@xyflow/react';
+import { CAMERA_MS } from '../camera/moves';
+import { motionMs } from '../lib/motion';
 import { pathKey, viewOf } from '../depth/tree';
 import type { DraftEdge, DraftNode } from '../document/types';
 import { useEditorStore } from '../store/editorStore';
@@ -96,6 +99,95 @@ export const ArrangePreviewLayer = memo(function ArrangePreviewLayer() {
 });
 
 /**
+ * What one gesture would compose (`uiStore.composePreview`, set by `commands/standIn.ts` and cleared
+ * by `ComposeBar`): the new shape, its connectors and any Boundary made or grown for it, as ghosts
+ * where applying would put them. No tracing sheet: nothing already drawn moves, so the drawing
+ * stays as it is and only what would be added is shown. Only over the room it was worked out from.
+ */
+export const ComposePreviewLayer = memo(function ComposePreviewLayer() {
+  const preview = useUiStore((state) => state.composePreview);
+  const path = useEditorStore((state) => state.path);
+  const current = useEditorStore((state) => preview !== null && state.document === preview.base);
+  const source = useMemo(
+    () => (preview?.view ? { path: preview.path, nodes: preview.view.nodes, edges: preview.view.edges, base: { nodes: preview.base.nodes, edges: preview.base.edges } } : null),
+    [preview],
+  );
+  // What would be added, with what it is added for: the pair is what the person is judging.
+  const extent = useMemo(() => {
+    if (!preview?.view) return null;
+    const before = new Set(preview.base.nodes.map((node) => node.id));
+    const shown = preview.view.nodes.filter((node) => !before.has(node.id) || preview.of.includes(node.id));
+    if (shown.length === 0) return null;
+    return {
+      minX: Math.min(...shown.map((node) => node.x)),
+      minY: Math.min(...shown.map((node) => node.y)),
+      maxX: Math.max(...shown.map((node) => node.x + node.width)),
+      maxY: Math.max(...shown.map((node) => node.y + node.height)),
+    };
+  }, [preview]);
+  useBringIntoView(extent);
+  // The tag names what is new, so it sits on it: on the shape, or on the failure domain made for
+  // it. Over the whole change it landed on the shape it was added for, which read as that shape's.
+  const tagAt = useMemo(() => {
+    if (!preview?.view) return undefined;
+    const before = new Set(preview.base.nodes.map((node) => node.id));
+    const byId = new Map(preview.view.nodes.map((node) => [node.id, node]));
+    const made = preview.nodes.map((id) => byId.get(id)).filter((node) => node !== undefined);
+    const outermost = made.map((node) => {
+      let at = node;
+      while (at.parentId && !before.has(at.parentId) && byId.has(at.parentId)) at = byId.get(at.parentId)!;
+      return at;
+    });
+    if (outermost.length === 0) return undefined;
+    return { x: Math.min(...outermost.map((node) => node.x)), y: Math.min(...outermost.map((node) => node.y)) };
+  }, [preview]);
+  if (!preview || !source || !current || pathKey(source.path as string[]) !== pathKey(path)) return null;
+  return <PreviewBody preview={source} source="proposal" label={preview.as === 'replica' ? 'Replica' : preview.as === 'standby' ? 'Standby' : 'Peer'} tagAt={tagAt} />;
+});
+
+/** Room kept clear of the toolbar above and the preview's bar below. */
+const VIEW_TOP = 76;
+const VIEW_BOTTOM = 132;
+const VIEW_SIDE = 48;
+
+/**
+ * Moves the camera only as far as it takes to show `extent`, and only when part of it is out of
+ * view: what a gesture would add is no use shown off screen, and a camera that moved when it did
+ * not have to would take the person's place away. Never closer than they already were.
+ */
+function useBringIntoView(extent: { minX: number; minY: number; maxX: number; maxY: number } | null) {
+  const { getViewport, setViewport } = useReactFlow();
+  useEffect(() => {
+    if (!extent) return;
+    const frame = requestAnimationFrame(() => {
+      const pane = window.document.querySelector('.dc-canvas')?.getBoundingClientRect();
+      if (!pane) return;
+      const { x, y, zoom } = getViewport();
+      const left = x + extent.minX * zoom;
+      const top = y + extent.minY * zoom;
+      const right = x + extent.maxX * zoom;
+      const bottom = y + extent.maxY * zoom;
+      if (left >= VIEW_SIDE && top >= VIEW_TOP && right <= pane.width - VIEW_SIDE && bottom <= pane.height - VIEW_BOTTOM) return;
+      const width = extent.maxX - extent.minX;
+      const height = extent.maxY - extent.minY;
+      const next = Math.max(0.1, Math.min(zoom, (pane.width - VIEW_SIDE * 2) / width, (pane.height - VIEW_TOP - VIEW_BOTTOM) / height));
+      // At the zoom it has, slid by the least that shows all of it; zoomed out only if it must be.
+      const slide = (at: number, size: number, low: number, high: number) => (size * next > high - low ? low + (high - low - size * next) / 2 : Math.min(Math.max(at, low), high - size * next));
+      const scaled = (origin: number, point: number) => origin + point * next;
+      void setViewport(
+        {
+          x: slide(scaled(x, extent.minX), width, VIEW_SIDE, pane.width - VIEW_SIDE) - extent.minX * next,
+          y: slide(scaled(y, extent.minY), height, VIEW_TOP, pane.height - VIEW_BOTTOM) - extent.minY * next,
+          zoom: next,
+        },
+        { duration: motionMs(CAMERA_MS.seek) },
+      );
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [extent, getViewport, setViewport]);
+}
+
+/**
  * What adding a person's choice from a connected source would put in this view
  * (`uiStore.sourcePreview`, set by the Sources panel and cleared by its bar): the new shapes and
  * connectors as ghosts, where Add would put them. Only over the diagram it was worked out from, and
@@ -150,10 +242,13 @@ function PreviewBody({
   marked,
   renames,
   uncertain = false,
+  tagAt,
 }: {
   preview: PreviewSource;
   source: PreviewOrigin;
   label: string;
+  /** Where the tag sits, when the change is about one new thing: its top-left corner. Else over the whole change. */
+  tagAt?: { x: number; y: number };
   sheet?: boolean;
   trails?: Trails;
   /** Shapes and connectors to ink as changed whatever the diff says of them. */
@@ -210,7 +305,7 @@ function PreviewBody({
         );
       })}
       {bounds && (
-        <div className="dc-agent-preview-tag" style={{ transform: `translate(${bounds.x}px, ${bounds.y - 28}px)` }}>
+        <div className="dc-agent-preview-tag" style={{ transform: `translate(${(tagAt ?? bounds).x}px, ${(tagAt ?? bounds).y - 28}px)` }}>
           {label}
         </div>
       )}

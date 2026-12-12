@@ -35,6 +35,7 @@ import { getMeasurer, type TextMeasurer } from '../render/text/measure';
 import { contrast, mix } from '../lib/colour';
 import { isArchitecture } from '../document/architectureShapes';
 import { markerRail, RAIL_SIZE } from '../document/markerRail';
+import { failureDomainLabel, roleLabel } from '../document/standing';
 import { clamp } from '../lib/math';
 import { nodeTechnologyIcon, technologyIconSnapshot, technologyMarkBounds, technologyWritten, TECHNOLOGY_MARK_SIZE, type TechnologyIconSnapshot } from './technology';
 import { NOTE_ACCENTS, NOTE_LABELS } from './noteKinds';
@@ -435,7 +436,19 @@ export function describeNode(node: DraftNode, ctx: DescribeContext): DisplayList
       children: [{ t: 'path', d: icon.path, fill: ctx.theme.textMuted }],
     });
   }
-  return { width: node.width, height: node.height, shapes: node.proposed && isArchitecture(node) ? asProposed(node, ctx, shapes) : shapes };
+  const proposed = node.proposed === true && isArchitecture(node);
+  const words = railWords(node, ctx, proposed, Boolean(icon && mark));
+  const drawn = proposed ? hatched(shapes, ctx, 1) : shapes;
+  return { width: node.width, height: node.height, shapes: words.length > 0 ? [...drawn, ...words] : drawn };
+}
+
+/**
+ * `node` as it is measured: without what is drawn above it. A proposed drawing's treatment and the
+ * words in its rail are how a shape looks and what it stands as, never what its box has to hold.
+ */
+function asMeasured(node: DraftNode): DraftNode {
+  if (!node.proposed && !node.standsAs && !node.succession) return node;
+  return { ...node, proposed: undefined, standsAs: undefined, succession: undefined, successionOrder: undefined };
 }
 
 /* ------------------------------------------------------------- proposed -- */
@@ -446,17 +459,14 @@ const PROPOSED_WASH = 0.62;
 export const PROPOSED_WORD = 'PROPOSED';
 
 /**
- * A proposed drawing: the same drawing as an outline over a washed, hatched fill, and the word
- * "proposed" at the left end of the marker rail (`document/markerRail.ts`). Only how it looks
+ * A proposed drawing: the same drawing as an outline over a washed, hatched fill (`hatched`), and
+ * the word "proposed" at the left end of the marker rail (`railWords`, `document/markerRail.ts`). Only how it looks
  * changes: every shape keeps its place and outline, so the size, anchors and routing are exactly
  * those of the drawing as it exists, and nothing here is measured but the one word. Neither dashes
  * nor colour alone say it: a dash means how a connector is read, and colour is the person's. The
  * hatching follows the drawing's own silhouette (a clip of the shapes its fill covers), so a
  * cylinder, a person or a style's own artwork is hatched inside its outline and nowhere else.
  */
-function asProposed(node: DraftNode, ctx: DescribeContext, shapes: Shape[]): Shape[] {
-  return [...hatched(shapes, ctx, 1), proposedWord(node, ctx)];
-}
 
 /**
  * `shapes` with every fill washed toward the canvas and hatching laid over them, under the words.
@@ -530,16 +540,101 @@ function hatchPath(box: { x: number; y: number; w: number; h: number }, step: nu
 
 const round2 = (value: number): number => Math.round(value * 100) / 100;
 
-/** The word above the drawing's top-left corner, where the marker rail starts its row. */
-function proposedWord(node: DraftNode, ctx: DescribeContext): Shape {
-  const at = markerRail(node, { proposed: true }).proposed!;
+/** A role's mark: the dot a shape that holds the work wears, the ring of one in line for it. */
+const STANDING_MARK_R = 3;
+/** Between the mark and the words beside it. */
+const STANDING_MARK_GAP = 5;
+/** The least room the row's words are set in, however crowded the rail. */
+const RAIL_WORDS_MIN = 64;
+
+/**
+ * The words above a drawing's top-left corner, where the marker rail starts its row: that it is
+ * proposed, and the role it stands as among others like it (`DraftNode.standsAs`), on one line.
+ *
+ * A role is drawn as written, in the caption style a kind is named in. Before it sits a mark read
+ * from what was said about the part's place (`DraftNode.succession`), never from the word: a dot
+ * for the one that holds the work, a ring for one in line to take it over, with its place where it
+ * has one. So "PRIMARY" on a shape nobody said holds the work wears no dot, and a custom role reads
+ * exactly as a known one does. Neither is a colour: both are the quiet ink the row's words use.
+ *
+ * Only how the drawing looks changes: the row is above the box (`markerRail`), so the shape's size,
+ * anchors and routing are those of the drawing without it, and nothing here is measured but the
+ * one line. The words take the room the rail's marks leave, and are cut with an ellipsis before
+ * they would run under a mark.
+ */
+function railWords(node: DraftNode, ctx: DescribeContext, proposed: boolean, technologyMark: boolean): Shape[] {
+  if (node.type === 'group') return node.failureDomain ? failureScopeWord(node, ctx) : [];
+  const part = isArchitecture(node);
+  const role = part && node.standsAs ? roleLabel(node.standsAs) : undefined;
+  const place = part && node.standsWith ? node.succession : undefined;
+  const marked = place === 'holds' || place === 'candidate';
+  if (!proposed && !role && !marked) return [];
   const font = FONTS.variantTag;
   const lineHeight = font.size * LINE_HEIGHTS.label;
-  const layout = layoutText(PROPOSED_WORD, { font, maxWidth: Math.max(node.width, 80), lineHeight, maxLines: 1, measurer: ctx.measurer });
-  // Quiet words are held to 3:1 on a style's canvas (`CONTRAST.muted`); this one is small type, and
-  // the only thing that says the drawing is proposed, so it is held to the floor for words.
+  // Quiet words are held to 3:1 on a style's canvas (`CONTRAST.muted`); these are small type, and
+  // the only thing that says the drawing is proposed or what it stands as, so they are held to the
+  // floor for words.
   const fill = contrast(ctx.theme.textMuted, ctx.theme.canvas) >= CONTRAST.text ? ctx.theme.textMuted : ctx.theme.text;
-  return { t: 'text', x: at.x, y: at.y + (RAIL_SIZE - layout.height) / 2, layout, font, fill, align: 'start' };
+  if (!role && !marked) {
+    // The word alone, set as it always was.
+    const at = markerRail(node, { proposed: true }).proposed!;
+    const layout = layoutText(PROPOSED_WORD, { font, maxWidth: Math.max(node.width, 80), lineHeight, maxLines: 1, measurer: ctx.measurer });
+    return [{ t: 'text', x: at.x, y: at.y + (RAIL_SIZE - layout.height) / 2, layout, font, fill, align: 'start' }];
+  }
+  // An open point's tab is root data this drawing cannot see, so its slot is always left free.
+  const at = markerRail(node, { technology: technologyMark, attachments: node.attachments?.length ?? 0, openPoints: true, words: true }).words!;
+  const order = place === 'candidate' && node.successionOrder ? String(node.successionOrder) : undefined;
+  const text = [proposed ? PROPOSED_WORD : undefined, role, order].filter(Boolean).join(' · ');
+  const indent = marked ? STANDING_MARK_R * 2 + STANDING_MARK_GAP : 0;
+  const shapes: Shape[] = [];
+  if (marked) {
+    const centre = { cx: at.x + STANDING_MARK_R + 0.5, cy: at.y + RAIL_SIZE / 2, rx: STANDING_MARK_R, ry: STANDING_MARK_R };
+    shapes.push(place === 'holds' ? { t: 'ellipse', ...centre, fill } : { t: 'ellipse', ...centre, stroke: { color: fill, width: 1.2 } });
+  }
+  if (text) {
+    const layout = layoutText(text, { font, maxWidth: Math.max(RAIL_WORDS_MIN, at.width - indent), lineHeight, maxLines: 1, measurer: ctx.measurer });
+    shapes.push({ t: 'text', x: at.x + indent, y: at.y + (RAIL_SIZE - layout.height) / 2, layout, font, fill, align: 'start' });
+  }
+  // One titled group, as the technology mark is: a mark on the drawing, not part of its outline,
+  // and said in words to whoever cannot make out a dot from a ring.
+  return [{ t: 'group', title: standingTitle(node.standsAs, place, node.successionOrder), children: shapes }];
+}
+
+/**
+ * The scope a Boundary fails in, above its top-left corner where a shape's role is written: a small
+ * frame, then the word ("ZONE", "REGION", or the person's own). In the rail rather than the header,
+ * so it is never the thing dropped when a title runs long, and never moves the title or what the
+ * Boundary holds.
+ */
+function failureScopeWord(node: DraftNode, ctx: DescribeContext): Shape[] {
+  const font = FONTS.variantTag;
+  const lineHeight = font.size * LINE_HEIGHTS.label;
+  const fill = contrast(ctx.theme.textMuted, ctx.theme.canvas) >= CONTRAST.text ? ctx.theme.textMuted : ctx.theme.text;
+  const at = markerRail(node, { words: true }).words!;
+  const size = STANDING_MARK_R * 2;
+  const top = at.y + (RAIL_SIZE - size) / 2;
+  const indent = size + STANDING_MARK_GAP;
+  const word = failureDomainLabel(node.failureDomain!);
+  const layout = layoutText(word.toUpperCase(), { font, maxWidth: Math.max(RAIL_WORDS_MIN, at.width - indent), lineHeight, maxLines: 1, measurer: ctx.measurer });
+  return [
+    {
+      t: 'group',
+      title: `${word}: what is inside fails together`,
+      children: [
+        // Two opposite corners of a frame: the mark the Boundary's own corners repeat at full size.
+        { t: 'path', d: `M${at.x + 0.5} ${top + size * 0.6} L${at.x + 0.5} ${top} L${at.x + 0.5 + size * 0.6} ${top}`, fill: 'none', stroke: { color: fill, width: 1.3, linecap: 'round' } },
+        { t: 'path', d: `M${at.x + 0.5 + size} ${top + size * 0.4} L${at.x + 0.5 + size} ${top + size} L${at.x + 0.5 + size * 0.4} ${top + size}`, fill: 'none', stroke: { color: fill, width: 1.3, linecap: 'round' } },
+        { t: 'text', x: at.x + indent + 1, y: at.y + (RAIL_SIZE - layout.height) / 2, layout, font, fill, align: 'start' },
+      ],
+    },
+  ];
+}
+
+/** What a role's mark says, in words: "Primary: holds the work", "Standby: next in line (1)". */
+function standingTitle(standsAs: string | undefined, place: DraftNode['succession'], order: number | undefined): string {
+  const said = place === 'holds' ? 'holds the work' : place === 'candidate' ? `can take over${order ? ` (${order})` : ''}` : undefined;
+  const role = standsAs ? standsAs.charAt(0).toUpperCase() + standsAs.slice(1) : undefined;
+  return role && said ? `${role}: ${said}` : role ?? (said ? said.charAt(0).toUpperCase() + said.slice(1) : '');
 }
 
 /**
@@ -3570,7 +3665,42 @@ function group(node: DraftNode, ctx: DescribeContext): Shape[] {
   }
 
   shapes.push(...boundaryHeader(node, ctx, style, palette));
+  if (node.failureDomain) shapes.push(...failureScopeCorners(node, ctx, rect, stroke.color));
   return shapes;
+}
+
+/** How far a failure scope's corner mark runs along each edge from the corner's curve. */
+const SCOPE_CORNER_REACH = 9;
+
+/**
+ * What a Boundary wears when someone has said its contents fail together (`DraftNode.failureDomain`):
+ * each corner of its outline drawn again, a little heavier and never dashed, so the frame reads as
+ * an edge that holds rather than a loose grouping. On top of whichever line the Boundary's kind
+ * draws (dashed, dotted, solid), because what fails together is said apart from how it looks, and
+ * in the outline's own colour, because colour is the person's. The scope's word is in the rail
+ * above the corner (`railWords`).
+ */
+function failureScopeCorners(node: DraftNode, ctx: DescribeContext, rect: { x: number; y: number; w: number; h: number; r: number }, color: string): Shape[] {
+  const r = Math.max(0, Math.min(rect.r, rect.w / 2, rect.h / 2));
+  const reach = Math.min(SCOPE_CORNER_REACH, Math.max(0, rect.w / 2 - r), Math.max(0, rect.h / 2 - r));
+  if (reach <= 0 && r <= 0) return [];
+  const { x, y } = rect;
+  const right = x + rect.w;
+  const bottom = y + rect.h;
+  const k = r * (1 - KAPPA);
+  // M/L/C only — the command set `roughenPath` understands — so the corners wobble with the outline.
+  const corners = [
+    `M${x} ${y + r + reach} L${x} ${y + r} C${x} ${y + k} ${x + k} ${y} ${x + r} ${y} L${x + r + reach} ${y}`,
+    `M${right - r - reach} ${y} L${right - r} ${y} C${right - k} ${y} ${right} ${y + k} ${right} ${y + r} L${right} ${y + r + reach}`,
+    `M${right} ${bottom - r - reach} L${right} ${bottom - r} C${right} ${bottom - k} ${right - k} ${bottom} ${right - r} ${bottom} L${right - r - reach} ${bottom}`,
+    `M${x + r + reach} ${bottom} L${x + r} ${bottom} C${x + k} ${bottom} ${x} ${bottom - k} ${x} ${bottom - r} L${x} ${bottom - r - reach}`,
+  ];
+  return corners.map((d, index) => ({
+    t: 'path' as const,
+    d: roughOutline(d, `${node.id}:scope:${index}`, ctx),
+    fill: 'none',
+    stroke: { color, width: 2.25, linecap: 'round' as const },
+  }));
 }
 
 /**
@@ -3947,7 +4077,7 @@ export function naturalArchitectureSize(
   // other words make it: a long one ("Spring Boot 3 on Kubernetes with Istio and Envoy sidecars") is
   // a sentence, and stays the mark it was with its words in Details.
   const technologyLine = Boolean(bounds.technologyLine) && technologyWritten(node) && ctx.measurer.width(`[${node.technology}]`, FONTS.nodeTechnology) <= WRITTEN_TECHNOLOGY;
-  const verdict = (width: number, height: number) => captionVerdict(describeNode({ ...node, width, height, proposed: undefined }, ctx).shapes, node, bounds.maxNameLines ?? 2, technologyLine);
+  const verdict = (width: number, height: number) => captionVerdict(describeNode({ ...asMeasured(node), width, height }, ctx).shapes, node, bounds.maxNameLines ?? 2, technologyLine);
   const start = verdict(node.width, node.height);
   if (start.fits) return { width: node.width, height: node.height, fits: true };
   // The shapes drawn as a glyph with the name beneath it, not as a card around the name.
@@ -4035,7 +4165,7 @@ export function nameLineCount(node: DraftNode, ctx: DescribeContext): number {
     if (shape.t === 'group') shape.children.forEach(visit);
     else if (shape.t === 'text' && shape.role === 'label') lines = Math.max(lines, shape.layout.lines.length);
   };
-  describeNode(node.proposed ? { ...node, proposed: undefined } : node, ctx).shapes.forEach(visit);
+  describeNode(asMeasured(node), ctx).shapes.forEach(visit);
   return lines;
 }
 

@@ -229,7 +229,7 @@ SEMANTICS = {
     'escalates',
     'notifies',
 }
-KINDS = {'sync', 'async', 'event', 'callback', 'conditional', 'retry', 'failure', 'fallback'}
+KINDS = {'sync', 'async', 'event', 'callback', 'conditional', 'retry', 'failure', 'fallback', 'failover'}
 COLORS = {'neutral', 'teal', 'blue', 'violet', 'amber', 'rose', 'green'}
 GROUP_KINDS = {'system', 'domain', 'network', 'deployment', 'group', 'boundary'}
 NOTE_KINDS = {'note', 'question', 'warning', 'decision', 'code', 'label'}
@@ -264,7 +264,7 @@ REQUEST_FIELDS = {
     'fallbackType',
 }
 ROOM_FIELDS = {'level', 'nodes', 'relationships', 'groups', 'flows', 'notes', 'sequences'}
-GROUP_FIELDS = {'id', 'label', 'kind', 'parent', 'color'}
+GROUP_FIELDS = {'id', 'label', 'kind', 'failureDomain', 'parent', 'color'}
 ELEMENT_FIELDS = {
     'id',
     'type',
@@ -282,6 +282,12 @@ ELEMENT_FIELDS = {
     'proposed',
     'owner',
     'links',
+    'standsAs',
+    'standsWith',
+    'succession',
+    'successionOrder',
+    'durability',
+    'recovery',
 }
 RELATIONSHIP_FIELDS = {
     'id',
@@ -306,6 +312,8 @@ RELATIONSHIP_FIELDS = {
     'evidence',
     'route',
     'proposed',
+    'replicationMode',
+    'delivery',
 }
 FLOW_FIELDS = {'id', 'title', 'color', 'variantOf', 'buildUp', 'steps'}
 NOTE_FIELDS = {'id', 'text', 'kind', 'code', 'language', 'about', 'near', 'attach', 'style', 'color'}

@@ -26,6 +26,12 @@ export interface StepContext {
   /** The step lights nothing (a view and perhaps a caption): the diagram is shown undimmed. */
   scene: boolean;
   /**
+   * What the step takes down, by id, in the order it names them: empty for a step that takes
+   * nothing down. With any, the canvas shows that outage (`store/outage.ts`) and the flow lights,
+   * dims and signals nothing: two ways of picking parts out are never on the canvas at once.
+   */
+  down: readonly string[];
+  /**
    * By connector: the signal each of the step's connectors is told with (`interaction.ts`), read
    * from the connector and its two ends, in this half of the step. Whether one is drawn as proposed
    * is not known here; `stepSignal.ts` asks that of the room.
@@ -45,6 +51,9 @@ const NONE: ReadonlySet<string> = new Set();
 const NO_VIA: ReadonlyMap<string, 'source' | 'target' | 'both'> = new Map();
 const NO_MESSAGING: ReadonlyMap<string, Messaging> = new Map();
 const NO_WAITS: ReadonlyMap<string, number> = new Map();
+const NO_IDS: readonly string[] = Object.freeze([]);
+const NO_SIGNALS: ReadonlyMap<string, Signal> = new Map();
+const NO_LANDING: ReadonlyMap<string, { signal: Signal; edgeId: string }> = new Map();
 
 const cache = new WeakMap<FlowPlaybackState, WeakMap<DraftDocument, StepContext | null>>();
 
@@ -79,6 +88,24 @@ function compute(document: DraftDocument, playback: FlowPlaybackState): StepCont
     // In the reply half of a request/response step the signal runs back along the connector, so
     // the caller is where it arrives: the two ends swap parts, and the emphasis follows the reply.
     const replying = playback.phase === 'response';
+    const down = resolved.down?.map((node) => node.id) ?? NO_IDS;
+    // An outage is the whole room's picture: the step's own parts are not picked out over it.
+    if (down.length > 0) {
+      return {
+        transitionKey: `${playback.flowId}:${playback.step}:${playback.phase ?? 'request'}${playback.again ? `:${playback.again}` : ''}`,
+        sources: NONE,
+        targets: NONE,
+        crossed: NONE,
+        containing: NONE,
+        scene: resolved.scene,
+        down,
+        signals: NO_SIGNALS,
+        via: NO_VIA,
+        landing: NO_LANDING,
+        messaging: NO_MESSAGING,
+        waits: NO_WAITS,
+      };
+    }
     const signals = new Map<string, Signal>();
     const landing = new Map<string, { signal: Signal; edgeId: string }>();
     let via: Map<string, 'source' | 'target' | 'both'> | null = null;
@@ -117,6 +144,7 @@ function compute(document: DraftDocument, playback: FlowPlaybackState): StepCont
       crossed: crossed.size > 0 ? crossed : NONE,
       containing: containing.size > 0 ? containing : NONE,
       scene: resolved.scene,
+      down,
       signals,
       via: via ?? NO_VIA,
       landing,
@@ -140,5 +168,7 @@ function compute(document: DraftDocument, playback: FlowPlaybackState): StepCont
 export function explaining(state: { document: DraftDocument; flowPlayback: FlowPlaybackState }): boolean {
   const { flowPlayback } = state;
   if (!flowPlayback.active || flowPlayback.flowId === null) return false;
-  return !stepContextOf(state)?.scene;
+  const context = stepContextOf(state);
+  // Nor at a step that takes something down: the outage is what is shown, of the whole room.
+  return !context?.scene && !(context && context.down.length > 0);
 }

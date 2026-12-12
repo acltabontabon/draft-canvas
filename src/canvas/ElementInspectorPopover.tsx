@@ -89,6 +89,7 @@ import { useFocusPill } from './useFocusPill';
 import { usePopoverDrag } from './usePopoverDrag';
 import { useLastPresent, usePopoverPresence } from './usePopoverPresence';
 import { InspectorSelect, type InspectorSelectOption } from './InspectorSelect';
+import { FailureDomainControl, StandingFields } from './StandingFields';
 import { InspectorColourButton, InspectorColourPalette } from './InspectorColour';
 import { TextFormatBar } from './TextFormatBar';
 import { usePopoverKeyboard } from './usePopoverKeyboard';
@@ -159,6 +160,8 @@ const QUICK_ACTION_HINTS: Record<string, string> = {
   'add-subscriber': 'Add a queue subscriber that fans out from this topic',
   'add-data-store': 'Add a data store this service writes to',
   'add-routed-service': 'Add a service this gateway routes to',
+  'add-replica': 'Add a copy it replicates to. You choose where it goes, and whether it can take over',
+  'add-standby': 'Add one that can take over from it. You choose where it goes',
   ungroup: 'Dissolve this boundary, keeping its contents',
   'junction-follow': 'Go where this junction continues',
   'junction-add-counterpart': 'Add a linked junction: click where this one continues',
@@ -181,6 +184,12 @@ const SHARED_FIELD_WORDS: Partial<Record<SharedField, string>> = {
   replicas: 'instances',
   owner: 'who looks after it',
   links: 'links',
+  standsAs: 'role',
+  standsWith: 'what it stands with',
+  succession: 'what happens when one is lost',
+  successionOrder: 'place in line',
+  durability: 'what it keeps',
+  recovery: 'documented recovery',
 };
 
 const NAME_FIELDS: readonly SharedField[] = ['text', 'textOrigin'];
@@ -741,6 +750,7 @@ function C4DetailsPanel({ node, sources, forSources }: { node: DraftNode; source
       </label>
       <OwnerField node={node} />
       <LinksField node={node} readOnly={locked} />
+      <StandingFields node={node} readOnly={locked} />
       <ProposedToggle node={node} readOnly={locked} />
       <SourceEvidenceDetails sources={sources} open={forSources} />
     </div>
@@ -1124,6 +1134,7 @@ const ElementInspectorRow = memo(function ElementInspectorRow({
           />
         )}
         {node.type === 'service' && <ReplicaStepper nodeId={node.id} replicas={node.replicas ?? 1} />}
+        {node.type === 'group' && <FailureDomainControl node={node} preferredDirection={menuDirection} getAvoidRect={getMenuAvoidRect} />}
         {node.type === 'actor' && (
           <InspectorSelect
             ariaLabel="Actor frame"

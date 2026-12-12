@@ -1,3 +1,5 @@
+import { failureDomainNoun } from '../document/standing';
+import { planAnotherDomain } from '../resilience/plan';
 import { playbackFlowOf } from '../document/sequenceFlow';
 import { create } from 'zustand';
 import { reconnectProblem } from '../document/reconnect';
@@ -5,7 +7,7 @@ import { decodeClipboard, encodeClipboard } from '../document/clipboardCodec';
 // UI feedback for document limits and rejected reconnects stays outside document operations.
 import type { ArrangePreset } from '../agent/layoutPlan';
 import type { Job, JobResult } from '../agent/jobs';
-import { editingLockedIn, PRESENTATION_AT_REST, useUiStore, viewingIn, type ArrangePreview, type ContinuationOffer, type TidyNothing, type TidyPreview } from './uiStore';
+import { editingLockedIn, PRESENTATION_AT_REST, useUiStore, viewingIn, type ArrangePreview, type ComposePreview, type ContinuationOffer, type TidyNothing, type TidyPreview } from './uiStore';
 import { edgeIndex, nodeIndex, selectSequenceMessage } from './selectors';
 import {
   createAttachment,
@@ -114,6 +116,8 @@ import {
   type EdgeEnd,
   updateEdgeAttachment as updateEdgeAttachmentOp,
   updateNode,
+  standApart as standApartOp,
+  standTogether as standTogetherOp,
   type AlignEdge,
   type Clipboard,
   type ReplaceOptions,
@@ -147,6 +151,7 @@ import {
   updateFlowStepCaption as updateFlowStepCaptionOp,
   updateFlowStepNote as updateFlowStepNoteOp,
   setStepShow as setStepShowOp,
+  setStepDown as setStepDownOp,
   type SceneStepInput,
 } from '../document/flow';
 import {
@@ -202,6 +207,8 @@ import type {
   DraftPoint,
   EdgeAnchor,
   ConnectorKind,
+  DeliveryGuarantee,
+  ReplicationMode,
   DatabaseKind,
   DraftSettings,
   DraftStepEnter,
@@ -375,9 +382,14 @@ export interface OutageView {
   down: string | null;
   whole: boolean;
   cut: string | null;
+  /** Shapes and Boundaries down along with `down`, in the order they were taken. Empty beside `cut`. */
+  also: readonly string[];
 }
 
-export const OUTAGE_OFF: OutageView = { active: false, down: null, whole: false, cut: null };
+/** One empty list for every walk with one thing down: a selector comparing it sees no change. */
+const NOTHING_ELSE: readonly string[] = Object.freeze([]);
+
+export const OUTAGE_OFF: OutageView = { active: false, down: null, whole: false, cut: null, also: NOTHING_ELSE };
 
 /**
  * An edge counts as focused if it was explicitly added, or if both of its
@@ -639,6 +651,30 @@ export interface EditorStore {
   /** Draws the way back out of a dead-letter queue: a "replays" connector to the queue it serves.
    *  One undo step; the existing connector's id when the two are already joined that way. */
   addReplayRoute: (deadLetterId: string, queueId: string) => string | null;
+  /**
+   * Puts architecture shapes of the room on screen into one set of stand-ins (`DraftNode.standsWith`):
+   * one undo step. Joins the set one of them is already in, else makes one. `false` when nothing changed.
+   */
+  standTogether: (ids: readonly string[]) => boolean;
+  /** Takes shapes out of their set, keeping each shape, its role and its connectors. */
+  standApart: (ids: readonly string[]) => boolean;
+  /**
+   * Says that `heirId` can take over from `holderId`: puts the two in one set if they are not, marks
+   * the holder as holding the work where nothing was said of it, and the heir as a candidate. One
+   * undo step. What a person already said of either is kept.
+   */
+  letTakeOver: (heirId: string, holderId: string) => boolean;
+  /**
+   * Draws a path held in reserve from `fromId` to `toId` (`kind: 'failover'`): what `fromId` is
+   * drawn to use once what it usually reaches is lost. `like` names the connector it stands in
+   * for, whose meaning it takes (a write stays a write). One undo step; the existing connector's
+   * id when the two are already joined that way.
+   */
+  addFailoverPath: (fromId: string, toId: string, like?: string) => string | null;
+  /** Says whether a write waits for its copy on a connector that copies data, or clears what was said. */
+  setEdgeReplicationMode: (id: string, mode: ReplicationMode | undefined) => void;
+  /** Says what one hand-off of a message promises, or clears what was said. */
+  setEdgeDelivery: (id: string, delivery: DeliveryGuarantee | undefined) => void;
   /** Adds a folded business action linked to this interaction; a canvas gesture may choose its target. */
   addCompensation: (edgeId: string, targetId?: string) => string | null;
   setCompensationVisible: (id: string, visible: boolean) => void;
@@ -745,6 +781,18 @@ export interface EditorStore {
    * no longer exists.
    */
   commitTidy: (preview: TidyPreview) => boolean;
+  /**
+   * Applies what one gesture composed (`uiStore.composePreview`, worked out by `resilience/plan.ts`)
+   * as one undo step, with what it added selected. Refused once the room is no longer the one the
+   * plan was worked out from. `false` when nothing changed.
+   */
+  commitCompose: (preview: ComposePreview) => boolean;
+  /**
+   * Adds an empty failure domain beside one that is drawn (`resilience/plan.ts`'s
+   * `planAnotherDomain`): the same size, on the same line, named as the next of its run. One undo
+   * step, with the new Boundary selected. Says why, and changes nothing, where there is no place.
+   */
+  addDomainBeside: (groupId: string) => boolean;
   /**
    * Replaces `find` with `replace` in every label of every room of the file (shape names, connector
    * labels, attachment text, flow titles) as one undo step, staying in the room on screen. Returns
@@ -927,6 +975,11 @@ export interface EditorStore {
   setFlowBuildUp: (flowId: string, buildUp: boolean) => void;
   /** What of a proposed change a step shows while presenting; `undefined` shows everything as drawn. */
   setFlowStepShow: (flowId: string, stepId: string, show: StepShow | undefined) => void;
+  /**
+   * Sets, or clears, what a step takes down while it is told (`DraftFlowStep.down`): the step then
+   * shows that outage. One undo step. Nothing about the diagram itself changes: nothing is down.
+   */
+  setFlowStepDown: (flowId: string, stepId: string, ids: readonly string[] | undefined) => void;
   /** Which flow's step badges show on the canvas. `null` shows none. */
   setSelectedFlowId: (flowId: string | null) => void;
 
@@ -998,6 +1051,10 @@ export interface EditorStore {
   takeDown: (nodeId: string, whole?: boolean) => void;
   /** Takes a connector down: its two ends stay up, and nothing travels between them. */
   cutConnector: (edgeId: string) => void;
+  /** Takes another shape or Boundary down beside what is already down: several at once. */
+  alsoTakeDown: (nodeId: string) => void;
+  /** Brings one of the things that are down back up. The last one leaves the walk open, with nothing down. */
+  bringBack: (nodeId: string) => void;
   endOutage: () => void;
 
   /* Depth */
@@ -1538,6 +1595,34 @@ function movedThings(state: FileState, fragment: Clipboard): ReadonlySet<string>
   const copied = new Set<string>();
   for (const node of drawings) (present.has(node.id) ? copied : moved).add(node.same!);
   for (const same of copied) moved.delete(same);
+  return moved.size > 0 ? moved : undefined;
+}
+
+/**
+ * The sets of stand-ins (`DraftNode.standsWith`) a paste carries over as they are, by the rule
+ * `movedThings` follows: a cut put down again in the diagram it came from is a move, so two members
+ * cut together stay with the third they left behind. A member whose original is still in the file
+ * (the cut was undone) is a copy, and so is every paste after the first.
+ */
+function movedSets(state: FileState, fragment: Clipboard): ReadonlySet<string> | undefined {
+  if (cutFrom?.fragment !== fragment) return undefined;
+  const members: DraftNode[] = [];
+  const collect = (nodes: readonly DraftNode[]) => {
+    for (const node of nodes) {
+      if (node.standsWith) members.push(node);
+      if (node.inside) collect(node.inside.nodes);
+    }
+  };
+  collect(fragment.nodes);
+  if (members.length === 0) return undefined;
+  const file = fileOf(state);
+  if (file.metadata.id !== cutFrom.documentId) return undefined;
+  const present = new Set<string>();
+  for (const room of roomsOf(file)) for (const node of room.graph.nodes) present.add(node.id);
+  if (movedByPaste?.fragment === fragment && movedByPaste.ids.some((id) => present.has(id))) return undefined;
+  const moved = new Set<string>();
+  for (const node of members) if (!present.has(node.id)) moved.add(node.standsWith!);
+  for (const node of members) if (present.has(node.id)) moved.delete(node.standsWith!);
   return moved.size > 0 ? moved : undefined;
 }
 
@@ -2907,6 +2992,63 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     return edge.id;
   },
 
+  standTogether(ids) {
+    const before = get().document;
+    get().apply('Stand in for each other', (doc) => standTogetherOp(doc, ids));
+    return get().document !== before;
+  },
+
+  letTakeOver(heirId, holderId) {
+    const before = get().document;
+    get().apply('Let it take over', (doc) => {
+      let next = standTogetherOp(doc, [holderId, heirId]);
+      const holder = next.nodes.find((n) => n.id === holderId);
+      const heir = next.nodes.find((n) => n.id === heirId);
+      if (!holder?.standsWith || holder.standsWith !== heir?.standsWith) return doc;
+      if (holder.succession === undefined) next = updateNode(next, holderId, { succession: 'holds' });
+      if (heir.succession !== 'candidate') next = updateNode(next, heirId, { succession: 'candidate' });
+      return next;
+    });
+    return get().document !== before;
+  },
+
+  standApart(ids) {
+    const before = get().document;
+    get().apply('Stop standing in', (doc) => standApartOp(doc, ids));
+    return get().document !== before;
+  },
+
+  addFailoverPath(fromId, toId, like) {
+    const state = get();
+    const from = state.document.nodes.find((n) => n.id === fromId);
+    const to = state.document.nodes.find((n) => n.id === toId);
+    if (!from || !to || from.id === to.id) return null;
+    const existing = state.document.edges.find((e) => e.source === from.id && e.target === to.id && e.kind === 'failover');
+    if (existing) return existing.id;
+    if (!roomFor(0, 1)) return null;
+    // It carries what the route it stands in for carries, said outright: a path in reserve whose
+    // meaning was re-read from the pairing could come to say something its author never did.
+    const model = like ? state.document.edges.find((e) => e.id === like) : undefined;
+    const semantic = model?.semantic ?? inferRelationship(from, to)?.semantic;
+    const edge = createEdge({
+      source: from.id,
+      target: to.id,
+      ...(semantic ? { semantic } : {}),
+      semanticsOrigin: 'explicit',
+      kind: 'failover',
+    });
+    state.apply('Draw failover path', (doc) => addEdges(doc, [edge]));
+    return get().document.edges.some((e) => e.id === edge.id) ? edge.id : null;
+  },
+
+  setEdgeReplicationMode(id, mode) {
+    get().apply('Change replication', (doc) => updateEdge(doc, id, { replicationMode: mode }));
+  },
+
+  setEdgeDelivery(id, delivery) {
+    get().apply('Change delivery', (doc) => updateEdge(doc, id, { delivery }));
+  },
+
   addCompensation(edgeId, targetId) {
     const state = get();
     const step = state.document.edges.find((e) => e.id === edgeId);
@@ -3279,6 +3421,32 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     if (interaction || state.document !== preview.base || state.path !== preview.path) return false;
     state.apply('Tidy up', () => preview.view);
     return get().document !== preview.base;
+  },
+
+  commitCompose(preview) {
+    const state = get();
+    if (interaction || !preview.view || state.document !== preview.base || state.path !== preview.path) return false;
+    if (!roomFor(preview.view.nodes.length - preview.base.nodes.length, preview.view.edges.length - preview.base.edges.length)) return false;
+    const label = preview.as === 'replica' ? 'Add replica' : preview.as === 'standby' ? 'Add standby' : 'Add peer';
+    const view = preview.view;
+    // Nothing is left selected: what was composed is the thing to look at, whole, and a selected
+    // shape's popover would open over the zone and the connectors just drawn beside it.
+    state.apply(label, () => view, { selection: EMPTY_SELECTION });
+    return get().document !== preview.base;
+  },
+
+  addDomainBeside(groupId) {
+    const state = get();
+    if (interaction) return false;
+    const plan = planAnotherDomain(state.document, groupId);
+    if ('refused' in plan) {
+      useUiStore.getState().notify(plan.why, 'info');
+      return false;
+    }
+    if (!roomFor(1, 0)) return false;
+    const word = failureDomainNoun(state.document.nodes.find((node) => node.id === groupId)?.failureDomain ?? 'zone');
+    state.apply(`Add another ${word}`, () => plan.document, { selection: { nodes: [plan.id], edges: [] } });
+    return true;
   },
 
   findAndReplace(find, replace, options) {
@@ -3803,7 +3971,14 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     };
     // A part that was cut is the same part where it is put down; one that was copied is a new one.
     const moved = movedThings(state, fragment);
-    const result = pasteFragment(state.document, fragment, offset, { ...totals(fileOf(state)), depth: state.path.length }, moved ? { keepSame: moved } : undefined);
+    const sets = movedSets(state, fragment);
+    const result = pasteFragment(
+      state.document,
+      fragment,
+      offset,
+      { ...totals(fileOf(state)), depth: state.path.length },
+      moved || sets ? { ...(moved ? { keepSame: moved } : {}), ...(sets ? { keepSets: sets } : {}) } : undefined,
+    );
     if (fragment.nodes.length === 0) {
       if (result.inkIds.length === 0) {
         useUiStore.getState().notify('This canvas holds as many sketch strokes as it can.', 'error');
@@ -3817,7 +3992,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       // Pasted onto a boundary, the copy joins it, as a shape dropped there does.
       const homed = reconcileMembershipOp(result.doc, result.nodeIds);
       state.apply('Paste', () => homed, { selection: { nodes: result.nodeIds, edges: result.edgeIds } });
-      if (moved) movedByPaste = { fragment, ids: result.nodeIds };
+      if (moved || sets) movedByPaste = { fragment, ids: result.nodeIds };
     }
     useUiStore.getState().setInkSelection(result.inkIds);
     set({ pasteRepeat: repeat + 1 });
@@ -4357,6 +4532,10 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     get().apply(buildUp ? 'Build up flow' : 'Show flow whole', (doc) => setFlowBuildUpOp(doc, flowId, buildUp));
   },
 
+  setFlowStepDown(flowId, stepId, ids) {
+    get().apply(ids && ids.length > 0 ? 'Take down at this step' : 'Bring back up at this step', (doc) => setStepDownOp(doc, flowId, stepId, ids));
+  },
+
   setFlowStepShow(flowId, stepId, show) {
     get().apply(show === 'existing' ? 'Show as it is' : show === 'proposed' ? 'Show as proposed' : 'Show everything', (doc) => setStepShowOp(doc, flowId, stepId, show));
   },
@@ -4607,8 +4786,10 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       const leaving = mode === 'edit' && s.mode === 'present';
       return {
         mode,
-        // Presenting tells the story; it doesn't carry an analysis along with it.
-        outage: entering ? OUTAGE_OFF : s.outage,
+        // An outage walk already open is shown as it is: what the person took down, read the same
+        // way, with nothing in it that edits. A flow that starts being told puts it away
+        // (`setFlowPlayback`); none is started from Present, where nothing is selected to start it on.
+        outage: s.outage,
         flowPlayback: mode === 'edit' ? { active: false, flowId: null, step: 0 } : s.flowPlayback,
         // A selection ring left over from editing has no meaning in a
         // read-only presentation — nothing there can show why it is
@@ -4672,7 +4853,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     set((s) => {
       if (s.mode === 'present' || s.outage.active) return s;
       return {
-        outage: { active: true, down: null, whole: false, cut: null },
+        outage: { active: true, down: null, whole: false, cut: null, also: NOTHING_ELSE },
         focus: s.focus.active ? { active: false, nodeIds: [], edgeIds: [] } : s.focus,
       };
     });
@@ -4680,11 +4861,12 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
 
   takeDown(nodeId, whole = false) {
     set((s) => {
-      if (s.mode === 'present') return s;
-      if (s.outage.down === nodeId && s.outage.whole === whole) return s;
+      // While presenting, a walk carried in may be steered; none is started, and never under a flow.
+      if (s.mode === 'present' && (!s.outage.active || s.flowPlayback.active)) return s;
+      if (s.outage.down === nodeId && s.outage.whole === whole && s.outage.also.length === 0) return s;
       if (!s.document.nodes.some((node) => node.id === nodeId)) return s;
       return {
-        outage: { active: true, down: nodeId, whole, cut: null },
+        outage: { active: true, down: nodeId, whole, cut: null, also: NOTHING_ELSE },
         focus: s.focus.active ? { active: false, nodeIds: [], edgeIds: [] } : s.focus,
       };
     });
@@ -4692,12 +4874,37 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
 
   cutConnector(edgeId) {
     set((s) => {
-      if (s.mode === 'present' || s.outage.cut === edgeId) return s;
+      if ((s.mode === 'present' && (!s.outage.active || s.flowPlayback.active)) || s.outage.cut === edgeId) return s;
       if (!s.document.edges.some((edge) => edge.id === edgeId)) return s;
       return {
-        outage: { active: true, down: null, whole: false, cut: edgeId },
+        outage: { active: true, down: null, whole: false, cut: edgeId, also: NOTHING_ELSE },
         focus: s.focus.active ? { active: false, nodeIds: [], edgeIds: [] } : s.focus,
       };
+    });
+  },
+
+  alsoTakeDown(nodeId) {
+    set((s) => {
+      if (s.flowPlayback.active || !s.outage.active || s.outage.cut !== null) return s;
+      if (!s.document.nodes.some((node) => node.id === nodeId)) return s;
+      // The first thing down is simply taken down: there is nothing yet for it to be beside.
+      if (s.outage.down === null) return { outage: { active: true, down: nodeId, whole: false, cut: null, also: NOTHING_ELSE } };
+      if (s.outage.down === nodeId || s.outage.also.includes(nodeId)) return s;
+      // Several down at once are each down whole: one instance of several is a reading of its own.
+      return { outage: { ...s.outage, whole: true, also: [...s.outage.also, nodeId] } };
+    });
+  },
+
+  bringBack(nodeId) {
+    set((s) => {
+      if (!s.outage.active || s.outage.cut !== null) return s;
+      if (s.outage.down === nodeId) {
+        const [next, ...rest] = s.outage.also;
+        return { outage: { active: true, down: next ?? null, whole: next !== undefined && rest.length > 0, cut: null, also: rest.length > 0 ? rest : NOTHING_ELSE } };
+      }
+      if (!s.outage.also.includes(nodeId)) return s;
+      const rest = s.outage.also.filter((id) => id !== nodeId);
+      return { outage: { ...s.outage, whole: rest.length > 0 ? s.outage.whole : false, also: rest.length > 0 ? rest : NOTHING_ELSE } };
     });
   },
 

@@ -87,6 +87,15 @@ export const SHARED_FIELDS = [
   // so a view that disagreed would be saying another team runs the same part.
   'owner',
   'links',
+  // How the thing stands among others like it. A part is in one set, with one role and one place
+  // in line, however many times it is drawn: two views that disagreed would put one database in
+  // two sets, and a walk in each would read a different system.
+  'standsAs',
+  'standsWith',
+  'succession',
+  'successionOrder',
+  'durability',
+  'recovery',
 ] as const satisfies readonly (keyof DraftNode)[];
 
 /**
@@ -117,6 +126,7 @@ const OF_ONE_TYPE: ReadonlySet<SharedField> = new Set<SharedField>([
   'artifactKind',
   'deliveryRole',
   'replicas',
+  'durability',
 ]);
 
 const isNameField = (field: SharedField): boolean => field === 'text' || field === 'textOrigin';

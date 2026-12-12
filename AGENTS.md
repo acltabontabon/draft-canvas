@@ -464,6 +464,55 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
 - The list before anything is picked (`traffic/review.ts`) is `outageOf` repeated: no score, no
   severity, and no sentence a person would not get by taking that one thing down.
 - Agents get the same reading through `read_diagram`'s `outage`, as facts and open questions.
+- A walk open when Present starts is carried in as it stands (`setMode` keeps it; `onPresent`
+  starts no flow under it): a click still takes something down, nothing in it edits, and none is
+  started there. A flow that starts being told puts it away (`setFlowPlayback`).
+- A flow step may take something down (`DraftFlowStep.down`, shapes and Boundaries of its room).
+  The outage is derived from the step being told (`store/outage.ts`'s `outageShown`), as a beat or
+  a build-up is: never stored as a walk, never undone, shared or exported, and gone with the step.
+  While it shows, the flow lights, dims and signals nothing (`stepContext.ts` gives such a step no
+  parts, and `explaining` is false): two ways of picking parts out are never on the canvas
+  together. It wears the walk's states and strikes (`OutageStagedLayer`) and none of its writing:
+  no headline, notes, answers or card. The step's words are its caption, then the outage's own
+  sentence, and the scenario is said as "if … is down", never "is". `down` is a reference like any
+  other: every path that rewrites or removes ids carries it (`tests/step-references.test.ts`).
+
+### Resilience
+
+- How parts stand in for one another is flat optional fields and nothing else: on a shape
+  `standsAs` (a label), `standsWith` (an opaque set id), `succession` and `successionOrder`,
+  `durability`, `recovery`; on a Boundary `failureDomain`; on a connector kind `failover`,
+  `replicationMode` and `delivery`. No table of sets, no promotion connector, nothing about health
+  or what is active now. `document/standing.ts` holds the vocabulary and the normalisers.
+- `standsAs` never drives behaviour. Nothing reads a role word, a technology, a Boundary's name or
+  kind, or a position as a place in a set, a failure domain or a guarantee. Absent means nobody
+  said, and is never read as "holds". Replication never makes a set.
+- The outage walk is the only place behaviour is shown (`traffic/outage.ts`): there is no second
+  simulation, and health is never saved. Its states `covering`, `standing-in` and `rerouted` are
+  calm and not counted as affected; `unsettled` (a path with a condition, candidates with no order)
+  is neither a recovery nor a failure. A caller is rerouted only over a path drawn to the stand-in
+  for the same work. No sentence says recovers, fails over or is safe
+  (`tests/traffic/standing.test.ts`).
+- What service standing in does not give back is said apart and never cleared by a take-over:
+  notes with `lasts`, each worded to the scope of its field (a synchronous copy says a write waits
+  for the copy and nothing of the transaction round it; exactly-once is of that hand-off).
+- A walk reads one view. What its shapes stand with, or are drawn as again, in other views is
+  `resilience/sets.ts`'s `elsewhereOf`, handed to `outageOf`: said in the headline, a note and
+  `Outage.elsewhere`, changing no state and concluding nothing either way.
+- Composition is one planner, `resilience/plan.ts` (`planStandIn`, `planAnotherDomain`), pure, for
+  the editor's gesture and the agent's `standIn` op alike (`tests/agent/resilience.test.ts` holds
+  them equal). Each action creates only what it says: a replica is in no set and takes over nothing
+  unless that is asked; a path from a caller is asked for. It never moves a shape it was not asked
+  about: Boundaries round what it adds grow, and it refuses where there is no clear place.
+- Its preview is `uiStore.composePreview`, never the document, history or autosave; only
+  `editorStore.commitCompose` applies it, as one undo step, to the room it was worked out from.
+  Every way in goes through `commands/standIn.ts`.
+- The role word and its mark are drawn by `nodes/describe.ts` in the marker rail's `words` slot,
+  and the failure-domain word by the Boundary's corner, in canvas and export alike. A path held in
+  reserve is a lane under a hairline (`edges/reserve.ts`, both renderers): never a dash, never the
+  proposed hatch. The ring a set's members wear is canvas chrome (`styles/standing.css`).
+- A copy of one member starts in no set; members copied together keep one under a new id
+  (`regroupCopiedSets`). The shared fields are in `SHARED_FIELDS`: every drawing of a part agrees.
 
 ### Sketches
 
@@ -1244,7 +1293,7 @@ and the presence hooks in `ui/collab/`. The theme and personality hooks live in 
 labels and presets in `lib/`.
 Library and editor are states of `src/App.tsx`, with no router. Keep the editor's Vite `base: './'`.
 
-`capability/` imports nothing. `depth/` and `gallery/` import only `document/`; `traffic/` also imports `model/`'s loop finder; `layout/` also imports `edges/bundles`. `camera/` imports only `document/`, and `junctions/` also imports it; `model/` imports `document/`, `depth/` and `appearances/`; `appearances/` imports `document/` and `depth/`; `checks/` imports those, `model/`, `traffic/` and `discovery/`; `discovery/` imports `document/` and `lib/sha256.ts`. `sources/` imports `document/`, `lib/`, `living/contract` and, from `discovery/`, only its contract, reader, refusals, `.gitignore` matcher, protocol and comparison. `living/` imports `document/`, `depth/`, `lib/sha256.ts` and discovery's contract, comparison and sentences. `junctions/` imports `document/` and `depth/`. `library/` imports `document/`, `depth/`, `lib/sha256.ts` and `lib/isRecord.ts`. `collab/`
+`capability/` imports nothing. `depth/` and `gallery/` import only `document/`; `traffic/` also imports `model/`'s loop finder; `layout/` also imports `edges/bundles`. `camera/` imports only `document/`, and `junctions/` also imports it; `model/` imports `document/`, `depth/` and `appearances/`; `appearances/` imports `document/` and `depth/`; `checks/` imports those, `model/`, `traffic/` and `discovery/`; `discovery/` imports `document/` and `lib/sha256.ts`. `sources/` imports `document/`, `lib/`, `living/contract` and, from `discovery/`, only its contract, reader, refusals, `.gitignore` matcher, protocol and comparison. `living/` imports `document/`, `depth/`, `lib/sha256.ts` and discovery's contract, comparison and sentences. `junctions/` imports `document/` and `depth/`, and so does `resilience/`. `library/` imports `document/`, `depth/`, `lib/sha256.ts` and `lib/isRecord.ts`. `collab/`
 imports `document/`, `depth/` and `lib/`. `history/` imports `document/` and `depth/`, plus `collab/selective`'s
 `changeKeys`, which records what an edit touched while a session is live. `continuation/` also imports
 `render/text` and `edges/` routing helpers; `openPoints/` also imports `depth/` and `render/` types. None of these import UI, canvas or

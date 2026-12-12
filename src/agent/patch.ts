@@ -14,6 +14,9 @@
  *   `n_…` ones included — are addressed as they are.
  */
 
+import { copiesData, handsMessages } from '../document/standing';
+import { DELIVERY_GUARANTEES, REPLICATION_MODES } from '../document/types';
+import { callersOf, canStandIn, planStandIn, refused as standInRefused, standInChoices, type StandInRequest } from '../resilience/plan';
 import {
   addOpenPoint,
   addOpenPointReply,
@@ -78,6 +81,9 @@ import {
   readLink, readReplicas,
   readLinks,
   readOwner,
+  readStanding,
+  readStepDown,
+  readFailureDomain,
   readProposed,
   readEvidence,
   evidenceTrusted,
@@ -351,7 +357,7 @@ function applyUpdateWithin(file: DraftDocument, path: DepthPath, rawOps: unknown
     const at = `/ops/${i}`;
     const op = r.object(raw, at);
     if (!op || !view) return;
-    const kind = r.oneOf(op.op, `${at}/op`, ['add', 'update', 'remove', 'setLevel', 'arrange', 'moveInside', 'moveOutside'] as const);
+    const kind = r.oneOf(op.op, `${at}/op`, ['add', 'update', 'remove', 'setLevel', 'arrange', 'moveInside', 'moveOutside', 'standIn'] as const);
     if (!kind) { problems.add('INVALID_INPUT', `${at}/op`, 'is required'); return; }
     r.fields(op, at, OP_FIELDS[kind]!);
     if (!problems.empty) return;
@@ -503,6 +509,28 @@ function applyUpdateWithin(file: DraftDocument, path: DepthPath, rawOps: unknown
       }
       counts.added += view.nodes.length - before.nodes.length + (view.edges.length - before.edges.length) + (view.flows.length - before.flows.length);
       counts.added += room.notes.filter((n) => n.attachTo).length;
+      return;
+    }
+    if (kind === 'standIn') {
+      // A replica, a standby or a peer of what is named, composed by the planner the editor's own
+      // gesture runs (`resilience/plan.ts`): the same roles, the same connectors, the same place.
+      const request = readStandIn(r, op, at, view, taken);
+      if (!request || !problems.empty) return;
+      const outside = outOfScope(scope, request.of, 'nodes');
+      if (outside.length > 0) { refuseOutOfScope(r, at, outside); return; }
+      const plan = planStandIn(view, request);
+      if (standInRefused(plan)) {
+        problems.add(plan.refused === 'no-room' || plan.refused === 'locked' ? 'LAYOUT_CONSTRAINED' : plan.refused === 'full' ? 'LIMIT_EXCEEDED' : 'INVALID_INPUT', at, plan.why);
+        return;
+      }
+      view = plan.document;
+      for (const id of [...plan.nodes, ...plan.edges, ...plan.boundaries, ...request.of]) {
+        touched.add(id);
+        taken.add(id);
+      }
+      for (const id of [...plan.nodes, ...plan.boundaries]) explicit.add(id);
+      counts.added += plan.nodes.length + plan.edges.length + plan.boundaries.length;
+      counts.updated += request.of.length;
       return;
     }
     if (kind === 'setLevel') {
@@ -1295,6 +1323,26 @@ function updateOne(
       if (owner === null) patch.owner = undefined;
       else if (owner !== undefined) patch.owner = owner;
     }
+    // How it stands among others like it: each field as sent, `null` clearing it. A place in a set
+    // needs the set, and an order a candidate, read against the element as it will be.
+    if (node.type !== 'group') {
+      const standing = readStanding(r, set, at, node.type);
+      for (const field of ['standsAs', 'standsWith', 'succession', 'successionOrder', 'durability', 'recovery'] as const) {
+        const value = standing[field];
+        if (value !== undefined) Object.assign(patch, { [field]: value === null ? undefined : value });
+      }
+      const will = <K extends 'standsWith' | 'succession'>(field: K) => (field in patch ? patch[field] : node[field]);
+      if (standing.succession && !will('standsWith')) r.problems.add('INVALID_INPUT', `${at}/succession`, 'says its place in a set, so it needs standsWith: the set it stands in');
+      if (standing.successionOrder && will('succession') !== 'candidate') r.problems.add('INVALID_INPUT', `${at}/successionOrder`, 'is the place in line of a candidate (succession: "candidate")');
+    }
+    if (set.failureDomain !== undefined) {
+      if (node.type !== 'group') r.problems.add('UNSUPPORTED', `${at}/failureDomain`, 'failureDomain belongs to a group: what fails together is said of a boundary');
+      else {
+        const failureDomain = readFailureDomain(r, set.failureDomain, `${at}/failureDomain`);
+        if (failureDomain === null) patch.failureDomain = undefined;
+        else if (failureDomain !== undefined) patch.failureDomain = failureDomain;
+      }
+    }
     if (set.links !== undefined) {
       const links = readLinks(r, set.links, `${at}/links`, node.type);
       if (links === null) patch.links = undefined;
@@ -1533,6 +1581,19 @@ function updateOne(
       const semantic = 'semantic' in patch ? patch.semantic : current.semantic;
       if (semantic !== 'deadLetters') r.problems.add('UNSUPPORTED', `${at}/deliveryAttempts`, 'delivery attempts belong to a dead-letter route (semantic "deadLetters")');
       else patch.deliveryAttempts = attempts;
+    }
+    const meant = { semantic: 'semantic' in patch ? patch.semantic : current.semantic };
+    if (set.replicationMode === null) patch.replicationMode = undefined;
+    else if (set.replicationMode !== undefined) {
+      const mode = r.oneOf(set.replicationMode, `${at}/replicationMode`, REPLICATION_MODES);
+      if (mode && !copiesData(meant)) r.problems.add('UNSUPPORTED', `${at}/replicationMode`, 'replicationMode belongs to a relationship that copies data (semantic "replicates", "syncs" or "cdc")');
+      else if (mode) patch.replicationMode = mode;
+    }
+    if (set.delivery === null) patch.delivery = undefined;
+    else if (set.delivery !== undefined) {
+      const delivery = r.oneOf(set.delivery, `${at}/delivery`, DELIVERY_GUARANTEES);
+      if (delivery && !handsMessages(meant, byId.get(current.source), byId.get(current.target))) r.problems.add('UNSUPPORTED', `${at}/delivery`, 'delivery belongs to a queue, topic or stream handing messages to what processes them');
+      else if (delivery) patch.delivery = delivery;
     }
     if (!r.problems.empty) return undefined;
     if (!Object.keys(set).every((field) => field === 'evidence')) touched.add(id);
@@ -2394,6 +2455,14 @@ function flowStepsFor(r: Reader, raw: unknown, at: string, flow: DraftFlow, know
       if (!show) return false;
       base.show = show;
     }
+    // What is down while the step is told: ids of this view, replaced whole; null takes nothing down.
+    if (step.down === null) delete base.down;
+    else if (step.down !== undefined) {
+      const down = readStepDown(r, step.down, `${stepAt}/down`, known.nodeIds);
+      if (!down) return false;
+      if (down.length > 0) base.down = down;
+      else delete base.down;
+    }
     if (step.pinnedView !== undefined) {
       const pinned = r.bool(step.pinnedView, `${stepAt}/pinnedView`);
       if (pinned === false) {
@@ -2411,7 +2480,7 @@ function flowStepsFor(r: Reader, raw: unknown, at: string, flow: DraftFlow, know
     const step = typeof item === 'string' ? { relationship: item } : r.object(item, stepAt);
     if (!step) return;
     if (step.frame !== undefined || step.spotlight !== undefined || step.relationship === undefined) {
-      r.fields(step, stepAt, ['frame', 'spotlight', 'caption', 'note', 'inside', 'show', 'pinnedView']);
+      r.fields(step, stepAt, ['frame', 'spotlight', 'caption', 'note', 'inside', 'show', 'down', 'pinnedView']);
       let base: DraftFlowStep;
       if (step.frame !== undefined) {
         const frame = typeof step.frame === 'string' ? unused.find((s) => s.id === step.frame && !s.edgeId) : undefined;
@@ -2444,7 +2513,7 @@ function flowStepsFor(r: Reader, raw: unknown, at: string, flow: DraftFlow, know
       out.push(base);
       return;
     }
-    r.fields(step, stepAt, ['relationship', 'caption', 'note', 'highlight', 'inside', 'show', 'pinnedView']);
+    r.fields(step, stepAt, ['relationship', 'caption', 'note', 'highlight', 'inside', 'show', 'down', 'pinnedView']);
     const relationship = typeof step.relationship === 'string' ? step.relationship : undefined;
     if (!relationship || !known.relationshipIds.has(relationship)) {
       r.problems.add('INVALID_REFERENCE', `${stepAt}/relationship`, relationship ? `no relationship "${relationship}" in this view` : 'must be a relationship id');
@@ -2503,4 +2572,86 @@ function insideSize(inside: DraftInside): { nodes: number; edges: number; flows:
     size.flows += nested.flows;
   }
   return size;
+}
+
+/**
+ * A `standIn` op as the planner takes it (`resilience/plan.ts`'s `StandInRequest`). `for` names one
+ * element or several; `as` is what to add; `in` is where: a group of this view, `"new"` for a
+ * failure domain made for it, `"same"` for beside its source, and left out for the first place the
+ * drawing offers, which is what the editor shows first. Nothing is assumed that the request does
+ * not say: `takesOver` for a replica, `replication` for whether a write waits, `pathsFrom` for who
+ * reaches it.
+ */
+function readStandIn(r: Reader, op: Record<string, unknown>, at: string, view: DraftDocument, taken: ReadonlySet<string>): StandInRequest | undefined {
+  const named = typeof op.for === 'string' ? [op.for] : Array.isArray(op.for) ? op.for : undefined;
+  if (!named || named.length === 0 || named.some((id) => typeof id !== 'string')) {
+    r.problems.add('INVALID_INPUT', `${at}/for`, 'is the id of an element of this view, or a list of them');
+    return undefined;
+  }
+  const of = named as string[];
+  const missing = of.find((id) => !view.nodes.some((node) => node.id === id));
+  if (missing !== undefined) {
+    r.problems.add('INVALID_REFERENCE', `${at}/for`, `no element "${missing}" in this view`);
+    return undefined;
+  }
+  const as = r.oneOf(op.as, `${at}/as`, ['replica', 'standby', 'peer'] as const);
+  if (!as) {
+    if (op.as === undefined) r.problems.add('INVALID_INPUT', `${at}/as`, 'is required: "replica", "standby" or "peer"');
+    return undefined;
+  }
+  const refusedFor = of.find((id) => !canStandIn(view.nodes.find((node) => node.id === id)!, as));
+  if (refusedFor !== undefined) {
+    r.problems.add('UNSUPPORTED', `${at}/for`, `"${refusedFor}" cannot have a ${as}: a replica is of a data store or a queue, a standby or a peer of a service, a data store or a queue`);
+    return undefined;
+  }
+  let where: StandInRequest['where'] | undefined;
+  if (op.in === undefined) where = standInChoices(view, of)[0]?.where;
+  else if (op.in === 'new') where = { kind: 'new-domain' };
+  else if (op.in === 'same') where = { kind: 'beside' };
+  else if (typeof op.in === 'string') {
+    if (!view.nodes.some((node) => node.id === op.in && node.type === 'group')) {
+      r.problems.add('INVALID_REFERENCE', `${at}/in`, `no group "${op.in}" in this view (or "new" for a failure domain made for it, "same" for beside its source)`);
+      return undefined;
+    }
+    where = { kind: 'domain', id: op.in };
+  } else r.problems.add('INVALID_INPUT', `${at}/in`, 'is a group id, "new" or "same"');
+  if (!where) return undefined;
+  const ids = op.id === undefined ? undefined : typeof op.id === 'string' ? [op.id] : Array.isArray(op.id) ? op.id : null;
+  if (ids === null || (ids && (ids.length !== of.length || ids.some((id) => typeof id !== 'string' || !id.trim())))) {
+    r.problems.add('INVALID_INPUT', `${at}/id`, 'is one new id for each element named in for, in the same order');
+    return undefined;
+  }
+  const clash = (ids as string[] | undefined)?.find((id, index, all) => taken.has(id) || all.indexOf(id) !== index);
+  if (clash !== undefined) {
+    r.problems.add('DUPLICATE_ID', `${at}/id`, `"${clash}" is already used in this diagram`);
+    return undefined;
+  }
+  const takesOver = r.bool(op.takesOver, `${at}/takesOver`);
+  const replication = r.oneOf(op.replication, `${at}/replication`, ['none', 'sync', 'async'] as const);
+  const pathsFrom = op.pathsFrom === undefined ? undefined : Array.isArray(op.pathsFrom) && op.pathsFrom.every((id) => typeof id === 'string') ? (op.pathsFrom as string[]) : null;
+  if (pathsFrom === null) {
+    r.problems.add('INVALID_INPUT', `${at}/pathsFrom`, 'is a list of element ids that already reach what is named in for');
+    return undefined;
+  }
+  if (pathsFrom) {
+    const callers = new Set(callersOf(view, of).map((caller) => caller.id));
+    const stranger = pathsFrom.find((id) => !callers.has(id));
+    if (stranger !== undefined) {
+      r.problems.add('INVALID_REFERENCE', `${at}/pathsFrom`, `"${stranger}" has no relationship into what is named in for, so there is nothing for its path to stand in for`);
+      return undefined;
+    }
+  }
+  if (takesOver !== undefined && as !== 'replica') {
+    r.problems.add('INVALID_INPUT', `${at}/takesOver`, 'is said of a replica only: a standby can take over and a peer already holds the work');
+    return undefined;
+  }
+  return {
+    of,
+    as,
+    where,
+    ...(takesOver !== undefined ? { canTakeOver: takesOver } : {}),
+    ...(replication ? { replication } : {}),
+    ...(pathsFrom ? { pathsFrom } : {}),
+    ...(ids ? { ids: { nodes: ids as string[] } } : {}),
+  };
 }

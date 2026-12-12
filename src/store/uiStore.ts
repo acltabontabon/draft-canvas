@@ -3,6 +3,7 @@ import type { SequenceEdit, SequenceFocus } from '../sequence/focus';
 import type { AcrossChoice } from '../agent/discovered';
 import type { CommandStage } from '../commands/types';
 import type { ArrangeFix } from '../lib/arrangeFixes';
+import type { StandInAs, StandInChoice, StandInReplication } from '../resilience/plan';
 import type { Preset } from '../lib/presets';
 import { ANY_CANDIDATE, dismissalKey } from '../continuation/dismissal';
 import type { DismissalKey, MaterializedContinuation } from '../continuation';
@@ -167,6 +168,38 @@ export interface AgentPreview {
   /** The view as the agent read it, what the change is told apart from: diffed against the view on
    *  screen instead, a shape the person added meanwhile would show as one the agent removes. */
   base?: { nodes: readonly DraftNode[]; edges: readonly DraftEdge[] };
+}
+
+/**
+ * What one gesture would compose in the room on screen (a replica, a standby or a peer of the shapes
+ * asked of), worked out and not yet applied: shown on the canvas as ghosts where it would go
+ * (`canvas/AgentPreviewLayer.tsx`) with its few choices beside it (`ui/Editor/ComposeBar.tsx`).
+ * Transient like every preview here: never saved, undone or exported, and dropped the moment the
+ * room it was worked out from changes. Every choice made in the bar works the plan out again
+ * (`commands/standIn.ts`); only `editorStore.commitCompose` applies one, as one undo step.
+ */
+export interface ComposePreview {
+  /** The room it was worked out for, and that room exactly as it was then. */
+  path: readonly string[];
+  base: DraftDocument;
+  /** What it is composed for, and as what. */
+  of: readonly string[];
+  as: StandInAs;
+  /** Where it can go, the first being the one offered first, and where it goes now. */
+  choices: readonly StandInChoice[];
+  choice: string;
+  /** A replica only: said to be able to take over. */
+  canTakeOver: boolean;
+  /** Whether a copying connector is drawn, and what it says of waiting. */
+  replication: StandInReplication;
+  /** Who a path could be drawn from, and whether one is. */
+  callers: readonly string[];
+  paths: boolean;
+  /** The room with it added, or `null` with the reason when there is no place for it as chosen. */
+  view: DraftDocument | null;
+  refused?: string;
+  /** What it adds, for the selection once applied. */
+  nodes: readonly string[];
 }
 
 /**
@@ -972,6 +1005,8 @@ export interface UiStore {
   proposalPreview: ProposalPreview | null;
   /** What Tidy up would change, while the person decides: see `TidyPreview`. */
   tidyPreview: TidyPreview | null;
+  /** What one gesture would compose, while the person decides: see `ComposePreview`. */
+  composePreview: ComposePreview | null;
   /** What Arrange would change, while the person decides: see `ArrangePreview`. */
   arrangePreview: ArrangePreview | null;
   /** What adding from a connected source would put in the view on screen, while the person decides — see `SourcePreview`. */
@@ -1210,6 +1245,7 @@ export interface UiStore {
   setLivingPreview: (preview: LivingPreview | null) => void;
   setSourceLens: (lens: SourceLens | null) => void;
   setTidyPreview: (preview: TidyPreview | null) => void;
+  setComposePreview: (preview: ComposePreview | null) => void;
   setArrangePreview: (preview: ArrangePreview | null) => void;
   /** Flips the review panel's "Show on canvas" toggle without recomputing or dropping the ghost data. */
   setProposalPreviewVisible: (visible: boolean) => void;
@@ -1431,6 +1467,7 @@ export const useUiStore = create<UiStore>((set, get) => ({
   agentPreview: null,
   proposalPreview: null,
   tidyPreview: null,
+  composePreview: null,
   arrangePreview: null,
   sourcePreview: null,
   livingReview: null,
@@ -1715,8 +1752,10 @@ export const useUiStore = create<UiStore>((set, get) => ({
   setSourceLens: (sourceLens) => set(sourceLens ? { sourceLens, livingReview: null, livingPreview: null } : { sourceLens }),
   setLivingPreview: (livingPreview) => set({ livingPreview }),
   // One cleanup decided at a time: opening either preview closes the other.
-  setTidyPreview: (tidyPreview) => set(tidyPreview ? { tidyPreview, arrangePreview: null } : { tidyPreview }),
-  setArrangePreview: (arrangePreview) => set(arrangePreview ? { arrangePreview, tidyPreview: null } : { arrangePreview }),
+  // One preview at a time: each is a question about the same canvas.
+  setTidyPreview: (tidyPreview) => set(tidyPreview ? { tidyPreview, arrangePreview: null, composePreview: null } : { tidyPreview }),
+  setArrangePreview: (arrangePreview) => set(arrangePreview ? { arrangePreview, tidyPreview: null, composePreview: null } : { arrangePreview }),
+  setComposePreview: (composePreview) => set(composePreview ? { composePreview, tidyPreview: null, arrangePreview: null } : { composePreview }),
   setProposalPreviewVisible: (visible) =>
     set((state) => (state.proposalPreview ? { proposalPreview: { ...state.proposalPreview, visible } } : state)),
   setContinuation: (next) =>

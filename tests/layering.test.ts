@@ -218,6 +218,9 @@ describe('the dependency rules are kept', () => {
     ['junctions', within('document', 'depth', 'camera')],
     // The same thing drawn again is read the same way: the file and its rooms, nothing of the editor.
     ['appearances', within('document', 'depth')],
+    // Sets of stand-ins and what one gesture composes: the file and its rooms. The planner is run
+    // by the editor and by the agent's worker alike, so it takes nothing of either.
+    ['resilience', within('document', 'depth')],
     ['layout', (to: string) => layerOf(to) === 'document' || to === 'src/edges/bundles.ts'],
     ['collab', within('document', 'depth', 'lib')],
     ['history', (to: string) => within('document', 'depth')(to) || to === 'src/collab/selective.ts'],
@@ -252,7 +255,7 @@ describe('the dependency rules are kept', () => {
 
   // The history worker loads `evolution/` alone: nothing of the editor may come with it.
   // The headless CLI and the agent worker load these with no editor around them.
-  it.each(['model', 'checks', 'discovery', 'sources', 'living', 'library'])('%s/ never reaches the editor', (layer) => {
+  it.each(['model', 'checks', 'discovery', 'sources', 'living', 'library', 'resilience'])('%s/ never reaches the editor', (layer) => {
     expect(strays(layer, (to) => !EDITOR.includes(layerOf(to)))).toEqual([]);
   });
 
@@ -306,7 +309,7 @@ describe('the dependency rules are kept', () => {
   // "`src/document/` imports neither React nor React Flow." The same holds for the other layers that
   // are React-free by rule (`collab/`, `ink/`, `agent/`) or by what they are. `edges/` is not
   // listed: `routing.ts` builds its paths with React Flow's own path functions.
-  it.each(['document', 'collab', 'ink', 'agent', 'depth', 'traffic', 'gallery', 'history', 'layout', 'sequence', 'junctions', 'appearances', 'evolution', 'model', 'checks', 'camera', 'capability', 'discovery', 'sources', 'living', 'library'])(
+  it.each(['document', 'collab', 'ink', 'agent', 'depth', 'traffic', 'gallery', 'history', 'layout', 'sequence', 'junctions', 'appearances', 'resilience', 'evolution', 'model', 'checks', 'camera', 'capability', 'discovery', 'sources', 'living', 'library'])(
     '%s/ imports neither React, React Flow nor the store library',
     (layer) => {
       const packages = IMPORTS.filter((entry) => !entry.relative && layerOf(entry.from) === layer && /^(react|react-dom|@xyflow\/|zustand)/.test(entry.to));

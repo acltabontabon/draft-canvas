@@ -9,6 +9,7 @@ import type { TextMeasurer } from '../render/text/measure';
 import type { Theme } from '../render/theme/tokens';
 import { RESPONSE_DASH, dashForEdge, markerVariantForEdge } from './kindStyle';
 import { PORTAL_RING } from './portal';
+import { RESERVE_LANE_OPACITY, heldInReserve, reserveLane, reserveLine } from './reserve';
 
 /**
  * The legend: the kinds of line this diagram actually draws, each with a sample and its name, so a
@@ -19,7 +20,7 @@ import { PORTAL_RING } from './portal';
  * Pure, and one description for the canvas and the export (`describeLegend`).
  */
 
-export type LegendKind = 'call' | 'link' | 'async' | 'event' | 'retry' | 'fallback' | 'compensation' | 'callback' | 'implements' | 'reply' | 'portal';
+export type LegendKind = 'call' | 'link' | 'async' | 'event' | 'retry' | 'fallback' | 'failover' | 'compensation' | 'callback' | 'implements' | 'reply' | 'portal';
 
 export interface LegendEntry {
   kind: LegendKind;
@@ -27,10 +28,12 @@ export interface LegendEntry {
   dash?: number[];
   /** Whether the sample ends in an arrowhead, and which. */
   head: 'closed' | 'open' | 'none';
+  /** A hairline down a pale lane: a path held in reserve (`edges/reserve.ts`). */
+  reserve?: true;
 }
 
 /** Every kind in the order a legend lists them: the plain ones first, the exceptions after. */
-const ORDER: readonly LegendKind[] = ['call', 'link', 'async', 'event', 'reply', 'callback', 'implements', 'retry', 'fallback', 'compensation', 'portal'];
+const ORDER: readonly LegendKind[] = ['call', 'link', 'async', 'event', 'reply', 'callback', 'implements', 'retry', 'fallback', 'failover', 'compensation', 'portal'];
 
 const LABELS: Record<LegendKind, string> = {
   call: 'Call',
@@ -39,6 +42,7 @@ const LABELS: Record<LegendKind, string> = {
   event: 'Event',
   retry: 'Retry',
   fallback: 'Fallback',
+  failover: 'Held in reserve',
   compensation: 'Compensating action',
   callback: 'Callback',
   implements: 'Implements',
@@ -51,7 +55,7 @@ function kindOf(edge: DraftEdge): LegendKind {
   if (edge.portal) return 'portal';
   if (edge.semantic === 'implements' || edge.semantic === 'implementedBy') return 'implements';
   if (edge.kind === 'callback') return 'callback';
-  if (edge.kind === 'event' || edge.kind === 'retry' || edge.kind === 'fallback') return edge.kind;
+  if (edge.kind === 'event' || edge.kind === 'retry' || edge.kind === 'fallback' || edge.kind === 'failover') return edge.kind;
   // The same test `dashForEdge` makes for a linked compensation, read off its result: [5, 4].
   const dash = dashForEdge(edge);
   if (dash && dash[0] === 5 && edge.semantic === 'compensates') return 'compensation';
@@ -59,11 +63,11 @@ function kindOf(edge: DraftEdge): LegendKind {
   return edge.directed ? 'call' : 'link';
 }
 
-function sampleOf(kind: LegendKind, edges: readonly DraftEdge[]): Pick<LegendEntry, 'dash' | 'head'> {
+function sampleOf(kind: LegendKind, edges: readonly DraftEdge[]): Pick<LegendEntry, 'dash' | 'head' | 'reserve'> {
   if (kind === 'reply') return { dash: RESPONSE_DASH, head: 'open' };
   const edge = edges.find((candidate) => kindOf(candidate) === kind)!;
   const dash = dashForEdge(edge);
-  return { ...(dash ? { dash } : {}), head: !edge.directed ? 'none' : markerVariantForEdge(edge) };
+  return { ...(dash ? { dash } : {}), head: !edge.directed ? 'none' : markerVariantForEdge(edge), ...(heldInReserve(edge) ? { reserve: true as const } : {}) };
 }
 
 /**
@@ -108,7 +112,8 @@ export function describeLegend(edges: readonly DraftEdge[], ctx: { theme: Theme;
   let x = title.width + ENTRY_GAP;
   const y = ROW / 2;
   for (const entry of entries) {
-    const stroke = { color, width: ctx.connector?.lineWidth ?? CONNECTOR_STYLE.lineWidth, linecap: 'round' as const, ...(entry.dash ? { dash: entry.dash } : {}) };
+    const width = ctx.connector?.lineWidth ?? CONNECTOR_STYLE.lineWidth;
+    const stroke = { color, width: entry.reserve ? reserveLine(width) : width, linecap: 'round' as const, ...(entry.dash ? { dash: entry.dash } : {}) };
     if (entry.kind === 'portal') {
       const end = x + SAMPLE - PORTAL_RING * 2;
       shapes.push(
@@ -118,6 +123,7 @@ export function describeLegend(edges: readonly DraftEdge[], ctx: { theme: Theme;
     } else {
       // The line stops inside the head, as a marker's does, so a dashed line never pokes through it.
       const reach = entry.head === 'none' ? SAMPLE : SAMPLE - CONNECTOR_STYLE.arrowLength * 0.5;
+      if (entry.reserve) shapes.push({ t: 'path', d: `M${x} ${y}L${x + reach} ${y}`, fill: 'none', stroke: { color, width: reserveLane(width), linecap: 'butt' }, opacity: RESERVE_LANE_OPACITY });
       shapes.push({ t: 'path', d: `M${x} ${y}L${x + reach} ${y}`, fill: 'none', stroke });
       if (entry.head !== 'none') {
         shapes.push({

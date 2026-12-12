@@ -201,14 +201,17 @@ export function analyzeTraffic(input: TrafficInput, limits: TrafficLimits = DEFA
 
   // A failure destination is not an independent source of normal work. In particular, a DLQ
   // holding messages starts no baseline traffic until a person explicitly explores a replay.
-  const recoveryDestinations = new Set(graph.interactions.filter((item) => item.class === 'failure').map((item) => item.to));
+  const recoveryDestinations = new Set(graph.interactions.filter((item) => item.class === 'failure' || item.class === 'failover').map((item) => item.to));
   const hasRecovery = [...graph.nodes.values()].some((node) => node.deliveryRole === 'dead-letter')
     || graph.edgeList.some((edge) => edge.semantic === 'compensates');
   const entries = new Set(
     runtimeIds.filter((id) => {
       const role = graph.roles.get(id);
       return (role === 'origin' || role === 'compute' || role === 'messaging') && outgoing.has(id) && !incoming.has(id)
-        && !recoveryDestinations.has(id) && graph.nodes.get(id)?.deliveryRole !== 'dead-letter';
+        && !recoveryDestinations.has(id) && graph.nodes.get(id)?.deliveryRole !== 'dead-letter'
+        // What is drawn as next in line does nothing until it takes over: a standby with its own
+        // downstream starts no work, however few connectors lead into it.
+        && graph.nodes.get(id)?.succession !== 'candidate';
     }),
   );
 

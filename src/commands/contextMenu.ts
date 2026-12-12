@@ -1,3 +1,4 @@
+import { usualStandIn } from '../resilience/plan';
 import { ALL_PRESETS } from '../lib/presets';
 import { categoryOf, edgeRelationLabel } from '../document/connectorSemantics';
 import { displayNameFor } from '../document/factory';
@@ -253,16 +254,21 @@ function regularNodeMenu(ctx: CommandContext, node: DraftNode, commands: Command
   const outgoing = ctx.editor.document.edges.filter((edge) => edge.source === node.id);
   // Of the questions a part can be asked, only the widest is here: one way at a time and the flows
   // are in the shape's popover and the palette, and this menu is long enough.
-  const lastGroup = outgoing.length === 1 ? ['spotlight', 'show-lineage', AROUND, 'take-down', 'take-down-all', 'flow-start-here'] : ['spotlight', 'show-lineage', AROUND, 'take-down', 'take-down-all'];
+  const lastGroup = outgoing.length === 1 ? ['spotlight', 'show-lineage', AROUND, 'take-down', 'take-down-all', 'take-down-also', 'bring-back-up', 'flow-start-here'] : ['spotlight', 'show-lineage', AROUND, 'take-down', 'take-down-all', 'take-down-also', 'bring-back-up'];
   // One part in more than one view. Where else it is and making it its own thing exist only for a
   // part drawn again; drawing it again is offered once the diagram has a second view to draw it in,
   // so a canvas of boxes and arrows keeps the menu it had. The palette offers it for any part.
   const drawnAgain = hasAnotherView(ctx) ? [WHERE_ELSE, DRAW_AGAIN, SEPARATE] : [WHERE_ELSE, SEPARATE];
+  const standIn = usualStandIn(node);
   return grouped(nodeHeader(node), [
     pick(commands, ['edit-text', 'look-inside']),
     pick(commands, drawnAgain),
     pick(commands, ['add-consumer', 'add-dead-letter-queue', 'remove-dead-letter-queue', 'add-subscriber']),
     pick(commands, ATTACH),
+    // What stands in for it: the one its kind most often wants, which opens a preview and never a
+    // picker. The others are a keystroke away in the palette, and this menu is long enough. Below
+    // what was always first here, so the rows a hand already knows have not moved.
+    pick(commands, [...(standIn ? [`add-${standIn}`] : []), 'stand-apart']),
     pick(commands, PLACE),
     pick(commands, lastGroup),
     pick(commands, ['save-shape-default', 'reset-shape-default']),
@@ -277,10 +283,10 @@ function regularNodeMenu(ctx: CommandContext, node: DraftNode, commands: Command
  *  stays here, unlike on a single shape: for a boundary it lays out everything inside. */
 function boundaryMenu(node: DraftNode, commands: Command[]): ContextMenuEntry[] {
   return grouped(nodeHeader(node), [
-    pick(commands, ['edit-text', 'select-contents', 'arrange-selection']),
+    pick(commands, ['edit-text', 'select-contents', 'arrange-selection', 'add-domain-beside']),
     pick(commands, ATTACH),
     pick(commands, PLACE),
-    pick(commands, ['spotlight', 'take-down']),
+    pick(commands, ['spotlight', 'take-down', 'take-down-also', 'bring-back-up']),
     pick(commands, ['ungroup', 'delete']),
   ]);
 }
@@ -347,6 +353,7 @@ function selectionMenu(ctx: CommandContext, commands: Command[]): ContextMenuEnt
     // One shared point for everything selected — the header already says how many.
     pick(commands, ['group', 'ungroup', 'tidy', 'arrange-selection', 'open-point-add']),
     pick(commands, ['junctions-link', 'junctions-unlink']),
+    pick(commands, ['stand-together', 'stand-apart', 'add-standby', 'add-peer', 'add-replica']),
     pick(commands, ['sequence-from-selection']),
     { type: 'icons', label: 'Align and distribute', items: align },
     pick(commands, PLACE),

@@ -645,6 +645,23 @@ export function setStepShow(doc: DraftDocument, flowId: string, stepId: string, 
 }
 
 /**
+ * Sets, or clears (`undefined` or none), what a step takes down while it is told: shapes and
+ * Boundaries of this room, each once, in the order given (`DraftFlowStep.down`). An id that names
+ * nothing here is left out; whether a thing can be taken down is the caller's to know
+ * (`traffic`'s `mayTakeDown`), as it is for a walk.
+ */
+export function setStepDown(doc: DraftDocument, flowId: string, stepId: string, ids: readonly string[] | undefined): DraftDocument {
+  const here = idsOf(doc.nodes);
+  const down = [...new Set(ids ?? [])].filter((id) => here.has(id)).slice(0, LIMITS.maxStepDown);
+  return updateStep(doc, flowId, stepId, (step) => {
+    if ((step.down ?? []).join('\u0000') === down.join('\u0000')) return step;
+    if (down.length > 0) return { ...step, down };
+    const { down: _drop, ...rest } = step;
+    return rest;
+  });
+}
+
+/**
  * Sets, or clears (`undefined`), the shape a step goes inside. The shape must be one of this room;
  * whether it can hold an inside is the caller's to know (`depth/tree.ts`), as it is for Look inside.
  * `flowId` names a flow of the room inside and is kept as given: that room is not this one's to read.
@@ -803,6 +820,8 @@ export function mergeEdgesInFlows(
         // step that stays, and where the telling was already going. The second's is taken only
         // when the first had none; dropped with the step, as it was, a way into a room or a
         // picture someone framed went without a word.
+        // What either took down is down at the one step: a scenario is not lost to a merge.
+        const down = [...(kept.down ?? []), ...(rewritten.down ?? [])].filter((id, index, all) => all.indexOf(id) === index).slice(0, LIMITS.maxStepDown);
         const enter = kept.enter ?? rewritten.enter;
         const view: Pick<DraftFlowStep, 'frame' | 'viewport'> =
           kept.frame || kept.viewport ? {} : rewritten.frame ? { frame: rewritten.frame } : rewritten.viewport ? { viewport: rewritten.viewport } : {};
@@ -812,6 +831,7 @@ export function mergeEdgesInFlows(
           ...(note ? { note } : {}),
           ...(extras.length > 0 ? { extraEdgeIds: extras } : {}),
           ...(nodes.length > 0 ? { extraNodeIds: nodes } : {}),
+          ...(down.length > 0 ? { down } : {}),
           ...(enter ? { enter } : {}),
           ...view,
         };
@@ -829,7 +849,7 @@ export function mergeEdgesInFlows(
 /**
  * Repairs (rather than always dropping) a step referencing a deleted
  * connector or node: a dangling primary `edgeId` is cleared, dangling
- * ids are filtered out of `extraEdgeIds`/`extraNodeIds`, and `enter` goes with
+ * ids are filtered out of `extraEdgeIds`/`extraNodeIds`/`down`, and `enter` goes with
  * the shape it went inside — the step survives if anything is still left for
  * it to show, a view of its own included. A step with nothing left at all is
  * the only one actually removed.
@@ -852,8 +872,11 @@ export function pruneFlowSteps(
       const extraNodesTrimmed = (extraNodeIds?.length ?? 0) !== (step.extraNodeIds?.length ?? 0);
 
       const enterRemoved = step.enter !== undefined && removedNodeIds.has(step.enter.nodeId);
+      // What the step takes down goes with the shape: a step never names something that is gone.
+      const down = step.down?.filter((id) => !removedNodeIds.has(id));
+      const downTrimmed = (down?.length ?? 0) !== (step.down?.length ?? 0);
 
-      if (!primaryRemoved && !extraEdgesTrimmed && !extraNodesTrimmed && !enterRemoved) {
+      if (!primaryRemoved && !extraEdgesTrimmed && !extraNodesTrimmed && !enterRemoved && !downTrimmed) {
         steps.push(step);
         continue;
       }
@@ -865,6 +888,8 @@ export function pruneFlowSteps(
       else delete next.extraEdgeIds;
       if (extraNodeIds && extraNodeIds.length > 0) next.extraNodeIds = extraNodeIds;
       else delete next.extraNodeIds;
+      if (down && down.length > 0) next.down = down;
+      else delete next.down;
 
       // A view of its own is still something to show (same rule as `validate.ts`), so the
       // step — and its caption — survive losing every member.

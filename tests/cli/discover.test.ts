@@ -317,10 +317,10 @@ describe('draftcanvas check prints what it did before discovery read Compose fil
     const tool = `"tool": {\n    "name": "draftcanvas",\n    "version": ${JSON.stringify(pkg.version)}\n  }`;
     expect(printed).toContain(tool);
     const json = printed.replace(tool, tool.replace(JSON.stringify(pkg.version), '"1.22.1"'));
-    expect(json.match(/"format": \d+/g)).toEqual(['"format": 41']);
+    expect(json.match(/"format": \d+/g)).toEqual(['"format": 42']);
     // The hash of the report the commit before printed, which said `"format": 36` and was otherwise this.
     expect(json.length).toBe(2480);
-    expect(fingerprint(json.replace('"format": 41', '"format": 36'))).toBe('130ef9aa24452da1');
+    expect(fingerprint(json.replace('"format": 42', '"format": 36'))).toBe('130ef9aa24452da1');
   });
 });
 

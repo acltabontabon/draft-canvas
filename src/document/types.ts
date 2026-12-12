@@ -16,7 +16,7 @@ export type NodeKept = 'kind' | 'name' | 'presence' | 'technology';
 export type EdgeKept = 'meaning' | 'presence';
 
 /** Bump when the on-disk shape changes, and add a migration in `migrate.ts`. */
-export const CURRENT_VERSION = 41;
+export const CURRENT_VERSION = 42;
 
 export type DraftFormat = typeof DRAFT_FORMAT;
 
@@ -322,8 +322,59 @@ export const CONNECTOR_KINDS = [
   'retry',
   'failure',
   'fallback',
+  /**
+   * A path held in reserve: it carries nothing while its caller's usual route works, and is drawn
+   * to take that work when the usual target is lost. Not `fallback`, which is a lesser answer from
+   * somewhere else, and not `conditional`, which is a live route some requests take.
+   */
+  'failover',
 ] as const;
 export type ConnectorKind = (typeof CONNECTOR_KINDS)[number];
+
+/**
+ * A set member's place when one of the set is lost: `holds` the work others would take over,
+ * `candidate` may take it over, `never` does not (a read-only or reporting copy). Stated by a
+ * person, never worked out from a role word or from what is missing: absent means nobody said.
+ */
+export const SUCCESSIONS = ['holds', 'candidate', 'never'] as const;
+export type Succession = (typeof SUCCESSIONS)[number];
+
+/** What a store or a queue keeps of what it had accepted when it goes down. Absent: nobody said. */
+export const DURABILITIES = ['durable', 'ephemeral'] as const;
+export type Durability = (typeof DURABILITIES)[number];
+
+/** Whether a write waits for its copy. Absent on a replication connector means nobody said. */
+export const REPLICATION_MODES = ['sync', 'async'] as const;
+export type ReplicationMode = (typeof REPLICATION_MODES)[number];
+
+/** What one hand-off of a message promises, and nothing about what is done with it afterwards. */
+export const DELIVERY_GUARANTEES = ['at-most-once', 'at-least-once', 'exactly-once'] as const;
+export type DeliveryGuarantee = (typeof DELIVERY_GUARANTEES)[number];
+
+/**
+ * The words the editor offers for a role (`DraftNode.standsAs`). A convenience for the picker and
+ * a spelling to settle on, nothing more: any other text is a role too, and no behaviour follows
+ * from a word. The last two are legacy terms, accepted where a diagram already uses them.
+ */
+export const ROLE_WORDS = [
+  'primary',
+  'secondary',
+  'replica',
+  'writer',
+  'reader',
+  'leader',
+  'follower',
+  'active',
+  'passive',
+  'standby',
+  'master',
+  'slave',
+] as const;
+export type RoleWord = (typeof ROLE_WORDS)[number];
+
+/** The scopes the editor offers for `DraftNode.failureDomain`; any other text is a scope too. */
+export const FAILURE_DOMAIN_WORDS = ['zone', 'region', 'datacenter', 'site', 'rack', 'host', 'cluster'] as const;
+export type FailureDomainWord = (typeof FAILURE_DOMAIN_WORDS)[number];
 
 /** Node types that can be folded into another node as an attachment. */
 export const ATTACHABLE_TYPES = ['code', 'note', 'text'] as const;
@@ -512,6 +563,15 @@ export interface DraftNode {
   artifactKind?: ArtifactKind;
   /** `group` nodes only. */
   boundaryPreset?: BoundaryPreset;
+  /**
+   * `group` nodes only. What fails together: everything inside this Boundary shares one failure
+   * scope of this sort (`zone`, `region`, `rack`, or a person's own word). A statement about the
+   * architecture, apart from how the Boundary looks (`boundaryPreset`) and what it is called, and
+   * never assumed: a Boundary without it groups shapes and says nothing about how they fail.
+   * Nested Boundaries nest their scopes. Read by an outage walk and by placement, never by routing
+   * or layout.
+   */
+  failureDomain?: string;
   /** Supporting detail collapsed into this node. Any node type may host one. */
   attachments?: Attachment[];
   evidence?: SourceEvidence[];
@@ -615,6 +675,40 @@ export interface DraftNode {
    * saved before v40.
    */
   kept?: NodeKept[];
+  /**
+   * Architecture shapes only. The role this part plays among others like it ("primary", "replica",
+   * "standby", or a person's own word): a label, drawn as written. Nothing is worked out from the
+   * word: which shape holds the work, which may take it over and which path carries it are said by
+   * `succession`, `standsWith` and the drawn connectors, so a custom role reads as well as a known
+   * one. Shared by every drawing of one thing.
+   */
+  standsAs?: string;
+  /**
+   * Architecture shapes only. The set this part belongs to: every shape in the file carrying the
+   * same value stands in for the others (replicas of one store, an active pair, a standby and what
+   * it stands by for). An opaque id, never a name, with no container drawn for it and no table of
+   * sets. Read on its own, never against other shapes: a value no other shape shares is a set still
+   * waiting for its second member, never an error. Replication alone never makes a set.
+   */
+  standsWith?: string;
+  /**
+   * Only beside `standsWith`. This member's place when one of the set is lost — see `Succession`.
+   * Absent means nobody said, which is not the same as holding the work.
+   */
+  succession?: Succession;
+  /**
+   * Only on a `candidate`. Its place in line, from 1. Candidates with a place come before those
+   * without; equal places, or none, mean "one of them, and the drawing does not say which".
+   */
+  successionOrder?: number;
+  /** `database` and `queue` nodes only — see `Durability`. */
+  durability?: Durability;
+  /**
+   * Architecture shapes only. A recovery objective someone documented for this part, in their own
+   * words ("RPO 5 min · RTO 1 h"). Quoted where it applies and never interpreted: no number in it
+   * is read, compared or relied on.
+   */
+  recovery?: string;
   /**
    * Architecture shapes only. Who looks after the thing, in a few words ("Payments team"). Free
    * text, never an identity: nothing resolves it to a person or an account. Shared by every drawing
@@ -1006,6 +1100,19 @@ export interface DraftEdge {
    * attempts" — see `document/edgeSemantics.ts`'s `relationshipCaptionLabel`.
    */
   deliveryAttempts?: number;
+  /**
+   * Only on a connector that copies data between stores or brokers (`replicates`, `syncs`, `cdc`)
+   * — see `ReplicationMode`. A field of its own on purpose: `kind` says how a call behaves and
+   * `async` how the line is drawn, and neither is a statement about whether a write waits for its
+   * copy. Absent means the drawing does not say.
+   */
+  replicationMode?: ReplicationMode;
+  /**
+   * Only on a connector that hands messages from a queue, topic or stream to what processes them —
+   * see `DeliveryGuarantee`. It speaks for that hand-off alone: what the consumer does with a
+   * message, and whether doing it twice is safe, is not covered by it.
+   */
+  delivery?: DeliveryGuarantee;
 }
 
 /**
@@ -1067,6 +1174,13 @@ export interface DraftFlowStep {
    * show the whole diagram.
    */
   show?: StepShow;
+  /**
+   * What is down while this step is told: shapes and Boundaries of its room, lost together, read
+   * as an outage walk reads them (`traffic/outage.ts`). The step then shows that outage and
+   * nothing else of the flow. Presentation only: nothing here says anything is down, the editor
+   * and every export draw the diagram as it is, and no health is saved. Absent when nothing is.
+   */
+  down?: string[];
 }
 
 export const STEP_SHOWS = ['existing', 'proposed'] as const;

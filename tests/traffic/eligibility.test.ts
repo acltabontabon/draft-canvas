@@ -130,8 +130,16 @@ describe('connector classification', () => {
     expect(conditional).toMatchObject({ class: 'request', certainty: 'possible', uncertainty: 'conditional', sync: false });
   });
 
-  it('only lets retry, failure, fallback and callback override a baseline class', () => {
-    for (const kind of ['retry', 'failure', 'fallback', 'callback'] as const) {
+  it('keeps a path held in reserve out of baseline traffic and apart from failure routes', () => {
+    const held = classifyConnector(edge('held', service.id, otherService.id, { semantic: 'calls', kind: 'failover' }), service, otherService);
+    expect(held).toMatchObject({ class: 'failover', sync: false, certainty: 'definite' });
+    expect(held.workload).toBeUndefined();
+    const conditional = classifyConnector(edge('held-if', service.id, otherService.id, { semantic: 'calls', kind: 'failover', condition: 'health check fails' }), service, otherService);
+    expect(conditional).toMatchObject({ class: 'failover', certainty: 'possible', uncertainty: 'conditional' });
+  });
+
+  it('only lets retry, failure, fallback, failover and callback override a baseline class', () => {
+    for (const kind of ['retry', 'failure', 'fallback', 'failover', 'callback'] as const) {
       const classified = classifyConnector(edge(`nonbaseline-${kind}`, service.id, otherService.id, { semantic: 'dependsOn', kind }), service, otherService);
       expect(classified.class, kind).toBe('structural');
     }

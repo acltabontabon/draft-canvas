@@ -137,6 +137,9 @@ function semanticClass(semantic: EdgeSemantic, source: NodeCategory, target: Nod
 export function behaviourClass(kind: DraftEdge['kind']): TrafficClass | undefined {
   if (kind === 'retry') return 'retry';
   if (kind === 'failure' || kind === 'fallback') return 'failure';
+  // A path held in reserve is its own class, not a failure route: nothing is set aside or
+  // dead-lettered over it, and what it is worth depends on what it leads to (`outage.ts`).
+  if (kind === 'failover') return 'failover';
   if (kind === 'callback') return 'callback';
   return undefined;
 }

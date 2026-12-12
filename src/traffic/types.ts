@@ -46,7 +46,8 @@ export type WorkloadKind = 'request' | 'message' | 'data';
  * delivers to, fans out). These four carry baseline paths.
  *
  * Never part of baseline paths: `background` (replicates, CDC, syncs, transforms, store-to-store
- * ingests), `failure` (dead-letters, compensates, `failure`/`fallback` behaviour), `retry` (`retry`
+ * ingests), `failure` (dead-letters, compensates, `failure`/`fallback` behaviour), `failover` (a path
+ * held in reserve: it carries work only once what it stands in for is lost), `retry` (`retry`
  * behaviour — counted only as possible amplification), `callback` (a reply to the caller, not new
  * traffic), `structural` (depends on, uses, implements, implemented by), `participant` (asks,
  * delegates, escalates, notifies — between people and agents), `association` (an undirected line),
@@ -60,6 +61,7 @@ export type TrafficClass =
   | 'deliver'
   | 'background'
   | 'failure'
+  | 'failover'
   | 'retry'
   | 'callback'
   | 'structural'

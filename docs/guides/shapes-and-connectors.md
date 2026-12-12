@@ -220,6 +220,55 @@ Select shapes and press `⌘G`, or press `B` and drag shapes in. Contents move, 
 the boundary. Its toolbar sets a colour and a kind: Boundary, Group, System, Domain, Network or
 Deployment. Boundaries nest up to 32 levels deep.
 
+## Replicas, standbys and peers
+
+A diagram can say that two parts stand in for one another, which holds the work, and what is lost
+together. All of it is optional: a plain shape stays plain, and nothing asks for it.
+
+Select a shape and choose one of three, from the shape's panel, right-click or `⌘K`:
+
+| Action | Adds | Says |
+| --- | --- | --- |
+| **Add replica** (data stores, queues) | A copy, and a connector that copies to it | Nothing more. A replica for reads or reports stays just that, unless you tick **Can take over** |
+| **Add standby** (services, data stores, queues) | One that waits | They stand in one set; the first holds the work and the standby is next in line |
+| **Add peer** (services, data stores, queues) | Another that does the same work | They stand in one set and both hold the work |
+
+A preview shows where it would go before anything changes. Choose a place (beside it, in a
+Boundary that is already drawn, or **Another zone**, which draws one for it), and what you know:
+whether a write waits for the copy, and **Path from** a caller, which draws the way that caller
+would reach it. Nothing is assumed for you. `Enter` adds it as one undo step; `Esc` cancels. With
+several shapes selected, they are added as one block.
+
+What it draws, you can also set by hand, in a shape's **Details** → **Role and recovery**:
+
+- **Role**: a word above the shape, such as primary, replica, standby, leader or follower, or your
+  own. It is a label and decides nothing.
+- **Stands with**: the set it is in. There is no box round a set; select a member and the others
+  are ringed. Select several shapes and run **Stand in for each other** to make one.
+- **When one is lost**: whether it holds the work, may take it over (with its place in line), or
+  never does. Left unset, nobody has said, and an [outage](outage.md#what-stands-in) asks.
+- On a data store or queue, what it **keeps** when it comes back; and a **recovery objective**, in
+  your own words, which is quoted and never interpreted.
+
+On a connector:
+
+- **Failover** (a behaviour, beside Retry and Fallback): a path held in reserve, used only when
+  what it stands in for is lost. It is drawn as a pale lane under a thin line. A condition says
+  when.
+- **Copies**, on a connector that replicates: **Synchronously** (a write waits for the copy),
+  **Asynchronously**, or **Not said**.
+- **Delivery**, from a queue to what processes it: at most once, at least once, exactly once, or
+  not said.
+
+### What fails together
+
+A Boundary can say that everything in it is lost together. In its panel, **Fails together** takes
+zone, region, data center, site, rack, host or cluster, or your own word; the word is written by
+its corner. A zone inside a region nests as Boundaries do. Right-click one → **Add another zone**
+draws the next, empty, the same size and beside it.
+
+A Boundary without it only groups. Nothing is read from a Boundary's name or kind.
+
 ## Open points
 
 An open point marks an unresolved question on a shape, connector or boundary. Its kind is

@@ -990,6 +990,13 @@ const MIGRATIONS: Record<number, Migration> = {
   // rather than dropping both on save: the words falling back onto what they crowded, and an inferred
   // kind turning into one the person picked.
   40: (document) => document,
+  // How parts stand among others like them: optional `standsAs`, `standsWith`, `succession`,
+  // `successionOrder`, `durability` and `recovery` on shapes, `failureDomain` on Boundaries,
+  // `replicationMode` and `delivery` on connectors, and the `failover` connector kind. A diagram
+  // without them means what it always did: nothing is read into a name, a Boundary or a
+  // replication connector that was there before. The version moves so an older build refuses the
+  // file rather than dropping what a person said about how the system fails on save.
+  41: (document) => document,
 };
 
 /**

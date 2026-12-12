@@ -163,6 +163,7 @@ is bound to the revision and read options; a change answers `CURSOR_STALE`.
 | `include: ["views"]` | An outline of every inside view. |
 | `outage: {element, allInstances?}` / `{connector}` | What the drawing says follows if that element or group goes down, or that relationship while both its ends stay up: `headline`, `affected` (id and state), `unaffected`, `notes` (an open question carrying `open`, a quoted product behaviour its `sources`) and `flows` (each flow's `state`, and the `step` it breaks at). First page only. |
 | `outage: {}` | Every element, group and relationship whose loss changes something drawn: `review` and `connectors` (each with `reaches`, `flows`, `affected`, `open` and a sentence), `oneInstanceOfSeveral` and `nothingElseChanges`. An order, not a severity. |
+| `outage: {elements: [ids]}` | Several elements or groups down at once, read the same way. A group with `failureDomain` is a whole zone or region lost. |
 | `impact: {element}` | What a change to that element or group touches, anywhere in the file: `reaches` and `reachedBy` (ids nearest first, with a `total`), `contains`, `crossings` (the boundaries its relationships cross), `shares`, `flows` and `openPoints`. Follows the relationships as drawn, through junctions and linked junctions into other views. Read from the drawing, never measured. |
 | `include: ["checks"]` | What the drawing itself says is unfinished or loops back on itself, across every view: `counts` by severity and `findings` (each with a stable `id`, `rule`, `class`, `severity`, `ids`, `view` and a sentence). The same findings `draftcanvas check` reports without a repository; evidence is not held against files here. |
 | `include: ["proposed"]` | Reads the design as it would be: proposed elements and relationships are in `elements` and `relationships`, each with `proposed: true`, and the review, `checks`, `outage` and `impact` read them. Without it they read what exists ([Proposed changes](#proposed-changes)). |
@@ -261,6 +262,7 @@ Ops run in order:
 | `{op:"setLevel", level}` | Sets the view's C4 level. `null` makes it a non-C4 view, also an inside view that would otherwise inherit one. |
 | `{op:"arrange", …}` | Re-lays out in place ([Arrange](#arrange)). |
 | `{op:"moveInside", owner, ids}` / `{op:"moveOutside", ids}` | One C4 level down or up ([C4 support](#c4-support)). |
+| `{op:"standIn", for, as, …}` | Adds a replica, a standby or a peer of what is named ([Resilience](#resilience)). |
 
 - `view.inside` names the view to change.
 - Existing elements stay where they are except by `arrange` or `set.place`, with one exception:
@@ -400,6 +402,45 @@ sketched; its proposal is reviewed like any other change.
 - A step's `show` (`"existing"` or `"proposed"`, `null` to clear) says what of a proposed change it
   presents: the design as it is, with proposed drawings unseen, or as proposed. Steps read back with
   it, and the review lists it.
+
+### Resilience
+
+A diagram can say that parts stand in for one another, which holds the work, and what is lost
+together. Every field is what a person or a source said: nothing is inferred from a role word, a
+product or a position, and an agent must not invent zones, replicas, guarantees or failover.
+`get_capabilities({topics: ["resilience"]})` has the same in full.
+
+- Elements read back with `standsAs` (a role label, as written), `standsWith` (the set it stands
+  in), `succession` (`holds` the work, `candidate` to take it over, or `never`; absent means nobody
+  said) and `successionOrder` (a candidate's place in line). Data stores and queues also take
+  `durability` (`durable` or `ephemeral`); any architecture element takes `recovery`, a documented
+  objective quoted as written. `set` and `add` take all of them; `succession` needs `standsWith`.
+- Groups take `failureDomain` (zone, region, datacenter, site, rack, host, cluster, or another
+  word): what is inside fails together. A group without it only groups.
+- Relationships take `kind: "failover"` (a path held in reserve; `condition` says when),
+  `replicationMode` (`sync` or `async`) on a relationship that copies data, and `delivery`
+  (`at-most-once`, `at-least-once`, `exactly-once`) from a queue, topic or stream to what
+  processes it. A field on a relationship that does not take it is refused with the reason.
+- `{op: "standIn", for, as: "replica" | "standby" | "peer", id?, in?, takesOver?, replication?,
+  pathsFrom?}` adds one through the planner the editor's own action runs, so the roles, the
+  connectors and the place are the same. `for` is one element id or several, placed as one block.
+  `in` is a group id, `"new"` (a failure domain made for it) or `"same"`. A replica is a copy and
+  nothing more unless `takesOver: true`; `replication` and `pathsFrom` are stated, never assumed.
+  It is refused, with the reason, where there is no clear place without moving something.
+- `read_diagram` with `include: ["resilience"]` returns `resilience`: each set with its members,
+  the failure domains round each, the innermost one they share, members drawn in other views and
+  what is `notSaid`; the failure domains; paths held in reserve; and copies with their mode, or
+  `"not said"`.
+- An `outage` read lists what stands in under `standsIn`, apart from `affected`, with the states
+  `covering`, `standing-in`, `rerouted` and `unsettled` (a way round is drawn and the drawing does
+  not settle it: neither recovered nor failed). A note with `lasts: true` is still true once
+  service is back. `partial: true` with `notRead: [{of, kind, ids, view}]` says part of what is
+  down stands with, or is drawn again as, something in another view: the read is of one view and
+  concludes nothing about those. Never report a system as failing over because a standby is drawn.
+- A flow step takes `down: ["<element or group ids of the view>"]` (at most 8; `null` clears it):
+  while that step is told, the view shows that outage and the step lights nothing of its own.
+  Steps read back with it and the review names it ("shown as an outage: Orders DB down"). It is a
+  scenario someone presents and marks nothing as down; use it only when asked to present a failure.
 
 ### Context and replies
 
