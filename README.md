@@ -1,3 +1,5 @@
+<h1 align="center"><img src="www/public/favicon.svg" width="40" height="40" alt="" align="absmiddle">&nbsp;Draft Canvas</h1>
+
 <p align="center">
 <img width="100%" alt="Draft Canvas 2.0. Beyond boxes and arrows. Draw architecture. Understand systems. Beside it, an ordering domain across two zones: the primary orders-db is down and the Orders API carries on by its standby. Below that, a Sources panel with one change to review, and the Orders API opened to its components." src="docs/media/banner.png">
 </p>
@@ -22,6 +24,8 @@
 A local-first canvas for software architecture.<br>
 <b>Freeform by nature. Grounded by choice. Aware by default.</b>
 </p>
+
+<img width="100%" alt="Draft Canvas in action: a few shapes drawn and connected, a folder of source connected and what it holds added to the diagram, a change in the source reviewed and applied, a shape opened to see inside it, what a shape reaches lit up, and a flow presented step by step." src="docs/media/demo.gif">
 
 <table>
 <tr>
@@ -53,8 +57,6 @@ Live sessions, end-to-end encrypted, through a relay you or your team runs.
 </td>
 </tr>
 </table>
-
-<img width="100%" alt="Draft Canvas in action: a few shapes drawn and connected, a folder of source connected and what it holds added to the diagram, a change in the source reviewed and applied, a shape opened to see inside it, what a shape reaches lit up, and a flow presented step by step." src="docs/media/demo.gif">
 
 ## Get it
 
