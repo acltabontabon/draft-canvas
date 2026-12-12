@@ -21,7 +21,7 @@ can present and share.
 | Guide | Covers |
 | --- | --- |
 | [Connected sources](guides/connected-sources.md) | Connect a diagram to a folder of source on your own machine, draw what it holds, and review what changes when the source does |
-| [Checking a diagram](guides/checking-a-diagram.md) | What the drawing says is unfinished and what a shape reaches, in the editor; evidence and pull request reviews from the command line, and the GitHub Action |
+| [Checking a diagram](guides/checking-a-diagram.md) | What the drawing says is unfinished and what a shape reaches, in the editor and from the command line |
 
 ## See the whole system
 
@@ -62,5 +62,5 @@ can present and share.
 | Document | Covers |
 | --- | --- |
 | [Privacy and security](reference/privacy.md) | What stays on your device and what leaves it |
-| [Command line](reference/command-line.md) | Every `draftcanvas` command and option, report formats, your own rules and waivers, and exit codes |
+| [Command line](reference/command-line.md) | Every `draftcanvas` command and option, report formats and exit codes |
 | [Source readers](reference/source-readers.md) | What a connected source is read for and what is never read or stored; the Sources panel's labels, snapshots, matching across sources and limits |

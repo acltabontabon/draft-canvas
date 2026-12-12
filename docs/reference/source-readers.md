@@ -72,7 +72,7 @@ resolved, and the file is marked as not read to the end.
 - **What the application sends and receives.** What an operation sends or receives, its
   application does: the application is linked to each channel once, however many operations say
   it. An operation is a detail of its application and is never drawn, so this is the relationship
-  a diagram shows and a pull request is told about.
+  a diagram shows.
 
 A specification longer than 512 K characters (524,288) is not parsed, and is listed as skipped.
 
@@ -311,10 +311,6 @@ The secret-shape rule is a judgement, not a proof. An encoded value is told from
 of cases, its digits and its vowels. A long value in one case with few digits can read as words run
 together and be kept; a name of initials and digits can read as encoded and be left out.
 
-`draftcanvas check --repo` is different: it reads the files a diagram cites, wherever they are,
-except that it never opens one whose name says it holds credentials, or that holds a private key.
-See [Evidence](command-line.md#evidence).
-
 ## What is known and what is not
 
 - **The commit.** A reference carries a commit only when the folder is the top of a Git
@@ -520,8 +516,7 @@ shows:
 All of that is in the diagram, so it reads the same on a computer with no connection at all. With
 the source connected on this device there is more:
 
-- **Check now** holds this shape's references against the folder, by the same check as
-  [`draftcanvas check --repo`](command-line.md#evidence), and says of each one: **still
+- **Check now** holds this shape's references against the folder and says of each one: **still
   there**, **moved to line 48**, **no longer found** or **could not be read**, with when it was
   checked. A name still in a file means the reference still points at something. It does not mean
   the relationship holds. Nothing it says is stored, and the answer goes when the shape's
@@ -745,31 +740,3 @@ that name.
 - A snapshot holds at most 5,000 facts and 10,000 links.
 - A run stops after a fixed amount of work, counted in files and their size and never in time, so a
   slow machine reads exactly what a fast one does. Files it did not reach are marked `budget`.
-
-## Replaying a repository
-
-The readers are tested against fixtures written for them. `npm run replay:sources` is how they are
-held to code nobody here wrote: it replays a repository's merged pull requests through the readers
-and through [`changes`](command-line.md#changes), and prints what each one would have been told.
-
-```bash
-git clone --no-checkout --depth 400 https://github.com/<owner>/<repository>.git clone
-npm run replay:sources -- --repo clone --count 60 --verbose --output replay.json
-```
-
-- A pull request is a commit on the first-parent line whose subject names one, as a squash or a
-  merge writes it. `--every` takes every commit on that line.
-- Each is read at the commit before it and at the commit it left, straight from the object store:
-  nothing is checked out, no `git` program runs, and nothing in the repository is run.
-- The two readings are set against the diagram a team would have had at the earlier commit: the
-  overview the Sources panel offers, drawn and connected, with every relationship found between
-  what is drawn.
-- They are also read with no diagram at all, as a repository nobody has drawn is: the lines
-  [`changes` writes there](command-line.md#with-no-diagram), marked `no diagram`.
-- It prints, for each pull request, how many facts and links read differently and the records
-  `changes` would have listed, then how many were silent and how long both reads and the
-  comparison took. `--verbose` lists every fact and link that reads differently, drawn or not.
-
-It judges nothing. Whether a record is one a reviewer wants, true and not worth saying, or wrong
-is for a person to say, reading the output beside the pull request. A record that is wrong is a
-bug in a reader, and gets a case in `tests/discovery/spring-review.test.ts` with its fix.

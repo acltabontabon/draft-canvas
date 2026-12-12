@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fileSystemReader } from '../../cli/repo';
-import { REPO_LIMITS } from '../../src/checks/evidence/reader';
+import { REPO_LIMITS } from '../../src/discovery/reader';
 import { composeProvider, discover, manifestProvider, type ReadResult, type RepoReader } from '../../src/discovery';
 import { directoryHandleReader } from '../../src/sources/directoryReader';
 import { symlinksAllowed } from '../platform';
@@ -49,7 +49,7 @@ beforeAll(() => {
   }
   // Without them the folder on disk is not the fixture, so only the browser's reading of it is held to it.
   if (symlinksAllowed) for (const [path, target] of Object.entries(fixture.links)) symlinkSync(join(dir, target), join(dir, path));
-  onDisk = fileSystemReader(dir, undefined, 'source');
+  onDisk = fileSystemReader(dir);
 });
 
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -120,7 +120,7 @@ describe('names in one order, at a limit', () => {
   afterAll(() => rmSync(at, { recursive: true, force: true }));
 
   it.each([
-    ['the command line', (limits = REPO_LIMITS) => fileSystemReader(at, limits, 'source')],
+    ['the command line', (limits = REPO_LIMITS) => fileSystemReader(at, limits)],
     ['a folder picked in a browser', (limits = REPO_LIMITS) => directoryHandleReader(folder(handles()), limits)],
   ] as const)('%s lists them in that order, and keeps the same ones when the listing is cut short', async (_name, reader) => {
     expect(await reader().list()).toEqual({ paths: order.listed, truncated: false });
@@ -135,7 +135,7 @@ describe('a file with a second name', () => {
       writeFileSync(join(outside, 'aws-creds.txt'), 'aws_secret_access_key = x\n');
       writeFileSync(join(inside, 'own.txt'), 'x\n');
       linkSync(join(outside, 'aws-creds.txt'), join(inside, 'notes.txt'));
-      const reader = fileSystemReader(inside, undefined, 'source');
+      const reader = fileSystemReader(inside);
       expect(await reader.list()).toEqual({ paths: ['own.txt'], truncated: false });
       // The same answer the desktop gives (`reader.rs`). A browser is told nothing of links, and
       // is handed only what the person picked.
@@ -145,28 +145,5 @@ describe('a file with a second name', () => {
       rmSync(inside, { recursive: true, force: true });
       rmSync(outside, { recursive: true, force: true });
     }
-  });
-});
-
-describe.skipIf(!symlinksAllowed)('the command line, reading what a diagram cites', () => {
-  it('lists as it always has, and opens no file whose name says it holds credentials', async () => {
-    const cited = fileSystemReader(dir);
-    const listing = await cited.list();
-    // Everything a diagram may point at is still listed: a reference to a file that is there must
-    // not read as one to a file that is gone.
-    for (const path of ['.env', 'deploy/server.pem', 'local.yml', 'target/classes/META-INF/pom.xml', '.vscode/settings.json']) expect(listing.paths, path).toContain(path);
-    for (const path of ['.env', '.env.production', '.npmrc', 'deploy/id_rsa', 'deploy/private.pem', 'infra/terraform.tfstate', 'infra/prod.tfvars', 'k8s/db-secret.yaml', 'secrets/docker-compose.yml', 'credentials.json']) {
-      expect(await cited.read(path), path).toEqual({ status: 'unreadable', detail: 'refused' });
-    }
-    // A certificate is not a credential: a `.pem` is refused for what it holds, not for its name.
-    expect((await cited.read('deploy/server.pem')).status).toBe('ok');
-    // What is only hidden, ignored or build output is read as before.
-    expect(await cited.read('local.yml')).toEqual({ status: 'ok', text: 'ignored at the top\n' });
-    expect(await cited.read('.vscode/settings.json')).toEqual({ status: 'ok', text: '{}\n' });
-    expect(await cited.read('linked.txt')).toEqual({ status: 'ok', text: '# Shop\n' });
-    // Nor through a link inside the folder that leads to one.
-    symlinkSync(join(dir, '.env'), join(dir, 'notes.txt'));
-    expect(await fileSystemReader(dir).read('notes.txt')).toEqual({ status: 'unreadable', detail: 'refused' });
-    rmSync(join(dir, 'notes.txt'));
   });
 });

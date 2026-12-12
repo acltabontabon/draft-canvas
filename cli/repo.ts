@@ -1,65 +1,35 @@
 /**
- * The repository reader the CLI hands to the checks: one folder, read and never written, with the
- * limits a check on an untrusted checkout needs.
+ * The repository reader `draftcanvas discover` reads a folder with: one folder, read and never
+ * written, exactly as the desktop app and the browser read a connected source
+ * (`src-tauri/src/sources/reader.rs`, `src/sources/directoryReader.ts`), by the same rules
+ * (`src/discovery/refusals.ts`, `src/discovery/ignore.ts`), so one folder gives one snapshot whichever
+ * of the three read it.
  *
- * - Nothing outside the folder is read. A path is resolved through every link before it is opened
- *   and refused unless the result is still inside.
- * - Links are never followed while listing, so a link back up the tree can't make the listing loop
- *   or wander off.
+ * - Version-control metadata, other people's code, anything that begins with a dot and the files that
+ *   hold credentials are neither listed nor read; nor is what a `.gitignore` hides, at any level.
+ * - A link is never followed, in or out, and a file with more than one name (a hard link) is not read.
+ * - A file whose text holds a private key is refused whatever it is called.
  * - A listing stops at `maxFiles` and `maxDepth` and says it stopped. A file past `maxFileBytes`,
- *   or one that is not text, is reported and not read.
+ *   or one that is not text, is reported and not read. Only a regular file is opened, and never
+ *   waited on: a named pipe is answered as not a file.
  * - No command is run and nothing is fetched: this module uses the file system and nothing else.
- *
- * It reads a folder in one of two ways.
- *
- * **As a source** (`draftcanvas discover`): exactly as the desktop app and the browser read a
- * connected source (`src-tauri/src/sources/reader.rs`, `src/sources/directoryReader.ts`), by the
- * same rules (`src/discovery/refusals.ts`, `src/discovery/ignore.ts`), so one folder gives one
- * snapshot whichever of the three read it. Version-control metadata, other people's code, anything
- * that begins with a dot and the files that hold credentials are neither listed nor read; nor is
- * what a `.gitignore` hides, at any level; a link is never followed, in or out; a file with more
- * than one name (a hard link) is not read; and a file whose text holds a private key is refused
- * whatever it is called.
- *
- * **As what a diagram cites** (`draftcanvas check --repo`, the review): everything a diagram may
- * point at is listed, as it always was, since a reference to a file that is there must not read as
- * one to a file that is gone. Some things are never done, whatever cites them: a file whose name
- * says it holds credentials is not opened, nor is anything inside version-control metadata (`.git`
- * and the like, whose settings can hold a remote's credentials). Each is answered as a file that
- * was not read. In either way, only a regular file is opened, and never waited on: a named pipe is
- * answered as not a file.
  */
 
 import { constants, lstatSync, openSync, closeSync, readSync, fstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
-import { normalizeRepoPath, REPO_LIMITS, type ReadResult, type RepoLimits, type RepoListing, type RepoReader } from '../src/checks/evidence/reader';
+import { normalizeRepoPath, REPO_LIMITS, type ReadResult, type RepoLimits, type RepoListing, type RepoReader } from '../src/discovery/reader';
 import { ignored, LIST_MATCH_WORK, MAX_IGNORE_BYTES, NO_IGNORES, rulesOf, withIgnores, type Ignore, type Ignores, type Spent } from '../src/discovery/ignore';
-import { holdsPrivateKey, VCS_DIRS, MAX_ENTRIES, MAX_LISTING_BYTES, MAX_PATH_BYTES, plainName, plainPath, refusedName, refusedPath, utf8Length } from '../src/discovery/refusals';
-
-/** Folders that hold nothing a diagram cites and can be very large. */
-const SKIPPED = new Set(['.git', '.hg', '.svn', 'node_modules']);
+import { holdsPrivateKey, MAX_ENTRIES, MAX_LISTING_BYTES, MAX_PATH_BYTES, plainName, plainPath, refusedName, refusedPath, utf8Length } from '../src/discovery/refusals';
 
 export class RepoError extends Error {}
 
-/** How a folder is read: as a connected source is, or as what a diagram cites (see the top of this file). */
-export type ReadAs = 'source' | 'cited';
-
 const REFUSED: ReadResult = { status: 'unreadable', detail: 'refused' };
-
-/**
- * Whether a path is inside version-control metadata (`VCS_DIRS`, in any case). Nothing a diagram
- * cites is there, and a repository's own settings can hold a remote's credentials.
- */
-const inVersionControl = (names: readonly string[]): boolean => names.some((name) => VCS_DIRS.includes(name.toLowerCase()));
 
 /**
  * Opened for reading and never waited on: a named pipe nobody writes to would hold the open itself
  * until someone did. Where the platform has no such flag (Windows), there are no such pipes either.
  */
 const READ_NOW = constants.O_NONBLOCK === undefined ? constants.O_RDONLY : constants.O_RDONLY | constants.O_NONBLOCK;
-
-/** Whether any name of a path says it holds credentials (`refusals.ts`'s secret names, and no other kind of refusal). */
-const secretNamed = (names: readonly string[]): boolean => names.some((name, index) => refusedName(index === 0 ? null : names[index - 1]!, name, index + 1 < names.length) === 'secret');
 
 /**
  * The patterns of every `.gitignore` in `dir`: a regular file of that name in any case (Git reads
@@ -106,21 +76,7 @@ function singleName(path: string): boolean {
   }
 }
 
-/**
- * Whether `path` inside `folder` is a file there with a second name (a hard link): one the folder's
- * own reader neither lists nor reads. Not there at all is not this, so a file taken away still
- * reads as taken away.
- */
-export function hasSecondName(folder: string, path: string): boolean {
-  try {
-    const stat = lstatSync(join(folder, path));
-    return stat.isFile() && stat.nlink > 1;
-  } catch {
-    return false;
-  }
-}
-
-export function fileSystemReader(folder: string, limits: RepoLimits = REPO_LIMITS, as: ReadAs = 'cited'): RepoReader {
+export function fileSystemReader(folder: string, limits: RepoLimits = REPO_LIMITS): RepoReader {
   let root: string;
   try {
     root = realpathSync(resolve(folder));
@@ -129,8 +85,6 @@ export function fileSystemReader(folder: string, limits: RepoLimits = REPO_LIMIT
     if (error instanceof RepoError) throw error;
     throw new RepoError(`${folder} could not be opened as a folder.`);
   }
-  const inside = (absolute: string) => absolute === root || absolute.startsWith(root + sep);
-
   let listing: RepoListing | undefined;
 
   /** Each folder's `.gitignore` patterns, read once for this reader: a run reads thousands of files under the same few folders. */
@@ -221,94 +175,46 @@ export function fileSystemReader(folder: string, limits: RepoLimits = REPO_LIMIT
   };
 
   const list = (): RepoListing => {
-    if (listing) return listing;
-    if (as === 'source') {
-      listing = listSource();
-      return listing;
-    }
-    const paths: string[] = [];
-    let truncated = false;
-    const pending: { dir: string; relative: string; depth: number }[] = [{ dir: root, relative: '', depth: 0 }];
-    while (pending.length > 0 && !truncated) {
-      const { dir, relative, depth } = pending.pop()!;
-      let entries;
-      try {
-        entries = readdirSync(dir, { withFileTypes: true });
-      } catch {
-        // A folder that can't be read makes the listing incomplete, which the checks must know.
-        truncated = true;
-        break;
-      }
-      entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-      for (const entry of entries) {
-        const path = relative ? `${relative}/${entry.name}` : entry.name;
-        if (entry.isSymbolicLink()) continue;
-        if (entry.isDirectory()) {
-          if (SKIPPED.has(entry.name)) continue;
-          if (depth + 1 > limits.maxDepth) truncated = true;
-          else pending.push({ dir: join(dir, entry.name), relative: path, depth: depth + 1 });
-        } else if (entry.isFile()) {
-          if (paths.length >= limits.maxFiles) {
-            truncated = true;
-            break;
-          }
-          paths.push(path);
-        }
-      }
-    }
-    paths.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-    listing = { paths, truncated };
+    listing ??= listSource();
     return listing;
   };
 
   const read = (path: string): ReadResult => {
-    let parts: string[];
-    if (as === 'source') {
-      // As it was asked for, with nothing tidied: `a//b`, `./a`, a backslash or a space after it
-      // is not a path any reader's listing gave, and every reader of a source answers it the same.
-      // A space before it is a name like any other, and names the file called that or none.
-      const names = plainPath(path);
-      if (!names) return { status: 'outside' };
-      const refused = refusedAsSource(names);
-      if (refused) return refused;
-      parts = names;
-    } else {
-      const normal = normalizeRepoPath(path);
-      if (!normal) return { status: 'outside' };
-      parts = normal.split('/');
-    }
+    // As it was asked for, with nothing tidied: `a//b`, `./a`, a backslash or a space after it
+    // is not a path any reader's listing gave, and every reader of a source answers it the same.
+    // A space before it is a name like any other, and names the file called that or none.
+    const parts = plainPath(path);
+    if (!parts) return { status: 'outside' };
+    const refused = refusedAsSource(parts);
+    if (refused) return refused;
     const wanted = join(root, ...parts);
     let real: string;
     try {
       lstatSync(wanted);
-      // The native call for a source: it answers with the spelling the file system has, so a name
-      // in another case or another Unicode form is not the path that was asked for.
-      real = as === 'source' ? realpathSync.native(wanted) : realpathSync(wanted);
+      // The native call: it answers with the spelling the file system has, so a name in another
+      // case or another Unicode form is not the path that was asked for.
+      real = realpathSync.native(wanted);
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
-      return code === 'ENOENT' || code === 'ENOTDIR' ? { status: 'missing' } : { status: 'unreadable', ...(as === 'source' ? {} : { detail: code }) };
+      return code === 'ENOENT' || code === 'ENOTDIR' ? { status: 'missing' } : { status: 'unreadable' };
     }
-    // A source is read without following a link at any step, in or out: what the path resolves to
-    // has to be the path itself.
-    if (as === 'source' ? real !== wanted : !inside(real)) return { status: 'outside' };
-    // Whatever cites it, a file that says by its name that it holds credentials is never opened:
-    // by the name it was asked for under, or the name a link inside the folder led to.
-    // Nor is anything inside version-control metadata, by either name.
-    if (as === 'cited' && (secretNamed(parts) || secretNamed(relative(root, real).split(sep)) || inVersionControl(parts) || inVersionControl(relative(root, real).split(sep)))) return REFUSED;
+    // Read without following a link at any step, in or out: what the path resolves to has to be
+    // the path itself.
+    if (real !== wanted) return { status: 'outside' };
     // Only a regular file is opened at all: a pipe, a socket or a device is answered before it can
     // be waited on. Checked again on the open handle, for one swapped in between.
     try {
-      if (!lstatSync(real).isFile()) return as === 'source' ? { status: 'unreadable' } : { status: 'unreadable', detail: 'not a file' };
-    } catch (error) {
-      return as === 'source' ? { status: 'unreadable' } : { status: 'unreadable', detail: (error as NodeJS.ErrnoException).code };
+      if (!lstatSync(real).isFile()) return { status: 'unreadable' };
+    } catch {
+      return { status: 'unreadable' };
     }
     let handle: number | undefined;
     try {
       handle = openSync(real, READ_NOW);
       const info = fstatSync(handle);
-      if (!info.isFile()) return as === 'source' ? { status: 'unreadable' } : { status: 'unreadable', detail: 'not a file' };
+      if (!info.isFile()) return { status: 'unreadable' };
       // A second name for the file may be anywhere, outside the folder included.
-      if (as === 'source' && info.nlink > 1) return { status: 'outside' };
+      if (info.nlink > 1) return { status: 'outside' };
       if (info.size > limits.maxFileBytes) return { status: 'too-large' };
       const bytes = Buffer.alloc(info.size);
       let got = 0;
@@ -320,12 +226,12 @@ export function fileSystemReader(folder: string, limits: RepoLimits = REPO_LIMIT
       const content = bytes.subarray(0, got);
       if (content.subarray(0, 8192).includes(0)) return { status: 'binary' };
       const text = content.toString('utf8');
-      // A key in a file of any name: refused by what it says, whoever asks. (A `.pem` is as often
+      // A key in a file of any name: refused by what it says. (A `.pem` is as often
       // a certificate as a key, so its name alone no longer decides.)
       if (holdsPrivateKey(text)) return REFUSED;
       return { status: 'ok', text };
-    } catch (error) {
-      return as === 'source' ? { status: 'unreadable' } : { status: 'unreadable', detail: (error as NodeJS.ErrnoException).code };
+    } catch {
+      return { status: 'unreadable' };
     } finally {
       if (handle !== undefined) closeSync(handle);
     }

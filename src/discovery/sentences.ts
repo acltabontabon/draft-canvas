@@ -251,8 +251,8 @@ const SPRING_SENTENCES_V2 = {
 export const SPRING_READER_V2 = declareReader('spring', 2, SPRING_SENTENCES_V2);
 
 /**
- * Version 3 reads more as what it is, after the reader was replayed over repositories this project
- * did not write (`benchmark/source-replay.ts`): an application is named by what its default
+ * Version 3 reads more as what it is, after the reader was replayed over merged pull requests of
+ * repositories this project did not write: an application is named by what its default
  * configuration sets even when it imports more configuration, one declared the way Spring Boot
  * was first written (`@EnableAutoConfiguration` on a configuration class) is an application, a
  * Feign client is one under the name it had before Spring Cloud OpenFeign, and a POM whose tags

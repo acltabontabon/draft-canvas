@@ -236,24 +236,6 @@ waiting for it says. The bar sums the diagram up in one line. A drawing you kept
 reads differently about it; **Left out** lists what is new in the source and was left out of this
 diagram. `Esc` deselects the drawing, then closes the lens.
 
-### Changes for a pull request
-
-```bash
-draftcanvas changes --base origin/main --output changes.md
-```
-
-`changes` reads the repository at the base revision and as it is in the folder, sets the two
-against every diagram connected to a source, and writes the same change records the review shows.
-It changes no diagram. [`changes`](../reference/command-line.md#changes) has its options and an
-example report.
-
-The [GitHub Action](checking-a-diagram.md#as-a-github-action) runs it on every pull request, after
-the review, and adds what it finds to the same job summary. It never fails a build.
-
-Before any diagram is connected, `changes` reads the repository
-[on its own](../reference/command-line.md#with-no-diagram): a few lines on what reads differently
-between the parts of the system. Once a diagram here is connected, it is compared in place of that.
-
 ## Source references in a diagram
 
 A shape or connector brought in from a source cites it: the file, the line and the name there,
@@ -275,8 +257,7 @@ the source connected on this device there is more:
 - **Open in editor**, in the desktop app, opens the file at that line in the editor chosen under
   **Settings → General → Open source files in**.
 
-`draftcanvas check --repo` runs the same check on a whole diagram
-([Evidence](../reference/command-line.md#evidence)), and
+The [Evidence lens](#the-evidence-lens) shows how every reference in a view stands, and
 [What a reference shows](../reference/source-readers.md#what-a-reference-shows) has each line of
 the card.
 

@@ -56,23 +56,18 @@ export function getIt(version) {
 }
 
 /**
- * The command-line tool and the GitHub Action that runs it, for a release that carries them.
- * `desktop-release.yml` attaches `Draft-Canvas_<version>_cli.mjs` to every release from 2.0 on,
- * previews included; an earlier release has no such file, so its page must not link one. The
- * action (`action.yml`) takes a `vX.Y.Z` tag only, so a desktop preview links the file alone.
+ * The command-line tool, for a release that carries it. `desktop-release.yml` attaches
+ * `Draft-Canvas_<version>_cli.mjs` to every release from 2.0 on, previews included; an earlier
+ * release has no such file, so its page must not link one.
  */
 export function commandLine(tag) {
-  const { version, desktopPreview } = versionFromTag(tag);
+  const { version } = versionFromTag(tag);
   if (parseVersion(version).major < 2) return '';
   const file = `Draft-Canvas_${version}_cli.mjs`;
-  const guide = 'https://draftcanvas.dev/docs/checking-a-diagram/';
   return [
-    '### Command line and CI',
+    '### Command line',
     '',
-    `- **Command-line tool:** [\`${file}\`](https://github.com/${REPO}/releases/download/${tag}/${file}), one file for Node 20 or later: \`node ${file} --help\`. It reads diagrams, never changes one and has no network code, and is covered by \`SHA256SUMS.txt\` and the release's build attestation. See [Checking a diagram](${guide}#from-the-command-line).`,
-    ...(desktopPreview
-      ? []
-      : [`- **GitHub Action:** \`uses: ${REPO}@${tag}\` reviews what a pull request changes about the architecture and writes the report to the job summary. See [As a GitHub Action](${guide}#as-a-github-action).`]),
+    `- **Command-line tool:** [\`${file}\`](https://github.com/${REPO}/releases/download/${tag}/${file}), one file for Node 20 or later: \`node ${file} --help\`. It reads diagrams, never changes one and has no network code, and is covered by \`SHA256SUMS.txt\` and the release's build attestation. See [Checking a diagram](https://draftcanvas.dev/docs/checking-a-diagram/#from-the-command-line).`,
   ].join('\n');
 }
 

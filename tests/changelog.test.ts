@@ -5,8 +5,6 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { asRelease, journal, parseChangelog, releaseNotes, releaseTags, versionFromTag, whatsNew } from '../scripts/changelog.mjs';
 import { commandLine, releaseBody } from '../scripts/release-notes.mjs';
-// @ts-expect-error -- a plain Node script, run by the action as it is
-import { assetName } from '../scripts/architecture-review-action.mjs';
 import { desktopNotes } from '../scripts/update-manifest.mjs';
 import { readArticle } from '../src/releases/article';
 import { compareVersions } from '../src/lib/semver';
@@ -586,31 +584,28 @@ describe('current installation guidance', () => {
     }
   });
 
-  it('links the command-line tool and the GitHub Action from 2.0 on, and never from a release without them', () => {
+  it('links the command-line tool from 2.0 on, and never from a release without it', () => {
     const two = CHANGELOG.replace(
       '## [1.10.0]',
       '## [2.0.1-alpha.1] - 2026-12-11\n\n### Desktop\n\n#### Fixed\n\n- A fix.\n\n## [2.0.0] - 2026-12-10\n\nOne canvas.\n\n### Shared\n\n#### Added\n\n- Checks.\n\n## [1.10.0]',
     );
     const body = releaseBody('v2.0.0', two);
-    expect(body).toContain('### Command line and CI');
+    expect(body).toContain('### Command line');
     expect(body).toContain('[`Draft-Canvas_2.0.0_cli.mjs`](https://github.com/acltabontabon/draft-canvas/releases/download/v2.0.0/Draft-Canvas_2.0.0_cli.mjs)');
-    expect(body).toContain('`uses: acltabontabon/draft-canvas@v2.0.0`');
-    expect(body).toContain('https://draftcanvas.dev/docs/checking-a-diagram/#as-a-github-action');
-    // The file is named as the release workflow names it, which is the name the action downloads.
+    expect(body).toContain('https://draftcanvas.dev/docs/checking-a-diagram/#from-the-command-line');
+    // The file is named as the release workflow names it.
     expect(read('.github/workflows/desktop-release.yml')).toContain('Draft-Canvas_${VERSION}_cli.mjs');
-    expect(commandLine('v2.0.0')).toContain(assetName('v2.0.0'));
     // One platform's notes are a preview of that platform, not the page the files are on.
-    for (const platform of ['web', 'desktop'] as const) expect(releaseBody('v2.0.0', two, { platform })).not.toContain('### Command line and CI');
-    // A desktop preview carries the file; the action takes a release tag only.
+    for (const platform of ['web', 'desktop'] as const) expect(releaseBody('v2.0.0', two, { platform })).not.toContain('### Command line');
+    // A desktop preview carries the file too.
     const preview = releaseBody('desktop-v2.0.1-alpha.1', two);
     expect(preview).toContain('/releases/download/desktop-v2.0.1-alpha.1/Draft-Canvas_2.0.1-alpha.1_cli.mjs');
-    expect(preview).not.toContain('uses: acltabontabon/draft-canvas@');
     // Before the tool existed there is no file to link.
     for (const tag of ['v1.10.0', 'desktop-v1.10.0-alpha.2']) {
       expect(commandLine(tag)).toBe('');
       expect(releaseBody(tag, CHANGELOG)).not.toContain('_cli.mjs');
     }
-    for (const version of ['1.13.0', '1.13.1', '1.22.1']) expect(releaseBody(`v${version}`, read('CHANGELOG.md'))).not.toContain('### Command line and CI');
+    for (const version of ['1.13.0', '1.13.1', '1.22.1']) expect(releaseBody(`v${version}`, read('CHANGELOG.md'))).not.toContain('### Command line');
   });
 
   it('does not advertise the stable cask for a preview', () => {

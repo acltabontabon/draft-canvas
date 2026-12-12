@@ -6,13 +6,10 @@ import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { cliSourceId } from '../../cli/commands';
 import { main, parseArgs } from '../../cli/main';
-import { fingerprint } from '../../src/checks';
-import { createDocument, createEdge, createNode } from '../../src/document/factory';
-import { withSources } from '../../src/document/sources';
+import { createDocument } from '../../src/document/factory';
 import { parseSnapshot, type Snapshot } from '../../src/discovery';
 import { serializeDocument } from '../../src/export/project';
-import { scrubDir, symlinksAllowed } from '../platform';
-import pkg from '../../package.json' with { type: 'json' };
+import { symlinksAllowed } from '../platform';
 
 const dir = mkdtempSync(join(tmpdir(), 'draftcanvas-discover-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -69,7 +66,7 @@ describe('draftcanvas discover', () => {
     expect(help).toContain('draftcanvas discover --repo <folder> [--scope <sub-path>] [--name <display name>] [--previous <snapshot.json>] --output <snapshot.json>');
     expect(help).toContain('draftcanvas discover --compare <earlier.json> <later.json> [--json]');
     expect(parseArgs(['discover', '--compare', 'a.json', 'b.json', '--json'])).toEqual({ command: 'discover', args: { positional: ['b.json'], flags: { compare: 'a.json', json: true } } });
-    expect((await main(['launch'])).stderr).toBe('Unknown command "launch". Try: inspect, check, impact, diff, review, changes, render, discover.\n');
+    expect((await main(['launch'])).stderr).toBe('Unknown command "launch". Try: inspect, impact, diff, render, discover.\n');
   });
 
   it('writes a snapshot, and only the snapshot', async () => {
@@ -248,156 +245,6 @@ describe('draftcanvas discover', () => {
   });
 });
 
-/**
- * `draftcanvas check` reads Compose files through the reader discovery now owns. Its report for a
- * diagram is held to what it printed before that: the text byte for byte, and the JSON byte for
- * byte but for the one field that names the document format, which moved from 36 to 37.
- */
-describe('draftcanvas check prints what it did before discovery read Compose files', () => {
-  const pinned = repository('pinned');
-  writeFileSync(join(pinned, 'package.json'), '{}');
-  const base = createDocument('Shop');
-  const document = {
-    ...base,
-    metadata: { ...base.metadata, id: 'shop', createdAt: 0, updatedAt: 0 },
-    nodes: [
-      createNode({ id: 'web', type: 'service', text: 'Web', x: 0, y: 0 }),
-      {
-        ...createNode({ id: 'api', type: 'service', text: 'Orders API', x: 300, y: 0 }),
-        evidence: [
-          { path: 'src/api.ts', basis: 'observed' as const, symbol: 'OrdersApi', line: 1 },
-          { path: 'docker-compose.yml', basis: 'observed' as const, symbol: 'orders-api' },
-          { path: 'deploy/compose.prod.yaml', basis: 'inferred' as const },
-          { path: 'src/gone.ts', basis: 'observed' as const },
-        ],
-      },
-      createNode({ id: 'db', type: 'database', databaseKind: 'sql', text: 'db', x: 600, y: 0 }),
-      createNode({ id: 'cache', type: 'database', databaseKind: 'cache', text: 'Cache', x: 600, y: 200 }),
-    ],
-    edges: [createEdge({ id: 'e1', source: 'web', target: 'api', semantic: 'http', semanticsOrigin: 'explicit' }), createEdge({ id: 'e2', source: 'api', target: 'db', semantic: 'readsWrites', semanticsOrigin: 'explicit' })],
-  };
-  const file = join(dir, 'shop.draftcanvas');
-  writeFileSync(file, serializeDocument(document));
-  const scrub = (text: string) => scrubDir(text, dir);
-
-  it('as text, byte for byte', async () => {
-    const result = await main(['check', file, '--repo', pinned, '--today', '2026-01-01']);
-    expect(result.code).toBe(1);
-    expect(scrub(result.stdout)).toBe(
-      [
-        'Shop — <dir>/shop.draftcanvas',
-        '1 view · 4 parts · 2 relations · 4 evidence entries, 3 intact',
-        '',
-        'error   evidence/missing-file',
-        '        Evidence for "Orders API": src/gone.ts is no longer in the repository.',
-        'info    compose/undrawn-dependency',
-        '        docker-compose.yml says "orders-api" depends on "cache", and nothing is drawn between "Orders API" and "Cache".',
-        '        Read from docker-compose.yml; 3 of its 4 services matched a part by name or by cited evidence.',
-        'info    compose/undrawn-service',
-        '        docker-compose.yml declares a service "mailer" that no part of the diagram is named for.',
-        '        Read from docker-compose.yml; 3 of its 4 services matched a part by name or by cited evidence.',
-        'info    compose/unreadable',
-        '        deploy/compose.prod.yaml is cited as evidence but could not be read as a Compose file.',
-        'info    review/unconnected',
-        '        "Cache" has no connections in this view.',
-        '',
-        '1 error, 0 warnings, 4 notes.',
-        '',
-      ].join('\n'),
-    );
-  });
-
-  it('as JSON, byte for byte but for the document format it names', async () => {
-    const result = await main(['check', file, '--repo', pinned, '--today', '2026-01-01', '--json']);
-    expect(result.code).toBe(1);
-    const printed = scrub(result.stdout);
-    // The report names the build that wrote it. That is the one thing here a release changes, so it
-    // is read as the version the pinned report was printed by: the first prerelease of everything
-    // (2.0.0-rc.1) failed this test on four more characters and nothing else.
-    const tool = `"tool": {\n    "name": "draftcanvas",\n    "version": ${JSON.stringify(pkg.version)}\n  }`;
-    expect(printed).toContain(tool);
-    const json = printed.replace(tool, tool.replace(JSON.stringify(pkg.version), '"1.22.1"'));
-    expect(json.match(/"format": \d+/g)).toEqual(['"format": 42']);
-    // The hash of the report the commit before printed, which said `"format": 36` and was otherwise this.
-    expect(json.length).toBe(2480);
-    expect(fingerprint(json.replace('"format": 42', '"format": 36'))).toBe('130ef9aa24452da1');
-  });
-});
-
-/**
- * A reference read from one connected source says nothing about another repository. `check --repo`
- * holds a reference against the folder it is given only when the reference is that source's.
- */
-describe('draftcanvas check holds a reference only against its own source', () => {
-  const shop = join(dir, 'two-shop');
-  const billing = join(dir, 'two-billing');
-  for (const folder of [shop, billing]) mkdirSync(join(folder, 'src'), { recursive: true });
-  writeFileSync(join(shop, 'pom.xml'), '<project><artifactId>shop</artifactId></project>\n');
-  writeFileSync(join(shop, 'src', 'Shop.java'), 'class Shop {}\n');
-  writeFileSync(join(shop, 'README.md'), '# Shop\n');
-  // Billing has a pom.xml too, and no Ledger.java any more.
-  writeFileSync(join(billing, 'pom.xml'), '<project><artifactId>billing</artifactId></project>\n');
-  const base = createDocument('Two sources');
-  const document = withSources(
-    {
-      ...base,
-      metadata: { ...base.metadata, id: 'two', createdAt: 0, updatedAt: 0 },
-      nodes: [
-        { ...createNode({ id: 'shop', type: 'service', text: 'Shop', x: 0, y: 0 }), evidence: [{ path: 'pom.xml', basis: 'observed' as const, symbol: 'shop', source: 'src_shop', via: 'manifest/1' }, { path: 'src/Shop.java', basis: 'observed' as const, symbol: 'Shop', source: 'src_shop' }] },
-        { ...createNode({ id: 'billing', type: 'service', text: 'Billing', x: 300, y: 0 }), evidence: [{ path: 'pom.xml', basis: 'observed' as const, symbol: 'billing', source: 'src_billing', via: 'manifest/1' }, { path: 'src/Ledger.java', basis: 'observed' as const, source: 'src_billing' }] },
-        { ...createNode({ id: 'docs', type: 'service', text: 'Docs', x: 600, y: 0 }), evidence: [{ path: 'README.md', basis: 'observed' as const }] },
-      ],
-      edges: [createEdge({ id: 'e1', source: 'shop', target: 'billing', semantic: 'http', semanticsOrigin: 'explicit' }), createEdge({ id: 'e2', source: 'billing', target: 'docs', semantic: 'http', semanticsOrigin: 'explicit' })],
-    },
-    [
-      { id: 'src_shop', name: 'shop' },
-      { id: 'src_billing', name: 'billing' },
-    ],
-  );
-  const file = join(dir, 'two.draftcanvas');
-  writeFileSync(file, serializeDocument(document));
-  const check = async (...args: string[]) => {
-    const result = await main(['check', file, '--today', '2026-01-01', '--json', ...args]);
-    return { code: result.code, stderr: result.stderr, report: result.stdout ? JSON.parse(result.stdout) : undefined };
-  };
-  const about = (report: { findings: { rule: string; subjects: string[]; message: string }[] }, rule: string) => report.findings.filter((entry) => entry.rule.startsWith(rule));
-
-  it('checks only references that name no source when no source is named, and says the rest were not checked', async () => {
-    const { code, report } = await check('--repo', shop);
-    // Billing's Ledger.java is not in Shop's folder: said of neither, because it was never Shop's to hold.
-    expect(code).toBe(0);
-    expect(about(report, 'evidence/missing-file')).toEqual([]);
-    expect(report.checked.evidence).toEqual({ cited: 1, intact: 1, notChecked: 4 });
-    expect(about(report, 'evidence/not-checked')).toMatchObject([{ class: 'unsupported', severity: 'info', subjects: [], message: '4 evidence entries cite a connected source (billing, shop) and were not checked against this folder. Check each source against its own: --repo <its folder> --source <its name>.' }]);
-    const text = await main(['check', file, '--repo', shop, '--today', '2026-01-01']);
-    expect(text.code).toBe(0);
-    expect(text.stdout).toContain('5 evidence entries, 1 intact, 4 not checked');
-  });
-
-  it('checks a source’s references against that source’s folder, and no other’s', async () => {
-    const forShop = await check('--repo', shop, '--source', 'shop');
-    expect(forShop.code).toBe(0);
-    expect(forShop.report.checked.evidence).toEqual({ cited: 2, intact: 2, notChecked: 3 });
-    expect(about(forShop.report, 'evidence/missing')).toEqual([]);
-
-    const forBilling = await check('--repo', billing, '--source', 'src_billing');
-    expect(forBilling.code).toBe(1);
-    expect(forBilling.report.checked.evidence).toEqual({ cited: 2, intact: 1, notChecked: 3 });
-    expect(about(forBilling.report, 'evidence/missing-file').map((entry) => entry.subjects)).toEqual([['billing']]);
-    // What a run did not check, it says, with whose it was.
-    expect(about(forBilling.report, 'evidence/not-checked')[0]!.message).toBe('3 evidence entries were not checked in this run: 2 cite another connected source (shop), 1 names no source. Check each source against its own folder, and the ones that name none without --source.');
-  });
-
-  it('refuses a source it cannot tell, and --source with no folder', async () => {
-    expect(await main(['check', file, '--repo', shop, '--source', 'warehouse'])).toEqual({ code: 2, stdout: '', stderr: 'No connected source has the id or the name "warehouse". This diagram lists: billing (src_billing), shop (src_shop).\n' });
-    expect(await main(['check', file, '--source', 'shop'])).toEqual({ code: 2, stdout: '', stderr: '--source says which source the folder is: name the folder with --repo.\n' });
-    const twins = join(dir, 'twins.draftcanvas');
-    writeFileSync(twins, serializeDocument(withSources(document, [{ id: 'src_a', name: 'shop' }, { id: 'src_b', name: 'shop' }])));
-    expect(await main(['check', twins, '--repo', shop, '--source', 'shop'])).toEqual({ code: 2, stdout: '', stderr: '2 connected sources are called "shop". Use an id: src_a, src_b.\n' });
-    expect((await main(['check', twins, '--repo', shop, '--source', 'src_a'])).code).toBe(0);
-  });
-});
-
 describe('draftcanvas discover and what it is pointed at', () => {
   const withoutTaken = (path: string) => JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), taken: null });
 
@@ -441,7 +288,7 @@ describe('draftcanvas discover and what it is pointed at', () => {
       expect(await main(['discover', '--repo', repo, '--previous', odd, '--output', join(dir, 'never-2.json')]), odd).toMatchObject({ code: 2, stdout: '' });
       expect(await main(['discover', '--compare', good, odd]), odd).toMatchObject({ code: 2, stdout: '' });
       expect(await main(['discover', '--compare', odd, good]), odd).toMatchObject({ code: 2, stdout: '' });
-      expect(await main(['check', odd]), odd).toMatchObject({ code: 2, stdout: '' });
+      expect(await main(['inspect', odd]), odd).toMatchObject({ code: 2, stdout: '' });
       expect(Date.now() - started).toBeLessThan(2000);
     }
   });
