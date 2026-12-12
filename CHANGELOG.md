@@ -34,6 +34,10 @@ account, no server that sees a diagram, and no method you have to follow.
 
 #### Changed
 
+- **An AsyncAPI document joins its application to its channels** — The application an AsyncAPI
+  document describes is now linked to each channel it sends to or receives from, where only its
+  operations were. A pull request that adds or takes away one is told so, with or without a
+  diagram. The first read of such a source after updating says the reader changed.
 - **A shorter source report** — `draftcanvas changes` says a sentence once when two readers found
   the same thing, and names a connector by its two ends. Something drawn from a file that is not
   read to its end is listed only when the change touches that file, and counted otherwise.

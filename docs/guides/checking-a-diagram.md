@@ -157,6 +157,11 @@ It then runs `changes` against the same base and adds a **Source changes** secti
 summary: for every diagram [connected to a source](connected-sources.md), what the pull request
 makes the source read differently, with the file each was read from.
 
+It reads declarations, not one language. Compose files, OpenAPI and AsyncAPI documents and build
+files are read on any stack, so a repository in Go, Python, TypeScript or anything else that keeps
+one of them is read. A Spring Boot project is also read from its Java source.
+[What is read](../reference/source-readers.md#what-is-read) says what each gives.
+
 - What is read from source never fails the step. Only `review` and `fail-on` decide how it ends,
   even when the source could not be read.
 - With nothing to look at, it is one line and not a section.
@@ -167,9 +172,6 @@ makes the source read differently, with the file each was read from.
   application now calls, publishes to, consumes from or depends on what, with the file each was
   read from. It is at most twelve lines, one line when nothing of that kind changed, and it ends
   by saying how to draw what was read.
-- It reads declarations, not one language: OpenAPI and AsyncAPI documents, Compose files and
-  build files are read for any stack, and a Spring Boot project is read from its Java source.
-  [What is read](../reference/source-readers.md#what-is-read) has the list.
 
 | Input | Default | |
 | --- | --- | --- |

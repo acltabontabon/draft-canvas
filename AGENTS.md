@@ -825,6 +825,12 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   and never strengthens either; it holds only while true: only `withConfirmed` sets it (in a live
   session only the owner), `withoutJoin` drops it on any re-point, reverse, copy or evidence change,
   and `heldJoins` checks it against the listed sources on load and whenever sources change.
+- Readers grow through declarations before languages: Compose, OpenAPI, AsyncAPI and build files
+  are read on any stack, and guides and listings say that before they name Spring Boot. A reader
+  for another language or framework is added only when replaying real repositories
+  (`npm run replay:sources`) or real use shows the need, never to fill out a list. A reader says
+  the relationship between two parts itself (the AsyncAPI reader links an application to each
+  channel, as the Spring reader does): a link from a detail nobody draws joins nothing.
 - `providers/data.ts`'s `parseData` is the one bounded YAML/JSON parse (Compose, OpenAPI, AsyncAPI).
   The specification readers follow no `$ref` and read AsyncAPI 2's inverted publish/subscribe as the
   specification defines it. `KNOWN_READERS` keeps every released reader version so its snapshots

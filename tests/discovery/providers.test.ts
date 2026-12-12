@@ -214,7 +214,7 @@ describe('the manifest provider', () => {
   it('runs beside the Compose provider, in id order, each accounting for its own files', async () => {
     expect(PROVIDERS.map((provider) => provider.id)).toEqual(['asyncapi', 'compose', 'manifest', 'openapi', 'spring']);
     const snapshot = await run(memoryReader({ ...FILES, 'docker-compose.yml': COMPOSE }), PROVIDERS);
-    expect(snapshot.providers).toEqual([{ id: 'asyncapi', version: 1 }, { id: 'compose', version: 1 }, { id: 'manifest', version: 1 }, { id: 'openapi', version: 1 }, { id: 'spring', version: 3 }]);
+    expect(snapshot.providers).toEqual([{ id: 'asyncapi', version: 2 }, { id: 'compose', version: 1 }, { id: 'manifest', version: 1 }, { id: 'openapi', version: 1 }, { id: 'spring', version: 3 }]);
     // The Spring Boot reader reads the Maven and Gradle build files too, for the modules they declare.
     expect(new Set(snapshot.units.map((unit) => unit.provider))).toEqual(new Set(['compose', 'manifest', 'openapi', 'spring']));
     expect(snapshot.units.filter((unit) => unit.provider === 'spring').map((unit) => unit.path)).toEqual(['orders/pom.xml', 'pom.xml', 'tools/build.gradle.kts', 'tools/settings.gradle.kts']);
