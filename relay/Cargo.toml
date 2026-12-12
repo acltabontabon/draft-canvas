@@ -34,7 +34,7 @@ sha2 = "0.10"
 # Only for Sec-WebSocket-Accept, which RFC 6455 defines over SHA-1.
 sha1 = "0.10"
 subtle = "2.6"
-getrandom = "0.3"
+getrandom = "0.4"
 
 [dev-dependencies]
 tokio-tungstenite = "0.29"
