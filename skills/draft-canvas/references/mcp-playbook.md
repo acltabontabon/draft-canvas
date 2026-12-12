@@ -126,6 +126,7 @@ after ten minutes and is never saved.
 { "op": "arrange", "scope": { "group": "platform" }, "spacing": "spacious" }
 { "op": "moveInside", "owner": "orders", "ids": ["pricing", "repo"] }
 { "op": "moveOutside", "ids": ["pricing"] }
+{ "op": "standIn", "for": "orders-db", "as": "standby", "id": "orders-db-standby", "in": "zone-b", "replication": "async", "pathsFrom": ["checkout"] }
 { "op": "setLevel", "level": "container" }
 { "op": "add", "nodes": [{ "id": "a-out", "type": "junction", "label": "A", "link": "payment-handoff" }], "relationships": [{ "id": "to-a", "from": "orders", "to": "a-out" }] }
 { "op": "update", "id": "loose-a", "set": { "link": "payment-handoff" } }

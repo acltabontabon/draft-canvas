@@ -11,6 +11,9 @@
  * instructions, and nothing here ever phrases document content as an instruction.
  */
 
+import { copiesData, failureDomainsOf } from '../document/standing';
+import { drawnIn, partOf as setPartOf, setIndex } from '../resilience/sets';
+import { isArchitecture } from '../document/architectureShapes';
 import { continuationsFor } from '../continuation';
 import { classify, systemBoundaryOf, type C4Classification } from '../depth/c4';
 import { effectiveLevel } from '../depth/level';
@@ -44,7 +47,7 @@ export const READ_LIMITS = {
   views: 100,
 } as const;
 
-const INCLUDES = ['geometry', 'attachments', 'suggestions', 'fullText', 'views', 'checks', 'proposed'] as const;
+const INCLUDES = ['geometry', 'attachments', 'suggestions', 'fullText', 'views', 'checks', 'proposed', 'resilience'] as const;
 type Include = (typeof INCLUDES)[number];
 
 export interface ReadArgs {
@@ -52,7 +55,7 @@ export interface ReadArgs {
   focus?: { nodes?: unknown; group?: unknown; flow?: unknown };
   include?: unknown;
   cursor?: unknown;
-  outage?: { element?: unknown; allInstances?: unknown; connector?: unknown };
+  outage?: { element?: unknown; elements?: unknown; allInstances?: unknown; connector?: unknown };
   impact?: { element?: unknown };
 }
 
@@ -273,6 +276,8 @@ export function readDiagram(file: DraftDocument, args: ReadArgs, revision: strin
     : [];
   const first = offsets.every((offset) => offset === 0);
   const outage = first ? outageRead(read, args.outage) : undefined;
+  // What the diagram says of what stands in for what, on the first page only, when asked.
+  const resilience = first && includes.has('resilience') ? resilienceRead(file, read, path) : undefined;
   // File-wide readings, on the first page only: what the checks find in every view, and what a
   // change to one part touches wherever it leads.
   const checks = first && includes.has('checks') ? checksRead(file, withProposed) : undefined;
@@ -285,6 +290,7 @@ export function readDiagram(file: DraftDocument, args: ReadArgs, revision: strin
     const page = all.slice(offsets[0], offsets[0]! + sizes[0]!);
     const result = project(file, view, page, all, path, level, ownLevel, owner, includes, revision, diagramId, offsets, sizes, scope !== undefined, signature, args.focus, geometryCache, review, proposed);
     if (outage) result.outage = outage;
+    if (resilience) result.resilience = resilience;
     if (checks) result.checks = checks;
     if (impact) result.impact = impact;
     if (new TextEncoder().encode(JSON.stringify(result)).length <= READ_LIMITS.bytes) return result;
@@ -312,8 +318,20 @@ export function readDiagram(file: DraftDocument, args: ReadArgs, revision: strin
  */
 function outageRead(view: { nodes: readonly DraftNode[]; edges: readonly DraftEdge[]; flows: readonly DraftFlow[] }, input: ReadArgs['outage']): Record<string, unknown> | undefined {
   if (input === undefined || input === null) return undefined;
-  if (typeof input !== 'object' || Array.isArray(input)) throw new AgentError('INVALID_INPUT', 'outage is {element?, allInstances?} or {connector}.');
+  if (typeof input !== 'object' || Array.isArray(input)) throw new AgentError('INVALID_INPUT', 'outage is {element?, allInstances?}, {elements: [...]} or {connector}.');
   const connector = input.connector === undefined ? undefined : typeof input.connector === 'string' ? input.connector : '';
+  // Several down at once: each named element or group, lost together.
+  const several = input.elements === undefined ? undefined : Array.isArray(input.elements) && input.elements.length > 0 && input.elements.every((id) => typeof id === 'string') ? [...new Set(input.elements as string[])] : null;
+  if (several === null) throw new AgentError('INVALID_INPUT', 'outage.elements is a list of element or group ids of this view.');
+  if (several && (connector !== undefined || input.element !== undefined)) throw new AgentError('INVALID_INPUT', 'outage takes element, elements or connector: one of them.');
+  if (several) {
+    const missing = several.find((id) => !view.nodes.some((node) => node.id === id));
+    if (missing !== undefined) throw new AgentError('INVALID_INPUT', `outage.elements: "${missing}" is not an element or group of this view.`, { hint: 'Read the view first and pass its element or group ids.' });
+    const [first, ...also] = several;
+    const outage = outageOf(analyzeTraffic({ nodes: view.nodes, edges: view.edges }), view.nodes, view.edges, { id: first!, whole: true, ...(also.length > 0 ? { also } : {}) }, view.flows);
+    if (!outage) return { elements: several, readable: false, reason: 'Nothing that runs here depends on them or is reached through them, so the drawing says nothing about their outage.' };
+    return { elements: several, ...outageFacts(outage) };
+  }
   const element = input.element === undefined ? undefined : typeof input.element === 'string' ? input.element : '';
   if (connector !== undefined && !view.edges.some((edge) => edge.id === connector)) {
     throw new AgentError('INVALID_INPUT', 'outage.connector is not a relationship of this view.', { hint: 'Read the view first and pass one of its relationship ids.' });
@@ -590,7 +608,7 @@ function project(
     // and arrange leaves it (and the boundary it is in, or what it holds) be.
     const held = node.held ? { held: true } : {};
     if (node.type === 'group') {
-      groups.push({ id: node.id, label: node.text ?? '', kind: groupKindOf(node.boundaryPreset), ...(node.parentId ? { parent: node.parentId } : {}), ...(node.accent ? { color: node.accent } : {}), ...held, ...attachments, ...geometry });
+      groups.push({ id: node.id, label: node.text ?? '', kind: groupKindOf(node.boundaryPreset), ...(node.failureDomain ? { failureDomain: node.failureDomain } : {}), ...(node.parentId ? { parent: node.parentId } : {}), ...(node.accent ? { color: node.accent } : {}), ...held, ...attachments, ...geometry });
       continue;
     }
     if (node.type === 'sequence') {
@@ -633,6 +651,14 @@ function project(
       ...(node.description ? { description: node.description } : {}),
       ...(node.technology ? { technology: node.technology } : {}),
       ...(node.replicas ? { replicas: node.replicas } : {}),
+      // How it stands among others like it, as a person or a source said: a label, a set, a place in
+      // it, what it keeps and a documented objective. Nothing here is derived.
+      ...(node.standsAs ? { standsAs: node.standsAs } : {}),
+      ...(node.standsWith ? { standsWith: node.standsWith } : {}),
+      ...(node.standsWith && node.succession ? { succession: node.succession } : {}),
+      ...(node.standsWith && node.succession === 'candidate' && node.successionOrder ? { successionOrder: node.successionOrder } : {}),
+      ...(node.durability ? { durability: node.durability } : {}),
+      ...(node.recovery ? { recovery: node.recovery } : {}),
       // A junction's group: the same value on another junction is where this one continues.
       ...(node.link ? { link: node.link } : {}),
       // The part this is a drawing of: the same value on an element of another view is the same part.
@@ -832,6 +858,8 @@ export function relationshipOf(edge: DraftEdge, byId: Map<string, DraftNode>, wi
     ...(edge.routing !== 'smoothstep' ? { lineStyle: lineStyleOf(edge.routing) } : {}),
     ...(edge.hasResponse ? { response: edge.response ?? true } : {}),
     ...(edge.deliveryAttempts !== undefined ? { deliveryAttempts: edge.deliveryAttempts } : {}),
+    ...(edge.replicationMode && copiesData(edge) ? { replicationMode: edge.replicationMode } : {}),
+    ...(edge.delivery ? { delivery: edge.delivery } : {}),
     ...(edge.compensationFor ? { compensationFor: edge.compensationFor } : {}),
     ...(edge.compensationVisible !== undefined ? { compensationVisible: edge.compensationVisible } : {}),
     ...(edge.compensationName ? { compensationName: edge.compensationName } : {}),
@@ -885,4 +913,55 @@ function labelStyleOf(node: DraftNode): { style?: Record<string, string | boolea
   if (node.textBold) style.bold = true;
   if (node.textItalic) style.italic = true;
   return Object.keys(style).length > 0 ? { style } : {};
+}
+
+/**
+ * What the diagram says of how parts stand in for one another and what fails together, for the view
+ * read: the sets, each member with its role, its place and the failure domains round it; the
+ * failure domains; the paths held in reserve; the connectors that copy data. Only what someone
+ * said: a role word, a technology and a position are never read as a place in a set, and what
+ * nobody said is listed as not said, so a caller can tell silence from an answer. A set's members
+ * drawn in other views are named with their view, since nothing here was read there.
+ */
+function resilienceRead(file: DraftDocument, view: { nodes: readonly DraftNode[]; edges: readonly DraftEdge[] }, path: DepthPath): Record<string, unknown> {
+  const byId = new Map(view.nodes.map((node) => [node.id, node]));
+  const here = new Map<string, DraftNode[]>();
+  for (const node of view.nodes) {
+    if (!node.standsWith || !isArchitecture(node)) continue;
+    here.set(node.standsWith, [...(here.get(node.standsWith) ?? []), node]);
+  }
+  const index = setIndex(file);
+  const sets = [...here].map(([id, members]) => {
+    const elsewhere = (index.sets.get(id) ?? []).filter((member) => !drawnIn(member, path) && !members.some((node) => setPartOf(node) === setPartOf(member.node)));
+    // The innermost failure domain every member of the set sits in, if there is one.
+    const chains = members.map((node) => failureDomainsOf(node, byId).map((domain) => domain.id));
+    const shared = members.length > 1 ? chains[0]!.find((id) => chains.every((chain) => chain.includes(id))) : undefined;
+    const notSaid = [
+      ...(members.some((node) => node.succession === 'holds') ? [] : ['which member holds the work']),
+      ...(members.some((node) => node.succession === 'candidate' || node.succession === 'holds') && members.filter((node) => node.succession === undefined).length === 0 ? [] : members.some((node) => node.succession === undefined) ? ['what some members do when one is lost'] : []),
+    ];
+    return {
+      id,
+      members: members.map((node) => ({
+        id: node.id,
+        ...(node.standsAs ? { standsAs: node.standsAs } : {}),
+        ...(node.succession ? { succession: node.succession } : {}),
+        ...(node.succession === 'candidate' && node.successionOrder ? { successionOrder: node.successionOrder } : {}),
+        failureDomains: failureDomainsOf(node, byId).map((domain) => domain.id),
+      })),
+      ...(shared ? { sharedFailureDomain: shared } : {}),
+      ...(elsewhere.length > 0 ? { inOtherViews: elsewhere.map((member) => ({ id: member.node.id, view: { inside: [...member.path] } })) } : {}),
+      ...(notSaid.length > 0 ? { notSaid } : {}),
+    };
+  });
+  const domains = view.nodes.filter((node) => node.type === 'group' && node.failureDomain).map((node) => ({ id: node.id, label: node.text ?? '', failureDomain: node.failureDomain, ...(node.parentId ? { parent: node.parentId } : {}) }));
+  const held = view.edges.filter((edge) => edge.kind === 'failover').map((edge) => ({ id: edge.id, from: edge.source, to: edge.target, ...(edge.condition ? { condition: edge.condition } : {}) }));
+  const copies = view.edges.filter(copiesData).map((edge) => ({ id: edge.id, from: edge.source, to: edge.target, replicationMode: edge.replicationMode ?? 'not said' }));
+  return {
+    basis: 'Only what the diagram says. A role is a label: nothing is read from it, from a technology or from where a shape sits. What nobody said is listed as not said.',
+    sets,
+    ...(domains.length > 0 ? { failureDomains: domains } : {}),
+    ...(held.length > 0 ? { heldInReserve: held } : {}),
+    ...(copies.length > 0 ? { copies } : {}),
+  };
 }

@@ -103,8 +103,8 @@ describe('schema refusals are reported against the op that was meant', () => {
   });
 
   it('lists the ops there are for an unknown or missing op', () => {
-    expect(schemaProblems(proposal, submit([{ op: 'explode' }]))).toEqual(['/ops/0/op: must be one of add, update, remove, setLevel, arrange, moveInside, moveOutside']);
-    expect(schemaProblems(proposal, submit([{ id: 'a', set: { label: 'x' } }]))).toEqual(['/ops/0/op: is required, must be one of add, update, remove, setLevel, arrange, moveInside, moveOutside']);
+    expect(schemaProblems(proposal, submit([{ op: 'explode' }]))).toEqual(['/ops/0/op: must be one of add, update, remove, setLevel, arrange, moveInside, moveOutside, standIn']);
+    expect(schemaProblems(proposal, submit([{ id: 'a', set: { label: 'x' } }]))).toEqual(['/ops/0/op: is required, must be one of add, update, remove, setLevel, arrange, moveInside, moveOutside, standIn']);
   });
 
   it('counts the problems in the refusal message when there is more than one', () => {

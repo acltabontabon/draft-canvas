@@ -130,6 +130,32 @@ A flow is the presentation: each step plays one relationship with its caption.
 - At a context level, a short "at a glance" flow (person → system → providers) is the top view's
   `primaryFlow` and gives the presentation an opening before the presenter steps inside (`⌘↓`).
 
+## What stands in for what
+
+Draw redundancy only where the person or the source says it exists. A replica count in a manifest, a
+"standby" in a runbook, a second region in infrastructure code are evidence; a guess is not. Sketching
+what someone proposes is `proposed: true`.
+
+- **Let the app compose it.** `{op: "standIn", for: "orders-db", as: "standby"}` adds the shape,
+  labels both, puts them in one set and places it. `as: "replica"` is a copy and nothing more: it is
+  copied to, stands in no set and takes over nothing unless `takesOver: true`. `as: "peer"` is another
+  that holds the same work. `in` is a group id, `"new"` (a failure domain made for it) or `"same"`.
+- **Say only what is known.** `replication: "sync" | "async"` only when the source says which; left
+  out, the copy is drawn and whether a write waits is not said. `pathsFrom: ["checkout"]` only when
+  that caller really switches to it: it draws a path held in reserve (`kind: "failover"`).
+- **A role is a label.** `standsAs: "primary"` writes the word above the shape and decides nothing.
+  Which element holds the work is `succession: "holds"`; which may take it over is `"candidate"`; a
+  read-only or reporting copy is `"never"`. Leave it out when nobody said.
+- **A failure domain is a boundary someone called one.** `failureDomain: "zone"` on a group says
+  what is inside fails together. Do not put it on every deployment boundary, and do not invent
+  zones or regions the source does not name. With no real names, use neutral ones: "Zone A", "Zone B".
+- **Guarantees are quoted, not inferred.** `durability`, `delivery` and `recovery` are for what a
+  config, a contract or a person states. Never derive one from a product name.
+- **Read before you report.** `read_diagram` with `outage: {element}` or `{elements: [...]}` says
+  what the drawing settles. `standsIn` is what takes the work; `unsettled` is neither recovered nor
+  failed; a note with `lasts: true` is still true once service is back. Never tell someone a system
+  "fails over" because a standby is drawn: say what the headline says, and what stays open.
+
 ## Notes and code
 
 Three to eight for the whole diagram; each earns its place.

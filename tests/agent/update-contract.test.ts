@@ -189,10 +189,10 @@ describe('a refused update names the real mistake', () => {
   it('names the target kind and its fields when a field belongs to another kind', () => {
     const file = shop();
     const cases: [string, Record<string, unknown>, RegExp][] = [
-      ['order', { technology: 'HTTPS' }, /^\/ops\/0\/set\/technology: not a field of a relationship \("order"\); it takes label, semantic, kind, .*route, proposed$/],
+      ['order', { technology: 'HTTPS' }, /^\/ops\/0\/set\/technology: not a field of a relationship \("order"\); it takes label, semantic, kind, .*route, proposed, replicationMode, delivery$/],
       ['checkout', { label: 'Checkout flow' }, /^\/ops\/0\/set\/label: not a field of a flow \("checkout"\); use title; it takes title, color, steps, variantOf, buildUp$/],
-      ['platform', { description: 'Everything we run' }, /not a field of a group \("platform"\); it takes label, kind, group, color, place$/],
-      ['api', { kind: 'async' }, /not a field of an element \("api"\); it takes label, type, description, technology, replicas, link, color, group, evidence, place, proposed, owner, links$/],
+      ['platform', { description: 'Everything we run' }, /not a field of a group \("platform"\); it takes label, kind, failureDomain, group, color, place$/],
+      ['api', { kind: 'async' }, /not a field of an element \("api"\); it takes label, type, description, technology, replicas, link, color, group, evidence, place, proposed, owner, links, standsAs, standsWith, succession, successionOrder, durability, recovery$/],
       ['region', { color: 'rose' }, /not a field of an attachment \("region"\); it takes label, text, kind, code, language, about, attach$/],
     ];
     for (const [id, set, message] of cases) {
@@ -208,7 +208,7 @@ describe('a refused update names the real mistake', () => {
       [[{ op: 'update', id: 'api', label: 'Orders' }], '/ops/0/label: unknown field (takes op, id, set)'],
       [[{ op: 'update', id: 'api', set: { name: 'Orders' } }], '/ops/0/set/name: unknown field; use label'],
       [[{ op: 'update', id: 'api', set: { color: '#ff0000' } }], '/ops/0/set/color: must be one of neutral, teal, blue, violet, amber, rose, green'],
-      [[{ op: 'updateNode', id: 'api', set: { label: 'Orders' } }], '/ops/0/op: must be one of add, update, remove, setLevel, arrange, moveInside, moveOutside'],
+      [[{ op: 'updateNode', id: 'api', set: { label: 'Orders' } }], '/ops/0/op: must be one of add, update, remove, setLevel, arrange, moveInside, moveOutside, standIn'],
       [[{ op: 'remove', id: 'api' }], '/ops/0/id: unknown field (takes op, ids, cascade)'],
       [[{ op: 'add', nodes: [{ id: 'cache', label: 'Cache' }] }], '/ops/0/nodes/0/type: is required'],
       [[{ op: 'add', relationships: [{ id: 'e', source: 'api', target: 'db' }] }], '/ops/0/relationships/0/source: unknown field; use from'],

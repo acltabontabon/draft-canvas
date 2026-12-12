@@ -48,14 +48,14 @@ export function unknownFieldHint(key: string, allowed: readonly string[]): strin
 /** Runtime field sets are also the keys of the published patch schema. */
 export const ROOM_FIELDS = ['level', 'nodes', 'relationships', 'groups', 'flows', 'notes', 'sequences'] as const;
 export const SET_FIELDS = {
-  element: ['label', 'type', 'description', 'technology', 'replicas', 'link', 'color', 'group', 'evidence', 'place', 'proposed', 'owner', 'links'],
-  group: ['label', 'kind', 'group', 'color', 'place'],
+  element: ['label', 'type', 'description', 'technology', 'replicas', 'link', 'color', 'group', 'evidence', 'place', 'proposed', 'owner', 'links', 'standsAs', 'standsWith', 'succession', 'successionOrder', 'durability', 'recovery'],
+  group: ['label', 'kind', 'failureDomain', 'group', 'color', 'place'],
   // The three free cards a note can be — a note, a code snippet, a label — and an attachment, which
   // is any of them folded onto a host. `attach` turns one into the other, keeping its id.
   note: ['label', 'text', 'kind', 'about', 'near', 'group', 'color', 'attach', 'place'],
   code: ['code', 'language', 'kind', 'about', 'near', 'group', 'color', 'attach', 'place'],
   label: ['label', 'text', 'kind', 'style', 'about', 'near', 'group', 'color', 'attach', 'place'],
-  relationship: ['label', 'semantic', 'kind', 'directed', 'async', 'condition', 'color', 'lineStyle', 'response', 'deliveryAttempts', 'from', 'to', 'compensationFor', 'compensationVisible', 'compensationName', 'compensationProtocol', 'compensationDescription', 'evidence', 'route', 'proposed'],
+  relationship: ['label', 'semantic', 'kind', 'directed', 'async', 'condition', 'color', 'lineStyle', 'response', 'deliveryAttempts', 'from', 'to', 'compensationFor', 'compensationVisible', 'compensationName', 'compensationProtocol', 'compensationDescription', 'evidence', 'route', 'proposed', 'replicationMode', 'delivery'],
   flow: ['title', 'color', 'steps', 'variantOf', 'buildUp'],
   // A sequence is replaced whole by new text; `links` alone re-links the participants it has.
   sequence: ['title', 'mermaid', 'links', 'place'],
@@ -66,9 +66,9 @@ export const SET_FIELDS = {
  *  (`skills/draft-canvas/scripts/check_diagram.py`) restates these; `tests/agent-skill.test.ts` keeps it so. */
 export const CREATE_FIELDS = {
   request: ['requestId', 'title', 'project', 'starter', ...ROOM_FIELDS, 'layout', 'open', 'picture', 'allowDuplicateTitle', 'fallbackType'],
-  group: ['id', 'label', 'kind', 'parent', 'color'],
-  element: ['id', 'type', 'label', 'description', 'technology', 'replicas', 'link', 'group', 'color', 'attachments', 'inside', 'evidence', 'place', 'proposed', 'owner', 'links'],
-  relationship: ['id', 'from', 'to', 'label', 'semantic', 'kind', 'directed', 'async', 'condition', 'color', 'lineStyle', 'response', 'deliveryAttempts', 'compensationFor', 'compensationVisible', 'compensationName', 'compensationProtocol', 'compensationDescription', 'attachments', 'evidence', 'route', 'proposed'],
+  group: ['id', 'label', 'kind', 'failureDomain', 'parent', 'color'],
+  element: ['id', 'type', 'label', 'description', 'technology', 'replicas', 'link', 'group', 'color', 'attachments', 'inside', 'evidence', 'place', 'proposed', 'owner', 'links', 'standsAs', 'standsWith', 'succession', 'successionOrder', 'durability', 'recovery'],
+  relationship: ['id', 'from', 'to', 'label', 'semantic', 'kind', 'directed', 'async', 'condition', 'color', 'lineStyle', 'response', 'deliveryAttempts', 'compensationFor', 'compensationVisible', 'compensationName', 'compensationProtocol', 'compensationDescription', 'attachments', 'evidence', 'route', 'proposed', 'replicationMode', 'delivery'],
   flow: ['id', 'title', 'color', 'variantOf', 'buildUp', 'steps'],
   note: ['id', 'text', 'kind', 'code', 'language', 'about', 'near', 'attach', 'style', 'color'],
   sequence: ['id', 'title', 'mermaid', 'links'],
@@ -81,4 +81,6 @@ export const OP_FIELDS: Record<string, readonly string[]> = {
   arrange: ['op', 'scope', 'connectors', 'move', 'direction', 'spacing', 'primaryFlow'],
   moveInside: ['op', 'owner', 'ids'],
   moveOutside: ['op', 'ids'],
+  // A replica, a standby or a peer of what is named, composed by the editor's own planner (`resilience/plan.ts`).
+  standIn: ['op', 'for', 'as', 'id', 'in', 'takesOver', 'replication', 'pathsFrom'],
 };

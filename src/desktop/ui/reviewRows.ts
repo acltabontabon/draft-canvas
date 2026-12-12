@@ -23,6 +23,16 @@ const NAMES: Record<string, string> = {
   source: 'From',
   target: 'To',
   reply: 'Reply',
+  // How a part stands among others like it, and what fails together: the words Details uses.
+  standsAs: 'Role',
+  standsWith: 'Stands with',
+  succession: 'When one is lost',
+  successionOrder: 'Place in line',
+  durability: 'Keeps',
+  recovery: 'Recovery objective',
+  failureDomain: 'Fails together as',
+  replicationMode: 'Copies',
+  delivery: 'Delivery',
 };
 
 export interface ReviewRows {

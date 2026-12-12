@@ -87,6 +87,7 @@ right most of the time. Set it when the code says something more specific:
 | An email, push or alert reaches someone | service → person/device | `notifies` | |
 | A webhook or schedule starts an agent | service/scheduler → ai-agent | `triggers` | |
 | A retry or fallback path | any | as the call | `retry` · `fallback` |
+| A path held in reserve for a standby | any | as the call it stands in for | `failover` |
 
 A dead-letter queue hangs off the queue whose messages it parks — never a topic, and not the worker
 that consumes the queue. Under a topic, draw each subscriber's own queue (topic → queue `fansOut` →

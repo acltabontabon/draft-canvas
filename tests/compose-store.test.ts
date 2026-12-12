@@ -17,7 +17,7 @@ const shape = (id: string, type: DraftNode['type'], x: number, y: number, extra:
 function open(doc: DraftDocument) {
   __resetInteraction();
   useEditorStore.setState({ document: doc, path: [], outer: null, history: { past: [], future: [] }, selection: { nodes: [], edges: [] }, clipboard: null, mode: 'edit' });
-  useUiStore.setState({ composePreview: null, readOnly: false, flowTrace: null });
+  useUiStore.setState({ composePreview: null, readOnly: null, flowTrace: null });
 }
 
 const store = useEditorStore;
@@ -118,7 +118,7 @@ describe('adding a replica, a standby or a peer', () => {
   it('is offered of nothing that cannot have one, and not at all on a diagram that takes no edits', () => {
     expect(beginStandIn(['note'], 'standby')).toBe(false);
     expect(beginStandIn(['app'], 'replica')).toBe(false);
-    ui.setState({ readOnly: true });
+    ui.setState({ readOnly: { sharedTitle: 'Shared' } });
     expect(beginStandIn(['db'], 'replica')).toBe(false);
     expect(ui.getState().composePreview).toBeNull();
   });

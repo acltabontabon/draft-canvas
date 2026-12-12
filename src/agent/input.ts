@@ -40,7 +40,8 @@ import { safeId } from '../document/validationValues';
 import { Problems } from './errors';
 import { starterFor, starterIds, starterTaken, type AgentStarter } from './starter';
 import { isEvidence, EVIDENCE_LIMIT, provenanceAsHeld } from '../document/evidence';
-import type { SourceEvidence } from '../document/types';
+import { DELIVERY_GUARANTEES, DURABILITIES, REPLICATION_MODES, SUCCESSIONS, type DeliveryGuarantee, type Durability, type ReplicationMode, type SourceEvidence, type Succession } from '../document/types';
+import { cleanFailureDomain, cleanRecovery, cleanStandsAs } from '../document/standing';
 import { CREATE_FIELDS, ROOM_FIELDS, unknownFieldHint } from './fields';
 import { readPlace, readRoute, type PlaceSpec, type RouteSpec } from './placement';
 import { readSequences, SEQUENCE_LIMITS, type SequenceSpec } from './sequences';
@@ -113,6 +114,13 @@ export interface NodeSpec {
   proposed?: true;
   owner?: string;
   links?: NodeLink[];
+  /** How it stands among others like it (`document/standing.ts`): what a person or a source said. */
+  standsAs?: string;
+  standsWith?: string;
+  succession?: Succession;
+  successionOrder?: number;
+  durability?: Durability;
+  recovery?: string;
   group?: string;
   color?: Accent;
   attachments?: AttachmentSpec[];
@@ -147,12 +155,18 @@ export interface RelationshipSpec {
   compensationName?: string;
   compensationProtocol?: 'http' | 'calls' | 'grpc';
   compensationDescription?: string;
+  /** On a connector that copies data: whether a write waits for the copy. */
+  replicationMode?: ReplicationMode;
+  /** On a hand-off of messages: what it promises. */
+  delivery?: DeliveryGuarantee;
 }
 
 export interface GroupSpec {
   id: string;
   label: string;
   kind: keyof typeof GROUP_KINDS;
+  /** What fails together inside it, where someone said (`DraftNode.failureDomain`). */
+  failureDomain?: string;
   parent?: string;
   color?: Accent;
 }
@@ -566,7 +580,8 @@ export function readRoom(r: Reader, raw: Json, path: string, ctx: RoomContext): 
     const parent = typeof item.parent === 'string' ? item.parent : undefined;
     if (item.parent !== undefined && parent === undefined) r.problems.add('INVALID_INPUT', `${at}/parent`, 'must be a group id');
     const color = r.oneOf(item.color, `${at}/color`, ACCENTS);
-    if (id && label) groups.push({ id, label, kind, ...(parent ? { parent } : {}), ...(color ? { color } : {}) });
+    const failureDomain = readFailureDomain(r, item.failureDomain, `${at}/failureDomain`);
+    if (id && label) groups.push({ id, label, kind, ...(failureDomain ? { failureDomain } : {}), ...(parent ? { parent } : {}), ...(color ? { color } : {}) });
   });
   const groupIds = new Set([...groups.map((g) => g.id), ...(ctx.existing?.groups ?? [])]);
   groups.forEach((g, i) => {
@@ -638,6 +653,9 @@ export function readRoom(r: Reader, raw: Json, path: string, ctx: RoomContext): 
     const proposed = readProposed(r, item.proposed, `${at}/proposed`, shape?.type);
     const owner = readOwner(r, item.owner, `${at}/owner`, shape?.type);
     const links = readLinks(r, item.links, `${at}/links`, shape?.type);
+    const standing = readStanding(r, item, at, shape?.type);
+    if (standing.succession && !standing.standsWith) r.problems.add('INVALID_INPUT', `${at}/succession`, 'says its place in a set, so it needs standsWith: the set it stands in');
+    if (standing.successionOrder && standing.succession !== 'candidate') r.problems.add('INVALID_INPUT', `${at}/successionOrder`, 'is the place in line of a candidate (succession: "candidate")');
     if (link && label) {
       const labels = (ctx.junctionLabels ??= new Map());
       const first = labels.get(link);
@@ -683,6 +701,12 @@ export function readRoom(r: Reader, raw: Json, path: string, ctx: RoomContext): 
         ...(proposed ? { proposed } : {}),
         ...(owner ? { owner } : {}),
         ...(links ? { links } : {}),
+        ...(standing.standsAs ? { standsAs: standing.standsAs } : {}),
+        ...(standing.standsWith ? { standsWith: standing.standsWith } : {}),
+        ...(standing.succession ? { succession: standing.succession } : {}),
+        ...(standing.successionOrder ? { successionOrder: standing.successionOrder } : {}),
+        ...(standing.durability ? { durability: standing.durability } : {}),
+        ...(standing.recovery ? { recovery: standing.recovery } : {}),
         ...(group ? { group } : {}),
         ...(color ? { color } : {}),
         ...(attachments ? { attachments } : {}),
@@ -719,6 +743,8 @@ export function readRoom(r: Reader, raw: Json, path: string, ctx: RoomContext): 
     const lineStyle = r.oneOf(item.lineStyle, `${at}/lineStyle`, LINE_STYLE_NAMES);
     const response = readResponse(r, item.response, `${at}/response`);
     const deliveryAttempts = readDeliveryAttempts(r, item.deliveryAttempts, `${at}/deliveryAttempts`);
+    const replicationMode = r.oneOf(item.replicationMode, `${at}/replicationMode`, REPLICATION_MODES);
+    const delivery = r.oneOf(item.delivery, `${at}/delivery`, DELIVERY_GUARANTEES);
     const compensationFor = r.text(item.compensationFor, `${at}/compensationFor`, AGENT_LIMITS.idLength, { singleLine: true });
     const compensationVisible = r.bool(item.compensationVisible, `${at}/compensationVisible`);
     const compensationName = r.text(item.compensationName, `${at}/compensationName`, LIMITS.maxCompensationNameLength, { singleLine: true });
@@ -743,6 +769,8 @@ export function readRoom(r: Reader, raw: Json, path: string, ctx: RoomContext): 
       ...(lineStyle ? { lineStyle } : {}),
       ...(response !== undefined && response !== null ? { response } : {}),
       ...(deliveryAttempts !== undefined && deliveryAttempts !== null ? { deliveryAttempts } : {}),
+      ...(replicationMode ? { replicationMode } : {}),
+      ...(delivery ? { delivery } : {}),
       ...(compensationFor ? { compensationFor } : {}),
       ...(compensationVisible !== undefined ? { compensationVisible } : {}),
       ...(compensationName ? { compensationName } : {}),
@@ -1031,6 +1059,83 @@ export function readProposed(r: Reader, value: unknown, at: string, type?: strin
     return undefined;
   }
   return true;
+}
+
+/** What an element says of how it stands, each as read: a value, `null` to clear it, or absent when not sent. */
+export interface StandingRead {
+  standsAs?: string | null;
+  standsWith?: string | null;
+  succession?: Succession | null;
+  successionOrder?: number | null;
+  durability?: Durability | null;
+  recovery?: string | null;
+}
+
+/**
+ * How an element stands among others like it (`document/standing.ts`): its role as written, the set
+ * it stands in (a name the agent chooses, as a junction's `link` is), its place when one of the set
+ * is lost, what a store keeps and an objective someone documented. Architecture elements only, and
+ * `durability` only on a data store or a queue. `null` clears a field. Nothing here is checked
+ * against another element: a set is a name each member carries.
+ */
+export function readStanding(r: Reader, item: Record<string, unknown>, at: string, type?: string): StandingRead {
+  const read: StandingRead = {};
+  const part = type === undefined || isArchitecture({ type: type as DraftNodeType });
+  const only = (field: string, ok: boolean, who: string): boolean => {
+    if (ok) return true;
+    r.problems.add('UNSUPPORTED', `${at}/${field}`, `${field} belongs to ${who}`);
+    return false;
+  };
+  if (item.standsAs !== undefined) {
+    if (item.standsAs === null) read.standsAs = null;
+    else {
+      const text = r.text(item.standsAs, `${at}/standsAs`, LIMITS.maxRoleLength, { singleLine: true });
+      if (text !== undefined && only('standsAs', part, 'an architecture element')) read.standsAs = cleanStandsAs(text) ?? null;
+    }
+  }
+  if (item.standsWith !== undefined) {
+    if (item.standsWith === null) read.standsWith = null;
+    else {
+      const text = r.text(item.standsWith, `${at}/standsWith`, AGENT_LIMITS.idLength, { singleLine: true });
+      if (text !== undefined && only('standsWith', part, 'an architecture element')) read.standsWith = text.trim() || null;
+    }
+  }
+  if (item.succession !== undefined) {
+    if (item.succession === null) read.succession = null;
+    else {
+      const value = r.oneOf(item.succession, `${at}/succession`, SUCCESSIONS);
+      if (value && only('succession', part, 'an architecture element')) read.succession = value;
+    }
+  }
+  if (item.successionOrder !== undefined) {
+    if (item.successionOrder === null) read.successionOrder = null;
+    else if (typeof item.successionOrder !== 'number' || !Number.isInteger(item.successionOrder) || item.successionOrder < 1 || item.successionOrder > LIMITS.maxSuccessionOrder) {
+      r.problems.add('INVALID_INPUT', `${at}/successionOrder`, `must be a whole number from 1 to ${LIMITS.maxSuccessionOrder}`);
+    } else if (only('successionOrder', part, 'an architecture element')) read.successionOrder = item.successionOrder;
+  }
+  if (item.durability !== undefined) {
+    if (item.durability === null) read.durability = null;
+    else {
+      const value = r.oneOf(item.durability, `${at}/durability`, DURABILITIES);
+      if (value && only('durability', type === undefined || type === 'database' || type === 'queue', 'a data store or a queue')) read.durability = value;
+    }
+  }
+  if (item.recovery !== undefined) {
+    if (item.recovery === null) read.recovery = null;
+    else {
+      const text = r.text(item.recovery, `${at}/recovery`, LIMITS.maxRecoveryLength, { singleLine: true });
+      if (text !== undefined && only('recovery', part, 'an architecture element')) read.recovery = cleanRecovery(text) ?? null;
+    }
+  }
+  return read;
+}
+
+/** What fails together inside a group, as written; `null` clears it. */
+export function readFailureDomain(r: Reader, value: unknown, at: string): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  const text = r.text(value, at, LIMITS.maxRoleLength, { singleLine: true });
+  return text === undefined ? undefined : (cleanFailureDomain(text) ?? null);
 }
 
 /** Who looks after an element, in a few words; `null` clears it. Architecture elements only. */

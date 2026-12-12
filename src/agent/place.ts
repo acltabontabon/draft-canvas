@@ -6,6 +6,7 @@
  * from a diagram someone drew and arranged by hand.
  */
 
+import { copiesData, handsMessages, standingOfNode } from '../document/standing';
 import { dataStoreScale, familyKindOf, isGlyphShape } from '../document/dataStoreGeometry';
 import { technologyKindPatch } from '../document/technologyKind';
 import { capabilityFor, categoryOf, inferRelationship, isSyncPairing } from '../document/connectorSemantics';
@@ -129,6 +130,8 @@ function elementFor(spec: NodeSpec, ctx: DescribeContext, parentId?: string): Dr
   if (spec.proposed) node.proposed = true;
   if (spec.owner) node.owner = spec.owner;
   if (spec.links?.length) node.links = spec.links;
+  // How it stands among others like it, kept as a load keeps it (`document/standing.ts`).
+  Object.assign(node, standingOfNode(spec as unknown as Record<string, unknown>, node));
   const attachments = attachmentsOf(spec.attachments);
   if (attachments.length) node.attachments = attachments;
   return sizeToFit(node, ctx);
@@ -387,6 +390,14 @@ export function connectorFor(spec: RelationshipSpec, source: DraftNode, target: 
   if (spec.deliveryAttempts !== undefined) {
     if (edge.semantic === 'deadLetters') edge.deliveryAttempts = spec.deliveryAttempts;
     else advisories.push(`${spec.id}: delivery attempts belong to a dead-letter route (semantic "deadLetters"); left out.`);
+  }
+  if (spec.replicationMode !== undefined) {
+    if (copiesData(edge)) edge.replicationMode = spec.replicationMode;
+    else advisories.push(`${spec.id}: replicationMode belongs to a connector that copies data (semantic "replicates", "syncs" or "cdc"); left out.`);
+  }
+  if (spec.delivery !== undefined) {
+    if (handsMessages(edge, source, target)) edge.delivery = spec.delivery;
+    else advisories.push(`${spec.id}: delivery belongs to a queue, topic or stream handing messages to what processes them; left out.`);
   }
   const attachments = attachmentsOf(spec.attachments);
   if (attachments.length) edge.attachments = attachments;
@@ -792,7 +803,7 @@ export function placeRoom(room: RoomSpec, layout: LayoutSpec, ctx: DescribeConte
   for (const g of room.groups) {
     groupNodes.set(
       g.id,
-      createNode({ id: g.id, type: 'group', x: 0, y: 0, text: g.label, boundaryPreset: GROUP_KINDS[g.kind]?.preset ?? "boundary", ...(g.parent ? { parentId: g.parent } : {}), ...(g.color ? { accent: g.color } : {}) }),
+      { ...createNode({ id: g.id, type: 'group', x: 0, y: 0, text: g.label, boundaryPreset: GROUP_KINDS[g.kind]?.preset ?? "boundary", ...(g.parent ? { parentId: g.parent } : {}), ...(g.color ? { accent: g.color } : {}) }), ...(g.failureDomain ? { failureDomain: g.failureDomain } : {}) },
     );
   }
   const elements = new Map<string, DraftNode>();
