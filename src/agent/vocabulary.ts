@@ -133,6 +133,24 @@ const ALIASES: Record<string, string> = {
   bot: 'ai-agent',
   chatbot: 'ai-agent',
   llm: 'ai-agent',
+  // What a part is called by people who have not seen this list: each read as the nearest thing here.
+  mobile: 'service',
+  web: 'service',
+  website: 'service',
+  client: 'service',
+  browser: 'service',
+  ui: 'service',
+  server: 'service',
+  monolith: 'service',
+  serverless: 'worker',
+  pubsub: 'topic',
+  'event-bus': 'topic',
+  storage: 'object-storage',
+  warehouse: 'sql-database',
+  customer: 'person',
+  admin: 'person',
+  'identity-provider': 'external-system',
+  idp: 'external-system',
 };
 
 export const ELEMENT_TYPE_NAMES = Object.keys(ELEMENT_TYPES);

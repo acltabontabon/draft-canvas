@@ -34,8 +34,10 @@ Usage
       diagram connected to it (or the one named), as Markdown. The same change records the editor
       reviews: new in, no longer found in, reads differently in. --source says which of a
       diagram's connected sources the repository is, when it lists more than one. --brief writes
-      one line in place of the report when nothing in it is to be looked at. Reads the
-      repository's history; runs no git, and changes no diagram.
+      one line in place of the report when nothing in it is to be looked at. Where no diagram
+      is connected to a source, the source is read on its own: a few lines on what reads
+      differently between the parts of the system. Reads the repository's history; runs no git,
+      and changes no diagram.
   draftcanvas render <diagram> [--output <file.svg>] [--theme light|dark] [--view <ids>] [--transparent]
       The diagram as SVG. The same bytes on every machine.
   draftcanvas discover --repo <folder> [--scope <sub-path>] [--name <display name>] [--previous <snapshot.json>] --output <snapshot.json>

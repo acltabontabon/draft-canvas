@@ -341,6 +341,45 @@ Compared with `main` (e2367e3f728c). Read from source as written; nothing here w
   something to read. A diagram you name that could not be compared is wrong input, and exits `2`.
 - Every name in the report is escaped, and it runs in the main checkout, as `review` does.
 
+### With no diagram
+
+A repository where no diagram is connected to a source is read on its own, under the folder's
+name. There is nothing drawn to set the two readings against, so the report keeps to the parts of
+the system and what is between them:
+
+```text
+## Source changes
+
+No diagram here is connected to a source, so shop was read on its own: its applications, what they talk to and through, their stores, and what is between them.
+
+**Reads differently** (2)
+
+- “notifications” consumes from “fraud.flagged.v1” is new in shop. — `notifications/src/main/java/com/shop/notifications/email/OrderEmails.java`
+- “payments\-service” depends on “payments\-mongo.internal” is no longer found in shop. — `payments-service/build.gradle.kts` and 2 more
+
+Draft Canvas can draw what was read here: connect this folder as a source and choose what to add ([how](https://draftcanvas.dev/docs/connected-sources/#connect-a-source)). A diagram kept in this repository and connected to it is compared in place of this.
+
+Compared with `main` (e2367e3f728c). Read from source as written; nothing here was measured, and no diagram was changed.
+```
+
+- **What it says.** Applications, the clients they declare, channels, brokers, stores and external
+  systems, and the relationships between them. How an application is organised inside (its
+  packages, controllers and components) is never listed: that is for a diagram someone chose to
+  draw.
+- **A relationship is said once**, however many places declare it, and a part it names is not
+  listed a second time. A part is listed on its own only when no line names it.
+- **A part that moved says nothing.** One that reads under another name says the name, and its
+  relationships are not said to be gone and new.
+- **Short on purpose.** Twelve lines, and a count of the rest. `--json` holds up to 200 in
+  `outline.lines`.
+- **What was not read to its end is neither new nor gone.** It is counted as not compared, apart
+  from what the change never touched, as for a diagram.
+- **When it runs.** Only when no diagram in the repository lists a source. One diagram that does,
+  even one that could not be matched, is reported as above and the source is not read on its own.
+  Nor is it for a diagram you name.
+- **It asks for nothing.** The line on drawing is there only when something was listed, and with
+  `--brief` a reading that lists nothing is one line.
+
 ## `render`
 
 ```bash

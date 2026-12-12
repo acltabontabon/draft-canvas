@@ -114,7 +114,8 @@ draftcanvas changes --base origin/main --output changes.md
   No `git` program runs and nothing is fetched, so in CI fetch the base branch first.
 - **`changes`** reads a [connected source](connected-sources.md#changes-for-a-pull-request) at the
   base revision and as it is in the folder, and says per diagram what is new in the source, no
-  longer found in it or reads differently in it. It changes no diagram.
+  longer found in it or reads differently in it. It changes no diagram. Where no diagram is
+  connected to a source it reads the source [on its own](../reference/command-line.md#with-no-diagram).
 
 `check` and `review` exit `1` when a finding reaches `--fail-on`, which is `error` unless you say
 otherwise. Every command exits `2` when its input was wrong and `3` when it could not finish. Add
@@ -156,14 +157,21 @@ It then runs `changes` against the same base and adds a **Source changes** secti
 summary: for every diagram [connected to a source](connected-sources.md), what the pull request
 makes the source read differently, with the file each was read from.
 
+It reads declarations, not one language. Compose files, OpenAPI and AsyncAPI documents and build
+files are read on any stack, so a repository in Go, Python, TypeScript or anything else that keeps
+one of them is read. A Spring Boot project is also read from its Java source.
+[What is read](../reference/source-readers.md#what-is-read) says what each gives.
+
 - What is read from source never fails the step. Only `review` and `fail-on` decide how it ends,
   even when the source could not be read.
 - With nothing to look at, it is one line and not a section.
 - It needs no setup beyond the diagram: a diagram that lists one connected source is matched to
   the repository it is kept in.
-- It reads declarations, not one language: OpenAPI and AsyncAPI documents, Compose files and
-  build files are read for any stack, and a Spring Boot project is read from its Java source.
-  [What is read](../reference/source-readers.md#what-is-read) has the list.
+- It needs no diagram either. In a repository where none is connected to a source, the section
+  says what the pull request adds or takes away between the parts of the system: which
+  application now calls, publishes to, consumes from or depends on what, with the file each was
+  read from. It is at most twelve lines, one line when nothing of that kind changed, and it ends
+  by saying how to draw what was read.
 
 | Input | Default | |
 | --- | --- | --- |

@@ -5,6 +5,11 @@ reads it and lists what it holds: applications, stores, brokers, channels and th
 there are. You tick what you want drawn, and each shape cites the file and line it was read from.
 When the source changes later, the diagram says so and you decide what happens.
 
+What is read is declarations, on any stack: Docker Compose files, OpenAPI and AsyncAPI documents,
+and build files. No programming language has to be one Draft Canvas knows. A Spring Boot project is
+also read from its Java source, the one framework read that deeply.
+[What is read](../reference/source-readers.md#what-is-read) says what each gives you.
+
 Nothing is run, built, downloaded or uploaded, and nothing in the diagram changes unless you add or
 apply it. Connecting a source is optional: a diagram that is never connected to one shows nothing
 about sources anywhere.
@@ -33,8 +38,8 @@ Some folders are refused, and the panel says why: a whole disk, your home folder
 top folder, and a folder whose name begins with a dot or is never read (`node_modules`,
 `secrets`). A project inside iCloud Drive can be a source.
 [Connecting a folder](../reference/source-readers.md#connecting-a-folder) has the whole list, and
-[What is read](../reference/source-readers.md#what-is-read) says what each kind of project is read
-for: Docker Compose, build files, Spring Boot, OpenAPI and AsyncAPI.
+[What is read](../reference/source-readers.md#what-is-read) says what each kind of file is read
+for: Docker Compose, OpenAPI, AsyncAPI and build files on any stack, and Spring Boot from its source.
 
 ### What was found
 
@@ -244,6 +249,10 @@ example report.
 
 The [GitHub Action](checking-a-diagram.md#as-a-github-action) runs it on every pull request, after
 the review, and adds what it finds to the same job summary. It never fails a build.
+
+Before any diagram is connected, `changes` reads the repository
+[on its own](../reference/command-line.md#with-no-diagram): a few lines on what reads differently
+between the parts of the system. Once a diagram here is connected, it is compared in place of that.
 
 ## Source references in a diagram
 

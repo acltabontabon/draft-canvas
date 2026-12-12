@@ -200,7 +200,13 @@ describe('the AsyncAPI reader', () => {
       'asyncapi consumer "refundRequested" found/resolved in=orders-api why="Read as AsyncAPI 2, where publish means the application receives."',
       'asyncapi producer "orderCreated" found/resolved in=orders-api why="Read as AsyncAPI 2, where subscribe means the application sends."',
     ]);
-    expect(links(snapshot)).toEqual(['orderCreated -publishes-> orders.created.v1 resolved', 'refundRequested -consumes-> orders.refunds resolved']);
+    // Each operation, and the application itself: what an operation sends, its application sends.
+    expect(links(snapshot)).toEqual([
+      'orderCreated -publishes-> orders.created.v1 resolved',
+      'orders-api -consumes-> orders.refunds resolved',
+      'orders-api -publishes-> orders.created.v1 resolved',
+      'refundRequested -consumes-> orders.refunds resolved',
+    ]);
     expect(units(snapshot)).toEqual(['asyncapi asyncapi.yaml scanned']);
     roundTrips(snapshot);
   });
@@ -216,7 +222,12 @@ describe('the AsyncAPI reader', () => {
       'asyncapi consumer "onRefund" found/resolved in=orders-api why="Read as AsyncAPI 3: the operation receives."',
       'asyncapi producer "publishOrderCreated" found/resolved in=orders-api why="Read as AsyncAPI 3: the operation sends."',
     ]);
-    expect(links(snapshot)).toEqual(['onRefund -consumes-> orders.refunds resolved', 'publishOrderCreated -publishes-> orders.created.v1 resolved']);
+    expect(links(snapshot)).toEqual([
+      'onRefund -consumes-> orders.refunds resolved',
+      'orders-api -consumes-> orders.refunds resolved',
+      'orders-api -publishes-> orders.created.v1 resolved',
+      'publishOrderCreated -publishes-> orders.created.v1 resolved',
+    ]);
     // The channel with a parameter in its address is not a name: one name not kept.
     expect(units(snapshot)).toEqual(['asyncapi asyncapi.yaml unresolved "1 name was not kept."']);
     roundTrips(snapshot);
@@ -231,7 +242,7 @@ describe('the AsyncAPI reader', () => {
       'asyncapi application "billing" found/resolved {"asyncapi":3,"protocol":"amqp","servers":1}',
       'asyncapi consumer "onInvoice" found/unresolved in=billing why="Read as AsyncAPI 3: the operation receives."',
     ]);
-    expect(links(snapshot)).toEqual(['onInvoice -consumes-> ?channels.yaml unresolved']);
+    expect(links(snapshot)).toEqual(['billing -consumes-> ?channels.yaml unresolved', 'onInvoice -consumes-> ?channels.yaml unresolved']);
     expect(units(snapshot)).toEqual(['asyncapi asyncapi.yaml unresolved "A reference to another file was not followed."']);
     roundTrips(snapshot);
   });

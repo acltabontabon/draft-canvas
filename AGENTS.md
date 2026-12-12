@@ -825,6 +825,12 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   and never strengthens either; it holds only while true: only `withConfirmed` sets it (in a live
   session only the owner), `withoutJoin` drops it on any re-point, reverse, copy or evidence change,
   and `heldJoins` checks it against the listed sources on load and whenever sources change.
+- Readers grow through declarations before languages: Compose, OpenAPI, AsyncAPI and build files
+  are read on any stack, and guides and listings say that before they name Spring Boot. A reader
+  for another language or framework is added only when replaying real repositories
+  (`npm run replay:sources`) or real use shows the need, never to fill out a list. A reader says
+  the relationship between two parts itself (the AsyncAPI reader links an application to each
+  channel, as the Spring reader does): a link from a detail nobody draws joins nothing.
 - `providers/data.ts`'s `parseData` is the one bounded YAML/JSON parse (Compose, OpenAPI, AsyncAPI).
   The specification readers follow no `$ref` and read AsyncAPI 2's inverted publish/subscribe as the
   specification defines it. `KNOWN_READERS` keeps every released reader version so its snapshots
@@ -903,6 +909,13 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   or a decision, so opening the diagram compares exactly as it would have (invariant 5). No
   baseline for the line of work means nothing is compared. A few a look, one reading at a time
   behind the same gate as the open diagram's, and it stops once a diagram opens.
+- Where no diagram is connected to a source, `draftcanvas changes` reads the source on its own
+  (`living/outline.ts`, pure): what reads differently among the parts of a system (`PARTS`) and
+  between them, never how a part is organised inside, in the records' own words (`words.ts`).
+  "New" and "no longer found" only of what both readings read to the end; a move by `pairFacts`
+  or by the one part of that reader, kind and name on each side says nothing; a relationship is
+  said once however many places declare it, and a part it names is not said again. It is short on
+  purpose and asks for nothing: the line on drawing is written only when something was listed.
 - `draftcanvas changes` (`cli/changes.ts`) is the same `driftOf`, with a base revision as the
   baseline. `cli/revision.ts` reads a commit by the rules every reader of a source keeps to, so a
   commit and the folder it was made from give one snapshot (`tests/cli/changes.test.ts`). It keeps

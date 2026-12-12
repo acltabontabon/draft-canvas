@@ -1682,6 +1682,32 @@ export function tryPlaceNear(
 }
 
 /**
+ * Where a shape made without a gesture goes: by its key, from the palette, from the toolbar. The
+ * top-left of a shape of `size`.
+ *
+ * Under the pointer when it is over the canvas, near the one selected shape (`host`) when it is not,
+ * and in the middle of the view otherwise. Wherever that is, a shape already there is not covered:
+ * the new one goes beside it (`placeNear`).
+ *
+ * Under the pointer, pressing a shape's key again without moving the mouse once put each new shape
+ * exactly on the one before. The middle used to be taken as it was, too: a diagram is opened with
+ * its content fitted to the view, so the middle is where a shape most likely already is, and the
+ * first "Add" from the palette, before the mouse had moved over the canvas, landed on top of it.
+ */
+export function placeNewShape(
+  doc: DraftDocument,
+  size: { width: number; height: number },
+  where: { pointer?: { x: number; y: number }; host?: DraftNode; middle: { x: number; y: number } },
+): { x: number; y: number } {
+  if (!where.pointer && where.host) return placeNear(doc, where.host, size);
+  const centre = where.pointer ?? where.middle;
+  const spot = { x: centre.x - size.width / 2, y: centre.y - size.height / 2 };
+  // A Boundary is not in the way: a shape put down inside one is the usual thing to do.
+  const covered = doc.nodes.find((node) => node.type !== 'group' && rectsOverlap(node, { ...spot, ...size }));
+  return covered ? placeNear(doc, covered, size) : spot;
+}
+
+/**
  * `tryPlaceNear`, but if every candidate collides it falls back to the first candidate for the
  * requested direction anyway, same as `detachFromNode` always has, just having tried a few smarter
  * positions first.

@@ -26,9 +26,18 @@ account, no server that sees a diagram, and no method you have to follow.
   summary as the review. It never fails a build, and is one line when there is nothing to look
   at. `source-changes: false` leaves it out. See
   [As a GitHub Action](docs/guides/checking-a-diagram.md#as-a-github-action).
+- **Source changes before a diagram exists** — In a repository where no diagram is connected to a
+  source, `draftcanvas changes` and the GitHub Action now read the source on its own and say, in
+  a few lines, what a pull request adds or takes away between the parts of the system. It ends by
+  saying how to draw what was read. See
+  [With no diagram](docs/reference/command-line.md#with-no-diagram).
 
 #### Changed
 
+- **An AsyncAPI document joins its application to its channels** — The application an AsyncAPI
+  document describes is now linked to each channel it sends to or receives from, where only its
+  operations were. A pull request that adds or takes away one is told so, with or without a
+  diagram. The first read of such a source after updating says the reader changed.
 - **A shorter source report** — `draftcanvas changes` says a sentence once when two readers found
   the same thing, and names a connector by its two ends. Something drawn from a file that is not
   read to its end is listed only when the change touches that file, and counted otherwise.
@@ -38,6 +47,12 @@ account, no server that sees a diagram, and no method you have to follow.
   `bootstrap.yml` is read by that name. An application written the way Spring Boot first was, and
   a Feign client under its older name, are now found. The first read of a source after updating
   says the reader changed.
+- **An agent knows how to draw before its first call** — A connected agent is now shown every
+  operation with its arguments, each shape type by name, and how long a name and a description
+  read well, where it was shown one tool and had to ask twice. The Draft Canvas skill says what it
+  is for, so an agent reaches for it when you ask for a diagram without naming it, and it opens
+  with the handful of rules that decide how a diagram comes out, and how to draw one from a
+  description. Agents you have already connected pick both up when the app updates.
 - **An agent is steered to the shapes that say more** — A request that sends everything as a plain
   service is answered with the kinds its own names point to (an API, a gateway, a worker, a cache,
   a queue), each with the change to make. A connector that runs round the whole diagram comes with
@@ -57,6 +72,10 @@ account, no server that sees a diagram, and no method you have to follow.
 
 #### Fixed
 
+- **A new shape no longer lands on another** — A shape added from `⌘K`, the toolbar or its key,
+  before the mouse had moved over the canvas and with nothing selected, went to the exact middle
+  of the view even when a shape was already there, which is where a diagram just opened usually
+  has one. It now goes beside it.
 - **`⌘K` leads with the shape you named** — Typing a shape's name now finds that shape first:
   `tls` is Add TLS Certificate, not Add Reverse Proxy, and `firewall` is Add Firewall, not Add
   WAF. A shape that had the word as one of its other names used to come out ahead.
