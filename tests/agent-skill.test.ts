@@ -51,8 +51,16 @@ function pythonSet(name: string): string[] {
 }
 
 describe('the agent skill', () => {
-  it('keeps the always-loaded instructions within the rename context budget', () => {
-    expect(Buffer.byteLength(skillMd)).toBeLessThanOrEqual(300);
+  it('says in the file every session loads what the skill is for and how to draw well, and no more', () => {
+    // It was held to 300 bytes for a rename benchmark, with "Draft Canvas diagrams." for a
+    // description: no agent chose the skill unless it was named, and one that did learned how to
+    // rename. The description is what an agent decides by; the body is the handful of rules that
+    // decide how a diagram comes out, and where the rest is. Still small: it is read every time.
+    const description = /^description: (.+)$/m.exec(skillMd)?.[1] ?? '';
+    for (const word of ['architecture', 'diagram', 'C4', 'flow', 'repository', 'update', 'review']) expect(description, word).toContain(word);
+    expect(description.length).toBeLessThanOrEqual(1024);
+    for (const rule of ['Never send positions or sizes', 'layout.primaryFlow', 'linked junctions', 'Read the receipt', 'Draw from a description']) expect(skillMd, rule).toContain(rule);
+    expect(Buffer.byteLength(skillMd)).toBeLessThanOrEqual(3200);
   });
 
   it('names exactly the element types, meanings, behaviours and colours the app accepts', () => {

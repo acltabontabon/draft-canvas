@@ -34,6 +34,11 @@ account, no server that sees a diagram, and no method you have to follow.
   summary as the review. It never fails a build, and is one line when there is nothing to look
   at. `source-changes: false` leaves it out. See
   [As a GitHub Action](docs/guides/checking-a-diagram.md#as-a-github-action).
+- **Source changes before a diagram exists** — In a repository where no diagram is connected to a
+  source, `draftcanvas changes` and the GitHub Action now read the source on its own and say, in
+  a few lines, what a pull request adds or takes away between the parts of the system. It ends by
+  saying how to draw what was read. See
+  [With no diagram](docs/reference/command-line.md#with-no-diagram).
 
 #### Changed
 
@@ -46,6 +51,23 @@ account, no server that sees a diagram, and no method you have to follow.
   `bootstrap.yml` is read by that name. An application written the way Spring Boot first was, and
   a Feign client under its older name, are now found. The first read of a source after updating
   says the reader changed.
+- **An agent knows how to draw before its first call** — A connected agent is now shown every
+  operation with its arguments, each shape type by name, and how long a name and a description
+  read well, where it was shown one tool and had to ask twice. The Draft Canvas skill says what it
+  is for, so an agent reaches for it when you ask for a diagram without naming it, and it opens
+  with the handful of rules that decide how a diagram comes out, and how to draw one from a
+  description. Agents you have already connected pick both up when the app updates.
+- **An agent is steered to the shapes that say more** — A request that sends everything as a plain
+  service is answered with the kinds its own names point to (an API, a gateway, a worker, a cache,
+  a queue), each with the change to make. A connector that runs round the whole diagram comes with
+  the pair of linked junctions that would replace it. And a type written as the thing is called
+  ("mobile-app", "orders-db", "payments-api") is drawn as what it ends in, where it was refused.
+- **A shape keeps its size under its words** — A Data Store or an Artifact with a description is
+  drawn at the size of one without, with the description under it at a readable width. It used to
+  grow with its caption, to twice the size of the store beside it. A Service with a long
+  description gets a wider box before a taller one, and of two shapes of a kind side by side the
+  one with fewer words is no longer drawn the larger. This is for shapes sized from now on, by an
+  agent or by Arrange: a diagram you already have is drawn as it was.
 - **What an agent adds lands beside what it belongs with** — Each shape an agent adds to a diagram
   is placed beside the shape it connects to, on the end of the row that shape's other targets
   stand in when there is one, and the way the diagram already reads. Several added at once used to

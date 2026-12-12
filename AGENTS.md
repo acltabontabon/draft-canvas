@@ -214,10 +214,12 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
 - Where a connector meets a shape is `anchorBandOf` and `bandSpan` in `document/queueGeometry.ts`,
   read by the router, the handles (`DraftNodeView`) and the layout alike. Never work out a point on
   a side as a fraction of the box by hand: a glyph's anchors sit on the glyph, its top and bottom
-  ones spread along its reach, and a Service or Component glyph grows into the room its words leave
+  ones spread along its reach, and a glyph grows into the room its words leave
   (`standingOf` in `document/dataStoreGeometry.ts`: grown to fill the box, then lowered so the
   bottom points stay under its name), so anything that asks for a band passes what `bandWords`
-  takes from the shape. `nodes/describe.ts` hands that geometry its line counts
+  takes from the shape. A glyph keeps its kind's size in a box only as big as its words; a Data
+  Store or Artifact whose box was sized for the older, larger drawing keeps that one (`standsFree`),
+  so do not resize a stored box to change how it draws. `nodes/describe.ts` hands that geometry its line counts
   (`setWordsMeasure`); do not measure text anywhere else in `document/`. A shape whose drawing is
   not its box needs every one of its twelve points on what is drawn.
 - Connector visuals have two renderers: `canvas/DraftEdgeView.tsx` and `edges/describe.ts`.
@@ -901,6 +903,13 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   or a decision, so opening the diagram compares exactly as it would have (invariant 5). No
   baseline for the line of work means nothing is compared. A few a look, one reading at a time
   behind the same gate as the open diagram's, and it stops once a diagram opens.
+- Where no diagram is connected to a source, `draftcanvas changes` reads the source on its own
+  (`living/outline.ts`, pure): what reads differently among the parts of a system (`PARTS`) and
+  between them, never how a part is organised inside, in the records' own words (`words.ts`).
+  "New" and "no longer found" only of what both readings read to the end; a move by `pairFacts`
+  or by the one part of that reader, kind and name on each side says nothing; a relationship is
+  said once however many places declare it, and a part it names is not said again. It is short on
+  purpose and asks for nothing: the line on drawing is written only when something was listed.
 - `draftcanvas changes` (`cli/changes.ts`) is the same `driftOf`, with a base revision as the
   baseline. `cli/revision.ts` reads a commit by the rules every reader of a source keeps to, so a
   commit and the folder it was made from give one snapshot (`tests/cli/changes.test.ts`). It keeps

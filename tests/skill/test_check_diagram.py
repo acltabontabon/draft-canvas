@@ -107,6 +107,17 @@ class Refuses(unittest.TestCase):
         request['nodes'].append({'id': 'pay', 'type': 'External System', 'label': 'Payments', 'description': 'Takes cards.'})
         self.assertNotIn('unknown type', '\n'.join(report(request).errors))
 
+    def test_a_type_is_read_by_the_noun_it_ends_in(self) -> None:
+        request = minimal()
+        request['nodes'].append({'id': 'app', 'type': 'mobile-app', 'label': 'Courier app', 'description': 'What couriers carry.'})
+        request['nodes'].append({'id': 'positions', 'type': 'Positions DB', 'label': 'Positions', 'description': 'Where each courier is.'})
+        request['nodes'].append({'id': 'maps', 'type': 'external-api', 'label': 'Maps', 'description': 'Not ours.'})
+        self.assertNotIn('unknown type', '\n'.join(report(request).errors))
+        self.assertEqual(checker.normalized_type('edge-api-gateway'), 'api-gateway')
+        self.assertEqual(checker.normalized_type('external-api'), 'external-system')
+        request['nodes'].append({'id': 'bus', 'type': 'message-broker', 'label': 'Bus'})
+        self.assertIn('unknown type "message-broker"', '\n'.join(report(request).errors))
+
     def test_a_list_where_an_id_belongs_is_an_error_not_a_crash(self) -> None:
         request = minimal(notes=[{'id': 'n', 'text': 'Why.', 'about': ['api']}])
         request['relationships'][0]['to'] = {'id': 'api'}

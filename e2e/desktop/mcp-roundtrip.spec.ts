@@ -160,7 +160,9 @@ test('real MCP sidecar: inspect a candidate, commit, submit a semantic proposal,
     const connection = await connect(page, handle);
     try {
       const before = JSON.parse((await connection.file())!.text);
-      expect(connection.client.schemaBytes).toBeLessThanOrEqual(700);
+      // Every operation is offered as a tool of its own now (`tests/agent/schema.test.ts` holds the
+      // catalog's size); the dispatcher this journey calls is no longer listed, and still answers.
+      expect(connection.client.schemaBytes).toBeLessThanOrEqual(18_800);
       const args = { diagramId: 'd_mcp00000001', requestId: randomUUID(), from: 'Orders API', to: 'Checkout API' };
       const renamed = await connection.client.call('diagram_tool', { tool: 'rename_element', args });
       expect(renamed.ok, JSON.stringify(renamed.value)).toBe(true);

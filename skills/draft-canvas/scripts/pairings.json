@@ -114,7 +114,24 @@
   "assistant": "agent",
   "bot": "agent",
   "chatbot": "agent",
-  "llm": "agent"
+  "llm": "agent",
+  "mobile": "service",
+  "web": "service",
+  "website": "service",
+  "client": "service",
+  "browser": "service",
+  "ui": "service",
+  "server": "service",
+  "monolith": "service",
+  "serverless": "worker",
+  "pubsub": "topic",
+  "event-bus": "topic",
+  "storage": "objectStorage",
+  "warehouse": "database",
+  "customer": "actor",
+  "admin": "actor",
+  "identity-provider": "external",
+  "idp": "external"
  },
  "holdsInside": [
   "service",
@@ -151,7 +168,18 @@
   "external",
   "external-service",
   "software-system",
-  "system"
+  "system",
+  "mobile",
+  "web",
+  "website",
+  "client",
+  "browser",
+  "ui",
+  "server",
+  "monolith",
+  "serverless",
+  "identity-provider",
+  "idp"
  ],
  "offered": {
   "actor>actor": [

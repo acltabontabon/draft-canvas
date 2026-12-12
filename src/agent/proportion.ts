@@ -1,4 +1,7 @@
 import { categoryOf } from '../document/connectorSemantics';
+import { dataStoreScale, familyKindOf, isGlyphShape } from '../document/dataStoreGeometry';
+import { defaultSizeFor } from '../document/factory';
+import { bandWords } from '../document/queueGeometry';
 import type { DraftDocument, DraftEdge, DraftNode } from '../document/types';
 import { connectorCaptionText } from '../edges/captionText';
 import { connectorRoutes } from '../edges/connectorRoutes';
@@ -14,13 +17,16 @@ import { checkFit, renderedBoundsOf, smallestFontPresent } from './quality';
  * Whether a diagram explains itself, beyond whether its lines are clean.
  *
  * `quality.ts` and `legibility.ts` judge geometry: overlaps, lines through shapes, crossings. A view
- * can pass all of that and still be hard to read, in four ways this measures:
+ * can pass all of that and still be hard to read, in the ways this measures:
  *
  * - `stacked-name`: a name wrapped into a column of short lines, where a wider box holds it in fewer;
  * - `hidden-caption`: a connector's label or relationship caption cut short or left out, because the
  *   line it sits on is too short for it;
  * - `crowded-caption`: a connector's words drawn under a shape, on another connector's words, or with
  *   another connector's line or arrowhead through them (`captions.ts`, what Tidy up repairs);
+ * - `large-glyph`: a shape drawn as a glyph, clearly larger than its kind is in the box a new one
+ *   gets, so that it reads as a bigger thing than the one of its kind beside it;
+ * - `column-card`: a card nearly as tall as it is wide, holding its words as a column of short lines;
  * - `heavy-header`: a boundary whose header band is most of it, its contents a strip at the bottom;
  * - `sparse`: so much space between shapes that the whole view, fitted to a screen, draws its
  *   smallest text too small to read.
@@ -28,7 +34,7 @@ import { checkFit, renderedBoundsOf, smallestFontPresent } from './quality';
  * Measures, not errors: nothing here refuses or repairs a layout. They exist to be compared across a
  * proposed arrangement (`resolvedBy`), so a person is told only about problems the proposal fixes.
  */
-export type ProportionKind = 'stacked-name' | 'hidden-caption' | 'crowded-caption' | 'heavy-header' | 'sparse';
+export type ProportionKind = 'stacked-name' | 'hidden-caption' | 'crowded-caption' | 'large-glyph' | 'column-card' | 'heavy-header' | 'sparse';
 
 export interface ProportionFinding {
   kind: ProportionKind;
@@ -42,6 +48,29 @@ export interface ProportionFinding {
 export const OVERVIEW_SCREEN: readonly [number, number] = [1440, 900];
 
 const isNoteLike = (node: DraftNode) => node.type === 'note' || node.type === 'text' || node.type === 'code' || node.type === 'sequence';
+
+/** How a shape is drawn, for comparing like with like: a card around its words, a glyph with its
+ *  words beneath, a figure, a tube. Anything else (a note, a boundary, a junction) is not compared. */
+export type Form = 'card' | 'glyph' | 'actor' | 'queue';
+
+export function formOf(node: DraftNode): Form | undefined {
+  if (node.type === 'database' || node.type === 'artifact' || isGlyphShape(node)) return 'glyph';
+  if (node.type === 'service' || node.type === 'component') return 'card';
+  if (node.type === 'actor') return 'actor';
+  if (node.type === 'queue') return 'queue';
+  return undefined;
+}
+
+/** A glyph drawn this many times its kind's usual size reads as a different, bigger thing. */
+export const LARGE_GLYPH = 1.35;
+/** A card taller than this share of its width holds its words as a column, not as a caption. */
+export const COLUMN_CARD = 0.85;
+
+/** The scale a glyph of this kind is drawn at in the box a new one gets. */
+function usualScale(node: DraftNode): number {
+  const size = defaultSizeFor(node.type, familyKindOf(node));
+  return dataStoreScale({ type: node.type, ...bandWords({ ...node, text: 'Name', technology: undefined, description: undefined }), ...size });
+}
 
 /** A header band this much of its boundary's height, or more, outweighs what the boundary holds. */
 const HEAVY_HEADER_SHARE = 0.45;
@@ -66,6 +95,12 @@ export function proportionFindings(
     if (lines <= 2) continue;
     const sized = arrangedSize(node, ctx);
     if (nameLineCount({ ...node, ...sized }, ctx) < lines) findings.push({ kind: 'stacked-name', id: node.id });
+  }
+
+  for (const node of view.nodes) {
+    const form = formOf(node);
+    if (form === 'glyph' && dataStoreScale(node) > usualScale(node) * LARGE_GLYPH) findings.push({ kind: 'large-glyph', id: node.id });
+    if (form === 'card' && node.height > node.width * COLUMN_CARD) findings.push({ kind: 'column-card', id: node.id });
   }
 
   const groups = labelGroupPlan(view.nodes, view.edges, 'transient');
@@ -130,8 +165,12 @@ export function proportionReceipt(findings: readonly ProportionFinding[]) {
   const stacked = ids('stacked-name');
   const hidden = ids('hidden-caption');
   const heavy = ids('heavy-header');
+  const large = ids('large-glyph');
+  const columns = ids('column-card');
   const sparse = findings.find((finding) => finding.kind === 'sparse');
   return {
+    ...(large.length ? { largeGlyphs: large } : {}),
+    ...(columns.length ? { columnCards: columns } : {}),
     ...(stacked.length ? { stackedNames: stacked } : {}),
     ...(hidden.length ? { hiddenCaptions: hidden } : {}),
     ...(heavy.length ? { heavyHeaders: heavy } : {}),
@@ -153,6 +192,10 @@ export function proportionAdvice(findings: readonly ProportionFinding[], mine: (
   if (stacked.length) out.push(`${quoted(stacked)} ${stacked.length > 1 ? 'wrap their names' : 'wraps its name'} into a tall column: ${JSON.stringify({ op: 'arrange' })} gives a long name a wider box, or shorten the name.`);
   const hidden = of('hidden-caption');
   if (hidden.length) out.push(`The words on ${quoted(hidden)} have no room on ${hidden.length > 1 ? 'their lines and are' : 'its line and is'} cut short or left out: ${JSON.stringify({ op: 'arrange' })} makes the gap as long as the caption needs, or shorten the label.`);
+  const large = of('large-glyph');
+  if (large.length) out.push(`${quoted(large)} ${large.length > 1 ? 'are' : 'is'} drawn clearly larger than ${large.length > 1 ? 'their kind' : 'its kind'}, in a box with room to spare: ${JSON.stringify({ op: 'arrange' })} gives ${large.length > 1 ? 'each' : 'it'} the box ${large.length > 1 ? 'their' : 'its'} words need, or shorten the description.`);
+  const columns = of('column-card');
+  if (columns.length) out.push(`${quoted(columns)} ${columns.length > 1 ? 'hold their words' : 'holds its words'} as a column of short lines: shorten the description (a sentence of about 90 characters reads best), or move the detail into a note.`);
   const heavy = of('heavy-header');
   if (heavy.length) out.push(`${heavy.length > 1 ? 'Boundaries' : 'Boundary'} ${quoted(heavy)} ${heavy.length > 1 ? 'are' : 'is'} mostly header, with ${heavy.length > 1 ? 'their' : 'its'} contents a strip at the bottom: ${JSON.stringify({ op: 'arrange', scope: { group: heavy[0] } })} fits it to what it holds.`);
   const small = sparse ? findings.find((finding) => finding.kind === 'sparse') : undefined;

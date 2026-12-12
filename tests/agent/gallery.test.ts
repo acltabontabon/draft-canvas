@@ -123,7 +123,7 @@ describe('layout gallery', { timeout: 45_000 }, () => {
     expect(viewOf(doc, ['web'])?.flows.map((flow) => flow.id)).toEqual(['w.edit', 'w.conflict']);
   });
 
-  it('26: two callers fanning out to the same services draw as two trunks, not a tangle', () => {
+  it('26: two callers fanning out to the same services draw as a trunk and short lines, not a tangle', () => {
     const entry = GALLERY.find((g) => g.id === '26-shared-fan-out')! as { request: Record<string, unknown> };
     // As sent, with nothing degraded: it used to be refused (two of checkout's lines on top of each
     // other) and, accepted anyway, crossed itself 13 times.
@@ -131,28 +131,34 @@ describe('layout gallery', { timeout: 45_000 }, () => {
     expect(receipt.degraded).toBeUndefined();
     const { doc } = galleryDocument(entry as GalleryCase);
     const inside = viewOf(doc, ['system'])!;
-    // An API is a glyph now, and the frontend is one: nine lines leave a shape seventy pixels wide
-    // where they left a card. It crossed itself 4 times as a card and crosses 9 times as a glyph,
-    // still under the 13 it started from. Known, and the place to look when hub layouts are next
-    // worked on.
-    expect(legibilityOf(inside.nodes, inside.edges).crossings).toBeLessThanOrEqual(9);
+    // An API is a glyph, and the frontend is one: nine lines leave a shape seventy pixels wide where
+    // they left a card. It crossed itself 4 times as a card and 9 times when it became a glyph. The
+    // two stores in this view are now drawn at their own size under their captions, not at twice
+    // it (`dataStoreGeometry.ts`'s `standsFree`), which leaves room for the frontend's calls to share
+    // a trunk again: 4 crossings, under the 13 it started from.
+    expect(legibilityOf(inside.nodes, inside.edges).crossings).toBeLessThanOrEqual(4);
     const plan = routingPlan(inside.nodes, inside.edges, 'transient');
     const trunkOf = (ids: string[]) => new Set(ids.map((id) => plan.spineFor(id)?.id));
-    // The frontend's six gRPC calls each run their own short way to the service they reach. (They
-    // shared a trunk beside its main-path call while the frontend had a card's side to hang one on.)
+    // The frontend's six gRPC calls fan out together, on one trunk, beside its main-path call and
+    // its chat relay, which run on their own.
     const frontend = ['r-fe-cart', 'r-fe-cat', 'r-fe-cur', 'r-fe-ship', 'r-fe-rec', 'r-fe-ad'];
     for (const id of ['r-fe-co', 'r-fe-asst']) expect(plan.spineFor(id), id).toBeUndefined();
+    expect(trunkOf(frontend).size).toBe(1);
+    expect(trunkOf(frontend).has(undefined)).toBe(false);
     for (const id of frontend) {
       const edge = inside.edges.find((e) => e.id === id)!;
       expect(bendsOf(drawnRoute(edge, inside.nodes, inside.edges)!.points), id).toBeLessThanOrEqual(2);
     }
-    // The main path's own steps out of checkout fan out together, on a trunk of their own.
+    // Checkout's own steps each run their short way to the service they reach. (They shared a trunk
+    // while the frontend's calls ran round the outside; one of the two hubs has it, by the room.)
     const checkout = ['r-co-cart', 'r-co-cat', 'r-co-cur', 'r-co-ship', 'r-co-pay', 'r-co-mail'];
-    expect(trunkOf(checkout).size).toBe(1);
-    expect(trunkOf(checkout).has(undefined)).toBe(false);
-    // The main path into checkout stays one straight line.
+    for (const id of checkout) {
+      const edge = inside.edges.find((e) => e.id === id)!;
+      expect(bendsOf(drawnRoute(edge, inside.nodes, inside.edges)!.points), id).toBeLessThanOrEqual(3);
+    }
+    // The main path into checkout steps up to it once: checkout stands above the frontend's line now.
     const placesOrder = inside.edges.find((e) => e.id === 'r-fe-co')!;
-    expect(bendsOf(drawnRoute(placesOrder, inside.nodes, inside.edges)!.points)).toBe(0);
+    expect(bendsOf(drawnRoute(placesOrder, inside.nodes, inside.edges)!.points)).toBeLessThanOrEqual(2);
   });
 
   it('22/23: the batch view is told to ungroup its externals, and the advised edit hangs them beside their caller', () => {

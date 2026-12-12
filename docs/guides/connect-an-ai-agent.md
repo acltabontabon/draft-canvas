@@ -17,7 +17,8 @@ first. Your agent may send diagram content to its AI provider, as it does with c
    is listed once you have opened it in Draft Canvas.
 4. Under **Set up an agent**, choose your agent. An agent that is already set up has a tick.
 5. **Connect** *agent*: click the agent's button (see the table).
-6. **Add the skill** (optional): click **Install skill**. It teaches the agent to draw a repository.
+6. **Add the skill** (recommended): click **Install skill**. It teaches the agent how to draw well
+   here: which shape says what, how much to write on one, and how to map a repository.
 7. **Try it**: start a new agent session and ask it to list your Draft Canvas diagrams. The step
    says **1 agent connected** once the agent gets through.
 

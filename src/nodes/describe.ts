@@ -3902,6 +3902,12 @@ export function naturalCodeSize(
 /** How many lines of name a glyph shape keeps under its glyph while being edited, before the name
  *  is treated as a paragraph and given the wide column. */
 const GLYPH_NAME_LINES = 3;
+/** How much larger than in the box it starts from a glyph may be drawn in the box its words are
+ *  given (`naturalArchitectureSize`): past this it reads as a bigger thing, not the same one. */
+const GLYPH_KEPT = 1.3;
+/** The tallest a card is made for its words, as a share of its width, before it is made wider. */
+const CARD_DEPTH = 0.62;
+
 /**
  * The box an architecture shape needs for its name and C4 detail to show in full, starting from its
  * current size and only ever growing — the size an arranged diagram gives it, so nothing it was
@@ -3974,15 +3980,29 @@ export function naturalArchitectureSize(
   // balanced box every card does. (A glyph Service has the same wide box and keeps it for now: the
   // layouts drawn around it are held to it.)
   const shortest = glyph && node.type !== 'component';
+  // …but only among the boxes that leave the glyph about the size it was. The shortest box of all
+  // is often a wide one, and a Data Store's glyph is as big as its box lets it be: a store with two
+  // sentences under it took a box 240 across and was drawn at twice the size of the store beside
+  // it, as if it were twice the database. A narrower box holds the same words in more lines under
+  // a glyph that still reads as one of its kind. Only when no such box holds them does the
+  // shortest of all win, as it did.
+  const usualScale = shortest ? dataStoreScale(node) : 1;
   let best: { width: number; height: number } | undefined;
+  let grown: { width: number; height: number } | undefined;
   for (let width = node.width; ; width = Math.min(bounds.maxWidth, width + WIDTH_STEP)) {
     const height = minHeightAt(width);
     if (height !== undefined) {
-      if (!shortest && height <= Math.max(node.height, width)) return { width, height, fits: true };
-      if (!best || height < best.height) best = { width, height };
+      // A card grows wider before it grows tall: a box as tall as it is wide holds a sentence as a
+      // column of five or six short lines, where one a little wider holds it in three. (A glyph
+      // Component's box is its glyph and the words under it, and is as deep as it is wide to start with.)
+      if (!shortest && height <= Math.max(node.height, width * (glyph ? 1 : CARD_DEPTH))) return { width, height, fits: true };
+      if (shortest && dataStoreScale({ ...node, width, height }) > usualScale * GLYPH_KEPT) {
+        if (!grown || height < grown.height) grown = { width, height };
+      } else if (!best || height < best.height) best = { width, height };
     }
     if (width >= bounds.maxWidth) break;
   }
+  best ??= grown;
   return best ? { ...best, fits: true } : { width: bounds.maxWidth, height: bounds.maxHeight, fits: false };
 }
 

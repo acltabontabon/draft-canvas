@@ -28,8 +28,15 @@ carry no agent data. Setup and everyday use:
 
 ## Tools
 
-Discovery advertises one dispatcher, `diagram_tool({tool, args})`: send an operation from the tool
-table as `tool`, with its arguments in `args`.
+Discovery advertises every operation in the tool table as a tool of its own, with its common
+arguments: about 19 KB, which carries each element type by name, the lengths a name and a
+description read well at, and what a receipt is for. The server's `instructions` say the same in a
+paragraph, for an agent that connects without the skill. `get_capabilities({tool})` returns an
+operation's complete schema.
+
+Started with `--entry-tool`, the sidecar advertises one dispatcher instead,
+`diagram_tool({tool, args})` (under 700 bytes): send an operation as `tool`, with its arguments in
+`args`. The dispatcher answers by name in every session.
 
 | Dispatcher call | Returns |
 | --- | --- |
@@ -43,8 +50,8 @@ table as `tool`, with its arguments in `args`.
   ones).
 - The dispatcher is annotated as mutating; the broker checks permissions, review-only restrictions
   and idempotency against the resolved operation.
-- `--full-tools` advertises each operation as its own tool with read/write annotations, for clients
-  that need them or tool allowlists. Operation names work directly without it too.
+- Each operation carries its own read/write annotations, for clients that use them or tool
+  allowlists. `--full-tools` is accepted and means the default.
 - Schemas live in `src/agent/schema.ts`; `npm run agent:schemas` regenerates `tools.json` and
   `entry-tools.json` in `src-tauri/mcp/`.
 
@@ -92,8 +99,10 @@ pointer.
 | Boundaries nested in one view | 32 |
 | Bridge frame | 4 MiB, at most 4 calls in flight per connection (the sidecar holds a fifth until one ends) |
 
-Text is never truncated: a shape grows to 280 × 320 px, and a name that still does not fit is
-`LIMIT_EXCEEDED`. Other bounds are in each tool's schema (`get_capabilities({tool})`), read page
+A shape's own text is never truncated: it grows to 360 × 320 px, wider before taller, and a name
+that still does not fit is `LIMIT_EXCEEDED`. A shape drawn as a glyph keeps its kind's size however
+long the words under it. A connector's label or caption can be cut short on a short line; a receipt
+lists those as `hiddenCaptions`. Other bounds are in each tool's schema (`get_capabilities({tool})`), read page
 sizes under [Reading](#reading) and deadlines under [Retries](#retries-and-the-request-ledger).
 
 ## Errors
@@ -214,6 +223,9 @@ raise with the person, not a change to make. A focused read keeps the findings a
 `create_diagram` writes a new file.
 
 - A title in use is `DUPLICATE_TITLE` unless `allowDuplicateTitle` is set.
+- A type may be written as the thing is called: `mobile-app`, `orders-db` and `payments-api` are
+  read by the type they end in (`external-…` is an external system). A word that ends in no type
+  is `UNSUPPORTED_TYPE`.
 - `fallbackType` draws unknown types as that type instead of refusing them.
 - `starter` begins from a gallery starter the person downloaded. Its elements keep the file's ids
   under `starter.prefix`, in every view; an id in the request that one of them has is
@@ -580,6 +592,8 @@ found; an update's advisories name those the edit touched, each with the op that
 | `stackedNames` | Shapes whose name wraps into more than two lines where a wider box takes fewer |
 | `hiddenCaptions` | Connectors whose label or caption is cut short or left out for lack of room |
 | `heavyHeaders` | Boundaries whose header band is 45% or more of their height |
+| `largeGlyphs` | Shapes drawn as a glyph more than 1.35× the size of their kind in a default box |
+| `columnCards` | Cards taller than 85% of their width: a description held as a column of short lines |
 | `smallOverview` | The view fitted to a 1440×900 screen draws its smallest text under 8 px; `scale` says how small |
 
 **Advisories** (`src/agent/advice.ts`) name what to change, with ops where possible:
@@ -590,6 +604,11 @@ found; an update's advisories name those the edit touched, each with the op that
 - Set a `primaryFlow` when there are many crossings or detours.
 - Name a technology as its product ("Spring Boot 3", not "Spring Boot modular monolith") so its logo
   shows.
+- Give a plain `service` named for a kind ("Orders API", "API Gateway", "Email worker") that kind,
+  with the update; one named for another shape ("Session cache", "Orders DB") is named with the
+  type to add it again as.
+- Replace a connector that goes round the view, or across three or more others, with a pair of
+  linked junctions, with the ops whole. Never a flow's step.
 - An `arrange` that names a direction keeps it, and says so when the other direction reads clearly
   better.
 

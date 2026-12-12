@@ -72,12 +72,15 @@ describe('MCP tool definitions', () => {
   });
 
   it('keeps the connected tool catalog within its compact JSON size budget', () => {
-    // The one tool most agents are shown: enough to say how help, a read and an update are called.
+    // The wrapper offered alone under `--entry-tool`: enough to say how help, a read and an update are called.
     expect(Buffer.byteLength(JSON.stringify(ENTRY_TOOLS))).toBeLessThanOrEqual(700);
     // The checked-in file is indented; tools/list serializes compact JSON for clients.
     // Includes what `set` takes for each kind of target, once, on update_diagram.
     // 16,500 until diagram_history (Canvas Evolution, about 740 bytes): the catalog was already at 16,496.
-    expect(Buffer.byteLength(JSON.stringify(TOOLS))).toBeLessThanOrEqual(17_300);
+    // 17,300 until it became what every agent is offered first, and said what it had left to a
+    // topic nobody asked for: every element type by name (they sent five), the lengths a name and a
+    // sentence read well at, what a junction pair and an inside view are for, and to read the receipt.
+    expect(Buffer.byteLength(JSON.stringify(TOOLS))).toBeLessThanOrEqual(18_800);
   });
 
   it('name the documented tools, each with an object input schema and annotations', () => {
