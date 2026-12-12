@@ -9,101 +9,64 @@ Free and open source. No account, no server that sees a diagram, no telemetry.
 
 <!-- release-badges:start -->
 <p align="center">
-<a href="https://github.com/acltabontabon/draft-canvas/releases/tag/v1.22.1"><img alt="Release v1.22.1" src="https://img.shields.io/badge/release-v1.22.1-0b6e65?style=flat-square"></a>
+<a href="https://github.com/acltabontabon/draft-canvas/releases/tag/v2.0.0"><img alt="Release v2.0.0" src="https://img.shields.io/badge/release-v2.0.0-0b6e65?style=flat-square"></a>
 <a href="https://github.com/acltabontabon/draft-canvas/actions/workflows/ci.yml?query=branch%3Amain"><img alt="CI status on main" src="https://img.shields.io/github/actions/workflow/status/acltabontabon/draft-canvas/ci.yml?branch=main&label=CI&color=0b6e65&style=flat-square"></a>
 <a href="https://github.com/acltabontabon/draft-canvas/blob/main/LICENSE"><img alt="Licence: Apache 2.0" src="https://img.shields.io/badge/license-Apache--2.0-0b6e65?style=flat-square"></a>
 <a href="https://mcpobservatory.com/servers/github:acltabontabon/draft-canvas/security"><img alt="MCP Observatory risk grade" src="https://img.shields.io/badge/dynamic/xml?url=https%3A%2F%2Fmcpobservatory.com%2Fservers%2Fgithub%3Aacltabontabon%2Fdraft-canvas%2Fbadge.svg&query=substring-after%28%2F%2F*%5Blocal-name%28%29%3D%27title%27%5D%2C+%27%3A+%27%29&label=mcp+risk&color=0b6e65&style=flat-square"></a>
 </p>
 <!-- release-badges:end -->
 
-<!-- in-development:start -->
-> **Draft Canvas 2.0 is in development on this branch and is not released.** This page describes
-> 2.0. The web app and the downloads below are the latest release, the one on the badge above; its
-> README is on [`main`](https://github.com/acltabontabon/draft-canvas/tree/main). 2.0 reaches people
-> first as [Draft Canvas Preview](docs/guides/preview.md).
-<!-- in-development:end -->
-
 <img width="100%" alt="Draft Canvas in action: a few shapes drawn and connected, a folder of source connected and what it holds added to the diagram, a change in the source reviewed and applied, a shape opened to see inside it, what a shape reaches lit up, and a flow presented step by step." src="docs/media/demo.gif">
 
-## What it does
+<p align="center">
+<a href="https://app.draftcanvas.dev/"><b>Open in your browser</b></a> ·
+<a href="https://github.com/acltabontabon/draft-canvas/releases/latest"><b>Download for macOS and Windows</b></a> ·
+<a href="https://draftcanvas.dev/docs/"><b>Read the guides</b></a>
+</p>
 
-- **Start with a thought.** Open a **Quick Draft** and draw. Shapes are drawn as what they are (a
-  Service, a Queue, a Data Store), connectors say what they mean, and `Tab` accepts the shape
-  suggested next. [Shapes and connectors](docs/guides/shapes-and-connectors.md)
-- **Ground it in your code.** **Connect a source…** reads a folder on your own computer and draws
-  what you tick, each shape citing the file and line it was read from. It reads declarations on any
-  stack (Compose files, OpenAPI and AsyncAPI documents, build files) and a Spring Boot project's
-  source. When the source changes, the diagram says so and you decide what to apply. Nothing is run
-  and nothing is sent.
-  [Connected sources](docs/guides/connected-sources.md) ·
-  [Checking a diagram](docs/guides/checking-a-diagram.md)
-- **See the whole system.** Go inside any shape, from system context to containers to components.
-  **Checks** say what the drawing leaves unfinished; **Outage** takes a shape down and shows what
-  fails. [System levels](docs/guides/depth.md)
-- **Tell its story.** **Present** tells a flow one step at a time, goes inside a shape and comes back
-  out. Share links open in a read-only viewer.
-  [Flows and presenting](docs/guides/flows-and-presentation.md)
-- **Yours, all the way down.** Diagrams and their history stay on your device. Live sessions can
-  run, encrypted end to end, through a relay you run. Your own coding agent works only in the
-  folders you allow. [Privacy and security](docs/reference/privacy.md)
+## Freeform by nature
 
-## Try it
+Open a **Quick Draft** and draw the way you would on a whiteboard. Shapes are drawn as what they
+are (a Service, a Queue, a Data Store), connectors say what they mean, and `Tab` accepts the shape
+suggested next. [Shapes and connectors](docs/guides/shapes-and-connectors.md)
 
-- **Web:** open [app.draftcanvas.dev](https://app.draftcanvas.dev/). There is nothing to install.
-- **Desktop:** [download the app](https://github.com/acltabontabon/draft-canvas/releases/latest) for
-  macOS or Windows, for project folders and coding agents, or install it with Homebrew:
+## Grounded by choice
+
+**Connect a source…** reads a folder on your own computer and draws what you tick, each shape
+citing the file and line it came from. When the source changes, the diagram says so, and you
+decide what to apply. Nothing is run and nothing is sent.
+[Connected sources](docs/guides/connected-sources.md)
+
+## Aware by default
+
+Go inside any shape, from system context to containers to components. **Checks** say what the
+drawing leaves unfinished, **Outage** takes a shape or a whole zone down and shows what stands in,
+and **Present** tells a flow one step at a time, inside and out.
+[System levels](docs/guides/depth.md) · [Outage](docs/guides/outage.md) ·
+[Flows and presenting](docs/guides/flows-and-presentation.md)
+
+## Yours, all the way down
+
+Diagrams and their history stay on your device. Live sessions run end-to-end encrypted, through a
+relay you can run yourself. Your own coding agent works only in the folders you allow, and every
+change it makes is yours to review. [Privacy and security](docs/reference/privacy.md)
+
+## Get it
+
+- **Web:** [app.draftcanvas.dev](https://app.draftcanvas.dev/). Nothing to install.
+- **Desktop:** [download for macOS or Windows](https://github.com/acltabontabon/draft-canvas/releases/latest),
+  for project folders and coding agents, or install it with Homebrew:
 
   ```bash
   brew install --cask acltabontabon/tap/draft-canvas
   ```
 
-- **Self-host:** the editor is a static site with no backend. `npm ci && npm run build`, then serve
-  `dist/`. See [Self-hosting](docs/guides/self-hosting.md) and
-  [Run your own relay](docs/guides/relay.md).
-- **From this branch:** `npm install && npm run dev` runs 2.0 on `http://localhost:5180`, and
-  `npm run cli -- --help` its command line.
+- **Self-host:** the editor is a static site with no backend. See
+  [Self-hosting](docs/guides/self-hosting.md) and [Run your own relay](docs/guides/relay.md).
 
-**Try an example** on Home opens the Online store diagram. Then follow
-[Getting started](docs/guides/getting-started.md).
-
-## Examples
-
-Whole systems from the [starters gallery](https://github.com/acltabontabon/draft-canvas-starters). Run
-**Browse starters…** from `⌘K` to open one, present its flows and go inside its services.
-
-<table>
-<tr>
-<td colspan="2">
-<a href="https://github.com/acltabontabon/draft-canvas-starters/tree/main/starters/examples/food-delivery">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/media/starter-food-delivery-dark.png">
-  <img width="100%" alt="Forkful, a food delivery marketplace, open in Draft Canvas: customer, kitchen and courier apps meet at a junction before the API gateway; ordering, payments, kitchen, logistics, data and notification domains sit inside the system boundary." src="docs/media/starter-food-delivery-light.png">
-</picture>
-</a>
-<p align="center"><b>Food delivery</b><br><sub>An order saga with refunds, an outbox, a dead-letter queue and eight flows to present.</sub></p>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-<a href="https://github.com/acltabontabon/draft-canvas-starters/tree/main/starters/examples/video-streaming">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/media/starter-video-streaming-dark.png">
-  <img width="100%" alt="Reelwave, a video streaming platform, open in Draft Canvas." src="docs/media/starter-video-streaming-light.png">
-</picture>
-</a>
-<p align="center"><b>Video streaming</b><br><sub>An edge inside ISPs, DRM, and a sequence diagram for pressing play.</sub></p>
-</td>
-<td width="50%" valign="top">
-<a href="https://github.com/acltabontabon/draft-canvas-starters/tree/main/starters/examples/ride-hailing">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/media/starter-ride-hailing-dark.png">
-  <img width="100%" alt="Swiftride, a ride-hailing platform, open in Draft Canvas." src="docs/media/starter-ride-hailing-light.png">
-</picture>
-</a>
-<p align="center"><b>Ride-hailing</b><br><sub>Live driver locations, dispatch, surge pricing and payouts.</sub></p>
-</td>
-</tr>
-</table>
+New here? **Try an example** on Home, then follow [Getting started](docs/guides/getting-started.md).
+Coming from 1.x? Your diagrams open as they were; see [Desktop app](docs/guides/desktop.md) and
+[Saving and sharing](docs/guides/saving-and-sharing.md#what-20-no-longer-has).
 
 ## Map a repository with your agent
 
@@ -123,8 +86,7 @@ step, and you can ask for a proposal to review before anything is applied. See
 
 ## Documentation and contributing
 
-- [Guides](docs/index.md) for this branch. The released version's are at
-  [draftcanvas.dev/docs](https://draftcanvas.dev/docs/).
+- [Guides and reference](docs/index.md), also at [draftcanvas.dev/docs](https://draftcanvas.dev/docs/).
 - [CONTRIBUTING.md](CONTRIBUTING.md) for setup, checks and the
   [engineering reference](CONTRIBUTING.md#reference): architecture, the file format, the agent tools
   and the relay protocol.

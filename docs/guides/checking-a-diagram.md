@@ -4,8 +4,7 @@ Draft Canvas checks a diagram by reading it. In the editor, **Checks** lists wha
 itself says is unfinished or loops back on itself, and a selected shape says what it reaches. The
 `draftcanvas` command line reads the same diagram the same way, outside the app.
 
-Nothing here changes a diagram, none of it asks a model, and none of it passes or fails anything:
-what it finds is for you to read and decide on.
+Nothing here changes the diagram or asks a model; what it finds is yours to read and decide on.
 
 ## In the editor
 

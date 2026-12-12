@@ -7,6 +7,7 @@
 
 import { boxForKind, createNode } from './factory';
 import { clampCoord } from './geometry';
+import { standingAsKept } from './standing';
 import { technologyKindPatch } from './technologyKind';
 import type { C4_TEXT_TYPES, DraftDocument, DraftNode, DraftNodeType } from './types';
 
@@ -64,10 +65,12 @@ export function convertedNode(node: DraftNode, type: ConvertibleType): DraftNode
   // A technology it carries can fix the new shape's kind too: a Service built "with Kafka" turned
   // into a Queue is a topic.
   const kind = technologyKindPatch(next, next.technology);
-  if (!kind) return next;
+  // Standing a shape of the new type cannot keep (a Data Store's durability on a Service) goes, as
+  // `updateNode` drops it: kept, the outage read it while Details hid it and a reload lost it.
+  if (!kind) return standingAsKept(next);
   // A technology that makes it a glyph kind (HAProxy: a Load Balancer) changes the box it needs.
   const box = boxForKind(next, next.serviceKind, (kind as Partial<DraftNode>).serviceKind ?? next.serviceKind);
-  return stripUndefined({ ...next, ...kind, ...box });
+  return standingAsKept(stripUndefined({ ...next, ...kind, ...box }));
 }
 
 /** `convertedNode` applied in a document. Unchanged when the node is missing, already `type`, or

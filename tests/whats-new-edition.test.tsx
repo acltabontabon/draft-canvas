@@ -163,7 +163,9 @@ describe('the 2.0 edition, as written', () => {
   });
 
   it('is introduced by the release’s own words in the changelog, with a drawing the app has', () => {
-    const changelog = readFileSync(join(root, 'CHANGELOG.md'), 'utf8').replace('## [Unreleased]', '## [2.0.0] - 2026-12-10');
+    const written = readFileSync(join(root, 'CHANGELOG.md'), 'utf8');
+    // Before the release was cut, 2.0 was told under [Unreleased].
+    const changelog = written.includes('## [2.0.0] - ') ? written : written.replace('## [Unreleased]', '## [2.0.0] - 2026-12-10');
     const release = journal(changelog, 'web').releases.find((one: ProductRelease) => one.version === '2.0.0')!;
     expect(release.summary).toBe('Beyond boxes and arrows.');
     expect(release.introduction!.split('\n\n')).toHaveLength(2);

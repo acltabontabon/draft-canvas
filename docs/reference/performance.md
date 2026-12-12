@@ -17,8 +17,8 @@ runs in Chromium against the production build.
 Written by `npm run perf:publish` ([Publishing results](#publishing-results)). Edit only the prose
 outside the markers.
 
-These were measured on `develop/2.x` on 10 December 2026, before 2.0 was released: the version the
-tables name is the last one released. **Opening** is timed in a browser profile that has never run
+These were measured on the 2.0 build on 10 December 2026, before its version number was set, so the
+tables name 1.22.1. **Opening** is timed in a browser profile that has never run
 Draft Canvas, so it includes a first visit's start-up: Home took about 0.2 s to appear on a first
 visit of this build and about 0.1 s on every visit after it. With the app already open, the small
 diagram opened in about 0.25 s.

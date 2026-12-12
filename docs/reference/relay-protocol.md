@@ -27,7 +27,7 @@ is relative to it. `ws://` is allowed only for a loopback host (`localhost`, `12
 | `/r/<room>/c/<channel>?role=host\|guest` | WebSocket | One carry channel: the session between the owner and one collaborator |
 | `/probe` | WebSocket | Connection test: the preamble, then a close |
 | `/health` | HTTP `GET` | `200 ok` while the process runs |
-| `/ready` | HTTP `GET` | `200 ready`, or `503` while starting or shutting down |
+| `/ready` | HTTP `GET` | `200 ready`, or `503` while shutting down |
 | `/version` | HTTP `GET` | `{"protocol":[1,2]}` and, only if the operator allows it, the server's name and version |
 
 `<room>` and `<channel>` are 22 base64url characters (128 random bits). `role` only says which side of
@@ -113,7 +113,7 @@ Rules a relay enforces:
 - A relay never drops, duplicates, reorders or rewrites a carried frame. When it cannot keep up, it
   stops reading from the sender; a side stuck for 30 seconds is closed (1013) with its pair.
 - No more than `limits.channels` carry channels per room.
-- A channel closes with its room, when the owner's claim runs out, and after `channel_idle` (10 minutes
+- A channel closes with its room, when the owner's claim runs out, and after `channel_idle_secs` (10 minutes
   by default) with no frame either way, each with 1001. The app's sessions send a heartbeat every
   5 seconds, so only a channel nobody uses reaches that.
 
@@ -126,8 +126,8 @@ Version 1's codes keep their meaning. Version 2 adds:
 | 4401 | `unauthorized` | Token missing, wrong or revoked | The relay didn't accept the access token |
 | 4402 | `token-expired` | Token past its expiry | The access token has expired |
 | 4403 | `origin` | The page's origin isn't allowed | The relay doesn't allow this app |
-| 4405 | `no-carry` | This relay can't carry sessions | This relay can't carry a session |
-| 4408 | `timeout` | Preamble or pairing took too long | Couldn't connect to the relay in time |
+| 4405 | `no-carry` | This relay can't carry sessions | The relay at … can't carry sessions |
+| 4408 | `timeout` | Preamble or pairing took too long | The relay took too long to answer. Try again |
 | 4409 | `channel-taken` | Channel id already in use | Retried by the app |
 | 4410 | `peer-closed` | The other side of the channel went | Reconnecting |
 | 4429 | `busy` | A connection, room or channel limit was reached | The relay is busy, try again in a minute |

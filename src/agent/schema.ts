@@ -615,7 +615,7 @@ const TOOL_INPUTS = [
       type: 'object',
       properties: {
         tool: { type: 'string', description: 'Return one full input schema on demand, e.g. create_diagram or update_diagram. Omit for vocabulary.' },
-        topics: { type: 'array', items: { enum: ['types', 'relationships', 'c4', 'flows', 'notes', 'sequences', 'starters', 'limits', 'layout', 'readability'] } },
+        topics: { type: 'array', items: { enum: ['types', 'relationships', 'c4', 'flows', 'notes', 'sequences', 'starters', 'limits', 'layout', 'readability', 'resilience'] } },
         starter: { type: 'string', pattern: STARTER_ID_PATTERN, description: 'Describe one starter from the starters gallery the person has downloaded: its element keys and flows.' },
       },
       additionalProperties: false,

@@ -22,10 +22,10 @@ export const CONTRACT_VERSION = 4;
 
 const STARTERS_OFF = 'No starters are downloaded: they come from the optional starters gallery, which the person turns on in Draft Canvas (Starters → Load starters). Compose the diagram from elements instead.';
 
-const TOPICS = ['types', 'relationships', 'c4', 'flows', 'notes', 'sequences', 'starters', 'limits', 'layout', 'readability', 'resilience'] as const;
+export const CAPABILITY_TOPICS = ['types', 'relationships', 'c4', 'flows', 'notes', 'sequences', 'starters', 'limits', 'layout', 'readability', 'resilience'] as const;
 
 /** What each topic holds — the whole answer when no topic is asked for, so one call stays small. */
-const TOPIC_INDEX: Record<(typeof TOPICS)[number], string> = {
+const TOPIC_INDEX: Record<(typeof CAPABILITY_TOPICS)[number], string> = {
   types: 'What each element type and boundary kind means.',
   relationships: 'Semantics, behaviours, one line per direction, reply lines, dead letters, compensation, re-pointing, pinned ends.',
   c4: 'Levels, inside views, moveInside/moveOutside, derived role and scope.',
@@ -83,8 +83,8 @@ export function capabilities(args: { topics?: unknown; starter?: unknown; tool?:
       starters: starters.map((s) => s.id),
     };
   }
-  const topics = new Set(args.topics.filter((t): t is (typeof TOPICS)[number] => (TOPICS as readonly unknown[]).includes(t)));
-  const want = (topic: (typeof TOPICS)[number]) => topics.has(topic);
+  const topics = new Set(args.topics.filter((t): t is (typeof CAPABILITY_TOPICS)[number] => (CAPABILITY_TOPICS as readonly unknown[]).includes(t)));
+  const want = (topic: (typeof CAPABILITY_TOPICS)[number]) => topics.has(topic);
   const out: Record<string, unknown> = { contract: CONTRACT_VERSION };
   if (want('types')) {
     out.types = Object.fromEntries(Object.entries(ELEMENT_TYPES).map(([k, v]) => [k, v.summary]));

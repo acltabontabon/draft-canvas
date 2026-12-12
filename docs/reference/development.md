@@ -23,7 +23,7 @@ to run are in [Contributing](../../CONTRIBUTING.md); implementation rules in
 | `npm run e2e:rehearsal` | What only the next release shows (a major release's welcome and its What's New edition), against this checkout built as that release (`DC_RELEASE_AS`), web and desktop screens |
 | `npm run e2e:desktop` | Desktop browser suite against a fake shell (no Rust needed) |
 | `npm run e2e:mcp` | Real MCP sidecar to editor round trip; run after `desktop:check` |
-| `npm run cli` / `cli:build` | Run the headless CLI from `cli/` (`npm run cli -- check a.draftcanvas`); build it into `dist-cli/draftcanvas.mjs`, the one file a release ships |
+| `npm run cli` / `cli:build` | Run the headless CLI from `cli/` (`npm run cli -- inspect a.draftcanvas`); build it into `dist-cli/draftcanvas.mjs`, the one file a release ships |
 | `npm run relay:conformance` | Build the standalone relay (`relay/`, needs Rust) and hold it to [protocol version 2](relay-protocol.md) |
 | `npm run desktop:dev` / `desktop:build` | Desktop app with hot reload (web side on :5198); a desktop installer |
 | `npm run desktop:check` | `desktop:web` build, `desktop:rust` (`cargo fmt`, `clippy`, tests) and `desktop:version` |
