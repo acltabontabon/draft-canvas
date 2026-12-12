@@ -69,6 +69,21 @@ const MAX_VERIFY = 4;
 /** Shape positions one caption may try, smallest moves first. */
 const MAX_NUDGE_SCREENS = 12;
 
+/**
+ * How far a repair may reach, beyond Tidy up's own scope. Left out, it is Tidy up's repair exactly.
+ * A new diagram's and an agent's edit pass these (`compile.ts`, `patch.ts`).
+ */
+export interface CaptionRepairOptions {
+  /** Only these connectors' words are repaired (an edit's own connectors). */
+  edges?: ReadonlySet<string>;
+  /** Connectors whose words are left where they are: placed by a person, or by an earlier repair. */
+  frozen?: ReadonlySet<string>;
+  /** Whether a shape may be nudged for words. An edit moves no shape it was not asked to. */
+  nudge?: boolean;
+  /** Boundary header rows (`quality.ts`'s `boundaryHeaderRows`): words in one are crowded too. */
+  titles?: readonly { id: string; box: Box }[];
+}
+
 export interface CaptionRepair {
   view: DraftDocument;
   /** Connectors whose words were moved along their own line. */
@@ -96,7 +111,10 @@ interface Drawing {
   crowded: Set<string>;
 }
 
-function drawingOf(view: DraftDocument, assess = true): Drawing {
+const inHeader = (chip: Box | null | undefined, titles: readonly { box: Box }[]) =>
+  Boolean(chip && titles.some(({ box }) => chip.x < box.x + box.width && box.x < chip.x + chip.width && chip.y < box.y + box.height && box.y < chip.y + chip.height));
+
+function drawingOf(view: DraftDocument, assess = true, titles: readonly { box: Box }[] = []): Drawing {
   const byId = new Map(view.nodes.map((n) => [n.id, n]));
   const others = othersOf(view.nodes, view.edges, JUDGE_WORDS, undefined, byId);
   const drawn = new Map(others.map((o) => [o.id, o]));
@@ -107,7 +125,7 @@ function drawingOf(view: DraftDocument, assess = true): Drawing {
     if (head) arrowheads.set(edge.id, head);
   }
   const crowded = new Set<string>();
-  for (const other of others) if (captionProblem(other.id, other, view.nodes, others, arrowheads)) crowded.add(other.id);
+  for (const other of others) if (captionProblem(other.id, other, view.nodes, others, arrowheads) || inHeader(other.chip, titles)) crowded.add(other.id);
   return { view, byId, drawn, arrowheads, assessment: assess ? assessRoutes(view.nodes, view.edges, others, byId) : null, crowded };
 }
 
@@ -117,12 +135,13 @@ export function crowdedCaptions(view: DraftDocument, scope?: ReadonlySet<string>
   return inScopeOf(drawing, scope);
 }
 
-function inScopeOf(drawing: Drawing, scope: ReadonlySet<string> | undefined): string[] {
+function inScopeOf(drawing: Drawing, scope: ReadonlySet<string> | undefined, options: CaptionRepairOptions = {}): string[] {
   const edges = new Map(drawing.view.edges.map((e) => [e.id, e]));
   return [...drawing.crowded]
     .filter((id) => {
       const edge = edges.get(id);
-      return edge && (!scope || scope.has(edge.source) || scope.has(edge.target));
+      if (!edge || options.frozen?.has(id) || (options.edges && !options.edges.has(id))) return false;
+      return !scope || scope.has(edge.source) || scope.has(edge.target);
     })
     .sort();
 }
@@ -173,11 +192,12 @@ function spotsAlong(edge: DraftEdge, drawn: Other): number[] {
     .map((s) => s.t);
 }
 
-export function repairCaptions(view: DraftDocument, scope: ReadonlySet<string> | undefined): CaptionRepair {
+export function repairCaptions(view: DraftDocument, scope: ReadonlySet<string> | undefined, options: CaptionRepairOptions = {}): CaptionRepair {
+  const titles = options.titles ?? [];
   // Found first, judged only if there is something to repair: a whole-view assessment is the costliest
   // step here, and a room whose words all read well needs none.
-  let drawing = drawingOf(view, false);
-  if (inScopeOf(drawing, scope).length === 0) return { view, captions: [], reattached: [], moved: [], left: [], unchecked: [], converged: true };
+  let drawing = drawingOf(view, false, titles);
+  if (inScopeOf(drawing, scope, options).length === 0) return { view, captions: [], reattached: [], moved: [], left: [], unchecked: [], converged: true };
   drawing = { ...drawing, assessment: assessRoutes(view.nodes, view.edges, [...drawing.drawn.values()], drawing.byId) };
   const captions = new Set<string>();
   const reattached = new Set<string>();
@@ -204,7 +224,7 @@ export function repairCaptions(view: DraftDocument, scope: ReadonlySet<string> |
       return null;
     }
     verifications += 1;
-    const after = drawingOf(next);
+    const after = drawingOf(next, true, titles);
     if (after.crowded.has(id)) return null;
     for (const other of after.crowded) if (!drawing.crowded.has(other)) return null;
     if (!preservesReadability(drawing.assessment!, after.assessment!)) return null;
@@ -220,7 +240,7 @@ export function repairCaptions(view: DraftDocument, scope: ReadonlySet<string> |
       // Screened against the drawing as it is: this one connector drawn with its words moved.
       const screened = drawnRoute(candidate, drawing.view.nodes, drawing.view.edges, JUDGE_WORDS, drawing.byId);
       if (!screened?.chip) continue;
-      if (captionProblem(edge.id, screened, drawing.view.nodes, others(), drawing.arrowheads)) continue;
+      if (captionProblem(edge.id, screened, drawing.view.nodes, others(), drawing.arrowheads) || inHeader(screened.chip, titles)) continue;
       if (distanceToLine(screened.chip, screened.points) > ASSOCIATED) continue;
       const next = { ...drawing.view, edges: drawing.view.edges.map((e) => (e.id === edge.id ? candidate : e)) };
       const verified = verify(edge.id, next);
@@ -247,7 +267,7 @@ export function repairCaptions(view: DraftDocument, scope: ReadonlySet<string> |
 
   const nudge = (edge: DraftEdge, drawn: Other): Drawing | null => {
     const chip = drawn.chip;
-    if (!chip) return null;
+    if (!chip || options.nudge === false) return null;
     // Across the run the words sit on first: that moves them off what crowds them soonest.
     const flat = drawn.points;
     const along = runAt(flat, chip);
@@ -271,7 +291,7 @@ export function repairCaptions(view: DraftDocument, scope: ReadonlySet<string> |
             // as they are. Only a move that clears them is worth a whole-view verification.
             const nextById = new Map(next.nodes.map((n) => [n.id, n]));
             const screened = drawnRoute(edge, next.nodes, next.edges, JUDGE_WORDS, nextById);
-            if (!screened?.chip || captionProblem(edge.id, screened, next.nodes, others().filter((o) => o.id !== edge.id), drawing.arrowheads)) continue;
+            if (!screened?.chip || captionProblem(edge.id, screened, next.nodes, others().filter((o) => o.id !== edge.id), drawing.arrowheads) || inHeader(screened.chip, titles)) continue;
             const verified = verify(edge.id, next);
             if (verified) {
               moved.add(id);
@@ -286,7 +306,7 @@ export function repairCaptions(view: DraftDocument, scope: ReadonlySet<string> |
 
   for (;;) {
     let changed = false;
-    for (const id of inScopeOf(drawing, scope)) {
+    for (const id of inScopeOf(drawing, scope, options)) {
       // Not even one verification left to pay for: stop here, and say which were never looked at.
       if (pastDeadline() || !affordable()) {
         cut = true;
@@ -317,7 +337,7 @@ export function repairCaptions(view: DraftDocument, scope: ReadonlySet<string> |
     }
   }
 
-  const stillCrowded = inScopeOf(drawing, scope);
+  const stillCrowded = inScopeOf(drawing, scope, options);
   // A caption moved, then its line re-routed: one change, reported once, as the re-route.
   for (const id of reattached) captions.delete(id);
   return {

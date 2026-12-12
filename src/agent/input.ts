@@ -1162,13 +1162,28 @@ export function readOpenPoints(r: Reader, value: unknown, path: string, taken: S
   return out;
 }
 
+/** Layout objects Draft Canvas made itself that may keep a layout the readability check refused. */
+const DEGRADED_ALLOWED = new WeakSet<object>();
+
+/**
+ * Lets `layout` keep a layout the readability check refuses (`LayoutSpec.allowDegraded`). Only Draft
+ * Canvas's own importers ask for that — a Mermaid flowchart is drawn as it was written, and there is no
+ * one to send it again — never an agent: tool input is never such an object, so `allowDegraded` in an
+ * agent's request is never read, whatever got past the schema.
+ */
+export function allowDegraded<T extends object>(layout: T): T & { allowDegraded: true } {
+  const marked = { ...layout, allowDegraded: true as const };
+  DEGRADED_ALLOWED.add(marked);
+  return marked;
+}
+
 export function readLayout(r: Reader, value: unknown, path: string, flowIds: Set<string>): LayoutSpec {
   const raw = value === undefined ? {} : r.object(value, path) ?? {};
   const direction = r.oneOf(raw.direction, `${path}/direction`, ['right', 'down'] as const) ?? 'right';
   const spacing = r.oneOf(raw.spacing, `${path}/spacing`, ['compact', 'comfortable', 'spacious'] as const) ?? 'comfortable';
   const primaryFlow = typeof raw.primaryFlow === 'string' ? raw.primaryFlow : undefined;
   if (primaryFlow !== undefined && !flowIds.has(primaryFlow)) r.problems.add('INVALID_REFERENCE', `${path}/primaryFlow`, `no flow "${primaryFlow}"`);
-  const allowDegraded = r.bool(raw.allowDegraded, `${path}/allowDegraded`) ?? false;
+  const allowDegraded = typeof value === 'object' && value !== null && DEGRADED_ALLOWED.has(value) && raw.allowDegraded === true;
   const normalizePeerSizes = r.bool(raw.normalizePeerSizes, `${path}/normalizePeerSizes`);
   const viewport = readViewport(r, raw.viewport, `${path}/viewport`);
   const makeRoom = r.bool(raw.makeRoom, `${path}/makeRoom`);

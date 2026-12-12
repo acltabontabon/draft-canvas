@@ -37,6 +37,9 @@ export function suggestedField(key: string, allowed: readonly string[], realFiel
 
 /** The likely field name and, for small objects, every field this object takes. */
 export function unknownFieldHint(key: string, allowed: readonly string[]): string {
+  // Taken away, and said so: an agent on an older skill still sends it, and should not go looking
+  // for another way to force a layout nobody could read.
+  if (key === 'allowDegraded') return '; it was removed: a layout that is not readable is refused, and the refusal\'s details.recovery says what to change (most often, detail to move into an inside view)';
   const meant = suggestedField(key, allowed);
   const listed = allowed.length <= 12 ? ` (takes ${allowed.join(', ')})` : '';
   return meant ? `; use ${meant}${listed}` : listed;

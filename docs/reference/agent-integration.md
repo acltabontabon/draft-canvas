@@ -560,7 +560,6 @@ retry and dead-letter paths step off them.
 | `direction` | `right` or `down` |
 | `spacing` | `compact`, `comfortable` or `spacious` |
 | `primaryFlow` | Lay out one flow as the main path |
-| `allowDegraded` | Keep a layout that fails the gate, with `degraded: true` |
 | `normalizePeerSizes` | One size for peer shapes; on for new content, off for `arrange` |
 | `makeRoom` | On an update: `false` keeps every existing element where it is when a step is added to a path |
 | `viewport: [width, height]` | Prefer layouts readable at that size; refuse if none is |
@@ -568,19 +567,44 @@ retry and dead-letter paths step off them.
 `update_diagram`, `preview_diagram` and `submit_proposal` take only `direction`, `spacing`,
 `normalizePeerSizes`, `viewport` and `makeRoom`; their `arrange` op takes `primaryFlow`.
 
-**Quality gate** (`src/agent/quality.ts`), checked on connectors as drawn:
+No request can keep a layout that fails the gate: `allowDegraded` was removed, and sending it is
+`INVALID_INPUT`. Only Draft Canvas's own Mermaid importer keeps one, with `degraded: true`.
+
+**Quality gate** (`src/agent/quality.ts`), checked on connectors as drawn. Every error is
+**structural** (about what is drawn) or **cosmetic** (only where a connector's words sit):
 
 | Class | Checks | On create | On update |
 | --- | --- | --- | --- |
-| Error | Overlapping shapes; a member outside its boundary; clipped text; a connector through a shape; a caption over a shape or another caption; a line through a caption; connectors overlapping for over 30 px; invalid geometry | Repaired, else `LAYOUT_FAILED` (or kept under `allowDegraded`) | Only touched content is judged. An error is `LAYOUT_CONSTRAINED`. |
+| Structural error | Overlapping shapes; a member outside its boundary; clipped text; a connector through a shape or a boundary's title; connectors overlapping for over 30 px; invalid geometry; more crossings than the view can be read through (`dense-crossings`) | Repaired, else `LAYOUT_FAILED` | Refused only if the change brings it in or makes it materially worse: `LAYOUT_CONSTRAINED` |
+| Cosmetic error | A caption over a shape, another caption or a boundary's header row; a line through a caption | The caption repair moves the words along their line; what is left is a warning | The same repair, on the change's own connectors; what is left is a warning |
 | Warning | A lone connector between facing sides that still steps sideways | Reported | Reported |
 | Warning | A new element set down far from what it connects to, beside the path it is a step of, or with a connector that runs long or against the reading direction (`src/agent/metrics.ts`) | Does not apply | Reported, with `suggestedOp` |
 
 - Repair tries re-anchoring, roomier spacing, then the other direction. It stops at a 6 s soft
   budget; a worker still busy at 20 s is ended. Either way nothing changes.
+- The caption repair is Tidy up's (`src/agent/captions.ts`), run on a fixed work budget so the same
+  request places the same words the same way on any machine. On a create it may move words, re-attach
+  a connector or nudge a shape the request did not place; on an update it moves only the words of the
+  change's own connectors, never words already placed (`captionAt`) and never a shape. A repair that
+  would leave more wrong with what is drawn is not kept. Labels are never shortened or dropped.
+- `dense-crossings`: a view whose connectors cross more than `max(12, 0.5 × connectors)` times. No
+  gallery view comes near it (at most 4 crossings, 0.21 per connector); a 40-connector online-store
+  view with 92 crossings was accepted before it existed.
+- An update is judged against the same part of the view as it was: a problem the view already had,
+  no worse, is a warning ("already there before this change"). A new or materially worse problem
+  (over 25% more, plus 4 px: the area two shapes share, how far one spills, the length two lines
+  share or a line runs through a shape, the crossings) is refused. One with a shape — overlap,
+  spilling out, clipped text, invalid geometry — is always refused; a new line problem is let through
+  only when the change leaves less wrong there than it found. A room whose path changed is found by
+  its owner; a new room, or shapes moved into one, have nothing to compare with.
+- A refusal's `details.problems` lists `{kind, class, ids, message, view?, extent?}`, and
+  `details.recovery` what to change: `move-inside` (a boundary drawn one level down, kept, with its
+  members), `arrange` (with the op, on an update), `route` (connectors to give sides) or
+  `shorten-text`. It never suggests removing an element or a boundary. The same request gives the
+  same answer.
 - An add into an empty view (a new inside view) is laid out like a new diagram's room, around its
   first flow.
-- Large one-shot requests (about 50+ elements) are often degraded or refused: build in steps or use
+- Large one-shot requests (about 50+ elements) are often refused: build in steps or use
   inside views.
 
 **Legibility** (`src/agent/legibility.ts`) ranks equal candidates and is reported per view:

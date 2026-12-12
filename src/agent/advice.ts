@@ -270,6 +270,114 @@ export function arrangeAsked(ops: unknown): ArrangeAsked | undefined {
   };
 }
 
+/** One thing an agent can change so a refused request goes through, with what it applies to. */
+export interface Recovery {
+  action: 'move-inside' | 'arrange' | 'route' | 'shorten-text';
+  /** The ids it is about: a boundary's members, connectors, an element. */
+  targets: string[];
+  /** The inside view it is in, when not the top one. */
+  view?: readonly string[];
+  /** The boundary whose members move down a level (`move-inside`): it is kept, not removed. */
+  boundary?: string;
+  /** The op that does it, where one op can (an update's arrange). */
+  op?: Record<string, unknown>;
+  note: string;
+}
+
+/** What `recoveryFor` needs to know of a view: which elements each boundary holds. */
+export interface RoomShape {
+  elements: readonly { id: string; group?: string }[];
+  groups: readonly { id: string; parent?: string }[];
+}
+
+/** A create request's room, as `recoveryFor` reads it. */
+export const shapeOfSpec = (room: RoomSpec): RoomShape => ({ elements: room.nodes, groups: room.groups });
+
+/** A drawn view, as `recoveryFor` reads it: boundaries are the group shapes, members by `parentId`. */
+export function shapeOfView(view: { nodes: readonly { id: string; type: string; parentId?: string }[] }): RoomShape {
+  return {
+    elements: view.nodes.filter((n) => n.type !== 'group' && n.type !== 'note').map((n) => ({ id: n.id, group: n.parentId })),
+    groups: view.nodes.filter((n) => n.type === 'group').map((n) => ({ id: n.id, parent: n.parentId })),
+  };
+}
+
+/** The boundary to draw one C4 level down when a view is too much to read (as `adviceFor` names it). */
+function crowdedBoundary(shape: RoomShape): { id: string; members: string[] } | undefined {
+  const members = (id: string) => shape.elements.filter((e) => e.group === id).map((e) => e.id);
+  const ranked = (minimum: number, groups: readonly { id: string }[]) =>
+    groups.map((g) => ({ id: g.id, members: members(g.id) })).filter((g) => g.members.length >= minimum)
+      .sort((a, b) => b.members.length - a.members.length || (a.id < b.id ? -1 : 1))[0];
+  return ranked(CROWDED_BOUNDARY + 1, shape.groups)
+    ?? (shape.elements.length > CROWDED_VIEW ? ranked(3, shape.groups.filter((g) => g.parent)) ?? ranked(3, shape.groups) : undefined);
+}
+
+/**
+ * What a refused request can change to go through, from the problems it was refused for: machine-
+ * readable, so an agent acts on ids instead of resending the same request (which gives the same
+ * answer) or dropping boundaries until something passes. Never "ungroup" or "remove": a layout
+ * problem is never fixed by taking out what the diagram means.
+ *
+ * `arrange`, for an update, gives the op that re-lays out the part a problem is in (`smallestArrange`);
+ * a create has nothing to arrange but its request.
+ */
+export function recoveryFor(
+  issues: readonly QualityIssue[],
+  shapeAt: (view: readonly string[]) => RoomShape | undefined,
+  arrange?: (issues: readonly QualityIssue[], view: readonly string[]) => Record<string, unknown> | undefined,
+): Recovery[] {
+  const out: Recovery[] = [];
+  const views = new Map<string, { view: readonly string[]; issues: QualityIssue[] }>();
+  for (const issue of issues) {
+    const view = issue.view ?? [];
+    const key = JSON.stringify(view);
+    const entry = views.get(key) ?? { view, issues: [] };
+    entry.issues.push(issue);
+    views.set(key, entry);
+  }
+  for (const { view, issues: here } of views.values()) {
+    const at = view.length ? { view } : {};
+    const kinds = new Set(here.map((i) => i.kind));
+    const shape = shapeAt(view);
+    const crowded = shape ? crowdedBoundary(shape) : undefined;
+    if (crowded && (kinds.has('dense-crossings') || here.length > 2)) {
+      out.push({
+        action: 'move-inside',
+        ...at,
+        boundary: crowded.id,
+        targets: crowded.members,
+        note: `Draw boundary "${crowded.id}" one C4 level down: one element stands for it in this view, and its ${crowded.members.length} members move into that element's inside view, where they keep their own boundaries. The boundary's meaning is kept, not removed.`,
+      });
+    } else if (kinds.has('dense-crossings')) {
+      const dense = here.find((i) => i.kind === 'dense-crossings')!;
+      out.push({ action: 'move-inside', ...at, targets: dense.ids, note: `Too many lines cross in one view: move the internals of the elements these connectors meet into their inside views, keeping one element for each here.` });
+    }
+    const lines = [...new Set(here.filter((i) => i.kind === 'shared-run' || i.kind === 'through-node').map((i) => i.ids[0]!))];
+    if (lines.length) {
+      out.push({ action: 'route', ...at, targets: lines.slice(0, 6), note: 'Give one of these connectors its sides with route: {from, to} (on a create, on the relationship; on an update, {op:"update", id, set:{route:{from, to}}}).' });
+    }
+    const op = arrange?.(here.filter((i) => i.kind !== 'dense-crossings'), view);
+    if (op && (kinds.has('overlap') || kinds.has('outside-group') || lines.length)) {
+      out.push({ action: 'arrange', ...at, targets: [...new Set(here.flatMap((i) => i.ids))].slice(0, 12), op, note: 'Add this op as the last op of the same request: it lays out again only the part these are in.' });
+    }
+    const clipped = here.filter((i) => i.kind === 'clipped-text').map((i) => i.ids[0]!);
+    if (clipped.length) out.push({ action: 'shorten-text', ...at, targets: clipped.slice(0, 6), note: 'Their name or description does not fit the largest shape drawn for them: shorten it.' });
+  }
+  return out.slice(0, 6);
+}
+
+/** What every refusal for readability adds: the same request gets the same answer. */
+export const RETRY_NOTE = 'The same request gives the same layout and the same answer: change what details.recovery names before sending it again.';
+
+/**
+ * Words still crowded once the caption repair has run, said as what they are — not a refusal — with
+ * what frees them. Not promised to Tidy up: it may not find room either.
+ */
+export function captionAdvice(left: readonly QualityIssue[]): string[] {
+  if (!left.length) return [];
+  const ids = [...new Set(left.map((i) => i.ids[0]!))];
+  return [`${count(ids.length, 'connector caption')} could not be moved clear (${quote(ids)}): ${ids.length === 1 ? 'it sits' : 'they sit'} on other words, a shape or a boundary's header. A shorter label frees ${ids.length === 1 ? 'it' : 'them'}, or an arrange of the part ${ids.length === 1 ? 'it is' : 'they are'} in.`];
+}
+
 /**
  * What a refusal of an unreadable update tells the agent to do. One that already arranged was told to
  * "add {op:"arrange"}" (a real agent asked for an arrange along its main flow, was refused with that, and

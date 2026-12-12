@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { compose } from '../../src/agent/compile';
+import { allowDegraded } from '../../src/agent/input';
 import { measureContext } from '../../src/agent/place';
 import { checkFit, checkQuality, elsewhereFix, isBetterCandidate, isBetterReport, isClean, isCleanCandidate, renderedBoundsOf, smallestFontPresent, type QualityReport } from '../../src/agent/quality';
 import { createNode } from '../../src/document/factory';
@@ -148,8 +149,10 @@ describe('the create_diagram repair ladder', () => {
       layout: { viewport: [80, 80] as [number, number] },
     };
     expect(() => compose(chain, 'd_viewportfail')).toThrow(/too small to read/);
-    // The same request is accepted, and says so honestly, once the caller opts in to a degraded fit.
-    const degraded = compose({ ...chain, layout: { ...chain.layout, allowDegraded: true } }, 'd_viewportok');
+    // The same request is accepted, and says so honestly, only for Draft Canvas's own importer
+    // (`allowDegraded`); an agent's request that asks for it is refused the same way.
+    expect(() => compose({ ...chain, layout: { ...chain.layout, allowDegraded: true } }, 'd_viewportno')).toThrow(/too small to read/);
+    const degraded = compose({ ...chain, layout: allowDegraded(chain.layout) }, 'd_viewportok');
     expect(degraded.receipt).toMatchObject({ degraded: true, fit: { readable: false } });
   });
 });
