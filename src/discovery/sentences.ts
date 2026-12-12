@@ -287,7 +287,7 @@ export const OPENAPI_READER = declareReader('openapi', 1, {
  * The AsyncAPI reader (`providers/asyncapi.ts`). A document says what an application is meant to
  * send and receive, and on which servers; it never says that anything was sent.
  */
-export const ASYNCAPI_READER = declareReader('asyncapi', 1, {
+const ASYNCAPI_SENTENCES = {
   notSpecification: 'Not read as an AsyncAPI specification.',
   tooLong: 'It is longer than a specification this reader reads.',
   titleWithDashes: 'Named from its info.title, written with dashes for spaces.',
@@ -305,13 +305,24 @@ export const ASYNCAPI_READER = declareReader('asyncapi', 1, {
   someUnkept: '{count} names were not kept.',
   notFollowed: 'A reference to another file was not followed.',
   firstChannels: 'Only the first {count} channels were read.',
-});
+};
+
+/** Version 1, as it was first released: kept so the snapshots it wrote still open. */
+export const ASYNCAPI_READER_V1 = declareReader('asyncapi', 1, ASYNCAPI_SENTENCES);
+
+/**
+ * Version 2 also says what the application itself sends to and receives from: one link from the
+ * application to each channel, beside the link from each operation, as the Spring reader says it.
+ * Without it a document's application and its channels were found with nothing between them. Its
+ * sentences are version 1's.
+ */
+export const ASYNCAPI_READER = declareReader('asyncapi', 2, ASYNCAPI_SENTENCES);
 
 /**
  * Every reader, and every version of one, this build can hold a snapshot to. A reader whose version
  * is raised keeps the declaration of the version before it here, or snapshots it wrote stop opening.
  */
-export const KNOWN_READERS: readonly ReaderDeclaration[] = [ASYNCAPI_READER, COMPOSE_READER, MANIFEST_READER, OPENAPI_READER, SPRING_READER_V1, SPRING_READER_V2, SPRING_READER];
+export const KNOWN_READERS: readonly ReaderDeclaration[] = [ASYNCAPI_READER_V1, ASYNCAPI_READER, COMPOSE_READER, MANIFEST_READER, OPENAPI_READER, SPRING_READER_V1, SPRING_READER_V2, SPRING_READER];
 
 /** The readers this build runs, one version of each: what a run of it names (`PROVIDERS`). */
 export const CURRENT_READERS: readonly ReaderDeclaration[] = [ASYNCAPI_READER, COMPOSE_READER, MANIFEST_READER, OPENAPI_READER, SPRING_READER];

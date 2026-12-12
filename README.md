@@ -31,10 +31,12 @@ Free and open source. No account, no server that sees a diagram, no telemetry.
   Service, a Queue, a Data Store), connectors say what they mean, and `Tab` accepts the shape
   suggested next. [Shapes and connectors](docs/guides/shapes-and-connectors.md)
 - **Ground it in your code.** **Connect a source…** reads a folder on your own computer and draws
-  what you tick, each shape citing the file and line it was read from. When the source changes, the
-  diagram says so and you decide what to apply. Nothing is run and nothing is sent. In CI, the
-  `draftcanvas` command line and a GitHub Action ([action.yml](action.yml)) check a diagram and say
-  what a pull request means for it. [Connected sources](docs/guides/connected-sources.md) ·
+  what you tick, each shape citing the file and line it was read from. It reads declarations on any
+  stack (Compose files, OpenAPI and AsyncAPI documents, build files) and a Spring Boot project's
+  source. When the source changes, the diagram says so and you decide what to apply. Nothing is run
+  and nothing is sent. In CI, the `draftcanvas` command line and a GitHub Action
+  ([action.yml](action.yml)) check a diagram and say what a pull request means for it.
+  [Connected sources](docs/guides/connected-sources.md) ·
   [Checking a diagram](docs/guides/checking-a-diagram.md)
 - **See the whole system.** Go inside any shape, from system context to containers to components.
   **Checks** say what the drawing leaves unfinished; **Outage** takes a shape down and shows what

@@ -84,7 +84,7 @@ describe('draftcanvas discover', () => {
 
     const snapshot = read(output);
     expect(snapshot.source).toEqual({ id: cliSourceId('shop'), name: 'shop' });
-    expect(snapshot.providers).toEqual([{ id: 'asyncapi', version: 1 }, { id: 'compose', version: 1 }, { id: 'manifest', version: 1 }, { id: 'openapi', version: 1 }, { id: 'spring', version: 3 }]);
+    expect(snapshot.providers).toEqual([{ id: 'asyncapi', version: 2 }, { id: 'compose', version: 1 }, { id: 'manifest', version: 1 }, { id: 'openapi', version: 1 }, { id: 'spring', version: 3 }]);
     expect(snapshot.listing).toEqual({ complete: true, files: 5 });
     expect(snapshot.revision).toEqual({ content: expect.stringMatching(/^[0-9a-f]{64}$/) });
     expect(snapshot.units.map((unit) => [unit.path, unit.provider, unit.state])).toEqual([

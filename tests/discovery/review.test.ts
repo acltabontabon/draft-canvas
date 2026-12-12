@@ -94,7 +94,7 @@ describe('a snapshot from a file holds only what a run could have written', () =
     const own = await run(memoryReader(SHOP), [lineProvider()]);
     expect(parseSnapshot(written(own)).ok).toBe(false);
     expect(parseSnapshot(written(own), { readers: [LINES] }).ok).toBe(true);
-    expect(KNOWN_READERS.map((reader) => `${reader.id}/${reader.version}`)).toEqual(['asyncapi/1', 'compose/1', 'manifest/1', 'openapi/1', 'spring/1', 'spring/2', 'spring/3']);
+    expect(KNOWN_READERS.map((reader) => `${reader.id}/${reader.version}`)).toEqual(['asyncapi/1', 'asyncapi/2', 'compose/1', 'manifest/1', 'openapi/1', 'spring/1', 'spring/2', 'spring/3']);
   });
 
   it.each([
