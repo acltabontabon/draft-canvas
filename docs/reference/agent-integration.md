@@ -216,6 +216,9 @@ raise with the person, not a change to make. A focused read keeps the findings a
 `create_diagram` writes a new file.
 
 - A title in use is `DUPLICATE_TITLE` unless `allowDuplicateTitle` is set.
+- A type may be written as the thing is called: `mobile-app`, `orders-db` and `payments-api` are
+  read by the type they end in (`external-…` is an external system). A word that ends in no type
+  is `UNSUPPORTED_TYPE`.
 - `fallbackType` draws unknown types as that type instead of refusing them.
 - `starter` begins from a gallery starter the person downloaded. Its elements keep the file's ids
   under `starter.prefix`, in every view; an id in the request that one of them has is
@@ -594,6 +597,11 @@ found; an update's advisories name those the edit touched, each with the op that
 - Set a `primaryFlow` when there are many crossings or detours.
 - Name a technology as its product ("Spring Boot 3", not "Spring Boot modular monolith") so its logo
   shows.
+- Give a plain `service` named for a kind ("Orders API", "API Gateway", "Email worker") that kind,
+  with the update; one named for another shape ("Session cache", "Orders DB") is named with the
+  type to add it again as.
+- Replace a connector that goes round the view, or across three or more others, with a pair of
+  linked junctions, with the ops whole. Never a flow's step.
 - An `arrange` that names a direction keeps it, and says so when the other direction reads clearly
   better.
 

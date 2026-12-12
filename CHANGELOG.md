@@ -38,6 +38,11 @@ account, no server that sees a diagram, and no method you have to follow.
   `bootstrap.yml` is read by that name. An application written the way Spring Boot first was, and
   a Feign client under its older name, are now found. The first read of a source after updating
   says the reader changed.
+- **An agent is steered to the shapes that say more** — A request that sends everything as a plain
+  service is answered with the kinds its own names point to (an API, a gateway, a worker, a cache,
+  a queue), each with the change to make. A connector that runs round the whole diagram comes with
+  the pair of linked junctions that would replace it. And a type written as the thing is called
+  ("mobile-app", "orders-db", "payments-api") is drawn as what it ends in, where it was refused.
 - **A shape keeps its size under its words** — A Data Store or an Artifact with a description is
   drawn at the size of one without, with the description under it at a readable width. It used to
   grow with its caption, to twice the size of the store beside it. A Service with a long
