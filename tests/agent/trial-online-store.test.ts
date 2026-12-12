@@ -77,17 +77,53 @@ describe('the online-store creates real agents sent', () => {
     expect(error.hint).toMatch(/same request gives the same layout/);
   });
 
-  it('takes a view once its words are moved clear, and keeps everything it was asked for', { timeout: SLOW }, () => {
+  it('takes a view whose words crowd, says the words it could not clear, and keeps everything it was asked for', { timeout: SLOW }, () => {
     const { doc, receipt } = create(TRIAL_REQUESTS.codex);
-    const quality = receipt.quality as { errors: number; warningProblems?: { kind: string }[] };
+    const quality = receipt.quality as { errors: number; warningProblems?: { kind: string; ids: string[] }[] };
     expect(quality.errors).toBe(0);
     expect(receipt.degraded).toBeUndefined();
-    expect(receipt.captionsMoved).toBeGreaterThan(0);
     // Words moved along their own lines are the only words placed: nothing else sets them on a create.
     const placedWords = doc.edges.filter((e) => e.captionAt !== undefined).length;
-    expect(placedWords).toBeGreaterThan(0);
-    expect(placedWords).toBeLessThanOrEqual(receipt.captionsMoved as number);
+    expect(placedWords).toBeLessThanOrEqual((receipt.captionsMoved as number | undefined) ?? 0);
+    // Words still crowded are a warning the agent is told about, never a refusal. Since connectors keep
+    // out of their own shape's words (#403), this view is laid out with two lines along one corridor
+    // whose words no spot on either line clears: it is said, not moved. Moving words is held below.
+    const crowded = (quality.warningProblems ?? []).filter((p) => p.kind.startsWith('label-'));
+    const advice = (receipt.advisories as string[] | undefined) ?? [];
+    for (const problem of crowded) expect(advice.some((a) => a.includes('could not be moved clear') && a.includes(`"${problem.ids[0]}"`)), problem.ids[0]).toBe(true);
     expectEverythingKept(TRIAL_REQUESTS.codex as RequestedRoom, doc);
+  });
+
+  // Not an agent's request: the smallest online-store view whose words need moving on a create, held
+  // here since no real request above does any more. A quote asked for and sent back runs as a pair of
+  // lines whose words land side by side; the reply's are moved along its own line, and nothing is left.
+  it('moves crowded words along their own line when a view is created', { timeout: SLOW }, () => {
+    const request = {
+      title: 'Online store',
+      nodes: [
+        { id: 'gateway', type: 'gateway', label: 'API Gateway' },
+        { id: 'pricing', type: 'service', label: 'Pricing' },
+        { id: 'payments', type: 'service', label: 'Payments' },
+        { id: 'catalog', type: 'service', label: 'Catalog' },
+        { id: 'stock-events', type: 'queue', label: 'Stock Events' },
+        { id: 'orders-db', type: 'database', label: 'Orders DB' },
+      ],
+      relationships: [
+        { id: 'gateway-pricing', from: 'gateway', to: 'pricing', label: 'Asks for a quote' },
+        { id: 'pricing-gateway', from: 'pricing', to: 'gateway', label: 'Sends the quote back' },
+        { id: 'gateway-payments', from: 'gateway', to: 'payments', label: 'Charges card' },
+        { id: 'catalog-stock-events', from: 'catalog', to: 'stock-events', label: 'Publishes stock levels' },
+      ],
+    };
+    const { doc, receipt } = create(request);
+    const quality = receipt.quality as { errors: number; warnings: number };
+    expect(quality).toMatchObject({ errors: 0, warnings: 0 });
+    expect(receipt.degraded).toBeUndefined();
+    expect(receipt.captionsMoved).toBeGreaterThan(0);
+    const placed = doc.edges.filter((e) => e.captionAt !== undefined);
+    expect(placed.map((e) => e.id)).toEqual(['pricing-gateway']);
+    expect(placed.length).toBeLessThanOrEqual(receipt.captionsMoved as number);
+    expectEverythingKept(request as RequestedRoom, doc);
   });
 
   it('lays the same request out the same way every time', { timeout: SLOW }, () => {

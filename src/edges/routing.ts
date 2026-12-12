@@ -966,6 +966,7 @@ export function detourAround(
   sourceSide: Side,
   targetSide: Side,
   obstacles: readonly Rect[],
+  ends?: DetourEnds,
 ): Detour | null {
   if (obstacles.length === 0) return null;
 
@@ -991,7 +992,7 @@ export function detourAround(
   candidates.sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle) || a - b);
   const clearOf = (coordinate: number) => {
     const detour = horizontal ? { detourY: coordinate } : { detourX: coordinate };
-    const points = flattenPath(buildDetourPath(from, to, sourceSide, targetSide, detour).d);
+    const points = flattenPath(buildDetourPath(from, to, sourceSide, targetSide, detour, undefined, ends).d);
     return obstacles.every((o) => !points.some((point, i) => i > 0 && segmentEntersRect(points[i - 1]!, point, o))) ? detour : null;
   };
   for (const coordinate of candidates) {
@@ -1064,17 +1065,43 @@ const DETOUR_LEG = 20;
 const sideDirX = (side: Side) => (side === 'right' ? 1 : side === 'left' ? -1 : 0);
 const sideDirY = (side: Side) => (side === 'bottom' ? 1 : side === 'top' ? -1 : 0);
 
+/** The shapes a detour's two ends sit on, when known: their words decide how far a leg runs out. */
+export interface DetourEnds {
+  source?: Rect;
+  target?: Rect;
+}
+
+/**
+ * How far a detour's end runs out of a left or right side before it turns to `towards` (a y): the
+ * usual leg, or on past the shape's box when the turn would run down through the words under its
+ * glyph (`wordsOf`). The leg used to be fixed, so a Gateway's line that had to pass under the shape
+ * beside it turned 20 px out of the glyph, inside its own description: blocked once those words were
+ * kept clear, and then searched round the long way, along under that neighbour's caption.
+ */
+function detourLeg(rect: Rect | undefined, side: Side, at: { x: number; y: number }, towards: number): number {
+  const words = rect && isHorizontalSide(side) ? wordsOf(rect) : undefined;
+  if (!rect || !words || towards <= words.y) return DETOUR_LEG;
+  const edge = side === 'right' ? rect.x + rect.width : rect.x;
+  return Math.max(DETOUR_LEG, Math.abs(edge - at.x) + DETOUR_LEG);
+}
+
 function detourPoints(
   from: { x: number; y: number },
   to: { x: number; y: number },
   sourceSide: Side,
   targetSide: Side,
   detour: Detour,
+  ends?: DetourEnds,
 ): { x: number; y: number }[] {
   if (detour.detourY !== undefined) {
-    const x1 = from.x + DETOUR_LEG * sideDirX(sourceSide);
-    const x2 = to.x + DETOUR_LEG * sideDirX(targetSide);
     const y = detour.detourY;
+    let x1 = from.x + detourLeg(ends?.source, sourceSide, from, y) * sideDirX(sourceSide);
+    let x2 = to.x + detourLeg(ends?.target, targetSide, to, y) * sideDirX(targetSide);
+    // Two legs run out past each other only where the shapes stand too close for that: the plain
+    // legs, and the words left to the check that follows.
+    const plain1 = from.x + DETOUR_LEG * sideDirX(sourceSide);
+    const plain2 = to.x + DETOUR_LEG * sideDirX(targetSide);
+    if (Math.sign(x2 - x1) !== Math.sign(plain2 - plain1)) [x1, x2] = [plain1, plain2];
     return [from, { x: x1, y: from.y }, { x: x1, y }, { x: x2, y }, { x: x2, y: to.y }, to];
   }
   const y1 = from.y + DETOUR_LEG * sideDirY(sourceSide);
@@ -1091,8 +1118,9 @@ function buildDetourPath(
   targetSide: Side,
   detour: Detour,
   blockers?: readonly Rect[],
+  ends?: DetourEnds,
 ): { d: string; labelX: number; labelY: number } {
-  const points = detourPoints(from, to, sourceSide, targetSide, detour);
+  const points = detourPoints(from, to, sourceSide, targetSide, detour, ends);
   // Each end leaves and arrives on a fixed leg, so a detour that steps only a little beside an end
   // turned right into its arrowhead. Relaxed when the shapes to keep clear of are known.
   const relaxed = blockers ? relaxEndJogs(points, blockers) : points;
@@ -1924,7 +1952,7 @@ export function clearOfReply(request: RoutedEdge, reply: RoutedEdge, sourceRect:
 function clearAutomaticEntry(route: RoutedEdge, source: Rect, target: Rect, routing: EdgeRouting, options: RouteOptions | undefined): RoutedEdge {
   if (route.status !== 'blocked' || routing !== 'smoothstep' || options?.mode === 'gesture' || options?.fallback === false || options?.spine || options?.waypoints?.length || options?.tracks?.length || options?.replyStep) return route;
   const obstacles = options?.obstacles ?? [];
-  const blockers = [...obstacles, glyphOf(source), glyphOf(target)];
+  const blockers = [...obstacles, ...ownBlockers(source), ...ownBlockers(target)];
   let best = route, cost = Infinity, work = route.work;
   let exhausted = false;
   for (const end of ['target', 'source'] as const) {
@@ -2328,16 +2356,26 @@ function drawBetween(
         trunkLabelRoom = built.trunkLabelRoom;
         // The planner chose the trunk clear of shapes; a member is checked, never rerouted off it.
         if (options?.mode !== 'gesture') {
-          status = polylineClear(flattenPath(path), [...(options?.obstacles ?? []), glyphOf(sourceRect), glyphOf(targetRect)]) ? 'clear' : 'blocked';
+          status = polylineClear(flattenPath(path), [...(options?.obstacles ?? []), ...ownBlockers(sourceRect), ...ownBlockers(targetRect)]) ? 'clear' : 'blocked';
         }
         break;
       }
       // Obstacle avoidance only applies to the orthogonal style — a forced
       // straight or bezier line has no "bend" to route around anything with.
       const obstacles = options?.obstacles ?? [];
-      const detour = detourAround(from, to, sourceSide, targetSide, obstacles);
+      const own = [...ownBlockers(sourceRect), ...ownBlockers(targetRect)];
+      let detour = detourAround(from, to, sourceSide, targetSide, obstacles);
+      // A detour whose first or last leg turns into its own shape's words runs that leg on past the
+      // shape instead (`detourLeg`), where that is clear. Only then: anywhere else the detour, or the
+      // search that follows when there is none, is what it always was.
+      let ends: DetourEnds | undefined;
+      if (detour && own.length > 2 && !polylineClear(flattenPath(buildDetourPath(from, to, sourceSide, targetSide, detour).d), own)) {
+        const wider = { source: sourceRect, target: targetRect };
+        const past = detourAround(from, to, sourceSide, targetSide, obstacles, wider);
+        if (past) [detour, ends] = [past, wider];
+      }
       if (detour) {
-        const built = buildDetourPath(from, to, sourceSide, targetSide, detour, [...obstacles, glyphOf(sourceRect), glyphOf(targetRect)]);
+        const built = buildDetourPath(from, to, sourceSide, targetSide, detour, [...obstacles, ...own], ends);
         path = built.d;
         labelX = built.labelX;
         labelY = built.labelY;
@@ -2367,13 +2405,13 @@ function drawBetween(
       // The quick line, checked against every shape it passes — the detour above only ever looked
       // straight between two level ends, and an elbow was never checked at all. Only when it is
       // blocked does the pathfinder search for one that isn't.
-      const blockers = [...obstacles, glyphOf(sourceRect), glyphOf(targetRect)];
+      const blockers = [...obstacles, ...ownBlockers(sourceRect), ...ownBlockers(targetRect)];
       if (polylineClear(flattenPath(path), blockers)) {
         status = 'clear';
         break;
       }
       const found = orthogonalRoute(
-        { from, fromSide: sourceSide, to, toSide: targetSide, obstacles, ends: [glyphOf(sourceRect), glyphOf(targetRect)], bounds: searchBounds(sourceRect, targetRect), avoid: options?.avoid },
+        { from, fromSide: sourceSide, to, toSide: targetSide, obstacles, ends: [glyphOf(sourceRect), glyphOf(targetRect)], words: endWords(sourceRect, targetRect), bounds: searchBounds(sourceRect, targetRect), avoid: options?.avoid },
         options?.fallback === false ? 0 : options?.searchLimit ?? MAX_POPS,
       );
       work = found.work;
@@ -2484,6 +2522,40 @@ function glyphOf(rect: Rect): Rect {
   const right = band.right ?? rect.x + rect.width;
   const top = band.glyphTop ?? rect.y;
   return { x: left, y: top, width: right - left, height: rect.y + rect.height - top };
+}
+
+/**
+ * Where a shape drawn as a glyph narrower than its box keeps its words: the box under the glyph, its
+ * whole width — the name, the kind line and a description, which the box is made wider to hold.
+ * `undefined` for a shape whose drawing fills its box (its words are in the box `glyphOf` returns).
+ *
+ * A connector's own two shapes are left out of its obstacles, and its anchors sit on the glyph, so
+ * `glyphOf` alone let a line leave the glyph's side, turn its stub out (still inside the box) and
+ * run down through its own description: "Payment requests" out of a 260-wide Gateway did.
+ */
+export function wordsOf(rect: Rect): Rect | undefined {
+  const band = rect.anchorBand;
+  if (band?.left === undefined || band.right === undefined) return undefined;
+  const bottom = rect.y + rect.height;
+  if (bottom - band.bottom < 1) return undefined;
+  return { x: rect.x, y: band.bottom, width: rect.width, height: bottom - band.bottom };
+}
+
+/** What a connector may not cross of one of its own two shapes: the glyph it lands on, and the words
+ *  under it (`wordsOf`). The line touches them only at its end. */
+export function ownBlockers(rect: Rect): Rect[] {
+  const words = wordsOf(rect);
+  return words ? [glyphOf(rect), words] : [glyphOf(rect)];
+}
+
+/** Both ends' words, for the pathfinder (`PathRequest.words`). */
+function endWords(source: Rect, target: Rect): Rect[] {
+  const out: Rect[] = [];
+  for (const rect of [source, target]) {
+    const words = wordsOf(rect);
+    if (words) out.push(words);
+  }
+  return out;
 }
 
 /** A routed stepped line with its runs moved onto `options.tracks`, the label riding along with the

@@ -50,6 +50,13 @@ export interface PathRequest {
   obstacles: readonly Box[];
   /** The two end shapes, as the part their anchors land on: the line may only touch them at its ends. */
   ends: readonly Box[];
+  /**
+   * The words under an end shape's glyph, when the glyph is narrower than its box (`wordsOf` in
+   * `routing.ts`): the line never crosses them. Kept clear like any shape to the sides and below, but
+   * not above, where the glyph they hang from stands: an end's stub leaves the glyph's side just above
+   * them, and its tip must not start inside the room kept round them.
+   */
+  words?: readonly Box[];
   /** The area every shape in `obstacles` was collected from. The search stays inside it. */
   bounds: Box;
   /** A line to keep apart from — the request line, when routing its reply. */
@@ -255,10 +262,17 @@ interface Attempt {
   work: number;
 }
 
+/** `box` widened by `by` to the sides and below, but not above — the room kept round an end's words. */
+const inflateBelow = (b: Box, by: number): Box => ({ x: b.x - by, y: b.y, width: b.width + 2 * by, height: b.height + by });
+
 function search(request: PathRequest, start: Point, goal: Point, region: Box, clearance: number, pops: number): Attempt {
   const shapes = [...request.obstacles, ...request.ends].filter((box) => meets(inflate(box, clearance), region));
   if (shapes.length > MAX_REGION_OBSTACLES) return { points: null, status: 'budget', work: 0 };
   const inflated = shapes.map((box) => inflate(box, clearance));
+  for (const words of request.words ?? []) {
+    const kept = inflateBelow(words, clearance);
+    if (meets(kept, region)) inflated.push(kept);
+  }
 
   const avoid = request.avoid ?? [];
   const avoidX: number[] = [];
@@ -296,8 +310,11 @@ function search(request: PathRequest, start: Point, goal: Point, region: Box, cl
         marking += 1;
         const interiorColumn = xs[i]! > box.x && xs[i]! < box.x + box.width;
         if (interiorRow && interiorColumn) vertexBlocked[j * nx + i] = 1;
-        if (interiorRow && i + 1 < nx && xs[i]! >= box.x && xs[i + 1]! <= box.x + box.width) hBlocked[j * nx + i] = 1;
-        if (interiorColumn && j + 1 < ny && ys[j]! >= box.y && ys[j + 1]! <= box.y + box.height) vBlocked[j * nx + i] = 1;
+        // Links between the box's own border lines, which are its edges rounded: compared with the
+        // edges themselves, a border line rounded inwards (179 for an edge at 179.02) left the link
+        // from it unblocked, and a search walked straight along a row through the shape.
+        if (interiorRow && i + 1 < nx && i < i1) hBlocked[j * nx + i] = 1;
+        if (interiorColumn && j + 1 < ny && j < j1) vBlocked[j * nx + i] = 1;
       }
     }
   }
@@ -406,7 +423,7 @@ export function orthogonalRoute(request: PathRequest, pops = MAX_POPS): PathResu
   const start = { x: round(from.x + DX[DIRECTION[fromSide]]! * STUB), y: round(from.y + DY[DIRECTION[fromSide]]! * STUB) };
   const goal = { x: round(to.x + DX[DIRECTION[toSide]]! * STUB), y: round(to.y + DY[DIRECTION[toSide]]! * STUB) };
   // A stub that runs into a shape can't be routed from at all.
-  const shapes = [...request.obstacles, ...request.ends];
+  const shapes = [...request.obstacles, ...request.ends, ...(request.words ?? [])];
   if (!polylineClear([from, start], request.obstacles) || !polylineClear([goal, to], request.obstacles)) return { points: null, status: 'blocked', work: 0 };
   if (!within(start, bounds) || !within(goal, bounds)) return { points: null, status: 'blocked', work: 0 };
 
