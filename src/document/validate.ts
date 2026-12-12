@@ -4,6 +4,7 @@ import { confirmedHolds, parseEvidence } from './evidence';
 import { parseKept } from './intent';
 import { heldJoins, normalizeSources } from './sources';
 import { isArchitecture } from './architectureShapes';
+import { cleanDelivery, cleanReplicationMode, standingOfNode } from './standing';
 /**
  * The untrusted-input boundary.
  *
@@ -565,6 +566,9 @@ export function normalizeDocument(raw: unknown, repairs: string[] = [], parent?:
       const links = parseLinks(candidate.links);
       if (links) node.links = links;
     }
+    // How the part stands among others like it, and the scope a Boundary fails in. Read on its
+    // own, like `link` and `same`: a set is an id on each member, never checked against the rest.
+    Object.assign(node, standingOfNode(candidate, node));
     if (type === 'text') {
       const textRole = oneOfOptional<TextRole>(candidate.textRole, TEXT_ROLES);
       if (textRole !== undefined) node.textRole = textRole;
@@ -757,6 +761,13 @@ export function normalizeDocument(raw: unknown, repairs: string[] = [], parent?:
     // reject the field based on a sibling" discipline `response`/`hasResponse` already follow.
     const deliveryAttempts = positiveIntOptional(candidate.deliveryAttempts, 1, 50);
     if (deliveryAttempts !== undefined) edge.deliveryAttempts = deliveryAttempts;
+
+    // Kept whatever the semantic beside them, by the same discipline: a reader asks what the
+    // connector is before it reads either (`document/standing.ts`'s `copiesData`).
+    const replicationMode = cleanReplicationMode(candidate.replicationMode);
+    if (replicationMode) edge.replicationMode = replicationMode;
+    const delivery = cleanDelivery(candidate.delivery);
+    if (delivery) edge.delivery = delivery;
 
     // Same discipline as semantic: absent or unrecognised stays absent, not
     // coerced to a fallback kind.

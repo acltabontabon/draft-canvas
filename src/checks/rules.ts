@@ -36,7 +36,7 @@ const REVIEW_SEVERITY: Record<ReviewCode, Severity> = {
 const PER_VIEW = 200;
 
 const SYNC_CALLS = new Set(['calls', 'http', 'grpc', 'query', 'uses', 'dependsOn']);
-const NOT_A_CALL = new Set(['async', 'event', 'callback', 'failure', 'fallback']);
+const NOT_A_CALL = new Set(['async', 'event', 'callback', 'failure', 'fallback', 'failover']);
 
 /** A relation one part waits on: a plain call, as opposed to a message, a callback or a failure path. */
 function isSyncCall(relation: Relation): boolean {

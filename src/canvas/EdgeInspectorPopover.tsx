@@ -112,6 +112,7 @@ const CONNECTOR_KIND_LABELS: Record<ConnectorKind, string> = {
   retry: 'Retry',
   failure: 'Failure',
   fallback: 'Fallback',
+  failover: 'Failover',
 };
 
 /** Must match this component's own `dc-edge-inspector-*` CSS animation duration. */

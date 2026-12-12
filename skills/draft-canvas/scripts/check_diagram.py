@@ -229,7 +229,7 @@ SEMANTICS = {
     'escalates',
     'notifies',
 }
-KINDS = {'sync', 'async', 'event', 'callback', 'conditional', 'retry', 'failure', 'fallback'}
+KINDS = {'sync', 'async', 'event', 'callback', 'conditional', 'retry', 'failure', 'fallback', 'failover'}
 COLORS = {'neutral', 'teal', 'blue', 'violet', 'amber', 'rose', 'green'}
 GROUP_KINDS = {'system', 'domain', 'network', 'deployment', 'group', 'boundary'}
 NOTE_KINDS = {'note', 'question', 'warning', 'decision', 'code', 'label'}

@@ -60,7 +60,7 @@ describe('dashForEdge / markerVariantForEdge: one dimension per kind', () => {
     );
   });
 
-  it('only callback gets the hollow arrowhead', () => {
+  it('only a callback and a path held in reserve get the hollow arrowhead', () => {
     const kinds: (ConnectorKind | undefined)[] = [
       undefined,
       'sync',
@@ -75,6 +75,12 @@ describe('dashForEdge / markerVariantForEdge: one dimension per kind', () => {
       expect(markerVariantForEdge(edgeWith({ kind }))).toBe('closed');
     }
     expect(markerVariantForEdge(edgeWith({ kind: 'callback' }))).toBe('open');
+    expect(markerVariantForEdge(edgeWith({ kind: 'failover' }))).toBe('open');
+  });
+
+  it('a path held in reserve is never told apart by a dash: those are taken', () => {
+    expect(dashForEdge(edgeWith({ kind: 'failover' }))).toBeUndefined();
+    expect(dashForEdge(edgeWith({ kind: 'failover', async: true }))).toEqual([6, 4]);
   });
 });
 

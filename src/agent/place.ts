@@ -646,7 +646,7 @@ export function arrangeParts(parts: RoomParts, layout: LayoutSpec, ctx: Describe
     .map((edge) => {
       const size = edgeLabelSize(edge, elements.get(edge.source)!, elements.get(edge.target)!, ctx);
       const target = elements.get(edge.target);
-      const minor = edge.kind === 'failure' || edge.kind === 'retry' || edge.semantic === 'deadLetters' || target?.deliveryRole === 'dead-letter';
+      const minor = edge.kind === 'failure' || edge.kind === 'retry' || edge.kind === 'failover' || edge.semantic === 'deadLetters' || target?.deliveryRole === 'dead-letter';
       return { id: edge.id, source: edge.source, target: edge.target, labelWidth: size.width, labelHeight: size.height, primary: primaryEdges.has(edge.id), minor, ...(bundled.has(edge.id) ? { bundled: true } : {}) };
     });
   let placed;

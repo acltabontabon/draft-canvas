@@ -250,7 +250,7 @@ function capability(
  * Deliberately excludes `'event'`: that's a queue relationship's behaviour,
  * not a synchronous call's.
  */
-const CALL_BEHAVIORS: ConnectorKind[] = ['sync', 'async', 'callback', 'conditional', 'retry', 'failure', 'fallback'];
+const CALL_BEHAVIORS: ConnectorKind[] = ['sync', 'async', 'callback', 'conditional', 'retry', 'failure', 'fallback', 'failover'];
 
 /**
  * The capability matrix, keyed by `"${source}>${target}"` on the *resolved*

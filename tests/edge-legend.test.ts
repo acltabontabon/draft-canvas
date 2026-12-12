@@ -28,6 +28,18 @@ describe('the legend', () => {
     expect(entries.find((entry) => entry.kind === 'link')!.head).toBe('none');
   });
 
+  it('shows a path held in reserve as it is drawn: a hairline down a lane, hollow-headed', () => {
+    const entries = legendEntries([edge('1'), edge('2', { kind: 'failover' })]);
+    expect(entries.map((entry) => entry.kind)).toEqual(['call', 'failover']);
+    expect(entries[1]).toMatchObject({ label: 'Held in reserve', head: 'open', reserve: true });
+    expect(entries[1]!.dash).toBeUndefined();
+    const legend = describeLegend([edge('1'), edge('2', { kind: 'failover' })], { theme: LIGHT })!;
+    const strokes = legend.shapes.filter((shape) => shape.t === 'path' && shape.stroke).map((shape) => (shape.t === 'path' ? shape.stroke!.width : 0));
+    // The lane is the widest thing drawn, and the hairline lighter than the plain call beside it.
+    expect(Math.max(...strokes)).toBeGreaterThanOrEqual(8);
+    expect(Math.min(...strokes)).toBeLessThan(strokes[0]!);
+  });
+
   it('is a single row that grows with what it lists', () => {
     const two = describeLegend([edge('1'), edge('2', { async: true })], { theme: LIGHT })!;
     const three = describeLegend([edge('1'), edge('2', { async: true }), edge('3', { kind: 'event' })], { theme: LIGHT })!;

@@ -54,6 +54,11 @@ function nodeChanged(before: DraftNode, after: DraftNode): boolean {
     before.componentKind !== after.componentKind ||
     before.noteKind !== after.noteKind ||
     before.boundaryPreset !== after.boundaryPreset ||
+    // A role, a place in line and a failure scope are drawn on the shape: a change needs its after-image.
+    before.failureDomain !== after.failureDomain ||
+    before.standsAs !== after.standsAs ||
+    before.succession !== after.succession ||
+    before.successionOrder !== after.successionOrder ||
     // A Junction linked or unlinked reads as "modified" in the text list; it needs a ghost to point at.
     before.link !== after.link ||
     before.code !== after.code ||

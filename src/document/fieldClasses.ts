@@ -56,6 +56,8 @@ const NODE_FIELDS = {
   // Which kind of boundary a group is decides what its contents are: a `system` boundary makes
   // them internal to that system (`depth/c4.ts`). It was filed under style until 2.0.
   boundaryPreset: 'property',
+  // What fails together is a statement about the architecture, whatever the Boundary looks like.
+  failureDomain: 'property',
   attachments: 'property',
   evidence: 'property',
   deliveryRole: 'property',
@@ -82,6 +84,14 @@ const NODE_FIELDS = {
   // Context a person wrote about the part: what it says, never what it is.
   owner: 'text',
   links: 'text',
+  // How a part stands among others like it: its role, its set, its place when one is lost, what
+  // it keeps. An outage walk reads all of it, so a change to any is a change of meaning.
+  standsAs: 'property',
+  standsWith: 'property',
+  succession: 'property',
+  successionOrder: 'property',
+  durability: 'property',
+  recovery: 'text',
 } as const satisfies Record<keyof DraftNode, FieldClass>;
 
 const EDGE_FIELDS = {
@@ -123,6 +133,8 @@ const EDGE_FIELDS = {
   proposed: 'relationship',
   kept: 'property',
   deliveryAttempts: 'relationship',
+  replicationMode: 'relationship',
+  delivery: 'relationship',
 } as const satisfies Record<keyof DraftEdge, FieldClass>;
 
 const ATTACHMENT_FIELDS = {
@@ -156,7 +168,9 @@ export const GEOMETRY_FIELDS: ReadonlySet<string> = new Set(['x', 'y', 'width', 
  * nothing about where or how it is drawn. `inside` is the room a shape owns, read through
  * `depth/tree.ts`, never compared here. `same` and `ownName` say which thing a shape is a drawing
  * of and whether its name is the thing's, so a change to either changes what is read. `proposed`
- * decides whether the part is read as existing at all.
+ * decides whether the part is read as existing at all. How a part stands (`document/standing.ts`)
+ * is read by the outage walk, whose memo compares these fields and nothing else: one left out here
+ * is one the walk would go on reading as it was.
  */
 export const ARCHITECTURE_NODE_FIELDS = [
   'type',
@@ -170,11 +184,18 @@ export const ARCHITECTURE_NODE_FIELDS = [
   'componentKind',
   'artifactKind',
   'boundaryPreset',
+  'failureDomain',
   'deliveryRole',
   'replicas',
   'same',
   'ownName',
   'proposed',
+  'standsAs',
+  'standsWith',
+  'succession',
+  'successionOrder',
+  'durability',
+  'recovery',
 ] as const satisfies readonly (keyof DraftNode)[];
 
 /** What a connector says about the architecture: what it joins and what kind of relationship it is. */
@@ -189,6 +210,8 @@ export const ARCHITECTURE_EDGE_FIELDS = [
   'cadence',
   'hasResponse',
   'deliveryAttempts',
+  'replicationMode',
+  'delivery',
   'compensationFor',
   'proposed',
 ] as const satisfies readonly (keyof DraftEdge)[];

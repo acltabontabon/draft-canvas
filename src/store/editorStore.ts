@@ -114,6 +114,8 @@ import {
   type EdgeEnd,
   updateEdgeAttachment as updateEdgeAttachmentOp,
   updateNode,
+  standApart as standApartOp,
+  standTogether as standTogetherOp,
   type AlignEdge,
   type Clipboard,
   type ReplaceOptions,
@@ -202,6 +204,8 @@ import type {
   DraftPoint,
   EdgeAnchor,
   ConnectorKind,
+  DeliveryGuarantee,
+  ReplicationMode,
   DatabaseKind,
   DraftSettings,
   DraftStepEnter,
@@ -639,6 +643,24 @@ export interface EditorStore {
   /** Draws the way back out of a dead-letter queue: a "replays" connector to the queue it serves.
    *  One undo step; the existing connector's id when the two are already joined that way. */
   addReplayRoute: (deadLetterId: string, queueId: string) => string | null;
+  /**
+   * Puts architecture shapes of the room on screen into one set of stand-ins (`DraftNode.standsWith`):
+   * one undo step. Joins the set one of them is already in, else makes one. `false` when nothing changed.
+   */
+  standTogether: (ids: readonly string[]) => boolean;
+  /** Takes shapes out of their set, keeping each shape, its role and its connectors. */
+  standApart: (ids: readonly string[]) => boolean;
+  /**
+   * Draws a path held in reserve from `fromId` to `toId` (`kind: 'failover'`): what `fromId` is
+   * drawn to use once what it usually reaches is lost. `like` names the connector it stands in
+   * for, whose meaning it takes (a write stays a write). One undo step; the existing connector's
+   * id when the two are already joined that way.
+   */
+  addFailoverPath: (fromId: string, toId: string, like?: string) => string | null;
+  /** Says whether a write waits for its copy on a connector that copies data, or clears what was said. */
+  setEdgeReplicationMode: (id: string, mode: ReplicationMode | undefined) => void;
+  /** Says what one hand-off of a message promises, or clears what was said. */
+  setEdgeDelivery: (id: string, delivery: DeliveryGuarantee | undefined) => void;
   /** Adds a folded business action linked to this interaction; a canvas gesture may choose its target. */
   addCompensation: (edgeId: string, targetId?: string) => string | null;
   setCompensationVisible: (id: string, visible: boolean) => void;
@@ -1538,6 +1560,34 @@ function movedThings(state: FileState, fragment: Clipboard): ReadonlySet<string>
   const copied = new Set<string>();
   for (const node of drawings) (present.has(node.id) ? copied : moved).add(node.same!);
   for (const same of copied) moved.delete(same);
+  return moved.size > 0 ? moved : undefined;
+}
+
+/**
+ * The sets of stand-ins (`DraftNode.standsWith`) a paste carries over as they are, by the rule
+ * `movedThings` follows: a cut put down again in the diagram it came from is a move, so two members
+ * cut together stay with the third they left behind. A member whose original is still in the file
+ * (the cut was undone) is a copy, and so is every paste after the first.
+ */
+function movedSets(state: FileState, fragment: Clipboard): ReadonlySet<string> | undefined {
+  if (cutFrom?.fragment !== fragment) return undefined;
+  const members: DraftNode[] = [];
+  const collect = (nodes: readonly DraftNode[]) => {
+    for (const node of nodes) {
+      if (node.standsWith) members.push(node);
+      if (node.inside) collect(node.inside.nodes);
+    }
+  };
+  collect(fragment.nodes);
+  if (members.length === 0) return undefined;
+  const file = fileOf(state);
+  if (file.metadata.id !== cutFrom.documentId) return undefined;
+  const present = new Set<string>();
+  for (const room of roomsOf(file)) for (const node of room.graph.nodes) present.add(node.id);
+  if (movedByPaste?.fragment === fragment && movedByPaste.ids.some((id) => present.has(id))) return undefined;
+  const moved = new Set<string>();
+  for (const node of members) if (!present.has(node.id)) moved.add(node.standsWith!);
+  for (const node of members) if (present.has(node.id)) moved.delete(node.standsWith!);
   return moved.size > 0 ? moved : undefined;
 }
 
@@ -2907,6 +2957,49 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     return edge.id;
   },
 
+  standTogether(ids) {
+    const before = get().document;
+    get().apply('Stand in for each other', (doc) => standTogetherOp(doc, ids));
+    return get().document !== before;
+  },
+
+  standApart(ids) {
+    const before = get().document;
+    get().apply('Stop standing in', (doc) => standApartOp(doc, ids));
+    return get().document !== before;
+  },
+
+  addFailoverPath(fromId, toId, like) {
+    const state = get();
+    const from = state.document.nodes.find((n) => n.id === fromId);
+    const to = state.document.nodes.find((n) => n.id === toId);
+    if (!from || !to || from.id === to.id) return null;
+    const existing = state.document.edges.find((e) => e.source === from.id && e.target === to.id && e.kind === 'failover');
+    if (existing) return existing.id;
+    if (!roomFor(0, 1)) return null;
+    // It carries what the route it stands in for carries, said outright: a path in reserve whose
+    // meaning was re-read from the pairing could come to say something its author never did.
+    const model = like ? state.document.edges.find((e) => e.id === like) : undefined;
+    const semantic = model?.semantic ?? inferRelationship(from, to)?.semantic;
+    const edge = createEdge({
+      source: from.id,
+      target: to.id,
+      ...(semantic ? { semantic } : {}),
+      semanticsOrigin: 'explicit',
+      kind: 'failover',
+    });
+    state.apply('Draw failover path', (doc) => addEdges(doc, [edge]));
+    return get().document.edges.some((e) => e.id === edge.id) ? edge.id : null;
+  },
+
+  setEdgeReplicationMode(id, mode) {
+    get().apply('Change replication', (doc) => updateEdge(doc, id, { replicationMode: mode }));
+  },
+
+  setEdgeDelivery(id, delivery) {
+    get().apply('Change delivery', (doc) => updateEdge(doc, id, { delivery }));
+  },
+
   addCompensation(edgeId, targetId) {
     const state = get();
     const step = state.document.edges.find((e) => e.id === edgeId);
@@ -3803,7 +3896,14 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     };
     // A part that was cut is the same part where it is put down; one that was copied is a new one.
     const moved = movedThings(state, fragment);
-    const result = pasteFragment(state.document, fragment, offset, { ...totals(fileOf(state)), depth: state.path.length }, moved ? { keepSame: moved } : undefined);
+    const sets = movedSets(state, fragment);
+    const result = pasteFragment(
+      state.document,
+      fragment,
+      offset,
+      { ...totals(fileOf(state)), depth: state.path.length },
+      moved || sets ? { ...(moved ? { keepSame: moved } : {}), ...(sets ? { keepSets: sets } : {}) } : undefined,
+    );
     if (fragment.nodes.length === 0) {
       if (result.inkIds.length === 0) {
         useUiStore.getState().notify('This canvas holds as many sketch strokes as it can.', 'error');
@@ -3817,7 +3917,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       // Pasted onto a boundary, the copy joins it, as a shape dropped there does.
       const homed = reconcileMembershipOp(result.doc, result.nodeIds);
       state.apply('Paste', () => homed, { selection: { nodes: result.nodeIds, edges: result.edgeIds } });
-      if (moved) movedByPaste = { fragment, ids: result.nodeIds };
+      if (moved || sets) movedByPaste = { fragment, ids: result.nodeIds };
     }
     useUiStore.getState().setInkSelection(result.inkIds);
     set({ pasteRepeat: repeat + 1 });

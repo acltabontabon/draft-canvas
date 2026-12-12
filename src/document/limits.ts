@@ -34,6 +34,12 @@ export const LIMITS = {
   maxTechnologyLength: 60,
   /** The most instances a Service can be drawn with (`DraftNode.replicas`). */
   maxReplicas: 99,
+  /** A role or a failure scope ("standby", "availability zone"): a word or two drawn above a shape. */
+  maxRoleLength: 24,
+  /** A documented recovery objective ("RPO 5 min · RTO 1 h"): a line, quoted as written. */
+  maxRecoveryLength: 120,
+  /** Places in line to take over: nobody draws a tenth. */
+  maxSuccessionOrder: 9,
   maxIdLength: 128,
   /** Stacking order is clamped to ±this: an unbounded `z` is only ever a way to overflow a sort. */
   maxZ: 10_000,

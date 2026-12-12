@@ -18,11 +18,13 @@ import { cleanStepFrame, pruneFlowSteps, stepShowsSomething } from './flow';
 import { LIMITS } from './limits';
 import { cleanDescription, cleanEdgeLabel, cleanText, cleanTextFields, cleanTitle, cleanTechnology } from './sanitize';
 import { replicasField } from './replicas';
+import { STANDING_FIELDS, STANDING_SET_PREFIX, standingAsKept } from './standing';
 import { finite, oneOf } from './validationValues';
 import { dropParticipantLinks, mapSequenceText, repointParticipantLinks } from './sequenceOps';
 import { centerOf, clamp, pointInBox } from '../lib/math';
 import { boundsOf, clampCoord, type Bounds } from './geometry';
 import { isHeld } from './held';
+import { isArchitecture } from './architectureShapes';
 import { GRID_MODES } from './types';
 import { canonicalStyle, type DocumentStyle } from './style';
 import type {
@@ -163,6 +165,12 @@ function withoutLockedBox(node: DraftNode, patch: Partial<Omit<DraftNode, 'id'>>
   return words;
 }
 
+function touchesStanding(patch: Partial<Omit<DraftNode, 'id'>>): boolean {
+  if ('type' in patch) return true;
+  for (const field of STANDING_FIELDS) if (field in patch) return true;
+  return false;
+}
+
 export function updateNode(
   doc: DraftDocument,
   id: string,
@@ -173,7 +181,10 @@ export function updateNode(
   const nodes = doc.nodes.map((node) => {
     if (node.id !== id) return node;
     const patch = withoutLockedBox(node, asked);
-    const next: DraftNode = applyPatch<DraftNode>(node, patch);
+    let next: DraftNode = applyPatch<DraftNode>(node, patch);
+    // A place in line with no set, or a set on a shape retyped into a note, is not kept by a load
+    // either: what is saved is what is read back.
+    if (touchesStanding(patch)) next = standingAsKept(next);
     if (patch.x !== undefined) next.x = clampCoord(patch.x);
     if (patch.y !== undefined) next.y = clampCoord(patch.y);
     const maxSize = next.type === 'sequence' ? LIMITS.maxSequenceNodeSize : LIMITS.maxNodeSize;
@@ -184,6 +195,33 @@ export function updateNode(
     return next;
   });
   return changed ? withNodes(doc, nodes) : doc;
+}
+
+/**
+ * Puts architecture shapes of one room into one set of stand-ins (`DraftNode.standsWith`): they
+ * stand in for one another from now on. `into` names the set to join; without it the first shape
+ * that already has one decides, so adding a third to a pair keeps the pair's set, and only shapes
+ * with none between them get a new one. Says nothing about which holds the work or takes over:
+ * that is `succession`, each shape's own. Anything that is not an architecture shape is left out.
+ */
+export function standTogether(doc: DraftDocument, ids: readonly string[], into?: string): DraftDocument {
+  const wanted = new Set(ids);
+  const members = doc.nodes.filter((node) => wanted.has(node.id) && isArchitecture(node));
+  if (members.length === 0) return doc;
+  const set = into ?? members.find((node) => node.standsWith)?.standsWith ?? createId(STANDING_SET_PREFIX);
+  let next = doc;
+  for (const node of members) if (node.standsWith !== set) next = updateNode(next, node.id, { standsWith: set });
+  return next;
+}
+
+/** Takes shapes out of their set. Each keeps its role; its place in line goes with the set. */
+export function standApart(doc: DraftDocument, ids: readonly string[]): DraftDocument {
+  let next = doc;
+  for (const id of ids) {
+    const node = next.nodes.find((entry) => entry.id === id);
+    if (node?.standsWith) next = updateNode(next, id, { standsWith: undefined });
+  }
+  return next;
 }
 
 /** A connector's label as a load keeps it: trimmed, and none at all when nothing is left. */
@@ -720,6 +758,37 @@ function regroupCopiedJunctions(nodes: DraftNode[]): DraftNode[] {
   return relink(nodes);
 }
 
+/**
+ * What a copy does to a set of stand-ins (`DraftNode.standsWith`), in every room of what was copied.
+ *
+ * The Junction rule, for the same reason. Members copied together are a set of their own: a copied
+ * pair of gateways stands in for each other, never for the pair they were copied from. A member
+ * copied alone keeps its set, because duplicating a replica is how another replica is drawn; in a
+ * file with no such set it is one member waiting for a second. A set named in `keep` is carried
+ * over as it was: that paste is a move.
+ */
+function regroupCopiedSets(nodes: DraftNode[], keep: ReadonlySet<string>): DraftNode[] {
+  const copies = new Map<string, number>();
+  const count = (list: readonly DraftNode[]) => {
+    for (const node of list) {
+      if (node.standsWith && !keep.has(node.standsWith)) copies.set(node.standsWith, (copies.get(node.standsWith) ?? 0) + 1);
+      if (node.inside) count(node.inside.nodes);
+    }
+  };
+  count(nodes);
+  const fresh = new Map<string, string>();
+  for (const [set, seen] of copies) if (seen > 1) fresh.set(set, createId(STANDING_SET_PREFIX));
+  if (fresh.size === 0) return nodes;
+  const regroup = (list: DraftNode[]): DraftNode[] =>
+    list.map((node) => {
+      const standsWith = node.standsWith ? fresh.get(node.standsWith) : undefined;
+      const inner = node.inside ? regroup(node.inside.nodes) : undefined;
+      if (!standsWith && !inner) return node;
+      return { ...node, ...(standsWith ? { standsWith } : {}), ...(inner ? { inside: { ...node.inside!, nodes: inner } } : {}) };
+    });
+  return regroup(nodes);
+}
+
 /** What a paste may be told about the fragment it is handed. */
 export interface PasteOptions {
   /**
@@ -728,6 +797,8 @@ export interface PasteOptions {
    * shape is a copy.
    */
   keepSame?: ReadonlySet<string>;
+  /** The sets (`DraftNode.standsWith`) carried over as they were, for the same reason: a move. */
+  keepSets?: ReadonlySet<string>;
 }
 
 const KEEP_NONE: ReadonlySet<string> = new Set();
@@ -814,7 +885,7 @@ function instantiateFragment(
     // alone goes on standing for the originals.
     return repointParticipantLinks(next, idMap);
   });
-  const nodes = regroupCopiedParts(regroupCopiedJunctions(copied), options.keepSame ?? KEEP_NONE);
+  const nodes = regroupCopiedSets(regroupCopiedParts(regroupCopiedJunctions(copied), options.keepSame ?? KEEP_NONE), options.keepSets ?? KEEP_NONE);
 
   const edgeIdMap = new Map(fragment.edges.map((edge) => [edge.id, createId('e')]));
   const edges = fragment.edges.map((edge) => {

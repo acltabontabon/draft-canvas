@@ -742,7 +742,7 @@ export function viewCommands(ctx: CommandContext): Command[] {
       title: 'Take something down…',
       group: 'view',
       hint: 'What fails, what holds, what is left open',
-      keywords: ['outage', 'failure', 'what if', 'down', 'blast radius', 'resilience', 'fails', 'break', 'single point of failure', 'spof', 'dead letter', 'fallback'],
+      keywords: ['outage', 'failure', 'what if', 'down', 'blast radius', 'resilience', 'fails', 'break', 'single point of failure', 'spof', 'dead letter', 'fallback', 'failover', 'standby', 'replica', 'zone'],
       run: (inner) => startOutage(inner.editor),
     });
   }
@@ -1231,6 +1231,7 @@ const KIND_TITLES: Record<ConnectorKind, string> = {
   retry: 'Retry',
   failure: 'Failure',
   fallback: 'Fallback',
+  failover: 'Failover',
 };
 
 const TYPE_CAPTIONS: Record<DraftNode['type'], string> = {
@@ -2204,7 +2205,7 @@ export function edgeCommands(ctx: CommandContext, edge: DraftEdge): Command[] {
       id: 'edge-kind',
       title: 'Change kind…',
       group: 'connector',
-      keywords: ['behaviour', 'behavior', 'sync', 'async', 'callback', 'retry', 'failure', 'fallback', 'conditional', 'line style'],
+      keywords: ['behaviour', 'behavior', 'sync', 'async', 'callback', 'retry', 'failure', 'fallback', 'failover', 'standby', 'reserve', 'conditional', 'line style'],
       hint: edge.kind ? KIND_TITLES[edge.kind] : 'Plain',
       run: () => ({
         prompt: 'Kind',

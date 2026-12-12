@@ -29,6 +29,7 @@ import {
 } from './routing';
 import { RESPONSE_DASH, dashForEdge, markerVariantForEdge, resolveEdgeColor } from './kindStyle';
 import { proposedSleeve } from './proposed';
+import { RESERVE_LANE_OPACITY, heldInReserve, reserveLane, reserveLine } from './reserve';
 import { badgeCrowds, badgePoint } from './badgePoint';
 import { describeAttachmentChips } from './attachmentChips';
 import { connectorMarkRow, markRowAttachmentsWidth } from './connectorMarks';
@@ -324,7 +325,9 @@ export function describeEdge(
   // as Clean at every preset, and topology/routing never changes.
   const profile = style.hand;
   const styledPath = styledConnectorPath(route.d, edge);
-  const strokeBase = { color, width: lineWidth, linecap: 'round' as const, dash: dashForEdge(edge) };
+  // A path held in reserve is a hairline down a pale lane (`edges/reserve.ts`). Mirrors `DraftEdgeView.tsx`.
+  const reserve = heldInReserve(edge);
+  const strokeBase = { color, width: reserve ? reserveLine(lineWidth) : lineWidth, linecap: 'round' as const, dash: dashForEdge(edge) };
   const variant = markerVariantForEdge(edge);
   // A bundle's members each draw the whole shared trunk, so they must wobble
   // it identically or it frays into a rope — see `strokeSeed`.
@@ -348,7 +351,9 @@ export function describeEdge(
   const line: Shape[] = [
     ...(proposed
       ? ([{ t: 'path', d: mainD, fill: 'none', stroke: { color, width: proposedSleeve(lineWidth), linecap: 'butt', pattern: 'hatch' } }] as Shape[])
-      : []),
+      : reserve
+        ? ([{ t: 'path', d: mainD, fill: 'none', stroke: { color, width: reserveLane(lineWidth), linecap: 'butt' }, opacity: RESERVE_LANE_OPACITY }] as Shape[])
+        : []),
     // Where a directed line leaves its shape: the origin dot. Mirrors `DraftEdgeView.tsx`.
     { t: 'path', d: mainD, fill: 'none', stroke: strokeBase, markerEnd, markerStart: markerEnd ? originRef(color) : undefined },
     ...(profile.strokes === 2

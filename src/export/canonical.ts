@@ -78,6 +78,7 @@ const NODE_KEYS = [
   'componentKind',
   'artifactKind',
   'boundaryPreset',
+  'failureDomain',
   'attachments',
   'evidence',
   'deliveryRole',
@@ -98,6 +99,12 @@ const NODE_KEYS = [
   'kept',
   'owner',
   'links',
+  'standsAs',
+  'standsWith',
+  'succession',
+  'successionOrder',
+  'durability',
+  'recovery',
 ] as const satisfies KeysOf<DraftNode>;
 const NODE_LINK_KEYS = ['title', 'url'] as const satisfies KeysOf<NodeLink>;
 const SEQUENCE_KEYS = ['participants', 'groups', 'items', 'numberMessages'] as const satisfies KeysOf<DraftSequence>;
@@ -172,6 +179,8 @@ const EDGE_KEYS = [
   'proposed',
   'kept',
   'deliveryAttempts',
+  'replicationMode',
+  'delivery',
 ] as const satisfies KeysOf<DraftEdge>;
 const STEP_KEYS = ['id', 'edgeId', 'extraEdgeIds', 'extraNodeIds', 'viewport', 'frame', 'enter', 'caption', 'note', 'show'] as const satisfies KeysOf<DraftFlowStep>;
 const STEP_FRAME_KEYS = ['x', 'y', 'width', 'height'] as const satisfies KeysOf<DraftStepFrame>;
