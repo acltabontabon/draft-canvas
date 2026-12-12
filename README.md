@@ -1,5 +1,7 @@
 <h1 align="center"><img src="www/public/favicon.svg" width="40" height="40" alt="" align="absmiddle">&nbsp;Draft Canvas</h1>
 
+<h3 align="center"><em>Beyond boxes and arrows.</em></h3>
+
 <!-- release-badges:start -->
 <p align="center">
 <a href="https://github.com/acltabontabon/draft-canvas/releases/tag/v2.0.0"><img alt="Release v2.0.0" src="https://img.shields.io/badge/release-v2.0.0-0b6e65?style=flat-square"></a>
@@ -10,16 +12,7 @@
 <!-- release-badges:end -->
 
 <p align="center">
-<a href="https://app.draftcanvas.dev/"><b>Open in your browser</b></a> &nbsp;·&nbsp;
-<a href="https://github.com/acltabontabon/draft-canvas/releases/latest"><b>Download for macOS and Windows</b></a> &nbsp;·&nbsp;
-<a href="https://draftcanvas.dev/#film"><b>Watch the film</b></a> &nbsp;·&nbsp;
-<a href="https://draftcanvas.dev/docs/"><b>Read the guides</b></a>
-</p>
-
-<p align="center">
-<strong>Beyond boxes and arrows.</strong><br>
-A local-first canvas for software architecture.<br>
-<b>Freeform by nature. Grounded by choice. Aware by default.</b>
+<a href="https://app.draftcanvas.dev/"><b>Web app</b></a>&nbsp;&nbsp;&nbsp;•&nbsp;&nbsp;&nbsp;<a href="https://github.com/acltabontabon/draft-canvas/releases/latest"><b>Download</b></a>&nbsp;&nbsp;&nbsp;•&nbsp;&nbsp;&nbsp;<a href="https://draftcanvas.dev/#film"><b>Film</b></a>&nbsp;&nbsp;&nbsp;•&nbsp;&nbsp;&nbsp;<a href="https://draftcanvas.dev/docs/"><b>Docs</b></a>
 </p>
 
 <img width="100%" alt="Draft Canvas in action: a few shapes drawn and connected, a folder of source connected and what it holds added to the diagram, a change in the source reviewed and applied, a shape opened to see inside it, what a shape reaches lit up, and a flow presented step by step." src="docs/media/demo.gif">
