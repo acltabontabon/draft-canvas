@@ -18,7 +18,7 @@ export function outputFor(name: string): Schema {
     ] }; break;
     case 'read_attachment': success = object({ ...identity, attachmentId: string, hostId: string, kind: { enum: ['note', 'code', 'text'] }, text: string, code: string, offset: { type: 'integer' }, nextOffset: { type: ['integer', 'null'] }, totalCharacters: { type: 'integer' } }, ['diagramId', 'revision', 'attachmentId', 'hostId', 'kind', 'offset', 'nextOffset', 'totalCharacters']); break;
     case 'render_diagram': success = object({ ...identity, format: { enum: ['png', 'svg'] }, mimeType: string, width: { type: 'number' }, height: { type: 'number' }, previewId: string, provisional: { type: 'boolean' } }, ['diagramId', 'revision', 'format', 'mimeType', 'width', 'height']); break;
-    case 'create_diagram': success = object({ ...identity, created: { type: 'object' }, quality: { type: 'object' } }, ['diagramId', 'revision', 'created']); break;
+    case 'create_diagram': success = object({ ...identity, created: { type: 'object' }, quality: { type: 'object' }, mimeType: string, picture: { type: 'object' } }, ['diagramId', 'revision', 'created']); break;
     case 'update_diagram': success = object(receipt, ['diagramId', 'revision', 'applied']); break;
     case 'preview_diagram': success = object({ ...receipt, previewId: string, canApply: { type: 'boolean' }, diff: array, expiresInSeconds: { type: 'integer' } }, ['diagramId', 'revision', 'previewId', 'canApply', 'diff', 'expiresInSeconds']); break;
     case 'read_selection': success = object({ ...identity, selection: { type: ['object', 'null'] } }, ['diagramId', 'revision', 'selection']); break;

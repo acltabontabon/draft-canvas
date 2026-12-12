@@ -20,7 +20,7 @@ interface Judged {
 }
 
 /** The measures no receipt names yet (`tests/agent/plain-requests.test.ts` keeps the same list). */
-const NOT_YET_TOLD = new Set(['deepFans']);
+const NOT_YET_TOLD = new Set<string>();
 
 test.describe('plain requests, as drawn', () => {
   let judged: Judged[];
