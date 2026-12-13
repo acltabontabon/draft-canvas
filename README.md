@@ -1,4 +1,9 @@
-<h1 align="center"><img src="www/public/favicon.svg" width="40" height="40" alt="" align="absmiddle">&nbsp;Draft Canvas<br><sub><sub>Beyond boxes and arrows.</sub></sub></h1>
+<h1 align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/wordmark-dark.svg">
+  <img width="520" alt="Draft Canvas. Beyond boxes and arrows." src="docs/media/wordmark-light.svg">
+</picture>
+</h1>
 
 <!-- release-badges:start -->
 <p align="center">
