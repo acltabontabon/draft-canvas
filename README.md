@@ -14,10 +14,6 @@
 </p>
 <!-- release-badges:end -->
 
-<p align="center">
-<a href="https://app.draftcanvas.dev/"><b>Web app</b></a>&nbsp;&nbsp;&nbsp;•&nbsp;&nbsp;&nbsp;<a href="https://github.com/acltabontabon/draft-canvas/releases/latest"><b>Download</b></a>&nbsp;&nbsp;&nbsp;•&nbsp;&nbsp;&nbsp;<a href="https://draftcanvas.dev/#film"><b>Film</b></a>&nbsp;&nbsp;&nbsp;•&nbsp;&nbsp;&nbsp;<a href="https://draftcanvas.dev/docs/"><b>Docs</b></a>
-</p>
-
 <img width="100%" alt="Draft Canvas in action: a few shapes drawn and connected, a folder of source connected and what it holds added to the diagram, a change in the source reviewed and applied, a shape opened to see inside it, what a shape reaches lit up, and a flow presented step by step." src="docs/media/demo.gif">
 
 <table>
