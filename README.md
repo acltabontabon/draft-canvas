@@ -1,6 +1,4 @@
-<h1 align="center"><img src="www/public/favicon.svg" width="40" height="40" alt="" align="absmiddle">&nbsp;Draft Canvas</h1>
-
-<h3 align="center"><em>Beyond boxes and arrows.</em></h3>
+<h1 align="center"><img src="www/public/favicon.svg" width="40" height="40" alt="" align="absmiddle">&nbsp;Draft Canvas<br><sub><sub>Beyond boxes and arrows.</sub></sub></h1>
 
 <!-- release-badges:start -->
 <p align="center">
