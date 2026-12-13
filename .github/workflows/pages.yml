@@ -19,8 +19,10 @@ name: Deploy the web
 # what Cloudflare says is live, decides (scripts/release-channel.mjs), checks each Wrangler config from
 # the artifact against the channel's trusted shape, and records every part it deploys.
 #
-# Three ways in:
+# Ways in:
 #   - a release (release.yml): the verified artifact of that tag, mode `release`;
+#   - a dispatch with mode `release` and `tag`: a published release that is newer than the channel
+#     serves, built and accepted here from its tag, when its own release run could not deploy it;
 #   - a site change (pages-site.yml, or a dispatch with mode `site`): the site and docs from this
 #     commit beside the editor production is serving now, deploying only the site and www.;
 #   - a dispatch with mode `rollback` (an older, compatible stable release, explicitly) or
@@ -36,12 +38,12 @@ on:
         options: [production, preview]
         default: production
       mode:
-        description: site (deploy this commit's site beside the live editor), rollback, or bootstrap
+        description: site (deploy this commit's site beside the live editor), release (a published release newer than the channel serves), rollback, or bootstrap
         type: choice
-        options: [site, rollback, bootstrap]
+        options: [site, release, rollback, bootstrap]
         default: site
       tag:
-        description: For rollback or bootstrap, the published release to deploy (vX.Y.Z)
+        description: For release, rollback or bootstrap, the published release to deploy (vX.Y.Z)
         type: string
         default: ''
       relay:
@@ -88,7 +90,7 @@ jobs:
       # The editor half is only ever a published release, never this commit's unreleased editor:
       #   - mode `site` (also what pages-site.yml asks for): the release production is serving now,
       #     from the deployment records, so a site change never changes the editor;
-      #   - mode `rollback` or `bootstrap`: the release named in `tag`.
+      #   - mode `release`, `rollback` or `bootstrap`: the release named in `tag`.
       # Its source must be part of the default branch's history. The site and docs come from this
       # commit; the relay and the editor's hosting (its config and headers) from the release, since the
       # relay is half of the protocol that editor speaks.
@@ -115,7 +117,7 @@ jobs:
               fi
               tag="v$(node scripts/deploy-web.mjs current --channel production --part app)"
               ;;
-            rollback | bootstrap)
+            release | rollback | bootstrap)
               node scripts/release-channel.mjs classify --tag "$TAG" > /dev/null
               tag="$TAG"
               ;;

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="520" height="60" viewBox="0 0 520 60" role="img" aria-label="Draft Canvas">
+  <g transform="translate(115 6) scale(1.5)">
+    <rect width="32" height="32" rx="7" fill="#14161a"/>
+    <rect x="6" y="8" width="11" height="7" rx="2" fill="none" stroke="#5fd6c9" stroke-width="2"/>
+    <rect x="15" y="18" width="11" height="7" rx="2" fill="none" stroke="#6b7280" stroke-width="2"/>
+    <path d="M11.5 15.5v3.5h4" fill="none" stroke="#5fd6c9" stroke-width="1.6"/>
+  </g>
+  <text x="175" y="45" textLength="230" lengthAdjust="spacingAndGlyphs" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="40" font-weight="600" fill="#1f2328">Draft Canvas</text>
+</svg>

@@ -91,13 +91,15 @@ redirect beside the editor production is serving, unless it is an explicit rollb
 - **On demand, from `main`:** pick `channel` (`production`, or `preview` for
   `preview.draftcanvas.dev`). Then pick a mode:
   - mode `site` (production only);
+  - mode `release` with `tag`: a published release newer than the channel serves, when its own
+    release run could not deploy it. The same rules decide as for a release, and it never goes back;
   - mode `rollback` with `tag` (see the [withdrawal procedure](releases.md#withdrawal-and-recovery-procedure));
   - mode `bootstrap` with `tag`, which is described below.
 
   A Preview tag may come from `main` or `develop/2.x`; a production tag only from `main`.
 
 Off a release, `pages.yml` builds the editor from a published release: the one production serves, or
-the rollback or bootstrap `tag`. The site and docs come from the workflow commit.
+the release, rollback or bootstrap `tag`. The site and docs come from the workflow commit.
 - **Acceptance tests:** Chromium, Firefox and WebKit, using that release's offline editor tests with
   the site's web tests and example fixtures.
 - **From the release:** the relay and the editor's hosting files (`relay*.js`, `relay.jsonc`,
