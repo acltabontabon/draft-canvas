@@ -1,7 +1,7 @@
 <h1 align="center">
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/media/wordmark-dark.svg">
-  <img width="520" alt="Draft Canvas" src="docs/media/wordmark-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/title-dark.svg">
+  <img width="520" alt="Draft Canvas" src="docs/media/title-light.svg">
 </picture>
 </h1>
 
