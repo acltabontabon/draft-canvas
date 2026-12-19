@@ -685,7 +685,7 @@ jobs:
             --driver-opt image=moby/buildkit:v0.35.0@sha256:aa632b921ef07411d2cb77292cd34213d4f7b384001d6fceef1e1f25bf9752bb
           docker buildx build --platform linux/amd64 --target runtime-prebuilt --load -t draft-canvas-relay:scan relay
           [[ "$(docker run --rm draft-canvas-relay:scan --version)" == "draft-canvas-relay $VERSION" ]]
-      - uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
+      - uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
           image: draft-canvas-relay:scan
           fail-build: true
