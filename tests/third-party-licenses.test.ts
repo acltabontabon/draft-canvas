@@ -72,9 +72,17 @@ describe('THIRD_PARTY_LICENSES.txt', () => {
   it('has a relay file naming the crates linked into the relay, at the versions its lockfile pins', () => {
     const relay = readFileSync(resolve(ROOT, 'relay/THIRD_PARTY_LICENSES.txt'), 'utf8');
     const relayLock = readFileSync(resolve(ROOT, 'relay/Cargo.lock'), 'utf8');
-    const pinned = (name: string) => new RegExp(`name = "${name}"\nversion = "([^"]+)"`).exec(relayLock)?.[1];
+    // A crate may be locked at two versions when a development dependency still wants the older one
+    // (getrandom 0.3 through tokio-tungstenite's rand), so one of them is what the binary links.
+    const pinned = (name: string) =>
+      [...relayLock.matchAll(new RegExp(`name = "${name}"\nversion = "([^"]+)"`, 'g'))].map((match) => match[1]);
     for (const name of ['tokio', 'hyper', 'serde_json', 'toml', 'clap', 'sha2', 'subtle', 'getrandom']) {
-      expect(relay, name).toContain(`### ${name} ${pinned(name)} — `);
+      const versions = pinned(name);
+      expect(versions.length, name).toBeGreaterThan(0);
+      expect(
+        versions.some((version) => relay.includes(`### ${name} ${version} — `)),
+        `${name} at one of ${versions.join(', ')}`,
+      ).toBe(true);
     }
     // Development dependencies never reach the binary.
     for (const name of ['tokio-tungstenite', 'tungstenite', 'futures-util']) {
