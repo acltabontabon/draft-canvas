@@ -45,7 +45,7 @@ futures-util = { version = "0.3", default-features = false, features = ["sink", 
 tungstenite = { version = "0.29", default-features = false }
 # Binds `::` as IPv6-only beside `0.0.0.0`, on the same port, which std and tokio can't ask for.
 socket2 = { version = "0.6.5", features = ["all"] }
-if-addrs = "0.15"
+if-addrs = "0.16"
 subtle = "2.6.1"
 serde = { version = "1", features = ["derive"] }
 # `raw_value` keeps the servers Draft Canvas leaves alone in Junie's mcp.json exactly as written (`agent/clients.rs`).
