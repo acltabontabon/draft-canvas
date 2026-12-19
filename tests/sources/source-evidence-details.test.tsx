@@ -91,6 +91,9 @@ describe('a reference, with no connection at all', () => {
     const user = userEvent.setup();
     openDocument({ ...shopDocument(), sources: [{ id: 'src_shop', name: 'shop' }] });
     render(<SourceEvidenceDetails open sources={[{ path: 'docker-compose.yml', basis: 'observed', source: 'src_shop' }]} />);
+    // The list is drawn again once the two store chunks have loaded, so a button taken before that
+    // can be gone by the time the click lands (it failed on a slow CI runner). Wait for the second drawing.
+    await screen.findByText('Not connected on this device');
     await user.click(screen.getByRole('button', { name: 'shop' }));
     expect(useUiStore.getState()).toMatchObject({ sourcesPanelOpen: true, sourcesPanelFocus: 'src_shop' });
   });
