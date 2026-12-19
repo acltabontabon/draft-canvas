@@ -585,16 +585,34 @@ fn desk_entry(id: &str, rec: &EntryRec, linked: &[Linked], derived: Option<Deriv
     }
 }
 
+/// Whether a file is held by a project on the list now. A path no listed folder holds is a place
+/// nothing lists any more: its folder was renamed (a case-only rename is one on macOS), moved and
+/// linked again from where it went, or disconnected.
+fn placed(binding: &Binding, linked: &[Linked]) -> bool {
+    binding.path.as_deref().is_some_and(|path| {
+        linked
+            .iter()
+            .any(|root| Path::new(path).starts_with(&root.path))
+    })
+}
+
+/// Not where anything lists it: unbound, or bound to a path no listed project holds. Such an entry is
+/// as unavailable as one a walk unbound, and is looked for in the same ways (`relink`, `make_room`),
+/// though it stays bound so that a project taken off the list and added again finds it where it was.
+fn unplaced(binding: &Binding, linked: &[Linked]) -> bool {
+    binding.draft.is_none() && !placed(binding, linked)
+}
+
 /// Room for one more entry: unavailable entries nobody decided anything about go first. Never one
 /// with metadata, and never an available one: past that, nothing new is added.
-fn make_room(meta: &mut Meta) -> bool {
+fn make_room(meta: &mut Meta, linked: &[Linked]) -> bool {
     if meta.entries.len() < MAX_ENTRIES {
         return true;
     }
     let spare: Vec<String> = meta
         .entries
         .iter()
-        .filter(|(_, e)| !e.binding.bound() && e.meta.is_empty())
+        .filter(|(_, e)| unplaced(&e.binding, linked) && e.meta.is_empty())
         .map(|(id, _)| id.clone())
         .filter(|id| !meta.has_meta(id))
         .take(meta.entries.len() + 1 - MAX_ENTRIES)
@@ -925,8 +943,12 @@ impl Library {
                 self.apply_walk(held, linked, root, &project.path, walked.ok(), resumed)
             }
             Root::Drafts => {
-                let drafts = recovery.list().ok();
+                // Listed with the store held, not before it: every change of a draft (`draft_restored`,
+                // `draft_saved`, `draft_discarded`) takes the store after changing the recovery folder, so
+                // a listing taken first could be older than a change that landed before this applies, and
+                // would unbind the entry of a draft that was just put back.
                 let held = self.store.hold()?;
+                let drafts = recovery.list().ok();
                 self.apply_drafts(held, linked, drafts)
             }
         }
@@ -982,7 +1004,7 @@ impl Library {
                         }
                         continue;
                     }
-                    if !make_room(meta) {
+                    if !make_room(meta, linked) {
                         full = true;
                         continue;
                     }
@@ -1017,6 +1039,12 @@ impl Library {
                             unbind(&mut entry.binding);
                             unavailable.push(id.clone());
                         }
+                    }
+                    // What was moved here and read before the place it left was proven empty.
+                    for (new, old) in rejoin(meta, &unavailable, linked) {
+                        unavailable.retain(|id| *id != old);
+                        unavailable.push(new);
+                        changed.push(old);
                     }
                 }
                 let listed = walk.found.len() as u32;
@@ -1057,7 +1085,16 @@ impl Library {
                 }
                 deep.truncate(MAX_PENDING_DIRS);
                 let mut pending = walk_resume;
+                // More folders waiting than the store keeps: the ones that do not fit are never listed, so
+                // the walk that finishes the rest has not seen the whole folder. The root itself is kept
+                // as a folder left unfinished (`""`, which the store reads back), so coverage stays
+                // partial until a walk from the top fits, instead of saying complete.
+                let overflowed = pending.len() > MAX_PENDING_DIRS;
                 pending.truncate(MAX_PENDING_DIRS);
+                if overflowed && !deep.iter().any(String::is_empty) {
+                    deep.truncate(MAX_PENDING_DIRS - 1);
+                    deep.push(String::new());
+                }
                 let state = if walk.timed_out {
                     CoverageState::Interrupted
                 } else if pending.is_empty() && deep.is_empty() && !full {
@@ -1138,7 +1175,7 @@ impl Library {
                         }
                         continue;
                     }
-                    if !make_room(meta) {
+                    if !make_room(meta, linked) {
                         full = true;
                         continue;
                     }
@@ -1340,7 +1377,7 @@ impl Library {
             stale(&asked)
         } else {
             let before = held.meta.entries.clone();
-            let items = settle(&mut held.meta, reads);
+            let items = settle(&mut held.meta, reads, linked);
             if held.meta.entries != before {
                 held.commit()?;
             }
@@ -1621,7 +1658,7 @@ fn read_draft(
 
 /// Holds a batch's reads against the store: every identity first, then the moves, so that two
 /// copies read together are both seen before either could be taken for the one that moved.
-fn settle(meta: &mut Meta, reads: Vec<Reading>) -> Vec<ReadItem> {
+fn settle(meta: &mut Meta, reads: Vec<Reading>, linked: &[Linked]) -> Vec<ReadItem> {
     let mut items = Vec::with_capacity(reads.len());
     // (index into items, entry id to try a move for)
     let mut fresh: Vec<(usize, String)> = Vec::new();
@@ -1677,7 +1714,10 @@ fn settle(meta: &mut Meta, reads: Vec<Reading>) -> Vec<ReadItem> {
             Some(Ident::Id(id)) => id,
         };
         let first = !binding.read();
-        let same = first || binding.document_id == id || read_is_draft(&read.place);
+        // A file with no `metadata.id` has no identity but its place, and the page gives it one when it
+        // first saves it: that is the same document gaining an id, not another one taking the place.
+        let gained = binding.document_id.is_none() && id.is_some();
+        let same = first || binding.document_id == id || gained || read_is_draft(&read.place);
         if same {
             binding.document_id = id;
             binding.hash = Some(bytes.hash);
@@ -1722,9 +1762,9 @@ fn settle(meta: &mut Meta, reads: Vec<Reading>) -> Vec<ReadItem> {
     let movable = meta
         .entries
         .values()
-        .any(|e| !e.binding.bound() && e.binding.read());
+        .any(|e| unplaced(&e.binding, linked) && e.binding.read());
     for (at, id) in fresh.into_iter().filter(|_| movable) {
-        if let Some(old) = relink(meta, &id) {
+        if let Some(old) = relink(meta, &id, linked) {
             let item = &mut items[at];
             match &mut item.replaced {
                 Some(replaced) => replaced.new = old,
@@ -1751,7 +1791,7 @@ fn read_is_draft(place: &Place) -> bool {
 /// somewhere else: exactly one unavailable entry has its id (or, without one, its bytes) and the
 /// same bytes or the same file, and nothing else could be that entry's new place. Then that entry
 /// takes the place and `id` is dropped, unless something was already decided about `id` itself.
-fn relink(meta: &mut Meta, id: &str) -> Option<String> {
+fn relink(meta: &mut Meta, id: &str, linked: &[Linked]) -> Option<String> {
     if meta.has_meta(id) {
         return None;
     }
@@ -1763,7 +1803,7 @@ fn relink(meta: &mut Meta, id: &str) -> Option<String> {
     let mut olds = meta
         .entries
         .iter()
-        .filter(|(other, e)| *other != id && !e.binding.bound() && e.binding.read())
+        .filter(|(other, e)| *other != id && unplaced(&e.binding, linked) && e.binding.read())
         .filter(|(_, e)| same_document(&e.binding));
     let (old_id, old) = olds.next()?;
     if olds.next().is_some() {
@@ -1779,7 +1819,7 @@ fn relink(meta: &mut Meta, id: &str) -> Option<String> {
     // possibly alike (the same file, or the same length). Then it is a person's to say.
     let rival = meta.entries.iter().any(|(other, e)| {
         let b = &e.binding;
-        if other == id || *other == old_id || b.path.is_none() {
+        if other == id || *other == old_id || !placed(b, linked) {
             return false;
         }
         if b.read() {
@@ -1797,6 +1837,45 @@ fn relink(meta: &mut Meta, id: &str) -> Option<String> {
     let binding = &mut meta.entries.get_mut(&old_id)?.binding;
     *binding = Binding { title: None, ..new };
     Some(old_id)
+}
+
+/// A move seen from the other end. A file moved to another project is recognised when it is read,
+/// but only by an entry that is already unavailable then; where the folder it went to was listed and
+/// read before the one it left was proven empty, the old entry was still where it had been. Once
+/// the walk that unbound entries (`gone`) has, each is matched with the one read entry of its document
+/// that is at a place now, by `relink`'s own rules. Bounded, so a folder of thousands moved across is
+/// not a walk of the whole store for each: what is left over stays as it was, for a person.
+/// The pairs, new entry first, that were joined.
+fn rejoin(meta: &mut Meta, gone: &[String], linked: &[Linked]) -> Vec<(String, String)> {
+    const MOST: usize = 256;
+    let mut by_document: HashMap<String, Vec<String>> = HashMap::new();
+    for (id, entry) in &meta.entries {
+        if placed(&entry.binding, linked) && entry.binding.read() {
+            if let Some(document) = &entry.binding.document_id {
+                by_document
+                    .entry(document.clone())
+                    .or_default()
+                    .push(id.clone());
+            }
+        }
+    }
+    let mut joined = Vec::new();
+    for old_id in gone.iter().take(MOST) {
+        let Some(binding) = meta.entries.get(old_id).map(|e| &e.binding) else {
+            continue;
+        };
+        let Some(document) = binding.document_id.as_ref().filter(|_| binding.read()) else {
+            continue;
+        };
+        let Some([new_id]) = by_document.get(document).map(Vec::as_slice) else {
+            continue;
+        };
+        let new_id = new_id.clone();
+        if let Some(old) = relink(meta, &new_id, linked) {
+            joined.push((new_id, old));
+        }
+    }
+    joined
 }
 
 fn apply_patch(meta: &mut Meta, linked: &[Linked], seq: u64, patch: Patch) -> Result<(), AppError> {

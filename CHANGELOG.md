@@ -28,6 +28,12 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
   longer missed.
 - **A folder with an odd name** — A folder whose name holds a backslash, deep inside a project, no
   longer leaves the Library unable to save pins and collections on the next start.
+- **Pins that stay with a diagram** — Renaming a project's folder, dragging a file from one project
+  to another in Finder or Explorer, and saving a file for the first time that a script made without
+  an id all keep what you pinned and filed. A project with more folders than the Library can list at
+  once says so, instead of saying it has listed all of it.
+- **Recent** — Opening or saving a file no longer waits on a network drive that has stopped
+  answering, and renaming a file onto one already in Recent lists it once.
 
 ## [2.0.0] - 2026-12-13
 

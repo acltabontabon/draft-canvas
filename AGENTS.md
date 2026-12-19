@@ -972,6 +972,12 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   anything. A scan names the entries it changed in full (`ScanDelta.changed`): where they are now
   (a rename, a move, a draft saved to a file), their date and the revision a read will answer with.
   A read's own revision is the one that stands.
+- In the shell (`src-tauri/src/library/`), an entry bound to a path no listed project holds is as
+  unavailable as an unbound one (`unplaced`): `relink` and `make_room` treat it so, and it stays
+  bound, so a project taken off the list and added again finds it where it was. A scan that
+  unbinds entries pairs each with the one read entry of its document that is at a place now
+  (`rejoin`, bounded), so a move is followed from either end. A walk whose waiting folders did not
+  all fit the store keeps `""` in `deep`, so it is never reported complete.
 - Sync is said only when it matters (`syncNote`): a folder that can't be reached, a listing cut
   short, reading that goes on. An unreachable folder keeps what was last known about it.
 - Gallery and list are one component (`Cards.tsx`) over the same entries, order, selection and
