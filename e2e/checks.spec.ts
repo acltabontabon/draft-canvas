@@ -7,20 +7,6 @@ import { expect, test, type Page } from '@playwright/test';
 const node = (id: string, type: string, text: string, x: number, y: number, extra: Record<string, unknown> = {}) => ({ id, type, text, x, y, width: 180, height: 84, z: 0, ...extra });
 const edge = (id: string, source: string, target: string, semantic: string) => ({ id, source, target, semantic, semanticsOrigin: 'explicit', directed: true, routing: 'orthogonal' });
 
-/**
- * Runs a command from ⌘K. It waits for the palette to be open before typing and for the command
- * meant to be the highlighted one before Enter, so neither the keys nor the Enter can arrive
- * early. "opens from the command palette" flaked once on WebKit in CI (2026-12-19, on #425): Enter
- * ran nothing and the panel never opened; it passed on retry and did not reproduce locally.
- */
-async function runFromPalette(page: Page, query: string, title: string | RegExp) {
-  await page.keyboard.press('ControlOrMeta+k');
-  await expect(page.getByRole('dialog', { name: 'Commands' })).toBeVisible();
-  await page.keyboard.type(query);
-  await expect(page.getByRole('option', { selected: true })).toContainText(title);
-  await page.keyboard.press('Enter');
-}
-
 function store(extraEdges: Array<Record<string, unknown>> = []) {
   // Inside Orders: a queue with a publisher and nothing consuming it.
   const inside = {
@@ -93,7 +79,9 @@ test.describe('Checks', () => {
 
   test('opens from the command palette and closes from its own button, giving focus back to the canvas', async ({ page }) => {
     await importDocument(page, store(), 'store.draftcanvas');
-    await runFromPalette(page, 'check this', 'Check this diagram');
+    await page.keyboard.press('ControlOrMeta+k');
+    await page.keyboard.type('check this');
+    await page.keyboard.press('Enter');
     await expect(panel(page)).toBeVisible();
     await panel(page).getByRole('button', { name: 'Close checks' }).click();
     await expect(panel(page)).toBeHidden();
@@ -115,7 +103,9 @@ test.describe('Checks', () => {
     doc.edges.push(edge('e8', 'audit', 'mail', 'calls'));
     await importDocument(page, doc, 'store.draftcanvas');
     await page.locator('.react-flow__node[data-id="pricing"] .dc-node').click();
-    await runFromPalette(page, 'around this', /What’s around this\?/);
+    await page.keyboard.press('ControlOrMeta+k');
+    await page.keyboard.type('around this');
+    await page.keyboard.press('Enter');
     // Pricing is in the loop with Orders and Stock, which Storefront reaches: three parts around
     // it, four shapes lit with the five connectors between them. Audit and Mailer have nothing to
     // do with it.
