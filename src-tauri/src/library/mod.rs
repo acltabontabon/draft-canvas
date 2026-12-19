@@ -33,9 +33,10 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use store::{
-    is_entry_id, is_key, new_entry_id, plain_text, Binding, Collection, EntryRec, Folio, Held,
-    Meta, RootRec, SavedSearch, Store, MAX_COLLECTIONS, MAX_COLLECTION_NAME_CHARS, MAX_DISMISSED,
-    MAX_DOCUMENT_ID_CHARS, MAX_EDITED_DAYS, MAX_ENTRIES, MAX_PENDING_DIRS, MAX_TITLE_CHARS,
+    is_entry_id, is_key, is_rel_dir, new_entry_id, plain_text, Binding, Collection, EntryRec,
+    Folio, Held, Meta, RootRec, SavedSearch, Store, MAX_COLLECTIONS, MAX_COLLECTION_NAME_CHARS,
+    MAX_DISMISSED, MAX_DOCUMENT_ID_CHARS, MAX_EDITED_DAYS, MAX_ENTRIES, MAX_PENDING_DIRS,
+    MAX_TITLE_CHARS,
 };
 
 /// The root of the app's own drafts, wherever a root's handle is asked for.
@@ -250,8 +251,10 @@ pub struct ScanDelta {
     pub generation: u64,
     pub coverage: Coverage,
     pub added: Vec<DeskEntry>,
-    /// Listed with another length or time than before: worth reading again.
-    pub changed: Vec<String>,
+    /// Listed with another length or time than before: worth reading again, and listed here as they
+    /// are now, so a page that kept the old one never shows an older date or reads for a revision
+    /// that is gone.
+    pub changed: Vec<DeskEntry>,
     pub unavailable: Vec<String>,
 }
 
@@ -1024,13 +1027,36 @@ impl Library {
                 } else {
                     Vec::new()
                 };
-                for rel in walk.deep {
-                    if !deep.contains(&rel) {
+                // A folder is kept as the store reads it back: a name this build would refuse (a backslash
+                // is a name on macOS and Linux) written down would make the whole file unreadable, and the
+                // library read-only until it was deleted by hand. What cannot be kept is not listed, and
+                // says so, as one that did not fit does.
+                let named = walk.deep.len() + walk.resume.len();
+                let walk_deep: Vec<String> = walk
+                    .deep
+                    .into_iter()
+                    .filter(|rel| is_rel_dir(rel))
+                    .collect();
+                let walk_resume: Vec<String> = walk
+                    .resume
+                    .into_iter()
+                    .filter(|rel| is_rel_dir(rel))
+                    .collect();
+                if walk_deep.len() + walk_resume.len() != named {
+                    full = true;
+                }
+                // Looked up in a set: a folder of thousands too deep to list is a long list to search for each.
+                let mut known: HashSet<String> = deep.iter().cloned().collect();
+                for rel in walk_deep {
+                    if deep.len() >= MAX_PENDING_DIRS {
+                        break;
+                    }
+                    if known.insert(rel.clone()) {
                         deep.push(rel);
                     }
                 }
                 deep.truncate(MAX_PENDING_DIRS);
-                let mut pending = walk.resume;
+                let mut pending = walk_resume;
                 pending.truncate(MAX_PENDING_DIRS);
                 let state = if walk.timed_out {
                     CoverageState::Interrupted
@@ -1189,10 +1215,13 @@ impl Library {
         unavailable: Vec<String>,
     ) -> Result<ScanDelta, AppError> {
         let generation = held.meta.roots.get(root.key()).map_or(0, |r| r.generation);
-        let added = added
-            .iter()
-            .filter_map(|id| Some(desk_entry(id, held.meta.entries.get(id)?, linked, None)))
-            .collect();
+        let entries_of = |ids: &[String]| -> Vec<DeskEntry> {
+            ids.iter()
+                .filter_map(|id| Some(desk_entry(id, held.meta.entries.get(id)?, linked, None)))
+                .collect()
+        };
+        let added = entries_of(&added);
+        let changed = entries_of(&changed);
         let dirty = held.meta.roots != before.roots || held.meta.entries != before.entries;
         if dirty {
             held.commit()?;
@@ -1489,9 +1518,12 @@ impl Library {
         binding.draft = None;
         binding.was_draft = None;
         binding.title = None;
+        // Where the page last heard of it is not where it is: the next scan says so, listing the entry
+        // as it is now (a moved file's own length and time would have it say nothing), and a first
+        // read keeps the entry (same id).
+        binding.stat = None;
         if from_draft {
-            // A new file: the next scan says so, and its first read keeps the entry (same id).
-            binding.stat = None;
+            // A new file, not one that was moved.
             binding.file_id = None;
         }
         held.commit().map(|_| ())

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { SearchIndex } from '../../src/library/searchIndex';
 import { aliasesOf, fold, termsOf, tokensOf } from '../../src/library/tokens';
 import { EXTRACTOR_VERSION, type CatalogRow, type Derived } from '../../src/library/types';
@@ -124,6 +124,18 @@ describe('SearchIndex', () => {
     index.remove('c');
     expect(index.search('payment adapter').hits).toEqual([]);
     expect(index.size).toBe(5);
+  });
+
+  it('does not index a row again that a listing sends as it was', () => {
+    const index = library();
+    const put = vi.spyOn(index, 'put');
+    // Every row of a listing is sent again, and in a listing of ten thousand most are unchanged.
+    index.updateRow(row('c', 'Service dependencies'));
+    index.updateRow(row('e', 'Infra', { projectName: 'Payments Platform' }));
+    expect(put).not.toHaveBeenCalled();
+    expect(index.search('payment adapter').hits[0]).toMatchObject({ id: 'c' });
+    index.updateRow(row('c', 'Service dependencies', { pinned: 2 }));
+    expect(put).toHaveBeenCalledTimes(1);
   });
 
   it('gives the same order for the same library built in any order', () => {

@@ -90,12 +90,14 @@ const isDuplicateDismissed = (dismissed: readonly string[] | undefined, hash: st
 /**
  * Entries whose drawings are the same (`Facts.contentHash`), read so far, still listed, and not
  * said to be no duplicate. A copy made on purpose is still a copy: it is offered, never acted on.
+ * Nothing drawn is no drawing (two blank pages are not copies of anything), and a copy put in
+ * Archive is dealt with: it neither stays on the one that is left nor is named as its twin.
  */
 export function duplicatesOf(snapshot: LibrarySnapshot): Map<string, Duplicate> {
   const groups = new Map<string, LibraryEntry[]>();
   for (const entry of snapshot.entries) {
     const hash = entry.facts?.contentHash;
-    if (!hash || !entry.available || entry.meta.deleted !== undefined || isDuplicateDismissed(entry.meta.dismissed, hash)) continue;
+    if (!hash || !entry.available || entry.meta.deleted !== undefined || archived(entry) || entry.shape?.nodes.length === 0 || isDuplicateDismissed(entry.meta.dismissed, hash)) continue;
     const group = groups.get(hash);
     if (group) group.push(entry);
     else groups.set(hash, [entry]);
@@ -181,9 +183,24 @@ export function passes(entry: LibraryEntry, filters: Filters, now: number): bool
   return (filters.projects.length === 0 || (entry.project !== undefined && filters.projects.includes(entry.project))) && inRange(entry, filters.range, now);
 }
 
+/**
+ * What an entry sorts by, worked out once for each entry as it is: a sort asks it of each entry about
+ * log₂(n) times, each a regular expression and a hash, and the list is sorted again after every batch
+ * the library reads. An entry is a new object whenever anything about it changes.
+ */
+const titleKeys = new WeakMap<LibraryEntry, string>();
+const titleKeyOf = (entry: LibraryEntry): string => {
+  let key = titleKeys.get(entry);
+  if (key === undefined) {
+    key = fold(titleOf(entry));
+    titleKeys.set(entry, key);
+  }
+  return key;
+};
+
 /** The order entries are listed in, ties broken by title in code-point order, then id. */
 export function compareEntries(sort: Sort): (a: LibraryEntry, b: LibraryEntry) => number {
-  const byTitle = (a: LibraryEntry, b: LibraryEntry) => compareText(fold(titleOf(a)), fold(titleOf(b))) || compareText(a.id, b.id);
+  const byTitle = (a: LibraryEntry, b: LibraryEntry) => compareText(titleKeyOf(a), titleKeyOf(b)) || compareText(a.id, b.id);
   switch (sort) {
     case 'name':
       return byTitle;

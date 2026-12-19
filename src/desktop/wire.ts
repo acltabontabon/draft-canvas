@@ -172,9 +172,11 @@ export type LibraryFolio = { root: string, entry?: string, cover?: string, pinne
 export type LibraryListing = { readOnly: boolean, epoch: number, seq: number, roots: Array<LibraryRootState>, entries: Array<DeskEntry>, collections: Array<LibraryCollection>, folios: Array<LibraryFolio>, };
 export type ScanDelta = { root: string, generation: number, coverage: LibraryCoverage, added: Array<DeskEntry>,
 /**
- * Listed with another length or time than before: worth reading again.
+ * Listed with another length or time than before: worth reading again, and listed here as they
+ * are now, so a page that kept the old one never shows an older date or reads for a revision
+ * that is gone.
  */
-changed: Array<string>, unavailable: Array<string>, };
+changed: Array<DeskEntry>, unavailable: Array<string>, };
 export type LibraryReadOutcome = "ok" | "oversize" | "unreadable" | "gone" | "namesOnly" | "stale";
 export type LibraryRebound = { from: string, to: string, };
 export type LibraryReplaced = { old: string, new: string, };

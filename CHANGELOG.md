@@ -6,6 +6,29 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 
 ## [Unreleased]
 
+### Shared
+
+#### Fixed
+
+- **Library** — **Last opened**, Recent and **From a while ago** now count the times you open a
+  diagram, not only the times you edit it. Duplicates no longer lists blank pages as copies of each
+  other, or an archived copy as the twin of one you kept. **Undo** after Archive puts back only
+  what it archived. Quick Look stays on the diagram you were looking at when the list changes under
+  it. Collections are listed by name. A very large library sorts, searches and lists again faster,
+  and stops reading in the background if its search worker fails, instead of reading without end.
+
+### Desktop
+
+#### Fixed
+
+- **Library** — A diagram made or opened in a project is listed once, no longer again as a recent
+  file. A file you save is read once instead of over and over, and shows its new date. A file you
+  rename or move, and a draft you save into a project, show where they are now. A project you
+  disconnect while its folder is being listed stays gone, and a file added at that moment is no
+  longer missed.
+- **A folder with an odd name** — A folder whose name holds a backslash, deep inside a project, no
+  longer leaves the Library unable to save pins and collections on the next start.
+
 ## [2.0.0] - 2026-12-13
 
 Beyond boxes and arrows.

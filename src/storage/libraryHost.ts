@@ -16,7 +16,7 @@ import { factsOf } from '../library/facts';
 import type { LibraryHost } from '../library/host';
 import type { PreviewLook } from '../library/preview';
 import { Previews, type PreviewImage } from './previews';
-import type { Collection, MetaPatch, SavedSearch } from '../library/meta';
+import { byCollectionName, type Collection, type MetaPatch, type SavedSearch } from '../library/meta';
 import { DELETED_KEPT_MS, type CatalogRow, type DeletedItem, type Derived, type Facts, type Folio, type FolioChange, type LibraryEntry, type LibrarySnapshot, type UserMeta } from '../library/types';
 import type { DraftRepository } from './DraftRepository';
 import {
@@ -241,7 +241,8 @@ export class WebLibrary implements LibraryHost {
     ]);
     if (this.closed) return;
     this.readOnly = state === null;
-    this.collections = state?.collections ?? [];
+    // Listed by name: the store hands them back in the order of their random ids.
+    this.collections = [...(state?.collections ?? [])].sort(byCollectionName);
     this.folios = state?.folios ?? new Map();
     this.projects = new Map(projects.map((project) => [project.id, project]));
     if (state && state.epoch !== this.epoch) {
@@ -353,7 +354,12 @@ export class WebLibrary implements LibraryHost {
         const items = batch.flatMap((id) => (bodies.has(id) ? [{ id, revision: revisions.get(id)!, input: bodies.get(id) }] : []));
         for (const id of batch) if (!bodies.has(id)) this.mark(id, revisions.get(id)!, 'unreadable');
         const reply = items.length > 0 ? await this.client.read(ROOT, 0, epoch, next.urgent ? 2 : 3, items) : { results: [], dropped: false };
-        if (reply.dropped || epoch !== this.epoch || this.closed) continue;
+        if (reply.dropped || epoch !== this.epoch || this.closed) {
+          // A worker that has failed answers every read as dropped, and its entries stay waiting: asked
+          // for again, their bodies were read out of storage again for it, without end.
+          if (!this.client.reads) this.giveUpReading();
+          continue;
+        }
         const keep: { id: string; revision: string; derived: Derived }[] = [];
         for (const result of reply.results) {
           if (result.derived) {
@@ -374,6 +380,12 @@ export class WebLibrary implements LibraryHost {
     } finally {
       this.reading = false;
     }
+  }
+
+  /** Nothing more will be read this session (the worker failed): what waited says it was not read. */
+  private giveUpReading(): void {
+    for (const [id, entry] of this.entries) if (entry.derivedState === 'pending') this.entries.set(id, { ...entry, derivedState: 'stale' });
+    this.changed();
   }
 
   /** Sets an entry's read state, if it is still at the revision that was read. */

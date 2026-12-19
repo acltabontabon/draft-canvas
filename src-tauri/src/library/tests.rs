@@ -207,7 +207,14 @@ fn a_different_document_at_a_known_path_is_a_new_entry() {
     let old = fx.seen_and_pinned("a.draftcanvas");
     fx.write("a.draftcanvas", &doc("d_other", "something else entirely"));
     let delta = fx.scan();
-    assert_eq!(delta.changed, std::slice::from_ref(&old));
+    assert_eq!(
+        delta
+            .changed
+            .iter()
+            .map(|e| e.id.as_str())
+            .collect::<Vec<_>>(),
+        [old.as_str()]
+    );
     let items = fx.read(&[&old]);
     let replaced = items[0].replaced.clone().expect("replaced");
     assert_eq!(replaced.old, old);
@@ -698,14 +705,33 @@ fn the_apps_own_renames_moves_and_saves_keep_the_entry() {
 
     let handle = state.grant_file(&one.join("flow.draftcanvas")).unwrap();
     let renamed = rename_file_now(&state, &handle, "renamed").unwrap();
-    assert!(scan(&p1).added.is_empty());
+    let delta = scan(&p1);
+    assert!(delta.added.is_empty());
+    // The page that listed it by its old name is told where it is now.
+    assert_eq!(
+        delta
+            .changed
+            .iter()
+            .map(|e| (e.id.clone(), e.locations[0].rel_path.clone()))
+            .collect::<Vec<_>>(),
+        [(id.clone(), Some("renamed.draftcanvas".to_string()))]
+    );
     assert_eq!(
         place(&id),
         (p1.clone(), Some("renamed.draftcanvas".to_string()))
     );
 
     move_file_now(&state, &renamed.handle, &p2, false).unwrap();
-    assert!(scan(&p2).added.is_empty());
+    let delta = scan(&p2);
+    assert!(delta.added.is_empty());
+    assert_eq!(
+        delta
+            .changed
+            .iter()
+            .map(|e| (e.id.clone(), e.locations[0].root.clone()))
+            .collect::<Vec<_>>(),
+        [(id.clone(), p2.clone())]
+    );
     assert!(scan(&p1).unavailable.is_empty(), "it was moved, not lost");
     assert_eq!(
         place(&id),
@@ -742,7 +768,12 @@ fn the_apps_own_renames_moves_and_saves_keep_the_entry() {
         .library
         .draft_saved(q, &dunce::canonicalize(&saved).unwrap())
         .unwrap();
-    assert!(scan(&p2).added.is_empty());
+    let delta = scan(&p2);
+    assert!(delta.added.is_empty());
+    assert!(delta
+        .changed
+        .iter()
+        .any(|e| e.id == draft && e.locations[0].draft.is_none()));
     assert_eq!(
         place(&draft),
         (p2.clone(), Some("Sketch.draftcanvas".to_string()))
@@ -1176,7 +1207,13 @@ fn library_bench() {
         fs::write(&one, doc("d_1", "changed once")).unwrap();
         let started = Instant::now();
         let delta = fx.scan();
-        let changed = fx.read(&delta.changed.iter().map(String::as_str).collect::<Vec<_>>());
+        let changed = fx.read(
+            &delta
+                .changed
+                .iter()
+                .map(|e| e.id.as_str())
+                .collect::<Vec<_>>(),
+        );
         let rescan = ms(started);
         assert_eq!(changed.len(), 1);
 
@@ -1269,4 +1306,31 @@ fn a_saved_search_is_kept_with_its_collection_and_a_strange_one_is_refused() {
             }],
         )
         .is_err());
+}
+
+#[test]
+fn a_folder_named_with_a_backslash_never_makes_the_store_unreadable() {
+    // A legal name on macOS and Linux that the store refuses to read back: written down by a walk that
+    // stopped at it, it left the library read-only for good, with every pin and collection behind it.
+    let fx = fx();
+    fx.write("a.draftcanvas", &doc("d_a", "one"));
+    fx.write("1/2/3/4/5/6/x\\y/deep.draftcanvas", &doc("d_deep", "deep"));
+    let delta = fx.scan();
+    assert_eq!(delta.coverage.state, CoverageState::Partial);
+    // Held again by a fresh store over the same folder, as the next launch would.
+    let again = Library::new(&fx.data);
+    let listing = again.list(&fx.linked).unwrap();
+    assert!(!listing.read_only, "the next launch can still write");
+    assert_eq!(listing.entries.len(), 1);
+    let rec = fx
+        .meta()
+        .roots
+        .get(fx.root.to_str().unwrap())
+        .cloned()
+        .unwrap();
+    assert!(rec
+        .deep
+        .iter()
+        .chain(&rec.pending)
+        .all(|rel| !rel.contains('\\')));
 }

@@ -434,19 +434,23 @@ export async function readPreview(id: string, key: string, now = Date.now()): Pr
 
 /**
  * Keeps a preview, replacing any other look of the same diagram, and lets the least recently shown
- * go while the cache holds more than `PREVIEW_CACHE` allows.
+ * go while the cache holds more than `limits` allow. Only a new row can take the cache past them.
+ * Going over by count takes the oldest few and reads nothing else; the bytes kept are added up only
+ * as the cache has grown by another 64 rows, since that reads every drawing in it (and at the limit
+ * it was done for every drawing put, in a transaction every tile's lookup waited behind).
  */
-export async function putPreview(id: string, key: string, svg: string, background: string | undefined, now = Date.now()): Promise<void> {
+export async function putPreview(id: string, key: string, svg: string, background: string | undefined, now = Date.now(), limits: { count: number; bytes: number } = PREVIEW_CACHE): Promise<void> {
   const db = await cacheDb();
   if (!db) return;
   try {
     const tx = db.transaction('previews', 'readwrite');
+    const had = (await tx.store.getKey(id)) !== undefined;
     await tx.store.put({ key, svg, background, bytes: svg.length, shownAt: now }, id);
-    let count = await tx.store.count();
-    if (count > PREVIEW_CACHE.count || count % 64 === 0) {
+    if (!had) {
+      let count = await tx.store.count();
       let bytes = 0;
-      for (let cursor = await tx.store.openCursor(); cursor; cursor = await cursor.continue()) bytes += cursor.value.bytes;
-      for (let cursor = await tx.store.index('shownAt').openCursor(); cursor && (count > PREVIEW_CACHE.count || bytes > PREVIEW_CACHE.bytes); cursor = await cursor.continue()) {
+      if (count % 64 === 0) for (let cursor = await tx.store.openCursor(); cursor; cursor = await cursor.continue()) bytes += cursor.value.bytes;
+      for (let cursor = await tx.store.index('shownAt').openCursor(); cursor && (count > limits.count || bytes > limits.bytes); cursor = await cursor.continue()) {
         if (cursor.primaryKey === id) continue;
         bytes -= cursor.value.bytes;
         count -= 1;

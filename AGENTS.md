@@ -964,6 +964,14 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   comes into view. Only the projects named are listed again (all of them when the shell can't say
   which), and a listing that found nothing new keeps its `files` by identity. The library host (`desktop/libraryHost.ts`) turns a listing into a
   delta. Do not add a scan button, a timer that polls folders, or a write made while browsing.
+- A file in a linked project and in the shell's Recent is one diagram, listed once, as the
+  project's. `DesktopLibrary` lists a recent file (`setRecents`, with its `displayPath`) only while
+  no available project entry has the same display path, and works it out again whenever either side
+  changes; never from a name. Whatever the desktop's state announces (`setRecents`,
+  `setProjectPaths`) is let alone when it is the same, since it is announced for every change of
+  anything. A scan names the entries it changed in full (`ScanDelta.changed`): where they are now
+  (a rename, a move, a draft saved to a file), their date and the revision a read will answer with.
+  A read's own revision is the one that stands.
 - Sync is said only when it matters (`syncNote`): a folder that can't be reached, a listing cut
   short, reading that goes on. An unreachable folder keeps what was last known about it.
 - Gallery and list are one component (`Cards.tsx`) over the same entries, order, selection and

@@ -285,6 +285,50 @@ describe('LibraryWorkspace', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('closes Quick Look when the diagram looked at leaves the list, rather than looking at the next one', async () => {
+    const { host } = show();
+    const card = screen.getByRole('button', { name: /^Checkout saga/ });
+    card.focus();
+    await userEvent.keyboard(' ');
+    expect(screen.getByRole('dialog', { name: 'Quick Look: Checkout saga' })).toBeInTheDocument();
+    // Another window archives it: its place in the list is now another diagram's.
+    await act(async () => void (await host.update([{ op: 'archive', ids: ['a'] }])));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('keeps looking at the same diagram when others come and go above it', async () => {
+    const { host } = show();
+    const card = screen.getByRole('button', { name: /^Checkout saga/ });
+    card.focus();
+    await userEvent.keyboard(' ');
+    expect(screen.getByRole('dialog', { name: 'Quick Look: Checkout saga' })).toBeInTheDocument();
+    // The one above it goes: this one moves up a place, and is still the one looked at.
+    await act(async () => void (await host.update([{ op: 'archive', ids: ['b'] }])));
+    expect(screen.getByRole('dialog', { name: 'Quick Look: Checkout saga' })).toBeInTheDocument();
+  });
+
+  it('undoes an archive by putting back only what it archived, in a collection that lists archived diagrams too', async () => {
+    const snapshot = library();
+    snapshot.entries = snapshot.entries.map((e) => (e.id === 'd' ? { ...e, meta: { archived: 2, collections: { c1: 4 } } } : e));
+    const { host } = show({}, snapshot);
+    const notify = vi.fn();
+    const original = useUiStore.getState().notify;
+    useUiStore.setState({ notify });
+    try {
+      await userEvent.click(within(screen.getByRole('navigation', { name: 'Library' })).getByRole('button', { name: /For review/ }));
+      await userEvent.click(screen.getByRole('button', { name: 'Select Retired' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Select Payments' }));
+      await userEvent.click(within(screen.getByRole('toolbar', { name: '2 selected' })).getByRole('button', { name: /Archive/ }));
+      expect(host.patches).toEqual([{ op: 'archive', ids: expect.arrayContaining(['d', 'e']) }]);
+      const undo = notify.mock.calls.at(-1)![2] as { run: () => void };
+      undo.run();
+      // `d` was in Archive before: only `e` comes out.
+      await waitFor(() => expect(host.patches.at(-1)).toEqual({ op: 'unarchive', ids: ['e'] }));
+    } finally {
+      useUiStore.setState({ notify: original });
+    }
+  });
+
   it('draws a saved version on the library worker, never on the page', async () => {
     const { host } = show();
     const draw = vi.fn(async () => ({ svg: '<svg xmlns="http://www.w3.org/2000/svg"/>', background: '#ffffff' }));

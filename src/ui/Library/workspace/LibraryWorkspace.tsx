@@ -116,7 +116,10 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const [anchor, setAnchor] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ at: { x: number; y: number }; items: MenuEntry[]; label: string } | null>(null);
-  const [look, setLook] = useState<{ at: number; from: DOMRect | null } | null>(null);
+  // Which diagram is looked at, by id: its place in the list moves when the list does (a name accepted in
+  // Unfinished thoughts takes it out of that view, another tab archives one), and a place would then
+  // look at a different diagram, or at none while the keys stayed taken.
+  const [look, setLook] = useState<{ id: string; at: number; from: DOMRect | null } | null>(null);
   /** Naming a collection: a new one (for these entries, if any) or one renamed. */
   const [naming, setNaming] = useState<{ kind: 'new'; for: readonly LibraryEntry[] } | { kind: 'rename'; id: string; name: string } | { kind: 'saved'; rule: SavedSearch } | null>(null);
   const [deleted, setDeleted] = useState<readonly DeletedItem[]>([]);
@@ -254,7 +257,9 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
   const archiveAll = (entries: readonly LibraryEntry[]) => {
     const ids = entries.map((entry) => entry.id);
     const archived = entries.every((entry) => entry.meta.archived !== undefined);
-    void update([{ op: archived ? 'unarchive' : 'archive', ids }], `${archived ? 'Took' : 'Archived'} ${ids.length === 1 ? titleOf(entries[0]!) : `${ids.length} diagrams`}${archived ? ' out of Archive' : ''}`, [{ op: archived ? 'archive' : 'unarchive', ids }]);
+    // Undo puts back only what was put away: a collection lists archived diagrams beside the others.
+    const were = entries.filter((entry) => entry.meta.archived !== undefined).map((entry) => entry.id);
+    void update([{ op: archived ? 'unarchive' : 'archive', ids }], `${archived ? 'Took' : 'Archived'} ${ids.length === 1 ? titleOf(entries[0]!) : `${ids.length} diagrams`}${archived ? ' out of Archive' : ''}`, [{ op: archived ? 'archive' : 'unarchive', ids: archived ? ids : ids.filter((id) => !were.includes(id)) }]);
   };
 
   /** Moves diagrams to Recently deleted, with Undo. Only what the host can keep there. */
@@ -364,10 +369,16 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
     setMenu({ at, items, label: one ? `Actions for ${titleOf(entry)}` : `Actions for ${targets.length} diagrams` });
   };
 
+  const lookAt = look ? (shown.entries[look.at]?.id === look.id ? look.at : shown.entries.findIndex((entry) => entry.id === look.id)) : -1;
+  // The diagram looked at left the list: the look goes with it.
+  useEffect(() => {
+    if (look && lookAt < 0) setLook(null);
+  }, [look, lookAt]);
+
   const quickLook = (entry: LibraryEntry) => {
     const at = shown.entries.indexOf(entry);
     const tile = document.querySelector(`.dc-ws-card[data-index="${at}"] .dc-gallery-preview, .dc-ws-card[data-index="${at}"]`);
-    setLook({ at, from: tile?.getBoundingClientRect() ?? null });
+    setLook({ id: entry.id, at, from: tile?.getBoundingClientRect() ?? null });
   };
 
   const select = (entry: LibraryEntry, how: 'toggle' | 'range') => {
@@ -859,13 +870,16 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
         />
       )}
       {menu && <Menu key={`${menu.label}:${menu.at.x}:${menu.at.y}`} at={menu.at} items={menu.items} label={menu.label} onClose={() => setMenu(null)} />}
-      {look && (
+      {look && lookAt >= 0 && (
         <QuickLook
           entries={shown.entries}
-          at={look.at}
+          at={lookAt}
           from={look.from}
           projectName={projectName}
-          onMove={(at) => setLook({ at, from: null })}
+          onMove={(at) => {
+            const next = shown.entries[at];
+            if (next) setLook({ id: next.id, at, from: null });
+          }}
           onConnections={showConnections}
           onOpen={(entry) => {
             setLook(null);

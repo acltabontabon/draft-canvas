@@ -43,7 +43,7 @@ const copy = (id: string, relPath: string): LibraryEntry => ({
 function twoCopies() {
   const entries = [copy('e_original', 'shop.draftcanvas'), copy('e_copy', 'copies/shop.draftcanvas')];
   const snapshot: LibrarySnapshot = { entries, projects: [], collections: [], coverage: [], readOnly: false };
-  const host = { snapshot: () => snapshot, entry: (id: string) => entries.find((entry) => entry.id === id), close: () => {} } as unknown as LibraryHost;
+  const host = { snapshot: () => snapshot, entry: (id: string) => entries.find((entry) => entry.id === id), update: async () => true, close: () => {} } as unknown as LibraryHost;
   setLibraryHost(host);
   const opened: string[] = [];
   let finish: () => void = () => {};
@@ -59,6 +59,24 @@ afterEach(() => {
   setEntryOpener(null);
   useUiStore.setState({ pendingFocus: null, cameFrom: null });
   bindings.length = 0;
+});
+
+describe('opening an entry', () => {
+  it('is kept as when it was opened, once it is open', async () => {
+    const entries = [copy('e_1', 'shop.draftcanvas')];
+    const update = vi.fn(async () => true);
+    setLibraryHost({ snapshot: () => ({ entries, projects: [], collections: [], coverage: [], readOnly: false }), entry: (id: string) => entries.find((entry) => entry.id === id), update, close: () => {} } as unknown as LibraryHost);
+    setEntryOpener(async () => {});
+    expect(await openEntry('e_1')).toBe(true);
+    expect(update).toHaveBeenCalledWith([{ op: 'opened', ids: ['e_1'] }]);
+    // A write that fails never fails the open.
+    update.mockRejectedValueOnce(new Error('storage is full'));
+    expect(await openEntry('e_1')).toBe(true);
+    // Nothing is kept for an entry that is not there to open.
+    update.mockClear();
+    expect(await openEntry('nobody')).toBe(false);
+    expect(update).not.toHaveBeenCalled();
+  });
 });
 
 describe('a search result’s place', () => {
@@ -79,7 +97,7 @@ describe('the entry on screen', () => {
   it('is the one opened only while its diagram is, though the library had not read it yet', async () => {
     const unread: LibraryEntry = { ...copy('e_unread', 'unread.draftcanvas'), documentId: undefined };
     const snapshot: LibrarySnapshot = { entries: [unread], projects: [], collections: [], coverage: [], readOnly: false };
-    setLibraryHost({ snapshot: () => snapshot, entry: (id: string) => (id === unread.id ? unread : undefined), close: () => {} } as unknown as LibraryHost);
+    setLibraryHost({ snapshot: () => snapshot, entry: (id: string) => (id === unread.id ? unread : undefined), update: async () => true, close: () => {} } as unknown as LibraryHost);
     setEntryOpener(async () => void useEditorStore.setState({ document: { ...createDocument('Unread'), metadata: { ...createDocument('Unread').metadata, id: 'd_unread' } }, path: [], outer: null }));
     await openEntry('e_unread');
     expect(entryShowing('d_unread')?.id).toBe('e_unread');

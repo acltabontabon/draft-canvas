@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createDocument, createNode } from '../../src/document/factory';
 import { addNodes } from '../../src/document/operations';
-import type { DeskEntry, LibraryListing, LibraryReadItem } from '../../src/desktop/api';
-import { DesktopLibrary, metaFromShell, patchesForShell } from '../../src/desktop/libraryHost';
+import type { DeskEntry, LibraryListing, LibraryReadItem, LibraryScanDelta } from '../../src/desktop/api';
+import { DesktopLibrary, metaFromShell, patchesForShell, type RecentFile } from '../../src/desktop/libraryHost';
 import { LibraryClient, inPagePorts } from '../../src/library/client';
 import { serveLibrary } from '../../src/library/serve';
 
@@ -42,7 +42,7 @@ function fakeShell(entries: DeskEntry[], files: Record<string, string>) {
   });
   const shell = {
     libraryList: vi.fn(async () => listing()),
-    libraryScan: vi.fn(async () => ({ root: 'p1', generation, coverage: { state: 'complete' as const, listed: entries.length, truncatedDirs: [] }, added: [], changed: [], unavailable: [] })),
+    libraryScan: vi.fn(async (): Promise<LibraryScanDelta> => ({ root: 'p1', generation, coverage: { state: 'complete', listed: entries.length, truncatedDirs: [] }, added: [], changed: [], unavailable: [] })),
     libraryReadBatch: vi.fn(async (_root: string, asked: number, ids: string[]): Promise<LibraryReadItem[]> =>
       ids.map((id) => (asked !== generation ? { id, outcome: 'stale' } : files[id] ? { id, outcome: 'ok', text: files[id], revision: `r-${id}` } : { id, outcome: 'unreadable' })),
     ),
@@ -162,6 +162,253 @@ describe('DesktopLibrary', () => {
     ]);
     const meta = Object.fromEntries(library.snapshot().entries.map((entry) => [entry.id, entry.meta]));
     expect(meta).toEqual({ e_1: { pinned: 5 }, e_2: { pinned: 5, collections: { c1: 5 } } });
+    library.close();
+  });
+});
+
+const recent = (handle: string, name: string, displayPath: string, lastOpenedMs = 100): RecentFile => ({ handle, name, displayPath, lastOpenedMs });
+const listed = (library: DesktopLibrary) => library.snapshot().entries.map((entry) => entry.id).sort();
+
+describe('DesktopLibrary and the files opened lately', () => {
+  it('lists a file opened from a linked project once, as the project’s', async () => {
+    const shell = fakeShell([desk('e_1', 'Orders')], {});
+    const library = new DesktopLibrary(shell as never, workerClient());
+    library.setProjectPaths(new Map([['p1', '~/shop']]));
+    library.setRecents([recent('h1', 'Orders', '~/shop/Orders.draftcanvas'), recent('h2', 'Elsewhere', '~/notes/Elsewhere.draftcanvas')]);
+    await library.start();
+    expect(listed(library)).toEqual(['e_1', 'recent:h2']);
+    // Search finds the one diagram once as well.
+    expect((await library.search('orders'))?.result.hits.map((hit) => hit.id)).toEqual(['e_1']);
+    library.close();
+  });
+
+  it('drops a recent file when the project’s listing then turns out to hold it, and brings it back when the file goes', async () => {
+    const shell = fakeShell([], {});
+    const library = new DesktopLibrary(shell as never, workerClient());
+    library.pause();
+    library.setProjectPaths(new Map([['p1', '~/shop']]));
+    library.setRecents([recent('h1', 'Orders', '~/shop/Orders.draftcanvas')]);
+    await library.start();
+    // A diagram made in the project is in Recent at once, and in the project's listing a moment later.
+    expect(listed(library)).toEqual(['recent:h1']);
+    shell.libraryScan.mockResolvedValueOnce({ root: 'p1', generation: 1, coverage: { state: 'complete', listed: 1, truncatedDirs: [] }, added: [desk('e_1', 'Orders')], changed: [], unavailable: [] });
+    await library.scan('p1');
+    expect(listed(library)).toEqual(['e_1']);
+    expect((await library.search('orders'))?.result.hits.map((hit) => hit.id)).toEqual(['e_1']);
+    // Gone from the folder: still opened lately, so it is listed as a recent file again.
+    shell.libraryScan.mockResolvedValueOnce({ root: 'p1', generation: 1, coverage: { state: 'complete', listed: 0, truncatedDirs: [] }, added: [], changed: [], unavailable: ['e_1'] });
+    await library.scan('p1');
+    expect(library.snapshot().entries.filter((entry) => entry.available).map((entry) => entry.id)).toEqual(['recent:h1']);
+    library.close();
+  });
+
+  it('lets go of a file that is no longer recent, in search too', async () => {
+    const library = new DesktopLibrary(fakeShell([], {}) as never, workerClient());
+    library.pause();
+    await library.start();
+    library.setRecents([recent('h2', 'Elsewhere', '~/notes/Elsewhere.draftcanvas')]);
+    expect((await library.search('elsewhere'))?.result.hits.map((hit) => hit.id)).toEqual(['recent:h2']);
+    library.setRecents([]);
+    expect(listed(library)).toEqual([]);
+    expect((await library.search('elsewhere'))?.result.hits).toEqual([]);
+    library.close();
+  });
+
+  it('is left alone, and tells nobody, when told the same list again', async () => {
+    const library = new DesktopLibrary(fakeShell([desk('e_1', 'Orders')], {}) as never, workerClient());
+    library.pause();
+    await library.start();
+    const paths = [['p1', '~/shop']] as const;
+    library.setProjectPaths(new Map(paths));
+    library.setRecents([recent('h2', 'Elsewhere', '~/notes/Elsewhere.draftcanvas')]);
+    const heard = vi.fn();
+    library.subscribe(heard);
+    const before = library.snapshot();
+    // The desktop's state is announced for every change of anything in it: a fresh array of the same files each time.
+    for (let i = 0; i < 20; i += 1) {
+      library.setProjectPaths(new Map(paths));
+      library.setRecents([recent('h2', 'Elsewhere', '~/notes/Elsewhere.draftcanvas')]);
+    }
+    expect(heard).not.toHaveBeenCalled();
+    expect(library.snapshot()).toBe(before);
+    library.close();
+  });
+
+  it('keeps a recent file listed when a project of the same name holds another file', async () => {
+    const library = new DesktopLibrary(fakeShell([desk('e_1', 'Orders')], {}) as never, workerClient());
+    library.pause();
+    library.setProjectPaths(new Map([['p1', '~/shop']]));
+    library.setRecents([recent('h1', 'Orders', '~/other/Orders.draftcanvas')]);
+    await library.start();
+    expect(listed(library)).toEqual(['e_1', 'recent:h1']);
+    library.close();
+  });
+});
+
+describe('DesktopLibrary keeping up with a folder', () => {
+  const walked = (added: DeskEntry[] = [], changed: DeskEntry[] = []): LibraryScanDelta => ({ root: 'p1', generation: 1, coverage: { state: 'complete', listed: added.length, truncatedDirs: [] }, added, changed, unavailable: [] });
+
+  it('reads a file that was saved once, not again and again, and moves its date on', async () => {
+    let revision = 'r1';
+    const shell = fakeShell([desk('e_1', 'Orders', { mtimeMs: 10 })], {});
+    shell.libraryReadBatch.mockImplementation(async (_root: string, _generation: number, ids: string[]) => ids.map((id) => ({ id, outcome: 'ok' as const, text: text('Orders'), revision })));
+    const library = new DesktopLibrary(shell as never, workerClient());
+    await library.start();
+    await until(() => library.snapshot().entries[0]!.derivedState === 'fresh');
+    expect(shell.libraryReadBatch).toHaveBeenCalledTimes(1);
+
+    revision = 'r2';
+    shell.libraryScan.mockResolvedValueOnce(walked([], [desk('e_1', 'Orders', { mtimeMs: 99, revision: 'r2' })]));
+    await library.scan('p1');
+    expect(library.snapshot().entries[0]).toMatchObject({ updatedAt: 99, revision: 'r2' });
+    await until(() => library.snapshot().entries[0]!.derivedState === 'fresh');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(shell.libraryReadBatch).toHaveBeenCalledTimes(2);
+    expect(library.snapshot().entries[0]!.derivedState).toBe('fresh');
+    library.close();
+  });
+
+  it('follows a file the app renamed or moved, and a draft it saved to a file, to where it is now', async () => {
+    const draft = desk('e_d', 'Sketch', { locations: [{ root: 'drafts', draft: 'q_1' }] });
+    const shell = fakeShell([desk('e_1', 'Orders'), draft], {});
+    const library = new DesktopLibrary(shell as never, workerClient());
+    library.pause();
+    await library.start();
+    const at = (id: string) => library.snapshot().entries.find((entry) => entry.id === id)!;
+    expect(at('e_d')).toMatchObject({ origin: 'draft', root: 'drafts', draft: 'q_1' });
+    shell.libraryScan.mockResolvedValueOnce(
+      walked([], [desk('e_1', 'Renamed', { locations: [{ root: 'p1', relPath: 'Renamed.draftcanvas' }] }), desk('e_d', 'Sketch', { locations: [{ root: 'p1', relPath: 'Sketch.draftcanvas' }] })]),
+    );
+    await library.scan('p1');
+    expect(at('e_1')).toMatchObject({ name: 'Renamed', relPath: 'Renamed.draftcanvas', project: 'p1', available: true });
+    expect(at('e_d')).toMatchObject({ origin: 'file', root: 'p1', relPath: 'Sketch.draftcanvas', project: 'p1', draft: undefined });
+    expect(library.entryAt('p1', { relPath: 'Renamed.draftcanvas' })?.id).toBe('e_1');
+    expect(library.entryAt('p1', { relPath: 'Orders.draftcanvas' })).toBeUndefined();
+    expect(library.entryAt('drafts', { draft: 'q_1' })).toBeUndefined();
+    expect((await library.search('renamed'))?.result.hits.map((hit) => hit.id)).toEqual(['e_1']);
+    library.close();
+  });
+
+  it('settles on the revision the shell read when the file was saved again after the scan', async () => {
+    const shell = fakeShell([desk('e_1', 'Orders')], {});
+    let revision = 'r1';
+    shell.libraryReadBatch.mockImplementation(async (_root: string, _generation: number, ids: string[]) => ids.map((id) => ({ id, outcome: 'ok' as const, text: text('Orders'), revision })));
+    const library = new DesktopLibrary(shell as never, workerClient());
+    await library.start();
+    await until(() => library.snapshot().entries[0]!.derivedState === 'fresh');
+    // The scan heard of r2; by the time the file was read it was r3.
+    revision = 'r3';
+    shell.libraryScan.mockResolvedValueOnce(walked([], [desk('e_1', 'Orders', { revision: 'r2' })]));
+    await library.scan('p1');
+    await until(() => library.snapshot().entries[0]!.derivedState === 'fresh');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(shell.libraryReadBatch.mock.calls.length).toBeLessThanOrEqual(2);
+    expect(library.snapshot().entries[0]).toMatchObject({ derivedState: 'fresh', revision: 'r3' });
+    library.close();
+  });
+
+  it('scans once more when asked to while a scan is under way, so a file made meanwhile is not missed', async () => {
+    const shell = fakeShell([], {});
+    const library = new DesktopLibrary(shell as never, workerClient());
+    library.pause();
+    await library.start();
+    shell.libraryScan.mockClear();
+    let finish: (delta: LibraryScanDelta) => void = () => {};
+    shell.libraryScan.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+    shell.libraryScan.mockResolvedValueOnce(walked([desk('e_1', 'Made meanwhile')]));
+    const first = library.scan('p1');
+    // The folder changed after the first walk had passed where the file went.
+    void library.scan('p1');
+    finish(walked());
+    await first;
+    expect(shell.libraryScan).toHaveBeenCalledTimes(2);
+    expect(listed(library)).toEqual(['e_1']);
+    library.close();
+  });
+
+  it('does not bring a project back that was forgotten while its folder was being walked', async () => {
+    const shell = fakeShell([], {});
+    const library = new DesktopLibrary(shell as never, workerClient());
+    library.pause();
+    await library.start();
+    let finish: (delta: LibraryScanDelta) => void = () => {};
+    shell.libraryScan.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+    const walking = library.scan('p1');
+    // The person disconnected it: the shell's listing no longer has the project.
+    shell.libraryList.mockResolvedValueOnce({ readOnly: false, epoch: 0, seq: 0, roots: [], entries: [], collections: [], folios: [] });
+    await library.relist();
+    finish(walked([desk('e_9', 'Ghost')]));
+    await walking;
+    expect(listed(library)).toEqual([]);
+    expect(library.snapshot().projects).toEqual([]);
+    library.close();
+  });
+
+  it('looks again after a listing that was asked for while a scan finished, which may have been worked out before it', async () => {
+    const shell = fakeShell([], {});
+    const library = new DesktopLibrary(shell as never, workerClient());
+    library.pause();
+    await library.start();
+    shell.libraryScan.mockClear();
+    let answer: (listing: LibraryListing) => void = () => {};
+    const stale = (await shell.libraryList()) as LibraryListing;
+    shell.libraryList.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    const listing = library.relist();
+    shell.libraryScan.mockResolvedValueOnce(walked([desk('e_1', 'Made meanwhile')]));
+    await library.scan('p1');
+    // The listing was taken before the scan wrote its file: it does not hold it.
+    answer(stale);
+    await listing;
+    await until(() => shell.libraryScan.mock.calls.length >= 2);
+    expect(shell.libraryScan.mock.calls.length).toBeGreaterThanOrEqual(2);
+    library.close();
+  });
+
+  it('lists again one at a time, and the newest ask is the one that stands', async () => {
+    const shell = fakeShell([desk('e_1', 'Orders')], {});
+    const library = new DesktopLibrary(shell as never, workerClient());
+    library.pause();
+    const order: string[] = [];
+    let answerFirst: (listing: LibraryListing) => void = () => {};
+    const older = (await shell.libraryList()) as LibraryListing;
+    shell.libraryList.mockImplementationOnce(() => new Promise((resolve) => (answerFirst = resolve)));
+    const first = library.relist().then(() => order.push('first'));
+    await until(() => shell.libraryList.mock.calls.length >= 2);
+    // The newer listing is asked for while the first is under way: it runs after it, never beside it.
+    const newer = { ...older, entries: [desk('e_1', 'Orders'), desk('e_2', 'Billing')] };
+    shell.libraryList.mockResolvedValueOnce(newer);
+    const second = library.relist().then(() => order.push('second'));
+    expect(shell.libraryList).toHaveBeenCalledTimes(2);
+    answerFirst(older);
+    await Promise.all([first, second]);
+    expect(order).toEqual(['first', 'second']);
+    expect(listed(library)).toEqual(['e_1', 'e_2']);
+    library.close();
+  });
+
+  it('stops reading when the worker has failed, instead of having the shell read every file again for it', async () => {
+    const shell = fakeShell([desk('e_1', 'Orders'), desk('e_2', 'Billing')], { e_1: text('Orders'), e_2: text('Billing') });
+    const client = workerClient();
+    vi.spyOn(client, 'read').mockImplementation(async () => {
+      client.reads = false;
+      return { results: [], dropped: true };
+    });
+    const library = new DesktopLibrary(shell as never, client);
+    await library.start();
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(shell.libraryReadBatch.mock.calls.length).toBeLessThanOrEqual(2);
+    expect(library.snapshot().entries.map((entry) => entry.derivedState)).toEqual(['stale', 'stale']);
+    library.close();
+  });
+
+  it('finds a file by its place without searching every entry for each tile', async () => {
+    const entries = Array.from({ length: 2000 }, (_, i) => desk(`e_${i}`, `Diagram ${i}`));
+    const library = new DesktopLibrary(fakeShell(entries, {}) as never, workerClient());
+    library.pause();
+    await library.start();
+    expect(library.entryAt('p1', { relPath: 'Diagram 1500.draftcanvas' })?.id).toBe('e_1500');
+    expect(library.entryAt('p1', { relPath: 'Nothing.draftcanvas' })).toBeUndefined();
+    expect(library.entryAt('other', { relPath: 'Diagram 1500.draftcanvas' })).toBeUndefined();
     library.close();
   });
 });

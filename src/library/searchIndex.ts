@@ -232,8 +232,14 @@ export class SearchIndex {
     if (doc) this.put(doc.row, derived);
   }
 
-  /** Updates only the row (a pin, a rename, a new activity), keeping what was read. */
+  /**
+   * Updates only the row (a pin, a rename, a new activity), keeping what was read. A row that is the
+   * one held changes nothing: a listing sends every row again, and indexing each anew (its words
+   * split and interned again, a dead slot left behind) was most of what a listing of ten thousand cost.
+   */
   updateRow(row: CatalogRow): void {
+    const held = this.docOf(row.id)?.row;
+    if (held && held.name === row.name && held.project === row.project && held.projectName === row.projectName && held.pinned === row.pinned && held.archived === row.archived && held.activity === row.activity) return;
     this.put(row);
   }
 
