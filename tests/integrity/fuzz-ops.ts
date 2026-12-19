@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { createDocument } from '../../src/document/factory';
 import type { DraftDocument, DraftNodeType } from '../../src/document/types';
 import { roomsOf } from '../../src/depth/tree';

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { keepHeldEverywhere } from '../../src/depth/held';
 import { embed, viewOf } from '../../src/depth/tree';
 import { createDocument, createEdge, createNode } from '../../src/document/factory';

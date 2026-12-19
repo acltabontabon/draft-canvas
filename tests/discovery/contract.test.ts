@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { canonicalSnapshot, DISCOVERY_LIMITS, factId, linkId, memoryReader, sameFindings, snapshotText, type Snapshot } from '../../src/discovery';
 import { lineProvider, parse, run, SHOP } from './support';

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import type { Clock } from '../../src/collab/clock';
 import { GONE_MS, HEARTBEAT_MS, HELLO_TIMEOUT_MS, HOLD_RETRY_MS, RESYNC_RETRY_MS, SILENT_MS } from '../../src/collab/clock';
 import { diffFile, fieldsBetween } from '../../src/collab/diff';

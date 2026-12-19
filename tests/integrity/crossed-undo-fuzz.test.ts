@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { mapRooms, roomsOf } from '../../src/depth/tree';
 import { createNode } from '../../src/document/factory';
 import { addNodes, removeElements, updateNode } from '../../src/document/operations';

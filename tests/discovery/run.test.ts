@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { compareSnapshots, discover, DiscoveryError, memoryReader, sameFindings, scopedReader, snapshotText, type Provider, type Snapshot } from '../../src/discovery';
 import { sha256Hex } from '../../src/lib/sha256';
