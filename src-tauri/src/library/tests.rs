@@ -207,7 +207,14 @@ fn a_different_document_at_a_known_path_is_a_new_entry() {
     let old = fx.seen_and_pinned("a.draftcanvas");
     fx.write("a.draftcanvas", &doc("d_other", "something else entirely"));
     let delta = fx.scan();
-    assert_eq!(delta.changed, std::slice::from_ref(&old));
+    assert_eq!(
+        delta
+            .changed
+            .iter()
+            .map(|e| e.id.as_str())
+            .collect::<Vec<_>>(),
+        [old.as_str()]
+    );
     let items = fx.read(&[&old]);
     let replaced = items[0].replaced.clone().expect("replaced");
     assert_eq!(replaced.old, old);
@@ -698,14 +705,33 @@ fn the_apps_own_renames_moves_and_saves_keep_the_entry() {
 
     let handle = state.grant_file(&one.join("flow.draftcanvas")).unwrap();
     let renamed = rename_file_now(&state, &handle, "renamed").unwrap();
-    assert!(scan(&p1).added.is_empty());
+    let delta = scan(&p1);
+    assert!(delta.added.is_empty());
+    // The page that listed it by its old name is told where it is now.
+    assert_eq!(
+        delta
+            .changed
+            .iter()
+            .map(|e| (e.id.clone(), e.locations[0].rel_path.clone()))
+            .collect::<Vec<_>>(),
+        [(id.clone(), Some("renamed.draftcanvas".to_string()))]
+    );
     assert_eq!(
         place(&id),
         (p1.clone(), Some("renamed.draftcanvas".to_string()))
     );
 
     move_file_now(&state, &renamed.handle, &p2, false).unwrap();
-    assert!(scan(&p2).added.is_empty());
+    let delta = scan(&p2);
+    assert!(delta.added.is_empty());
+    assert_eq!(
+        delta
+            .changed
+            .iter()
+            .map(|e| (e.id.clone(), e.locations[0].root.clone()))
+            .collect::<Vec<_>>(),
+        [(id.clone(), p2.clone())]
+    );
     assert!(scan(&p1).unavailable.is_empty(), "it was moved, not lost");
     assert_eq!(
         place(&id),
@@ -742,7 +768,12 @@ fn the_apps_own_renames_moves_and_saves_keep_the_entry() {
         .library
         .draft_saved(q, &dunce::canonicalize(&saved).unwrap())
         .unwrap();
-    assert!(scan(&p2).added.is_empty());
+    let delta = scan(&p2);
+    assert!(delta.added.is_empty());
+    assert!(delta
+        .changed
+        .iter()
+        .any(|e| e.id == draft && e.locations[0].draft.is_none()));
     assert_eq!(
         place(&draft),
         (p2.clone(), Some("Sketch.draftcanvas".to_string()))
@@ -1176,7 +1207,13 @@ fn library_bench() {
         fs::write(&one, doc("d_1", "changed once")).unwrap();
         let started = Instant::now();
         let delta = fx.scan();
-        let changed = fx.read(&delta.changed.iter().map(String::as_str).collect::<Vec<_>>());
+        let changed = fx.read(
+            &delta
+                .changed
+                .iter()
+                .map(|e| e.id.as_str())
+                .collect::<Vec<_>>(),
+        );
         let rescan = ms(started);
         assert_eq!(changed.len(), 1);
 
@@ -1269,4 +1306,228 @@ fn a_saved_search_is_kept_with_its_collection_and_a_strange_one_is_refused() {
             }],
         )
         .is_err());
+}
+
+#[test]
+fn a_folder_named_with_a_backslash_never_makes_the_store_unreadable() {
+    // A legal name on macOS and Linux that the store refuses to read back: written down by a walk that
+    // stopped at it, it left the library read-only for good, with every pin and collection behind it.
+    let fx = fx();
+    fx.write("a.draftcanvas", &doc("d_a", "one"));
+    fx.write("1/2/3/4/5/6/x\\y/deep.draftcanvas", &doc("d_deep", "deep"));
+    let delta = fx.scan();
+    assert_eq!(delta.coverage.state, CoverageState::Partial);
+    // Held again by a fresh store over the same folder, as the next launch would.
+    let again = Library::new(&fx.data);
+    let listing = again.list(&fx.linked).unwrap();
+    assert!(!listing.read_only, "the next launch can still write");
+    assert_eq!(listing.entries.len(), 1);
+    let rec = fx
+        .meta()
+        .roots
+        .get(fx.root.to_str().unwrap())
+        .cloned()
+        .unwrap();
+    assert!(rec
+        .deep
+        .iter()
+        .chain(&rec.pending)
+        .all(|rel| !rel.contains('\\')));
+}
+
+#[test]
+fn a_file_that_gains_an_id_when_first_saved_is_the_same_entry() {
+    // A file made by hand or by a script has no `metadata.id`; the page gives it one the first time it
+    // saves it. The pin on it must not end up on an unavailable entry, with a stranger in its place.
+    let fx = fx();
+    fx.write(
+        "a.draftcanvas",
+        r#"{"format":"draft-canvas","metadata":{"title":"t"},"body":"one"}"#,
+    );
+    let id = fx.seen_and_pinned("a.draftcanvas");
+    assert_eq!(fx.entry(&id).unwrap().binding.document_id, None);
+    fx.write("a.draftcanvas", &doc("d_new", "one, saved"));
+    let delta = fx.scan();
+    assert!(delta.added.is_empty());
+    let items = fx.read(&[&id]);
+    assert!(items[0].replaced.is_none() && items[0].rebound.is_none());
+    assert_eq!(fx.id_at("a.draftcanvas"), Some(id.clone()));
+    let entry = fx.entry(&id).unwrap();
+    assert!(entry.meta.pinned.is_some());
+    assert_eq!(entry.binding.document_id.as_deref(), Some("d_new"));
+    // From then on it is told by its id, like any other.
+    fx.write("a.draftcanvas", &doc("d_other", "another document"));
+    fx.scan();
+    assert!(fx.read(&[&id])[0].replaced.is_some());
+}
+
+#[test]
+fn more_folders_than_the_store_keeps_never_say_complete() {
+    // 950 folders waiting when a walk is cut off, and the store keeps 512: the rest were never listed,
+    // so the walk that finishes the 512 has not seen the whole project.
+    let fx = fx();
+    for i in 0..1000 {
+        fx.write(
+            &format!("f{i:04}/d.draftcanvas"),
+            &doc(&format!("d_{i}"), "x"),
+        );
+    }
+    let limits = Limits {
+        max_entries: 1100,
+        ..Limits::library()
+    };
+    for pass in 0..8 {
+        let delta = fx.scan_with(&limits);
+        assert_ne!(
+            delta.coverage.state,
+            CoverageState::Complete,
+            "pass {pass} claimed to have seen it all"
+        );
+    }
+    // What was kept still reads back: the store is not left unreadable by the sentinel.
+    let again = Library::new(&fx.data);
+    assert!(!again.list(&fx.linked).unwrap().read_only);
+}
+
+#[test]
+fn a_project_folder_renamed_gives_what_was_decided_to_the_files_in_it_again() {
+    // Renamed in Finder (a case-only rename is one), or moved and linked again from where it went: the
+    // entries were bound to places no project holds, so they could never be found again, and the files
+    // were listed anew, without the pins.
+    let mut fx = fx();
+    fx.write("a.draftcanvas", &doc("d_a", "one"));
+    fx.write("b.draftcanvas", &doc("d_b", "two"));
+    let a = fx.seen_and_pinned("a.draftcanvas");
+    let b = fx.id_at("b.draftcanvas").unwrap();
+    let renamed = fx.base.join("renamed");
+    fs::rename(&fx.root, &renamed).unwrap();
+    fx.root = renamed.clone();
+    fx.linked = vec![linked(&renamed, "h_project")];
+
+    let delta = fx.scan();
+    assert_eq!(
+        delta.added.len(),
+        2,
+        "the files are new entries until they are read"
+    );
+    let new: Vec<String> = delta.added.iter().map(|e| e.id.clone()).collect();
+    let items = fx.read(&new.iter().map(String::as_str).collect::<Vec<_>>());
+    assert_eq!(items.iter().filter(|i| i.rebound.is_some()).count(), 2);
+    assert_eq!(fx.id_at("a.draftcanvas"), Some(a.clone()));
+    assert_eq!(fx.id_at("b.draftcanvas"), Some(b));
+    assert!(fx.entry(&a).unwrap().meta.pinned.is_some());
+    assert_eq!(fx.meta().entries.len(), 2, "no entry left behind");
+}
+
+#[test]
+fn a_project_taken_off_the_list_still_finds_its_entries_where_they_were() {
+    // The designed way back: nothing was unbound, so the same path is the same entry, with its pin.
+    let mut fx = fx();
+    fx.write("a.draftcanvas", &doc("d_a", "one"));
+    let a = fx.seen_and_pinned("a.draftcanvas");
+    let kept = fx.linked.clone();
+    fx.linked.clear();
+    fx.lib.forget_root(&kept[0].path).unwrap();
+    fx.linked = kept;
+    let delta = fx.scan();
+    assert!(delta.added.is_empty());
+    assert_eq!(fx.id_at("a.draftcanvas"), Some(a));
+}
+
+#[test]
+fn a_file_moved_to_another_project_is_followed_even_when_the_new_place_is_read_first() {
+    let mut fx = fx();
+    let other = fx.base.join("other");
+    fs::create_dir(&other).unwrap();
+    fx.linked.push(linked(&other, "h_other"));
+    fx.write("a.draftcanvas", &doc("d_a", "one"));
+    let old = fx.seen_and_pinned("a.draftcanvas");
+    // Dragged in Finder from one project to the other.
+    fs::rename(fx.path("a.draftcanvas"), other.join("a.draftcanvas")).unwrap();
+    let there = Root::Project(fx.linked[1].clone());
+    let scanned = fx
+        .lib
+        .scan(&fx.linked, &there, &fx.recovery, &Limits::library())
+        .unwrap();
+    let new = scanned.added[0].id.clone();
+    let generation = fx
+        .meta()
+        .roots
+        .get(other.to_str().unwrap())
+        .map_or(0, |r| r.generation);
+    let items = fx
+        .lib
+        .read_batch(
+            &fx.linked,
+            &there,
+            generation,
+            std::slice::from_ref(&new),
+            &fx.recovery,
+        )
+        .unwrap();
+    assert!(
+        items[0].rebound.is_none(),
+        "as far as anyone knows the old entry is still where it was"
+    );
+
+    // Now the project it left is looked at: the move is seen from this end.
+    let delta = fx.scan();
+    assert!(delta.added.is_empty());
+    assert_eq!(
+        delta
+            .changed
+            .iter()
+            .map(|e| (e.id.clone(), e.locations[0].root.clone()))
+            .collect::<Vec<_>>(),
+        [(old.clone(), "h_other".to_string())]
+    );
+    assert_eq!(delta.unavailable, std::slice::from_ref(&new));
+    let entry = fx.entry(&old).unwrap();
+    assert_eq!(
+        entry.binding.path.as_deref(),
+        other.join("a.draftcanvas").to_str()
+    );
+    assert!(entry.meta.pinned.is_some());
+    assert!(
+        fx.entry(&new).is_none(),
+        "one entry, not a pinned one gone and another new"
+    );
+}
+
+#[test]
+fn a_file_deleted_is_not_taken_for_one_moved_to_a_stranger() {
+    let mut fx = fx();
+    let other = fx.base.join("other");
+    fs::create_dir(&other).unwrap();
+    fx.linked.push(linked(&other, "h_other"));
+    fx.write("a.draftcanvas", &doc("d_a", "one"));
+    let old = fx.seen_and_pinned("a.draftcanvas");
+    // Another document, in the other project, read already.
+    fs::write(other.join("z.draftcanvas"), doc("d_z", "elsewhere")).unwrap();
+    let there = Root::Project(fx.linked[1].clone());
+    let scanned = fx
+        .lib
+        .scan(&fx.linked, &there, &fx.recovery, &Limits::library())
+        .unwrap();
+    let z = scanned.added[0].id.clone();
+    let generation = fx
+        .meta()
+        .roots
+        .get(other.to_str().unwrap())
+        .map_or(0, |r| r.generation);
+    fx.lib
+        .read_batch(
+            &fx.linked,
+            &there,
+            generation,
+            std::slice::from_ref(&z),
+            &fx.recovery,
+        )
+        .unwrap();
+    fs::remove_file(fx.path("a.draftcanvas")).unwrap();
+    let delta = fx.scan();
+    assert_eq!(delta.unavailable, std::slice::from_ref(&old));
+    assert!(delta.changed.is_empty());
+    assert!(!fx.entry(&old).unwrap().binding.bound());
+    assert!(fx.entry(&z).is_some());
 }

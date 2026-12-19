@@ -7,6 +7,7 @@
  */
 
 import { isRecord } from '../lib/isRecord';
+import { compareText, fold } from './tokens';
 import type { UserMeta } from './types';
 
 export const META_LIMITS = {
@@ -202,6 +203,9 @@ export function readCollection(raw: unknown): Collection | null {
   const rule = readSavedSearch(raw.rule);
   return { id: raw.id, name, ...(rule ? { rule } : {}) };
 }
+
+/** Collections in the order they are listed: by name, then id, the same on every device. */
+export const byCollectionName = (a: Collection, b: Collection) => compareText(fold(a.name), fold(b.name)) || compareText(a.id, b.id);
 
 /** A new collection's id: `c_` and 32 hex digits, a key the desktop shell takes (`is_key`). */
 export const newCollectionId = () => `c_${crypto.randomUUID().replace(/-/g, '')}`;

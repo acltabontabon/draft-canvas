@@ -964,6 +964,20 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   comes into view. Only the projects named are listed again (all of them when the shell can't say
   which), and a listing that found nothing new keeps its `files` by identity. The library host (`desktop/libraryHost.ts`) turns a listing into a
   delta. Do not add a scan button, a timer that polls folders, or a write made while browsing.
+- A file in a linked project and in the shell's Recent is one diagram, listed once, as the
+  project's. `DesktopLibrary` lists a recent file (`setRecents`, with its `displayPath`) only while
+  no available project entry has the same display path, and works it out again whenever either side
+  changes; never from a name. Whatever the desktop's state announces (`setRecents`,
+  `setProjectPaths`) is let alone when it is the same, since it is announced for every change of
+  anything. A scan names the entries it changed in full (`ScanDelta.changed`): where they are now
+  (a rename, a move, a draft saved to a file), their date and the revision a read will answer with.
+  A read's own revision is the one that stands.
+- In the shell (`src-tauri/src/library/`), an entry bound to a path no listed project holds is as
+  unavailable as an unbound one (`unplaced`): `relink` and `make_room` treat it so, and it stays
+  bound, so a project taken off the list and added again finds it where it was. A scan that
+  unbinds entries pairs each with the one read entry of its document that is at a place now
+  (`rejoin`, bounded), so a move is followed from either end. A walk whose waiting folders did not
+  all fit the store keeps `""` in `deep`, so it is never reported complete.
 - Sync is said only when it matters (`syncNote`): a folder that can't be reached, a listing cut
   short, reading that goes on. An unreachable folder keeps what was last known about it.
 - Gallery and list are one component (`Cards.tsx`) over the same entries, order, selection and

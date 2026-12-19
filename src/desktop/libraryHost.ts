@@ -15,7 +15,7 @@ import { factsOf } from '../library/facts';
 import type { LibraryHost } from '../library/host';
 import type { PreviewLook } from '../library/preview';
 import { Previews, type PreviewImage } from '../storage/previews';
-import { applyPatch, cleanCollectionName, newCollectionId, readCollection, readMeta, type Collection, type MetaPatch, type SavedSearch } from '../library/meta';
+import { applyPatch, byCollectionName, cleanCollectionName, newCollectionId, readCollection, readMeta, type Collection, type MetaPatch, type SavedSearch } from '../library/meta';
 import { EXTRACTOR_VERSION, type CatalogRow, type DeletedItem, type Folio, type FolioChange, type Coverage, type Derived, type LibraryEntry, type LibrarySnapshot, type UserMeta } from '../library/types';
 import { isRecord } from '../lib/isRecord';
 import { projectFilePath } from './paths';
@@ -45,6 +45,17 @@ const DRAFTS = 'drafts';
 /** Files opened outside any project: shown by name, opened by handle, nothing kept about them. */
 const RECENT = 'recent';
 const RECENT_PREFIX = 'recent:';
+
+/** A file the shell lists as opened lately, with the path it writes for a person (`RecentItem.displayPath`). */
+export interface RecentFile {
+  handle: string;
+  name: string;
+  lastOpenedMs: number;
+  displayPath: string;
+}
+
+const sameRecents = (a: readonly RecentFile[], b: readonly RecentFile[]) =>
+  a.length === b.length && a.every((item, at) => item.handle === b[at]!.handle && item.name === b[at]!.name && item.lastOpenedMs === b[at]!.lastOpenedMs && item.displayPath === b[at]!.displayPath);
 
 /** The shell's record of a decision, in the library's own terms. */
 export function metaFromShell(meta: LibraryUserMeta): UserMeta {
@@ -105,8 +116,10 @@ export class DesktopLibrary implements LibraryHost {
   private reading = false;
   private closed = false;
   private relistWanted = false;
-  private recentItems: readonly { handle: string; name: string; lastOpenedMs: number }[] = [];
+  private recentItems: readonly RecentFile[] = [];
   private readonly urgent = new Set<string>();
+  /** Roots asked to be scanned while a scan of them was under way. */
+  private readonly again = new Set<string>();
   private readonly listeners = new Set<(snapshot: LibrarySnapshot) => void>();
   private snapshotCache: LibrarySnapshot | null = null;
 
@@ -167,14 +180,22 @@ export class DesktopLibrary implements LibraryHost {
     return entry.id.startsWith(RECENT_PREFIX) ? entry.id.slice(RECENT_PREFIX.length) : null;
   }
 
+  /** Where each entry is, for `entryAt`: made when first asked and dropped with the snapshot, since every tile asks. */
+  private places: { files: Map<string, LibraryEntry>; drafts: Map<string, LibraryEntry> } | null = null;
+
   /** The entry a project file or a draft is, for tiles that list files by place. */
   entryAt(root: string, place: { relPath?: string; draft?: string }): LibraryEntry | undefined {
-    for (const entry of this.entries.values()) {
-      if (entry.root !== root) continue;
-      if (place.relPath !== undefined && entry.relPath === place.relPath) return entry;
-      if (place.draft !== undefined && entry.draft === place.draft) return entry;
+    if (!this.places) {
+      const files = new Map<string, LibraryEntry>();
+      const drafts = new Map<string, LibraryEntry>();
+      for (const entry of this.entries.values()) {
+        // The first one listed, as a walk of the list would have found.
+        if (entry.relPath !== undefined && !files.has(`${entry.root}\0${entry.relPath}`)) files.set(`${entry.root}\0${entry.relPath}`, entry);
+        if (entry.draft !== undefined && !drafts.has(`${entry.root}\0${entry.draft}`)) drafts.set(`${entry.root}\0${entry.draft}`, entry);
+      }
+      this.places = { files, drafts };
     }
-    return undefined;
+    return (place.relPath !== undefined ? this.places.files.get(`${root}\0${place.relPath}`) : undefined) ?? (place.draft !== undefined ? this.places.drafts.get(`${root}\0${place.draft}`) : undefined);
   }
 
   /** Lists what the shell keeps, then scans each root in the background. Resolves once listed. */
@@ -220,6 +241,7 @@ export class DesktopLibrary implements LibraryHost {
 
   private changed(): void {
     this.snapshotCache = null;
+    this.places = null;
     const snapshot = this.snapshot();
     for (const listener of this.listeners) listener(snapshot);
   }
@@ -275,8 +297,31 @@ export class DesktopLibrary implements LibraryHost {
     this.client.load(load);
   }
 
-  /** Everything the shell keeps, again: at start, and after a read found a move or a replaced file. */
-  async relist(): Promise<void> {
+  /** The listing running now, and the one asked for while it ran (which every later ask joins). */
+  private listing: Promise<void> = Promise.resolve();
+  private nextListing: Promise<void> | null = null;
+  /** Scans taken in so far: a listing that ran while one finished may be older than what it found. */
+  private scansTaken = 0;
+
+  /**
+   * Everything the shell keeps, again: at start, and after a read found a move or a replaced file.
+   * One at a time, and the newest ask always runs after the one in flight: two running at once could
+   * finish out of order and leave the older listing standing over the newer.
+   */
+  relist(): Promise<void> {
+    if (this.nextListing) return this.nextListing;
+    const next = this.listing.then(() => {
+      this.nextListing = null;
+      return this.listNow();
+    });
+    this.nextListing = next;
+    this.listing = next.catch(() => {});
+    return next;
+  }
+
+  private async listNow(): Promise<void> {
+    const taken = this.scansTaken;
+    const walking = [...this.roots.values()].some((root) => root.scanning);
     let listing: LibraryListing;
     try {
       listing = await this.shell.libraryList();
@@ -286,13 +331,16 @@ export class DesktopLibrary implements LibraryHost {
     if (this.closed) return;
     this.readOnly = listing.readOnly;
     this.epoch = listing.epoch;
-    this.collections = listing.collections.map(readCollection).filter((collection): collection is Collection => collection !== null);
+    // Listed by name: the shell keeps them by their random ids.
+    this.collections = listing.collections.map(readCollection).filter((collection): collection is Collection => collection !== null).sort(byCollectionName);
     this.folios = new Map(
       listing.folios.map((folio) => [folio.root, { pinned: folio.pinned, ...(folio.entry ? { entry: folio.entry } : {}), ...(folio.cover ? { cover: folio.cover } : {}) }]),
     );
     this.roots = new Map(listing.roots.map((state) => [state.root, { state, scanning: this.roots.get(state.root)?.scanning ?? false }]));
     for (const { state } of this.roots.values()) this.client.current(state.root, state.generation, this.epoch);
-    const gone = [...this.entries.keys()].filter((id) => !listing.entries.some((desk) => desk.id === id));
+    // A set, not a search of the listing for each entry: a library of ten thousand is a hundred million looks otherwise.
+    const listed = new Set(listing.entries.map((desk) => desk.id));
+    const gone = [...this.entries.keys()].filter((id) => !listed.has(id));
     this.entries = new Map();
     this.client.forget(gone);
     this.client.rows([], true);
@@ -300,6 +348,9 @@ export class DesktopLibrary implements LibraryHost {
     this.takeRecents();
     this.changed();
     void this.readOn();
+    // A scan that finished (or was under way) while the shell was asked may have written what this listing
+    // was worked out before: its added files would be missing until something else looked. Look again.
+    if (walking || this.scansTaken !== taken || [...this.roots.values()].some((root) => root.scanning)) void this.scanAll();
   }
 
   /**
@@ -309,8 +360,13 @@ export class DesktopLibrary implements LibraryHost {
   /** Each project's folder as the shell writes it for a person (`ProjectInfo.displayPath`), by handle. */
   private projectPaths: ReadonlyMap<string, string> = new Map();
 
+  /** Told on every change of the desktop's state, so what has not changed is let alone. */
   setProjectPaths(paths: ReadonlyMap<string, string>): void {
+    const same = paths.size === this.projectPaths.size && [...paths].every(([project, folder]) => this.projectPaths.get(project) === folder);
+    if (same) return;
     this.projectPaths = paths;
+    // A project file's place is worked out from its folder: which recents are the same file changes with it.
+    if (this.takeRecents()) this.changed();
   }
 
   /** A project file's display path: its project's, then its place in it, with the shell's separator. */
@@ -320,16 +376,32 @@ export class DesktopLibrary implements LibraryHost {
     return projectFilePath(folder, entry.relPath);
   }
 
-  setRecents(items: readonly { handle: string; name: string; lastOpenedMs: number }[]): void {
-    for (const id of [...this.entries.keys()]) if (id.startsWith(RECENT_PREFIX)) this.entries.delete(id);
+  /**
+   * Told on every change of the desktop's state, not only of Recent: a list that is the same one
+   * changes nothing and tells nobody (a snapshot rebuilt and a worker written to for every keystroke
+   * elsewhere in the app was the cost of taking it in again each time).
+   */
+  setRecents(items: readonly RecentFile[]): void {
+    if (sameRecents(this.recentItems, items)) return;
     this.recentItems = items;
-    this.takeRecents();
-    this.changed();
+    if (this.takeRecents()) this.changed();
   }
 
-  private takeRecents(): void {
-    const rows: CatalogRow[] = [];
+  /**
+   * Lists the recent files that are not a project's: a file made or opened in a linked project is in
+   * the shell's Recent as well as in the project's own listing, and is one diagram, shown once, as
+   * the project's. Worked out again whenever either side changes. `true` when the list changed.
+   */
+  private takeRecents(): boolean {
+    const inProjects = new Set<string>();
+    for (const entry of this.entries.values()) {
+      if (!entry.available) continue;
+      const path = this.filePath(entry);
+      if (path !== null) inProjects.add(path);
+    }
+    const wanted = new Map<string, LibraryEntry>();
     for (const item of this.recentItems) {
+      if (inProjects.has(item.displayPath)) continue;
       const entry: LibraryEntry = {
         id: `${RECENT_PREFIX}${item.handle}`,
         root: RECENT,
@@ -342,10 +414,26 @@ export class DesktopLibrary implements LibraryHost {
         meta: {},
         organizable: false,
       };
+      wanted.set(entry.id, entry);
+    }
+    const held = [...this.entries.keys()].filter((id) => id.startsWith(RECENT_PREFIX));
+    const unchanged = held.length === wanted.size && held.every((id) => {
+      const had = this.entries.get(id)!;
+      const next = wanted.get(id);
+      return next !== undefined && had.name === next.name && had.updatedAt === next.updatedAt;
+    });
+    if (unchanged) return false;
+    const dropped = held.filter((id) => !wanted.has(id));
+    for (const id of dropped) this.entries.delete(id);
+    // What search holds for a recent file that is no longer listed goes with it.
+    this.client.forget(dropped);
+    const rows: CatalogRow[] = [];
+    for (const entry of wanted.values()) {
       this.entries.set(entry.id, entry);
       rows.push(this.rowOf(entry));
     }
     this.client.rows(rows);
+    return true;
   }
 
   /** Scans every root, one at a time. */
@@ -359,23 +447,56 @@ export class DesktopLibrary implements LibraryHost {
    */
   async scan(root: string): Promise<void> {
     const held = this.roots.get(root);
-    if (!held || held.scanning || this.closed || this.readOnly) return;
+    if (!held || this.closed || this.readOnly) return;
+    if (held.scanning) {
+      // Asked because something changed: the walk under way may have passed it already, so one more follows it.
+      this.again.add(root);
+      return;
+    }
     held.scanning = true;
     try {
       const delta = await this.shell.libraryScan(root);
       if (this.closed) return;
-      const state = { ...held.state, generation: delta.generation, coverage: delta.coverage };
+      // A project forgotten while its folder was being walked is not brought back by the walk, and a
+      // listing that came in meanwhile is the newer account of the root.
+      const now = this.roots.get(root);
+      if (!now) return;
+      const state = { ...now.state, generation: delta.generation, coverage: delta.coverage };
       this.roots.set(root, { state, scanning: false });
       this.client.current(root, delta.generation, this.epoch);
       this.take(delta.added);
-      for (const id of delta.changed) {
-        const entry = this.entries.get(id);
-        if (entry && entry.derivedState !== 'namesOnly') this.entries.set(id, { ...entry, derivedState: 'pending' });
+      const touched: CatalogRow[] = [];
+      for (const desk of delta.changed) {
+        const entry = this.entries.get(desk.id);
+        if (!entry) continue;
+        // As it is now: where it is (a file renamed or moved, a draft saved to a file, are the same entry
+        // in another place), its date, and the revision a read of it will answer with. What was read
+        // from it and what was decided about it stay.
+        const moved = this.entryOf(desk, null);
+        const next: LibraryEntry = {
+          ...entry,
+          root: moved.root,
+          origin: moved.origin,
+          name: moved.name,
+          relPath: moved.relPath,
+          draft: moved.draft,
+          project: moved.project,
+          available: moved.available,
+          updatedAt: moved.updatedAt,
+          revision: moved.revision,
+          ...(entry.derivedState !== 'namesOnly' ? { derivedState: 'pending' as const } : {}),
+        };
+        this.entries.set(desk.id, next);
+        touched.push(this.rowOf(next));
       }
+      if (touched.length > 0) this.client.rows(touched);
       for (const id of delta.unavailable) {
         const entry = this.entries.get(id);
         if (entry) this.entries.set(id, { ...entry, available: false });
       }
+      // A file new in a project may be one Recent already listed; one gone is a recent file again.
+      this.takeRecents();
+      this.scansTaken += 1;
       this.changed();
       void this.readOn();
     } catch {
@@ -383,6 +504,7 @@ export class DesktopLibrary implements LibraryHost {
     } finally {
       const now = this.roots.get(root);
       if (now) now.scanning = false;
+      if (this.again.delete(root)) await this.scan(root);
     }
   }
 
@@ -493,7 +615,13 @@ export class DesktopLibrary implements LibraryHost {
       return;
     }
     const texts: { id: string; revision: string; input: unknown }[] = [];
+    let vanished = false;
     for (const item of items) {
+      // What the shell read is the file as it is now: a file saved since the page last heard of it (a scan
+      // names it changed without its new revision, or it changed again after) is at this revision, and an
+      // entry kept at the old one is never marked read, so it was read again, without end.
+      const held = this.entries.get(item.id);
+      if (held && item.revision && held.revision !== item.revision) this.entries.set(item.id, { ...held, revision: item.revision });
       // The shell found a move or a different document at a path: entries changed, list again.
       if (item.rebound || item.replaced) this.relistWanted = true;
       if (item.outcome === 'ok' && item.text !== undefined && item.revision) texts.push({ id: item.id, revision: item.revision, input: item.text });
@@ -502,14 +630,23 @@ export class DesktopLibrary implements LibraryHost {
         this.relistWanted = true;
         return;
       }
-      else if (item.outcome === 'gone') this.entries.set(item.id, { ...this.entries.get(item.id)!, available: false });
+      else if (item.outcome === 'gone') {
+        const entry = this.entries.get(item.id);
+        if (entry) this.entries.set(item.id, { ...entry, available: false });
+        vanished = true;
+      }
       else if (item.outcome !== 'ok') this.mark(item.id, item.outcome === 'namesOnly' ? 'namesOnly' : item.outcome === 'oversize' ? 'oversize' : 'unreadable');
     }
     // What the shell left out (past its byte budget) stays pending and comes round in the next batch.
     for (let i = 0; i < texts.length; i += WORKER_BATCH) {
       const chunk = texts.slice(i, i + WORKER_BATCH);
       const reply = await this.client.read(root, generation, epoch, urgent ? 2 : 3, chunk);
-      if (reply.dropped || this.closed) return;
+      if (reply.dropped || this.closed) {
+        // A worker that has failed answers every read as dropped, and its entries stay waiting: asked
+        // for again, their files were read by the shell again for it, without end.
+        if (!this.client.reads && !this.closed) this.giveUpReading();
+        return;
+      }
       const records: LibraryCacheRecord[] = [];
       for (const result of reply.results) {
         if (result.derived) {
@@ -526,6 +663,13 @@ export class DesktopLibrary implements LibraryHost {
       }
       this.changed();
     }
+    if (vanished) this.takeRecents();
+    this.changed();
+  }
+
+  /** Nothing more will be read this session (the worker failed): what waited says it was not read. */
+  private giveUpReading(): void {
+    for (const [id, entry] of this.entries) if (entry.derivedState === 'pending') this.entries.set(id, { ...entry, derivedState: 'stale' });
     this.changed();
   }
 

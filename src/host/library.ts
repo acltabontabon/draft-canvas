@@ -49,6 +49,10 @@ export async function openEntry(id: string, focus?: { elementId: string; room: r
   const pending = focus ? { entryId: entry.id, ...(entry.documentId ? { documentId: entry.documentId } : {}), opened: false, ...focus, until: Date.now() + FOCUS_WAIT_MS } : null;
   useUiStore.getState().setPendingFocus(pending);
   await opener(entry);
+  // Kept as the library's own record of it (Last opened, Recent, From a while ago read it): nothing
+  // else wrote it, so a diagram opened every day but not edited went "from a while ago". Writing it
+  // never holds the open, and one that fails loses only the date.
+  void current?.update([{ op: 'opened', ids: [entry.id] }]).catch(() => {});
   // The document id the diagram opened with, when the library has not read the entry yet: kept
   // without one, `shown` matched whatever diagram was opened next some other way (File > Open).
   shown = { entryId: entry.id, documentId: entry.documentId ?? fileOf(useEditorStore.getState()).metadata.id };

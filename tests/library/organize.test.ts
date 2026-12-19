@@ -180,6 +180,20 @@ describe('facts and smart places', () => {
     expect(duplicatesOf(before).has('q')).toBe(false);
   });
 
+  it('offers no blank page as a copy of another, and no archived copy as the twin of one still kept', () => {
+    const blank = { v: 1, w: 1000, h: 1000, nodes: [], edges: [] };
+    const library = snapshot([
+      entry('blank1', { documentId: 'b1', facts: facts('blank'), shape: blank }),
+      entry('blank2', { documentId: 'b2', facts: facts('blank'), shape: blank }),
+      entry('kept', { documentId: 'd1', facts: facts('drawn'), shape: { ...blank, nodes: [['service', 0, 0, 100, 60]] } }),
+      entry('away', { documentId: 'd2', facts: facts('drawn'), meta: { archived: 1 } }),
+      entry('twin', { documentId: 'd3', facts: facts('drawn') }),
+    ]);
+    const found = duplicatesOf(library);
+    expect([...found.keys()].sort()).toEqual(['kept', 'twin']);
+    expect(found.get('kept')?.others).toEqual(['twin']);
+  });
+
   it('lists related diagrams in one order, however a host happened to list them', async () => {
     const me = entry('me', { project: 'p', facts: facts('m', { sources: ['Stripe'] }) });
     const others = ['c', 'a', 'b'].map((id) => entry(id, { project: 'p', facts: facts(id, { sources: ['Stripe'] }) }));

@@ -149,6 +149,25 @@ describe('WebLibrary', () => {
     library.close();
   });
 
+  it('stops reading when the worker has failed, instead of reading every body again for it', async () => {
+    const repository = new MemoryRepository();
+    await repository.save(shopDocument('Orders'));
+    await repository.save(shopDocument('Billing'));
+    const client = workerClient();
+    const peek = vi.spyOn(repository, 'peekBodies');
+    // The worker fails under the first read: from then on every read is answered as dropped.
+    vi.spyOn(client, 'read').mockImplementation(async () => {
+      client.reads = false;
+      return { results: [], dropped: true };
+    });
+    const library = new WebLibrary(repository, client);
+    await library.start();
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(peek.mock.calls.length).toBeLessThanOrEqual(2);
+    expect(library.snapshot().entries.map((entry) => entry.derivedState)).toEqual(['stale', 'stale']);
+    library.close();
+  });
+
   it('lists one at a time, so the newest listing is the one that stands', async () => {
     const repository = new MemoryRepository();
     await repository.save(shopDocument('Orders'));

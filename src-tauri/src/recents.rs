@@ -61,22 +61,57 @@ impl Recents {
     /// rewritten only when something was. An entry on a drive or share that can't be reached right now
     /// is kept (see `gone`).
     pub fn list(&self) -> Result<Listing, AppError> {
-        let _held = lock(&self.guard);
+        self.list_judging(gone)
+    }
+
+    /// `list`, asking `judge` whether an entry is gone. Asked with the lock not held: it looks at the
+    /// disk, and a share that has dropped can take many seconds to answer, while every open and every
+    /// save of a file adds to this list under the same lock and was made to wait for it.
+    fn list_judging(&self, judge: impl Fn(&RecentEntry) -> bool) -> Result<Listing, AppError> {
         // Unreadable right now (a share that dropped): show nothing this time and touch nothing, so the
         // list is still there when the file can be read again.
-        let Ok(mut items) = self.load() else {
+        let Ok(items) = self.read_listed() else {
             return Ok(Listing {
                 items: Vec::new(),
                 pruned: false,
             });
         };
-        let before = items.len();
-        items.retain(|entry| !gone(entry));
-        let pruned = items.len() != before;
-        if pruned {
-            self.store(&items)?;
+        let missing: Vec<(String, u64)> = items
+            .iter()
+            .filter(|entry| judge(entry))
+            .map(|entry| (entry.path.clone(), entry.last_opened_ms))
+            .collect();
+        if missing.is_empty() {
+            return Ok(Listing {
+                items,
+                pruned: false,
+            });
         }
-        Ok(Listing { items, pruned })
+        // Taken out only if it is still the entry that was judged: one opened again meanwhile has a new
+        // time, and is back at the front of a list that was not the one that was looked at.
+        let _held = lock(&self.guard);
+        let Ok(mut now) = self.load() else {
+            let items = items
+                .into_iter()
+                .filter(|entry| !missing.contains(&(entry.path.clone(), entry.last_opened_ms)))
+                .collect();
+            return Ok(Listing {
+                items,
+                pruned: false,
+            });
+        };
+        let before = now.len();
+        now.retain(|entry| !missing.contains(&(entry.path.clone(), entry.last_opened_ms)));
+        let pruned = now.len() != before;
+        if pruned {
+            self.store(&now)?;
+        }
+        Ok(Listing { items: now, pruned })
+    }
+
+    fn read_listed(&self) -> Result<Vec<RecentEntry>, AppError> {
+        let _held = lock(&self.guard);
+        self.load()
     }
 
     /// Moves the entry to the front (adding it if new), keeping at most 15 files and projects together.
@@ -115,15 +150,22 @@ impl Recents {
         };
         let _held = lock(&self.guard);
         let mut items = self.load()?;
-        let mut changed = false;
-        for entry in &mut items {
+        let mut renamed = None;
+        for (at, entry) in items.iter_mut().enumerate() {
             if crate::paths::same_place(&entry.path, old_path) {
                 entry.path = new_path.to_string();
                 entry.name = new_name.to_string();
-                changed = true;
+                renamed.get_or_insert(at);
             }
         }
-        if changed {
+        if let Some(kept) = renamed {
+            // An entry already at the new path (the file was opened by that name before) is the same
+            // file: the list shows it once, at the place the renamed one holds.
+            let mut at = 0;
+            items.retain(|entry| {
+                at += 1;
+                at - 1 == kept || !crate::paths::same_place(&entry.path, Path::new(new_path))
+            });
             self.store(&items)?;
         }
         Ok(())
@@ -252,6 +294,66 @@ mod tests {
             .is_err());
         assert!(fx.root.join("config").join("recents.json").is_dir());
         assert!(!fx.root.join("config").join("recents.json.bad").exists());
+    }
+
+    #[test]
+    fn looking_at_the_disk_never_holds_the_lock_that_every_open_and_save_waits_on() {
+        use std::sync::{mpsc, Arc};
+        let dir = tempdir().unwrap();
+        let root = dunce::canonicalize(dir.path()).unwrap();
+        let recents = Arc::new(Recents::new(&root.join("config")));
+        let (a, b) = (root.join("a.draftcanvas"), root.join("b.draftcanvas"));
+        fs::write(&a, "{}").unwrap();
+        fs::write(&b, "{}").unwrap();
+        recents.add(RecentKind::File, &a, "a", 1).unwrap();
+        let (done, answered) = mpsc::channel();
+        let listing = recents.clone();
+        std::thread::spawn(move || {
+            // A share that takes seconds to answer is a call that takes seconds here: an open of
+            // another file in that time must not be waiting behind it.
+            let result = listing.list_judging(|entry| {
+                if entry.name == "a" {
+                    listing.add(RecentKind::File, &b, "b", 2).unwrap();
+                }
+                false
+            });
+            done.send(result.map(|l| l.items.len())).unwrap();
+        });
+        let listed = answered
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the list was held while the disk was looked at")
+            .unwrap();
+        assert_eq!(listed, 1, "what was listed is the list that was looked at");
+        assert_eq!(recents.list().unwrap().items.len(), 2);
+    }
+
+    #[test]
+    fn an_entry_opened_again_while_it_was_judged_gone_is_kept() {
+        let fx = fixture();
+        let a = file(&fx, "a.draftcanvas");
+        fx.recents.add(RecentKind::File, &a, "a", 1).unwrap();
+        let listing = fx
+            .recents
+            .list_judging(|entry| {
+                // Opened again, at a later time, while its place was being looked at.
+                fx.recents.add(RecentKind::File, &a, "a", 9).unwrap();
+                entry.name == "a"
+            })
+            .unwrap();
+        assert!(!listing.pruned);
+        assert_eq!(listing.items.len(), 1);
+        assert_eq!(listing.items[0].last_opened_ms, 9);
+        assert_eq!(paths(&fx), ["a"]);
+    }
+
+    #[test]
+    fn renaming_onto_a_path_already_listed_shows_the_file_once() {
+        let fx = fixture();
+        let (a, c) = (file(&fx, "a.draftcanvas"), file(&fx, "c.draftcanvas"));
+        fx.recents.add(RecentKind::File, &a, "a", 1).unwrap();
+        fx.recents.add(RecentKind::File, &c, "c", 2).unwrap();
+        fx.recents.rename(&a, &c, "c").unwrap();
+        assert_eq!(paths(&fx), ["c"]);
     }
 
     #[test]

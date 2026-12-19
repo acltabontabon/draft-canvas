@@ -99,6 +99,19 @@ describe('Previews', () => {
     vi.unstubAllGlobals();
   });
 
+  it('lets the least recently shown drawing go when the cache is full, and a drawing put again takes no one’s place', async () => {
+    const limits = { count: 3, bytes: 1_000_000 };
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"/>';
+    for (const [at, id] of ['a', 'b', 'c'].entries()) await putPreview(id, 'k', svg, undefined, 1000 + at, limits);
+    // The same drawing again is a replacement: nothing goes.
+    await putPreview('b', 'k', svg, undefined, 2000, limits);
+    expect(await Promise.all(['a', 'b', 'c'].map((id) => readPreview(id, 'k', 2000)))).toEqual([expect.anything(), expect.anything(), expect.anything()]);
+    // A new one past the limit takes the one shown longest ago: `a` (put at 1000; `b` was put again at 2000).
+    await putPreview('d', 'k', svg, undefined, 3000, limits);
+    expect(await readPreview('a', 'k', 3000)).toBeNull();
+    expect(await Promise.all(['b', 'c', 'd'].map((id) => readPreview(id, 'k', 3000)))).toEqual([expect.anything(), expect.anything(), expect.anything()]);
+  });
+
   it('does not ask again for a drawing that could not be made, until the diagram changes', async () => {
     const client = workerClient();
     const render = vi.spyOn(client, 'render');
