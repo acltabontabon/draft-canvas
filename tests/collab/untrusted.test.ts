@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { createDocument, createEdge, createNode } from '../../src/document/factory';
 import { createFlow } from '../../src/document/flow';
 import { LIMITS } from '../../src/document/limits';

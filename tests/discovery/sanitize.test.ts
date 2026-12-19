@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { nameAllowed } from '../../src/discovery/contract';
 import { HTTP_METHODS, isKept, keyOnly, looksSecret, own, sanitizeChannel, sanitizeCron, sanitizeEndpoint, sanitizeHost, sanitizeName, sanitizePathTemplate, sanitizeSymbol, sanitizeUrlHost, unresolvedKey } from '../../src/discovery/sanitize';

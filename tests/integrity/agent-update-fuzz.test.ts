@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { applyUpdate } from '../../src/agent/patch';
 import { AgentError } from '../../src/agent/errors';
 import { roomsOf } from '../../src/depth/tree';

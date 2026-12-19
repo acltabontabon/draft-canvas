@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { fileOf, useEditorStore } from '../../src/store/editorStore';
 import { clock, op, reset, run } from './fuzz-ops';
 import { brokenInvariants, contentOf, reloadDifferences } from './support';
