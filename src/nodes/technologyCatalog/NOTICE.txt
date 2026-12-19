@@ -1,4 +1,4 @@
-Simple Icons 16.40.0 — complete technology catalog
+Simple Icons 16.41.0 — complete technology catalog
 https://github.com/simple-icons/simple-icons
 Package: CC0-1.0; individual logo terms and trademarks may differ.
 The following source, guidelines and license information is retained from the pinned package.
@@ -12608,7 +12608,8 @@ Source: https://www.taxbuzz.com
 License: no individual license data supplied by Simple Icons; see source and package disclaimer.
 
 Tata Consultancy Services
-Source: https://www.tcs.com
+Source: https://www.tcs.com/who-we-are/tcs-brand/tcs-logo
+Guidelines: https://www.tcs.com/who-we-are/tcs-brand/tcs-logo
 License: no individual license data supplied by Simple Icons; see source and package disclaimer.
 
 Teal
@@ -13269,6 +13270,11 @@ License: no individual license data supplied by Simple Icons; see source and pac
 
 Turbo
 Source: https://turbo.hotwired.dev
+License: no individual license data supplied by Simple Icons; see source and package disclaimer.
+
+Turbopack
+Source: https://vercel.com/brand
+Guidelines: https://vercel.com/legal/terms
 License: no individual license data supplied by Simple Icons; see source and package disclaimer.
 
 Turborepo
