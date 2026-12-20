@@ -165,6 +165,19 @@ describe('suggestionsFor — what ⌘K opens on', () => {
     expect(opening(['add-service', 'add-queue']).shelves!.some(([label]) => label === 'Recent')).toBe(false);
   });
 
+  it('never offers what takes something out, however it is marked or however lately it was used', () => {
+    const queue = add('queue', 'Orders');
+    useEditorStore.getState().addDeadLetterQueue(queue.id);
+    select([queue.id]);
+    const { commands, suggestions } = opening(['delete', 'remove-dead-letter-queue', 'delete-keep-lines']);
+    // Both apply here, and Remove DLQ is the Queue's `primary` action: still neither is offered first.
+    expect(commands.map((command) => command.id)).toEqual(expect.arrayContaining(['delete', 'remove-dead-letter-queue']));
+    const listed = suggestions!.sections.flatMap((section) => section.commands.map((command) => command.id));
+    expect(listed).not.toContain('delete');
+    expect(listed).not.toContain('delete-keep-lines');
+    expect(listed).not.toContain('remove-dead-letter-queue');
+  });
+
   it('gives the same list for the same situation, whatever was used lately', () => {
     add('service', 'API');
     select([]);

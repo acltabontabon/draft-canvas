@@ -1,6 +1,6 @@
 import { failureDomainNoun } from '../document/standing';
 import type { DraftEdge, DraftFlow, DraftNode } from '../document/types';
-import { listOf, outageNameOf, outageReadings, type OutageGlance } from './outage';
+import { listOf, namesApart, outageReadings, type OutageGlance } from './outage';
 import type { TrafficAnalysis } from './types';
 
 /**
@@ -68,7 +68,9 @@ export function outageReview(
   edges: readonly DraftEdge[],
   flows: readonly DraftFlow[] = [],
 ): OutageReview {
-  const names = new Map(nodes.map((node) => [node.id, outageNameOf(node)]));
+  // Named as the walk names them: a primary and the standby copied from it share a name, and
+  // "Orders DB: Orders DB stands in" would say nothing.
+  const names = namesApart(nodes);
   const name = (id: string) => names.get(id) ?? 'Untitled';
   const review: OutageReview = { entries: [], connectors: [], covered: [], spared: [] };
   /**

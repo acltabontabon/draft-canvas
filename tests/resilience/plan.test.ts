@@ -263,6 +263,22 @@ describe('another zone beside one that is drawn', () => {
     expect(plan.document.edges).toBe(doc.edges);
   });
 
+  it('names the next only from a letter that stands alone, never the last letter of a word', () => {
+    const named = (text: string) => {
+      const doc = zoned();
+      const renamed = { ...doc, nodes: doc.nodes.map((node) => (node.id === 'zb' ? { ...node, text } : node)) };
+      const plan = planAnotherDomain(renamed, 'zb');
+      if ('refused' in plan) throw new Error(plan.why);
+      return plan.document.nodes.find((node) => node.id === plan.id)!.text;
+    };
+    // "Primary DD" and "AWT" were made from these: a word's last letter read as a run.
+    expect(named('Primary DC')).not.toBe('Primary DD');
+    expect(named('AWS')).not.toBe('AWT');
+    expect(named('AZ-B')).toBe('AZ-C');
+    expect(named('B')).toBe('C');
+    expect(named('Region 1')).toBe('Region 2');
+  });
+
   it('goes below the row where the place to its right is taken, and is refused where neither is clear', () => {
     const base = zoned();
     const taken = { ...base, nodes: [...base.nodes, shape('other', 'service', 1040, 60, { text: 'Billing' })] };

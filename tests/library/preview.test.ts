@@ -112,6 +112,17 @@ describe('Previews', () => {
     expect(await Promise.all(['b', 'c', 'd'].map((id) => readPreview(id, 'k', 3000)))).toEqual([expect.anything(), expect.anything(), expect.anything()]);
   });
 
+  it('keeps the cache under its byte limit once it is full by count', async () => {
+    // Every drawing past the count limit is evicted for, so the row count stands still: the cache is
+    // still weighed every 64 drawings put, and let go down to its byte limit.
+    const limits = { count: 4, bytes: 250 };
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg">${'x'.repeat(50)}</svg>`;
+    for (let at = 0; at < 65; at += 1) await putPreview(`p${at}`, 'k', svg, undefined, 1000 + at, limits);
+    const kept = await Promise.all(Array.from({ length: 65 }, (_, at) => readPreview(`p${at}`, 'k', 5000)));
+    expect(kept.filter(Boolean).length * svg.length).toBeLessThanOrEqual(limits.bytes);
+    expect(kept[64]).not.toBeNull();
+  });
+
   it('does not ask again for a drawing that could not be made, until the diagram changes', async () => {
     const client = workerClient();
     const render = vi.spyOn(client, 'render');

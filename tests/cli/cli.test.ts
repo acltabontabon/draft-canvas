@@ -136,6 +136,42 @@ describe('draftcanvas', () => {
     expect(await main(['render', plain, '-o', join(dir, 'no-such-folder', 'x.svg')])).toMatchObject({ code: 3 });
   });
 
+  it('never writes over the diagram under another spelling, or as a diagram in capitals', async () => {
+    const before = readFileSync(plain, 'utf8');
+    expect(await main(['render', plain, '-o', join(dir, 'other.DRAFTCANVAS')])).toMatchObject({ code: 2, stderr: 'The output would be written as a diagram. Give it another name.\n' });
+    // A file system that ignores case names the diagram twice; so does a link to it.
+    const upper = join(dir, 'SHOP.draftCanvas');
+    expect((await main(['render', plain, '-o', upper])).code).toBe(2);
+    if (symlinksAllowed) {
+      const link = join(dir, 'shop-link.svg');
+      symlinkSync(plain, link);
+      expect(await main(['render', plain, '-o', link])).toMatchObject({ code: 2, stderr: 'The output would overwrite the diagram.\n' });
+      rmSync(link);
+    }
+    expect(readFileSync(plain, 'utf8')).toBe(before);
+  });
+
+  it('prints what a diagram says with the marks a terminal acts on shown as their codes', async () => {
+    const base = shop();
+    const tricky = diagram('tricky.draftcanvas', { ...base, metadata: { ...base.metadata, title: 'T\u202eitle\u009b31m' }, nodes: [service('web', 'Evil\u009b2J\u202eX', 0), ...base.nodes.slice(1)] });
+    for (const args of [['inspect', tricky], ['impact', tricky, 'web'], ['inspect', tricky, '--json'], ['impact', tricky, 'web', '--json']]) {
+      const { code, stdout } = await main(args);
+      expect(code, args.join(' ')).toBe(0);
+      expect(stdout, args.join(' ')).not.toMatch(/[\u0080-\u009f\u202a-\u202e]/u);
+    }
+    // Still the same words when read back as JSON.
+    expect(JSON.parse((await main(['inspect', tricky, '--json'])).stdout).diagram.title).toBe('T\u202eitle\u009b31m');
+  });
+
+  it('asks about an existing part that shares its label with a proposed one', async () => {
+    const base = shop();
+    const both = diagram('both.draftcanvas', {
+      ...base,
+      nodes: [...base.nodes, service('c1', 'Cache', 900), { ...service('c2', 'Cache', 1200), proposed: true }],
+    });
+    expect((await main(['impact', both, 'Cache'])).code).toBe(0);
+  });
+
   it('refuses what is not a diagram with exit 2, never a crash', async () => {
     const write = (name: string, text: string) => {
       const path = join(dir, name);

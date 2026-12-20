@@ -24,8 +24,8 @@ import { Button } from '../common/Button';
  * walk it is a view: nothing here is saved, undone, shared or exported, and it changes nothing by
  * itself. A finding is something to look at, not a verdict; the diagram is the person's to change.
  *
- * Only the drawing is read. Whether the evidence a diagram cites still holds is checked against a
- * repository, from the command line.
+ * Only the drawing is read. Whether the evidence a diagram cites still holds is checked against its
+ * connected source by **Check now** (`store/sourceCheck.ts`), shown in the Evidence lens.
  */
 
 const EXIT_MS = 140;

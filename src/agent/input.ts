@@ -39,6 +39,8 @@ import { DEFAULT_TITLE } from '../document/sanitize';
 import { safeId } from '../document/validationValues';
 import { Problems } from './errors';
 import { starterFor, starterIds, starterTaken, type AgentStarter } from './starter';
+import { downRule } from './place';
+import { mayTakeDown } from '../traffic/outage';
 import { isEvidence, EVIDENCE_LIMIT, provenanceAsHeld } from '../document/evidence';
 import { DELIVERY_GUARANTEES, DURABILITIES, REPLICATION_MODES, SUCCESSIONS, type DeliveryGuarantee, type Durability, type ReplicationMode, type SourceEvidence, type Succession } from '../document/types';
 import { cleanFailureDomain, cleanRecovery, cleanStandsAs } from '../document/standing';
@@ -207,9 +209,11 @@ export interface StepSpec {
 
 /**
  * What a step takes down while it is told: ids of elements or groups of its view, each once.
- * `undefined` when refused, with the reason said.
+ * `undefined` when refused, with the reason said. With the view's `nodes` (an edit of a step of a
+ * flow already drawn), an id the Flows panel would not offer (`mayTakeDown`) is refused too; a new
+ * flow's are held to it once placed (`place.ts`'s `settleDown`).
  */
-export function readStepDown(r: Reader, raw: unknown, at: string, nodeIds: ReadonlySet<string>): string[] | undefined {
+export function readStepDown(r: Reader, raw: unknown, at: string, nodeIds: ReadonlySet<string>, nodes?: readonly DraftNode[]): string[] | undefined {
   if (!Array.isArray(raw) || raw.some((id) => typeof id !== 'string')) {
     r.problems.add('INVALID_INPUT', at, 'is a list of element or group ids of this view');
     return undefined;
@@ -222,6 +226,11 @@ export function readStepDown(r: Reader, raw: unknown, at: string, nodeIds: Reado
   const missing = ids.find((id) => !nodeIds.has(id));
   if (missing !== undefined) {
     r.problems.add('INVALID_REFERENCE', at, `no element or group "${missing}" in this view`);
+    return undefined;
+  }
+  const still = nodes ? ids.find((id) => !mayTakeDown(nodes, id)) : undefined;
+  if (still !== undefined) {
+    r.problems.add('INVALID_INPUT', at, `"${still}" can't be taken down: ${downRule}`);
     return undefined;
   }
   return ids;

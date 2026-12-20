@@ -153,7 +153,10 @@ export function elsewhereOf(file: DraftDocument, room: readonly DraftNode[], pat
   };
   for (const node of room) {
     if (!isArchitecture(node)) continue;
-    if (node.standsWith) add(node.id, 'set', standsWithOf(file, node, path).filter((member) => !here.has(partOf(member.node))));
+    // A member drawn in this view is not elsewhere even when `room` leaves it out: a walk reads the
+    // room without what is proposed, and a proposed standby beside the primary was said to be
+    // "drawn in the top view" of the top view itself.
+    if (node.standsWith) add(node.id, 'set', standsWithOf(file, node, path).filter((member) => !here.has(partOf(member.node)) && !drawnIn(member, path)));
     const drawn = index.drawings.get(partOf(node));
     if (drawn) add(node.id, 'drawing', drawn.filter((member) => !drawnIn(member, path)));
   }

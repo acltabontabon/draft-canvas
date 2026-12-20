@@ -14,7 +14,7 @@ import { coverageLine } from '../search/results';
 import type { WorkspaceActions } from './actions';
 import { Cards } from './Cards';
 import { Menu, type MenuEntry, type MenuItem } from './Menu';
-import { counts as countsOf, dayLabel, duplicateKey, duplicatesOf, headingOf, listing, newDiagramPlace, projectReachable, scopeKey, SMART, syncNote, titleOf, whenOf, whereOf, type Scope, type Sort, type TimeRange } from './model';
+import { counts as countsOf, dayLabel, duplicateKey, duplicatesOf, headingOf, listing, newDiagramPlace, projectReachable, scopeKey, SMART, syncNote, titleOf, waiting, whenOf, whereOf, type Scope, type Sort, type TimeRange } from './model';
 import { Connections } from './Connections';
 import { Folio } from './Folio';
 import { QuickLook } from './QuickLook';
@@ -252,7 +252,9 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
     const ids = entries.map((entry) => entry.id);
     const pinned = entries.every((entry) => entry.meta.pinned !== undefined);
     const were = entries.filter((entry) => entry.meta.pinned !== undefined).map((entry) => entry.id);
-    void update([{ op: pinned ? 'unpin' : 'pin', ids }], `${pinned ? 'Unpinned' : 'Pinned'} ${ids.length === 1 ? titleOf(entries[0]!) : `${ids.length} diagrams`}`, pinned ? [{ op: 'pin', ids }] : [{ op: 'unpin', ids: ids.filter((id) => !were.includes(id)) }]);
+    // Pinning pins only what was not pinned: pinned again, one already there moved to the end of the pins.
+    const asked = pinned ? ids : ids.filter((id) => !were.includes(id));
+    void update([{ op: pinned ? 'unpin' : 'pin', ids: asked }], `${pinned ? 'Unpinned' : 'Pinned'} ${ids.length === 1 ? titleOf(entries[0]!) : `${ids.length} diagrams`}`, pinned ? [{ op: 'pin', ids }] : [{ op: 'unpin', ids: ids.filter((id) => !were.includes(id)) }]);
   };
   const archiveAll = (entries: readonly LibraryEntry[]) => {
     const ids = entries.map((entry) => entry.id);
@@ -438,7 +440,9 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
   const filtering = !saved && (projectsFiltered.length > 0 || view.filters.range !== 'any');
   const savable = !saved && (viewScope.kind === 'everything' || viewScope.kind === 'recent') && (view.query.trim() !== '' || filtering);
   // A smart view says the rule it lists by, and, until every diagram is read, that it can't say more.
-  const unread = snapshot.coverage.reduce((sum, root) => sum + Math.max(0, root.listed - root.read), 0);
+  // Counted as the sync note counts it: a diagram that will never be read (names only, unreadable,
+  // too large, a Recent file outside every project) is not one still to read.
+  const unread = waiting(snapshot);
   const smartRule =
     scope.kind === 'smart' && scope.id !== 'unfinished' && scope.id !== 'older' && scope.id !== 'attention' && unread > 0
       ? `${SMART.find((smart) => smart.id === scope.id)?.rule} Among the diagrams read so far; ${unread} still to read.`

@@ -276,6 +276,13 @@ describe('draftcanvas discover and what it is pointed at', () => {
     expect(readFileSync(join(victim, 'docker-compose.yml'), 'utf8')).toBe(before);
     // Through another spelling of the same place, too.
     expect((await main(['discover', '--repo', victim, '--output', join(victim, 'services', '..', 'package.json')])).code).toBe(2);
+    // And in other capitals, where the file system takes them for the same name.
+    if (existsSync(join(victim, 'PACKAGE.JSON'))) {
+      for (const target of ['Package.json', 'Docker-Compose.YML', join('Services', 'Billing', 'POM.xml')]) {
+        expect((await main(['discover', '--repo', victim, '--output', join(victim, target)])).code, target).toBe(2);
+      }
+      expect(readFileSync(join(victim, 'docker-compose.yml'), 'utf8')).toBe(before);
+    }
   });
 
   it('reads --previous and --compare only from regular files: a pipe or a folder is refused at once', async () => {

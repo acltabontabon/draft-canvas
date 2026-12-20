@@ -79,8 +79,19 @@ describe('coverageLine', () => {
   });
 
   it('says how much was read, and when the rest waits for Home', () => {
-    expect(coverageLine(reply([], 1_240, 812), snapshot)).toBe('Words read in 812 of 1,240 diagrams · 428 still being read');
-    expect(coverageLine(reply([], 10, 4), snapshot, true)).toBe('Words read in 4 of 10 diagrams · the rest are read back on Home');
+    const waitingFor = (count: number): LibrarySnapshot => ({ ...snapshot, entries: Array.from({ length: count }, (_, i) => entry(`w${i}`, `Waiting ${i}`, { derivedState: 'pending' })) });
+    expect(coverageLine(reply([], 1_240, 812), waitingFor(428))).toBe('Words read in 812 of 1,240 diagrams · 428 still being read');
+    expect(coverageLine(reply([], 10, 4), waitingFor(6), true)).toBe('Words read in 4 of 10 diagrams · the rest are read back on Home');
+  });
+
+  it('never counts a diagram that will not be read as still being read', () => {
+    // A Recent file outside every project, one kept to names only, one too large: listed, never read.
+    const unreadable = {
+      ...snapshot,
+      entries: [entry('r', 'Recent', { derivedState: 'namesOnly' }), entry('big', 'Big', { derivedState: 'oversize' }), entry('w', 'Waiting', { derivedState: 'pending' })],
+    };
+    expect(coverageLine(reply([], 6, 3), unreadable)).toBe('Words read in 3 of 6 diagrams · 1 still being read');
+    expect(coverageLine(reply([], 5, 3), { ...unreadable, entries: unreadable.entries.slice(0, 2) })).toBeNull();
   });
 
   it('says when a project folder was not listed to its end', () => {

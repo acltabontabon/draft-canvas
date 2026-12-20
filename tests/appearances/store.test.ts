@@ -144,6 +144,23 @@ describe('an edit to one drawing is an edit to the thing', () => {
   });
 });
 
+describe('a drawing locked where it is', () => {
+  it('keeps its place and size when an edit to another drawing of the thing reaches it', () => {
+    open([
+      part('orders', 'Orders', 300, { same: 'orders' }),
+      part('shop', 'Shop', 600, { inside: room([part('orders-in-shop', 'Orders', 40, { same: 'orders', held: true })]) }),
+    ]);
+    const was = inShop('orders-in-shop');
+    // A kind drawn as a glyph takes a glyph's box on every drawing that is free to take it.
+    store.getState().updateNodeById('orders', { serviceKind: 'gateway' }, 'Change kind');
+    expect(top('orders').width).not.toBe(part('x', 'X', 0).width);
+    const now = inShop('orders-in-shop');
+    // It is the new kind, as every drawing of the thing is, and stays exactly where and as big as it was put.
+    expect(now.serviceKind).toBe('gateway');
+    expect([now.x, now.y, now.width, now.height]).toEqual([was.x, was.y, was.width, was.height]);
+  });
+});
+
 describe('a shape that is its own thing costs nothing', () => {
   it('never settles, and reads no index, for an edit to a part drawn once', () => {
     store.getState().updateNodeById('web', { text: 'Web shop', technology: 'React' }, 'Rename');
@@ -188,6 +205,23 @@ describe('cut and paste moves a drawing; copy and paste makes a new thing', () =
     store.getState().paste({ x: 400, y: 400 });
     const second = pasted().find((node) => node.id !== moved[0]!.id)!;
     expect(second.same).toBeUndefined();
+  });
+
+  it('keeps linked junctions cut together in their group when they are put down again', () => {
+    const junction = (id: string, x: number): DraftNode => ({ ...createNode({ id, type: 'ellipse', x, y: 0, text: 'A' }), link: 'g' });
+    open([junction('a', 0), part('shop', 'Shop', 600, { inside: room([junction('b', 0), junction('c', 200)]) })]);
+    store.getState().enterInside('shop');
+    store.getState().setSelection({ nodes: ['b', 'c'], edges: [] });
+    store.getState().cutSelection();
+    store.getState().paste({ x: 0, y: 300 });
+    const moved = store.getState().document.nodes.filter((node) => node.type === 'ellipse');
+    expect(moved).toHaveLength(2);
+    // Still the group `a` leads to: a move, not a copy.
+    expect(moved.map((node) => node.link)).toEqual(['g', 'g']);
+    // Pasted again, it is a copy, and a pair of its own.
+    store.getState().paste({ x: 0, y: 600 });
+    const links = new Set(store.getState().document.nodes.filter((node) => node.type === 'ellipse').map((node) => node.link));
+    expect(links.size).toBe(2);
   });
 
   it('moves it again when the first paste was undone', () => {

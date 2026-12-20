@@ -21,6 +21,7 @@
  *
  * Pure, and free of React, the store and the DOM: it reads the file and returns a file.
  */
+import { isHeld } from '../document/held';
 import { createId } from '../document/ids';
 import { LIMITS } from '../document/limits';
 import { cleanText } from '../document/sanitize';
@@ -206,7 +207,8 @@ function patchJunctions(file: DraftDocument, patchFor: (node: DraftNode) => Part
 /** The fields that give a Junction a label: the words, marked as chosen, and room for them. */
 function labelled(node: DraftNode, label: string): Partial<DraftNode> {
   const diameter = diameterFor(label, Math.max(node.width, node.height));
-  const grow = diameter > Math.max(node.width, node.height);
+  // A Junction locked where it is keeps its size too, in whichever view the label reaches it.
+  const grow = !isHeld(node) && diameter > Math.max(node.width, node.height);
   return {
     text: label,
     textOrigin: 'explicit',

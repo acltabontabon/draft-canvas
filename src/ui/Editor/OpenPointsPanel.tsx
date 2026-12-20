@@ -128,7 +128,7 @@ function OpenPointsBody({ buildCommandContext }: { buildCommandContext: () => Co
               onClick={() => useUiStore.getState().setOpenPointsResolvedOpen(!resolvedOpen)}
             >
               <Icon name={resolvedOpen ? 'down' : 'forward'} />
-              {count(overview.resolved.length, 'resolved')}
+              {`${overview.resolved.length} resolved`}
             </button>
             {resolvedOpen && (
               <ul className="dc-points-list">

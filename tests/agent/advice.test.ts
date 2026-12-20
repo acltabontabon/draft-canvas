@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { arrangeAsked, constrainedHint, junctionAdvice, kindAdvice, technologyAdvice } from '../../src/agent/advice';
+import { arrangeAsked, constrainedHint, ID_AND_LINK_LENGTH, junctionAdvice, kindAdvice, recoveryFor, technologyAdvice } from '../../src/agent/advice';
+import { AGENT_LIMITS, NEW_ID } from '../../src/agent/input';
+import type { QualityIssue } from '../../src/agent/quality';
 import { compose } from '../../src/agent/compile';
 import { applyUpdate } from '../../src/agent/patch';
 import { deserializeDocument } from '../../src/export/project';
@@ -149,6 +151,22 @@ describe('advice about junctions', () => {
     expect(file.edges.find((edge) => edge.id === 'far-b')).toMatchObject({ source: 'far-in', target: 'z' });
   });
 
+  it('cuts a long relationship id so the ids and link it makes are ones an op takes', () => {
+    const id = `r${'x'.repeat(63)}`;
+    const [advice] = junctionAdvice({ relationships: [{ id, from: 'a', to: 'z' }], flows: [] } as unknown as Parameters<typeof junctionAdvice>[0], { detours: [id], crossed: [] });
+    const ops = JSON.parse(advice!.slice(advice!.indexOf('[{"op"'), advice!.lastIndexOf(']') + 1)) as { op: string; nodes?: { id: string; link: string }[]; relationships?: { id: string }[] }[];
+    const add = ops.find((op) => op.op === 'add')!;
+    for (const made of [...add.nodes!, ...add.relationships!]) expect(made.id).toMatch(NEW_ID);
+    for (const node of add.nodes!) expect(node.link.length).toBeLessThanOrEqual(AGENT_LIMITS.linkLength);
+    // The length the advice cuts to is the one the app reads.
+    expect(ID_AND_LINK_LENGTH).toBe(AGENT_LIMITS.linkLength);
+    expect(NEW_ID.test(`a${'b'.repeat(ID_AND_LINK_LENGTH - 1)}`) && !NEW_ID.test(`a${'b'.repeat(ID_AND_LINK_LENGTH)}`)).toBe(true);
+    // The same id gives the same cut, and another long id with the same start another one.
+    expect(junctionAdvice({ relationships: [{ id, from: 'a', to: 'z' }], flows: [] } as unknown as Parameters<typeof junctionAdvice>[0], { detours: [id], crossed: [] })[0]).toBe(advice);
+    const other = `${id.slice(0, -1)}y`;
+    expect(junctionAdvice({ relationships: [{ id: other, from: 'a', to: 'z' }], flows: [] } as unknown as Parameters<typeof junctionAdvice>[0], { detours: [other], crossed: [] })[0]).not.toBe(advice);
+  });
+
   it('offers it for one that cuts across several others, and never for a step of a flow', () => {
     expect(junctionAdvice(room, { detours: [], crossed: [['near', 'x'], ['near', 'y'], ['z', 'near']] })[0]).toContain('"near"');
     expect(junctionAdvice(room, { detours: [], crossed: [['near', 'x'], ['near', 'y']] })).toEqual([]);
@@ -169,10 +187,48 @@ describe('what a refused update is told to do', () => {
     expect(constrainedHint(undefined, arrangeAsked([{ op: 'arrange' }]))).toContain('spacing "spacious"');
   });
 
+  it('names the op it suggests, and never tells a request to drop a scope the suggestion keeps', () => {
+    const suggestedOp = { op: 'arrange', scope: { group: 'orders' } };
+    const hint = constrainedHint(undefined, { primaryFlow: 'f1', scoped: true, suggestedOp });
+    expect(hint).toContain('without primaryFlow "f1"');
+    expect(hint).not.toContain('its scope');
+    expect(hint).toContain(JSON.stringify(suggestedOp));
+    expect(constrainedHint(undefined, { scoped: true, suggestedOp: { op: 'arrange' } })).toContain('without its scope');
+  });
+
   it('keeps the old advice for a request without an arrange, and the other view’s for one elsewhere', () => {
     expect(arrangeAsked([{ op: 'add' }])).toBeUndefined();
     expect(arrangeAsked(undefined)).toBeUndefined();
     expect(constrainedHint(undefined, undefined)).toContain('add {op:"arrange"}');
     expect(constrainedHint('Fix it inside orders.', { scoped: false })).toBe("Nothing changed. Fix it inside orders. Don't create a replacement diagram.");
+  });
+});
+
+describe('recoveryFor', () => {
+  const overlap = (ids: [string, string], view?: string[]): QualityIssue => ({ kind: 'overlap', ids, message: `${ids[0]} and ${ids[1]} overlap.`, extent: 10, ...(view ? { view } : {}) });
+
+  it('tells a problem in the top view from one in the view an update inside another changes', () => {
+    // An update inside "orders": its own problem has no view, one it made in the top view has `view: []`.
+    const asked: (readonly string[])[] = [];
+    const recovery = recoveryFor(
+      [overlap(['a', 'b']), overlap(['x', 'y'], [])],
+      () => undefined,
+      (_found, at) => {
+        asked.push(at);
+        return { op: 'arrange' };
+      },
+      ['orders'],
+    );
+    expect(asked).toEqual([['orders'], []]);
+    const arranges = recovery.filter((r) => r.action === 'arrange');
+    expect(arranges).toHaveLength(2);
+    expect(arranges[0]).not.toHaveProperty('view');
+    expect(arranges[0]!.targets).toEqual(['a', 'b']);
+    expect(arranges[1]).toMatchObject({ view: [], targets: ['x', 'y'] });
+  });
+
+  it('says nothing of a view for a create, where the request is the top view', () => {
+    const [arrange] = recoveryFor([overlap(['a', 'b'])], () => undefined, () => ({ op: 'arrange' }));
+    expect(arrange).not.toHaveProperty('view');
   });
 });

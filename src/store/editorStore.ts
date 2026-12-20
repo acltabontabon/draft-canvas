@@ -1493,7 +1493,9 @@ function fittedDrawings(before: DraftDocument, settled: SettledSame): DraftDocum
     const fitted = fitSequences(was, room, () => sizingContext());
     if (fitted !== room) file = embed(file, path, fitted);
   }
-  return file;
+  // A drawing locked where it is stays where, and as big as, it was: the edit reached it in a view
+  // `apply`'s own `keepHeld` never looks at (a new kind's box, a name grown to fit).
+  return keepHeldEverywhere(before, file);
 }
 
 /**
@@ -1605,11 +1607,24 @@ function movedThings(state: FileState, fragment: Clipboard): ReadonlySet<string>
  * (the cut was undone) is a copy, and so is every paste after the first.
  */
 function movedSets(state: FileState, fragment: Clipboard): ReadonlySet<string> | undefined {
+  return movedGroups(state, fragment, 'standsWith');
+}
+
+/**
+ * The groups of linked Junctions (`DraftNode.link`) a paste carries over as they are, by the same
+ * rule: two Junctions of a group cut and put down again are still the group's, so its other members
+ * still lead to them.
+ */
+function movedLinks(state: FileState, fragment: Clipboard): ReadonlySet<string> | undefined {
+  return movedGroups(state, fragment, 'link');
+}
+
+function movedGroups(state: FileState, fragment: Clipboard, field: 'standsWith' | 'link'): ReadonlySet<string> | undefined {
   if (cutFrom?.fragment !== fragment) return undefined;
   const members: DraftNode[] = [];
   const collect = (nodes: readonly DraftNode[]) => {
     for (const node of nodes) {
-      if (node.standsWith) members.push(node);
+      if (node[field]) members.push(node);
       if (node.inside) collect(node.inside.nodes);
     }
   };
@@ -1621,8 +1636,8 @@ function movedSets(state: FileState, fragment: Clipboard): ReadonlySet<string> |
   for (const room of roomsOf(file)) for (const node of room.graph.nodes) present.add(node.id);
   if (movedByPaste?.fragment === fragment && movedByPaste.ids.some((id) => present.has(id))) return undefined;
   const moved = new Set<string>();
-  for (const node of members) if (!present.has(node.id)) moved.add(node.standsWith!);
-  for (const node of members) if (present.has(node.id)) moved.delete(node.standsWith!);
+  for (const node of members) if (!present.has(node.id)) moved.add(node[field]!);
+  for (const node of members) if (present.has(node.id)) moved.delete(node[field]!);
   return moved.size > 0 ? moved : undefined;
 }
 
@@ -3972,12 +3987,13 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     // A part that was cut is the same part where it is put down; one that was copied is a new one.
     const moved = movedThings(state, fragment);
     const sets = movedSets(state, fragment);
+    const links = movedLinks(state, fragment);
     const result = pasteFragment(
       state.document,
       fragment,
       offset,
       { ...totals(fileOf(state)), depth: state.path.length },
-      moved || sets ? { ...(moved ? { keepSame: moved } : {}), ...(sets ? { keepSets: sets } : {}) } : undefined,
+      moved || sets || links ? { ...(moved ? { keepSame: moved } : {}), ...(sets ? { keepSets: sets } : {}), ...(links ? { keepLinks: links } : {}) } : undefined,
     );
     if (fragment.nodes.length === 0) {
       if (result.inkIds.length === 0) {
@@ -3992,7 +4008,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       // Pasted onto a boundary, the copy joins it, as a shape dropped there does.
       const homed = reconcileMembershipOp(result.doc, result.nodeIds);
       state.apply('Paste', () => homed, { selection: { nodes: result.nodeIds, edges: result.edgeIds } });
-      if (moved || sets) movedByPaste = { fragment, ids: result.nodeIds };
+      if (moved || sets || links) movedByPaste = { fragment, ids: result.nodeIds };
     }
     useUiStore.getState().setInkSelection(result.inkIds);
     set({ pasteRepeat: repeat + 1 });

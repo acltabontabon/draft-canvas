@@ -275,7 +275,8 @@ export class DesktopLibrary implements LibraryHost {
       updatedAt: desk.mtimeMs,
       available: desk.available,
       revision: desk.revision,
-      derivedState: policy === 'namesOnly' ? 'namesOnly' : derived ? 'fresh' : 'pending',
+      // Waiting only while something will read it: after the worker failed it says it was not read.
+      derivedState: policy === 'namesOnly' ? 'namesOnly' : derived ? 'fresh' : this.unread(),
       ...(derived && policy !== 'namesOnly' ? { facts: factsOf(derived) } : {}),
       meta: metaFromShell(desk.meta),
     };
@@ -484,7 +485,7 @@ export class DesktopLibrary implements LibraryHost {
           available: moved.available,
           updatedAt: moved.updatedAt,
           revision: moved.revision,
-          ...(entry.derivedState !== 'namesOnly' ? { derivedState: 'pending' as const } : {}),
+          ...(entry.derivedState !== 'namesOnly' ? { derivedState: this.unread() } : {}),
         };
         this.entries.set(desk.id, next);
         touched.push(this.rowOf(next));
@@ -584,19 +585,22 @@ export class DesktopLibrary implements LibraryHost {
   private async readOn(): Promise<void> {
     if (this.reading || this.paused || this.closed || this.readOnly || !this.client.reads) return;
     this.reading = true;
+    let relist = false;
     try {
       for (let batch = this.nextBatch(); batch && !this.paused && !this.closed; batch = this.nextBatch()) {
         await this.readBatch(batch.root, batch.ids, batch.urgent);
         if (this.relistWanted) {
           this.relistWanted = false;
-          this.reading = false;
-          await this.relist();
-          return;
+          relist = true;
+          break;
         }
       }
     } finally {
       this.reading = false;
     }
+    // Listed again only once this loop has let go: the listing starts reading again itself, and a
+    // loop that was still unwinding cleared the flag under it, so two ran over the same entries.
+    if (relist) await this.relist();
   }
 
   private async readBatch(root: string, ids: string[], urgent: boolean): Promise<void> {
@@ -653,7 +657,8 @@ export class DesktopLibrary implements LibraryHost {
           records.push({ id: result.id, revision: result.revision, record: result.derived });
           this.mark(result.id, 'fresh', result.revision);
           const read = this.entries.get(result.id);
-          if (read) this.entries.set(result.id, { ...read, documentId: result.derived.documentId, shape: result.derived.shape, facts: factsOf(result.derived) });
+          // Only onto the revision that was read: a scan may have named the file changed meanwhile.
+          if (read && read.revision === result.revision) this.entries.set(result.id, { ...read, documentId: result.derived.documentId, shape: result.derived.shape, facts: factsOf(result.derived) });
         } else this.mark(result.id, result.failed ?? 'unreadable', result.revision);
       }
       if (records.length > 0) {
@@ -665,6 +670,11 @@ export class DesktopLibrary implements LibraryHost {
     }
     if (vanished) this.takeRecents();
     this.changed();
+  }
+
+  /** What an entry not read yet is: waiting while the worker reads, else not read (`giveUpReading`). */
+  private unread(): 'pending' | 'stale' {
+    return this.client.reads ? 'pending' : 'stale';
   }
 
   /** Nothing more will be read this session (the worker failed): what waited says it was not read. */
@@ -822,7 +832,7 @@ export class DesktopLibrary implements LibraryHost {
       return false;
     }
     for (const { state } of this.roots.values()) this.client.current(state.root, state.generation, this.epoch);
-    for (const [id, entry] of this.entries) if (entry.derivedState !== 'namesOnly') this.entries.set(id, { ...entry, derivedState: 'pending' });
+    for (const [id, entry] of this.entries) if (entry.derivedState !== 'namesOnly') this.entries.set(id, { ...entry, derivedState: this.unread() });
     this.changed();
     void this.readOn();
     return true;

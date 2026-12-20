@@ -158,6 +158,16 @@ describe('making room for a step put into a path', () => {
     expect(result.advisories.join('\n')).toContain('"Shipping" is position-locked');
   });
 
+  it('names only the locked shapes in the way, not every locked shape in the view', () => {
+    const base = row();
+    const locked = { ...base, nodes: base.nodes.map((node) => (node.id === 'ship' || node.id === 'web' ? { ...node, held: true as const } : node)) };
+    const result = update(locked, step);
+    expect(result.madeRoom).toBeUndefined();
+    const said = result.advisories.find((line) => line.startsWith('No room was made'));
+    expect(said).toContain('"Shipping" is position-locked');
+    expect(said).not.toContain('"Storefront",');
+  });
+
   it('makes none for what is read from a source, which never moves what is drawn', () => {
     const base = row();
     const result = runJob({ kind: 'update', file: base, path: [], ops: step, layout: undefined, projected: true }, Number.POSITIVE_INFINITY);

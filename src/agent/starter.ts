@@ -17,7 +17,7 @@ import type { DescribeContext } from '../nodes/describe';
 import { GUTTER } from './compose';
 import { AgentError } from './errors';
 import type { CreateSpec, LayoutSpec, RoomSpec } from './input';
-import { anchorRectOf, attachNote, captionSizer, connectorFor, edgeLabelSize, flowFromSpec, lineOf, linkVariants, placeBlock, placeRoom, sizeToFit, type PlacedRoom } from './place';
+import { anchorRectOf, attachNote, captionSizer, connectorFor, edgeLabelSize, flowFromSpec, lineOf, linkVariants, placeBlock, placeRoom, settleDown, sizeToFit, type PlacedRoom } from './place';
 import { repairAnchors } from './route';
 
 /** A gallery starter as the agent sees it: what it is, and its diagram. */
@@ -231,6 +231,6 @@ export function buildFromStarter(spec: CreateSpec, layout: LayoutSpec, ctx: Desc
     else edges[at] = host as DraftEdge;
   }
 
-  const flows = linkVariants([...built.flows, ...spec.flows.map(flowFromSpec)], spec.flows, advisories);
+  const flows = linkVariants([...built.flows, ...spec.flows.map((flow) => settleDown(flowFromSpec(flow), nodes, advisories))], spec.flows, advisories);
   return { nodes, edges, flows, ...(spec.level ? { level: spec.level } : {}), advisories };
 }

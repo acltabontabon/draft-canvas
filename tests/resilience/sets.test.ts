@@ -58,6 +58,14 @@ describe('sets across the file', () => {
     expect(top.map((item) => [item.of, item.kind, item.nodes.map((node) => node.id)])).toEqual([['db-dr-top', 'drawing', ['db-dr']]]);
   });
 
+  it('does not call a member elsewhere when the reading left it out of this view', () => {
+    // A walk reads the room without what is proposed: a proposed standby beside the primary was
+    // said to be "drawn in the top view" of the top view itself.
+    const file = { ...createDocument('Proposed'), nodes: [shape('db', 'database', { text: 'Orders DB', standsWith: 'r1' }), shape('db-2', 'database', { text: 'Orders DB', standsWith: 'r1', proposed: true })] };
+    const existing = file.nodes.filter((node) => !node.proposed);
+    expect(elsewhereOf(file, existing, [])).toEqual([]);
+  });
+
   it('costs nothing where nothing stands with anything and nothing is drawn twice', () => {
     const plain = { ...createDocument('Plain'), nodes: [shape('a', 'service'), shape('b', 'database')] };
     expect(elsewhereOf(plain, plain.nodes, [])).toEqual([]);
@@ -82,6 +90,24 @@ describe('a walk told what lies in other views', () => {
     // A statement of what was not read is not a question the drawing can answer here.
     expect(note.ask).toBeUndefined();
     expect(told.notes.filter((item) => item.tone === 'question')).toEqual(alone.notes.filter((item) => item.tone === 'question'));
+  });
+
+  it('names a member elsewhere apart from the one down when they share a name', () => {
+    // "Add standby" copies the name: "Orders DB also stands with Orders DB" named neither.
+    const base = split();
+    const file = {
+      ...base,
+      nodes: base.nodes.map((node) =>
+        node.id === 'db'
+          ? { ...node, standsAs: 'primary' }
+          : node.id === 'dr'
+            ? { ...node, inside: inside([shape('db-dr', 'database', { text: 'Orders DB', standsAs: 'standby', standsWith: 'r1', succession: 'candidate' })]) }
+            : node,
+      ),
+    };
+    const told = walk(file, 'db');
+    expect(told.notes.find((item) => item.id === 'elsewhere:db')!.text).toBe('Orders DB (primary) also stands with Orders DB (standby), drawn in the view inside DR site. This reading is of one view, so nothing here says what it does while Orders DB (primary) is down.');
+    expect(told.headline).toMatch(/ Orders DB \(standby\), drawn in the view inside DR site, stands with Orders DB \(primary\) and is not read here\.$/);
   });
 
   it('never concludes nothing takes over from members here while one elsewhere was not read', () => {

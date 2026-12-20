@@ -105,6 +105,14 @@ describe('agentGhostDiff', () => {
     expect(diff.modifiedEdges).toEqual([changed]);
   });
 
+  it('flags a replication-mode change as modified, since the caption says it', () => {
+    const a = createNode({ id: 'a', type: 'database', x: 0, y: 0 });
+    const b = createNode({ id: 'b', type: 'database', x: 200, y: 0 });
+    const edge = createEdge({ id: 'e1', source: 'a', target: 'b' });
+    const changed = { ...edge, replicationMode: 'sync' as const };
+    expect(agentGhostDiff({ nodes: [a, b], edges: [edge] }, { nodes: [a, b], edges: [changed] }).modifiedEdges).toEqual([changed]);
+  });
+
   it('leaves an untouched edge out of every bucket', () => {
     const a = createNode({ id: 'a', type: 'service', x: 0, y: 0 });
     const b = createNode({ id: 'b', type: 'service', x: 200, y: 0 });

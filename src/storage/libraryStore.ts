@@ -432,12 +432,19 @@ export async function readPreview(id: string, key: string, now = Date.now()): Pr
   }
 }
 
+/** How many drawings are put between two weighings of the whole cache (`putPreview`). */
+const WEIGH_EVERY = 64;
+/** Drawings put since the cache was last weighed. Starts due, so a session's first put weighs it. */
+let putsUnweighed = WEIGH_EVERY - 1;
+
 /**
  * Keeps a preview, replacing any other look of the same diagram, and lets the least recently shown
- * go while the cache holds more than `limits` allow. Only a new row can take the cache past them.
- * Going over by count takes the oldest few and reads nothing else; the bytes kept are added up only
- * as the cache has grown by another 64 rows, since that reads every drawing in it (and at the limit
- * it was done for every drawing put, in a transaction every tile's lookup waited behind).
+ * go while the cache holds more than `limits` allow. Going over by count takes the oldest few and
+ * reads nothing else; the bytes kept are added up only once every `WEIGH_EVERY` drawings put, since
+ * that reads every drawing in it (and at the limit it was done for every drawing put, in a
+ * transaction every tile's lookup waited behind). Counted by puts, never by rows: at the count limit
+ * every new row is evicted for, so the row count stood still and a weighing timed by it never came,
+ * and a drawing put again in place of a smaller one grows the cache as surely as a new one.
  */
 export async function putPreview(id: string, key: string, svg: string, background: string | undefined, now = Date.now(), limits: { count: number; bytes: number } = PREVIEW_CACHE): Promise<void> {
   const db = await cacheDb();
@@ -446,10 +453,13 @@ export async function putPreview(id: string, key: string, svg: string, backgroun
     const tx = db.transaction('previews', 'readwrite');
     const had = (await tx.store.getKey(id)) !== undefined;
     await tx.store.put({ key, svg, background, bytes: svg.length, shownAt: now }, id);
-    if (!had) {
+    putsUnweighed += 1;
+    const weigh = putsUnweighed >= WEIGH_EVERY;
+    if (weigh) putsUnweighed = 0;
+    if (!had || weigh) {
       let count = await tx.store.count();
       let bytes = 0;
-      if (count % 64 === 0) for (let cursor = await tx.store.openCursor(); cursor; cursor = await cursor.continue()) bytes += cursor.value.bytes;
+      if (weigh) for (let cursor = await tx.store.openCursor(); cursor; cursor = await cursor.continue()) bytes += cursor.value.bytes;
       for (let cursor = await tx.store.index('shownAt').openCursor(); cursor && (count > limits.count || bytes > limits.bytes); cursor = await cursor.continue()) {
         if (cursor.primaryKey === id) continue;
         bytes -= cursor.value.bytes;
@@ -582,6 +592,7 @@ export async function __resetLibraryStore(): Promise<void> {
   cache?.close();
   metaOpening = null;
   cacheOpening = null;
+  putsUnweighed = WEIGH_EVERY - 1;
   await Promise.all([META_DB, CACHE_DB].map((name) => new Promise<void>((resolve) => {
     const request = indexedDB.deleteDatabase(name);
     request.onsuccess = request.onerror = request.onblocked = () => resolve();

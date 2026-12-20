@@ -378,9 +378,13 @@ export interface SyncNote {
   retry?: string;
 }
 
-/** Diagrams listed and not read yet. One that can't be read (unreadable, too large, names only) is not waiting. */
-const waiting = (snapshot: LibrarySnapshot, project?: string) =>
-  snapshot.entries.filter((entry) => (project === undefined || entry.project === project) && entry.available && entry.meta.deleted === undefined && (entry.derivedState === 'pending' || entry.derivedState === 'stale')).length;
+/**
+ * Diagrams listed and still to be read. One that can't be read (unreadable, too large, names only) is
+ * not waiting, and neither is one left `stale` because nothing will read it this session (the worker
+ * failed, or there is none): said as waiting, the note read "Reading N more diagrams…" for good.
+ */
+export const waiting = (snapshot: LibrarySnapshot, project?: string) =>
+  snapshot.entries.filter((entry) => (project === undefined || entry.project === project) && entry.available && entry.meta.deleted === undefined && entry.derivedState === 'pending').length;
 
 export function syncNote(snapshot: LibrarySnapshot, scope: Scope): SyncNote | null {
   const names = new Map(snapshot.projects.map((project) => [project.id, project.name]));

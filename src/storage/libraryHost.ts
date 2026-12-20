@@ -450,7 +450,9 @@ export class WebLibrary implements LibraryHost {
     this.epoch = epoch;
     this.fresh = new Map();
     this.client.current(ROOT, 0, epoch);
-    for (const [id, entry] of this.entries) this.entries.set(id, { ...entry, derivedState: 'pending' });
+    // Waiting only while something will read it, as a listing has it.
+    const unread = this.client.reads && this.repository.peekBodies ? 'pending' : 'stale';
+    for (const [id, entry] of this.entries) this.entries.set(id, { ...entry, derivedState: unread });
     this.changed();
     void this.readOn();
     return true;

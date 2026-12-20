@@ -94,14 +94,15 @@ import {
   readOpenPoints,
   readResponse,
   readRoom,
+  NEW_ID,
   Reader,
   type LayoutSpec,
   type Lightable,
   type RoomContext,
   type RoomSpec,
 } from './input';
-import { anchorRectOf, attachNote, captionSizer, connectorFor, edgeLabelSize, flowFromSpec, lineOf, measureContext, noteNode, placeBlock, placeRoom, sizeToFit, spacingOf, type PlacedRoom } from './place';
-import { pastDeadline, relaxLayoutAnchors, repairAnchors, withBudget } from './route';
+import { anchorRectOf, attachNote, captionSizer, connectorFor, edgeLabelSize, flowFromSpec, lineOf, measureContext, noteNode, placeBlock, placeRoom, settleDown, sizeToFit, spacingOf, type PlacedRoom } from './place';
+import { CAPTION_BACKSTOP_MS, pastDeadline, relaxLayoutAnchors, repairAnchors, withBudget } from './route';
 import { arrangeView, fitGroups, placeBeside, placeInGroup, readArrange, readingDirectionOf, scopeOf } from './arrange';
 import { makeRoom } from '../document/makeRoom';
 import { legibilityOf, type Legibility } from './legibility';
@@ -518,7 +519,15 @@ function applyUpdateWithin(file: DraftDocument, path: DepthPath, rawOps: unknown
       if (!request || !problems.empty) return;
       const outside = outOfScope(scope, request.of, 'nodes');
       if (outside.length > 0) { refuseOutOfScope(r, at, outside); return; }
-      const plan = planStandIn(view, request);
+      const { others, ...asked } = request;
+      let plan = planStandIn(view, asked);
+      // Left to the drawing, a place with no room moves on to the next it offers, as the editor's own
+      // gesture does (`beginStandIn`); the first refusal is what is said when none has room.
+      for (const where of others) {
+        if (!standInRefused(plan)) break;
+        const next = planStandIn(view, { ...asked, where });
+        if (!standInRefused(next)) plan = next;
+      }
       if (standInRefused(plan)) {
         problems.add(plan.refused === 'no-room' || plan.refused === 'locked' ? 'LAYOUT_CONSTRAINED' : plan.refused === 'full' ? 'LIMIT_EXCEEDED' : 'INVALID_INPUT', at, plan.why);
         return;
@@ -853,7 +862,9 @@ function applyUpdateWithin(file: DraftDocument, path: DepthPath, rawOps: unknown
   if (worded.file !== nextFile) {
     nextFile = worded.file;
     view = viewOf(nextFile, path) ?? view;
+    // Two counts, said apart: a re-attached connector's words did not move along its line.
     if (worded.moved) advisories.push(`Moved the words of ${worded.moved === 1 ? 'one connector' : `${worded.moved} connectors`} along ${worded.moved === 1 ? 'its' : 'their'} own line, clear of what covered them.`);
+    if (worded.reattached) advisories.push(`Re-routed ${worded.reattached === 1 ? 'one connector' : `${worded.reattached} connectors`} between ${worded.reattached === 1 ? 'its' : 'their'} own ends so ${worded.reattached === 1 ? 'its' : 'their'} words clear what covered them.`);
   }
   // Only what this request could plausibly have broken — `touched` plus, through `checkQuality`'s
   // pairwise checks, anything untouched it collides with — never a claim the whole file is clean;
@@ -966,7 +977,7 @@ const EDIT_CAPTION_WORK = 3_000;
  * (`captionAt` in `file`) are the person's, or an earlier repair's, and stay. No shape is nudged. A
  * room whose repair would leave more wrong with what is drawn than it found is kept as it was.
  */
-function repairEditedCaptions(file: DraftDocument, nextFile: DraftDocument, touched: ReadonlySet<string>, explicit: ReadonlySet<string>, ctx: ReturnType<typeof measureContext>): { file: DraftDocument; moved: number } {
+function repairEditedCaptions(file: DraftDocument, nextFile: DraftDocument, touched: ReadonlySet<string>, explicit: ReadonlySet<string>, ctx: ReturnType<typeof measureContext>): { file: DraftDocument; moved: number; reattached: number } {
   const placedBefore = new Set<string>();
   walkGraphs(file, (graph) => {
     for (const edge of graph.edges) if (edge.captionAt !== undefined) placedBefore.add(edge.id);
@@ -978,20 +989,22 @@ function repairEditedCaptions(file: DraftDocument, nextFile: DraftDocument, touc
     const edges = new Set(graph.edges.filter((e) => touched.has(e.id) || touched.has(e.source) || touched.has(e.target)).map((e) => e.id));
     if (edges.size) rooms.push({ path: graphPath, edges });
   });
-  if (!rooms.length) return { file: nextFile, moved: 0 };
+  if (!rooms.length) return { file: nextFile, moved: 0, reattached: 0 };
   const structural = (g: Graph) => weightOf(checkQuality(g.nodes, asDrawn(g.edges), ctx, undefined, explicit).errors.filter(isStructural));
-  return withBudget({ work: EDIT_CAPTION_WORK }, () => {
+  return withBudget({ work: EDIT_CAPTION_WORK, backstopMs: CAPTION_BACKSTOP_MS }, () => {
     let out = nextFile;
     let moved = 0;
+    let reattached = 0;
     for (const { path: at, edges } of rooms) {
       const room = viewOf(out, at);
       if (!room) continue;
       const repair = repairCaptions(room, undefined, { edges, frozen: placedBefore, nudge: false, titles: boundaryHeaderRows(room.nodes, ctx) });
       if (repair.view === room || structural(repair.view) > structural(room)) continue;
       out = embed(out, at, { ...room, nodes: repair.view.nodes, edges: repair.view.edges });
-      moved += repair.captions.length + repair.reattached.length;
+      moved += repair.captions.length;
+      reattached += repair.reattached.length;
     }
-    return { file: out, moved };
+    return { file: out, moved, reattached };
   }).value;
 }
 
@@ -1963,7 +1976,9 @@ function addBlock(
     const moved = next.nodes.find((n) => n.id === ahead.id);
     // Cut short by a locked shape: half a gap is no gap, and the part goes beside as it used to.
     if (!moved || start(moved) - start(ahead) < delta) {
-      const held = view.nodes.filter((n) => n.held === true).map((n) => `"${n.text?.trim() || n.id}"`);
+      // The locked shapes that stopped it, where they can be told; any locked shape only when not.
+      const inTheWay = lockedInTheWay(view, axis, start(ahead), delta);
+      const held = (inTheWay.length ? inTheWay : view.nodes.filter((n) => n.held === true)).map((n) => `"${n.text?.trim() || n.id}"`);
       if (held.length) advisories.push(`No room was made for the new step between "${from.text?.trim() || from.id}" and "${ahead.text?.trim() || ahead.id}": ${held.slice(0, 3).join(', ')} ${held.length > 1 ? 'are' : 'is'} position-locked and would not move. It was placed beside the path; Unlock position, in ⌘K, frees ${held.length > 1 ? 'them' : 'it'}.`);
       return undefined;
     }
@@ -2146,7 +2161,7 @@ function addBlock(
 
   // Flows (they may use new and existing connectors alike). variantOf is linked in a second pass,
   // once every flow in this batch has been added — its target may be another flow added right here.
-  next = { ...next, flows: [...next.flows, ...room.flows.map((spec) => settleInside(flowFromSpec(spec), next.nodes, advisories))] };
+  next = { ...next, flows: [...next.flows, ...room.flows.map((spec) => settleDown(settleInside(flowFromSpec(spec), next.nodes, advisories), next.nodes, advisories))] };
   for (const f of room.flows) {
     if (!f.variantOf) continue;
     next = setFlowVariantOf(next, f.id, f.variantOf);
@@ -2163,6 +2178,41 @@ function addBlock(
  * one is `resolved: true`; it says the discussion moved on, never that a person agreed to anything,
  * and it is as visible in a proposal's review as any other change.
  */
+/**
+ * The position-locked shapes that keep `makeRoom` from opening `delta` at `at`, read by its own rule
+ * (`aroundLocked` in `document/makeRoom.ts`): a locked shape in the row (or column) of something that
+ * must move, closer ahead of it than `delta`; a locked boundary holding something that must move,
+ * with less room inside than `delta`; and a locked shape inside a boundary that must move. Naming the
+ * first three locked shapes anywhere in the view named shapes nowhere near the gap.
+ */
+function lockedInTheWay(view: DraftDocument, axis: 'x' | 'y', at: number, delta: number): DraftNode[] {
+  const locked = view.nodes.filter((node) => node.held === true);
+  if (!locked.length) return [];
+  const startOf = (node: DraftNode, on: 'x' | 'y') => (on === 'x' ? node.x : node.y);
+  const sizeOf = (node: DraftNode, on: 'x' | 'y') => (on === 'x' ? node.width : node.height);
+  const across = axis === 'x' ? 'y' : 'x';
+  const byId = new Map(view.nodes.map((node) => [node.id, node]));
+  const within = (node: DraftNode, owner: string) => {
+    for (let up = node.parentId; up !== undefined; up = byId.get(up)?.parentId) if (up === owner) return true;
+    return false;
+  };
+  const found = new Set<DraftNode>();
+  for (const node of view.nodes) {
+    if (node.held === true || startOf(node, axis) < at) continue;
+    const end = startOf(node, axis) + sizeOf(node, axis);
+    for (const wall of locked) {
+      if (within(wall, node.id)) found.add(wall);
+      else if (wall.id === node.parentId) {
+        if (startOf(wall, axis) + sizeOf(wall, axis) - end < delta) found.add(wall);
+      } else if (wall.type !== 'group') {
+        const level = startOf(wall, across) < startOf(node, across) + sizeOf(node, across) && startOf(wall, across) + sizeOf(wall, across) > startOf(node, across);
+        if (level && startOf(wall, axis) >= end && startOf(wall, axis) - end < delta) found.add(wall);
+      }
+    }
+  }
+  return view.nodes.filter((node) => found.has(node));
+}
+
 function updateOpenPointOp(r: Reader, view: DraftDocument, id: string, set: Json, at: string): DraftDocument {
   let next = view;
   if (set.kind !== undefined) {
@@ -2458,7 +2508,7 @@ function flowStepsFor(r: Reader, raw: unknown, at: string, flow: DraftFlow, know
     // What is down while the step is told: ids of this view, replaced whole; null takes nothing down.
     if (step.down === null) delete base.down;
     else if (step.down !== undefined) {
-      const down = readStepDown(r, step.down, `${stepAt}/down`, known.nodeIds);
+      const down = readStepDown(r, step.down, `${stepAt}/down`, known.nodeIds, nodes);
       if (!down) return false;
       if (down.length > 0) base.down = down;
       else delete base.down;
@@ -2582,7 +2632,7 @@ function insideSize(inside: DraftInside): { nodes: number; edges: number; flows:
  * not say: `takesOver` for a replica, `replication` for whether a write waits, `pathsFrom` for who
  * reaches it.
  */
-function readStandIn(r: Reader, op: Record<string, unknown>, at: string, view: DraftDocument, taken: ReadonlySet<string>): StandInRequest | undefined {
+function readStandIn(r: Reader, op: Record<string, unknown>, at: string, view: DraftDocument, taken: ReadonlySet<string>): (StandInRequest & { others: StandInRequest['where'][] }) | undefined {
   const named = typeof op.for === 'string' ? [op.for] : Array.isArray(op.for) ? op.for : undefined;
   if (!named || named.length === 0 || named.some((id) => typeof id !== 'string')) {
     r.problems.add('INVALID_INPUT', `${at}/for`, 'is the id of an element of this view, or a list of them');
@@ -2605,7 +2655,8 @@ function readStandIn(r: Reader, op: Record<string, unknown>, at: string, view: D
     return undefined;
   }
   let where: StandInRequest['where'] | undefined;
-  if (op.in === undefined) where = standInChoices(view, of)[0]?.where;
+  let others: StandInRequest['where'][] = [];
+  if (op.in === undefined) [where, ...others] = standInChoices(view, of).map((choice) => choice.where);
   else if (op.in === 'new') where = { kind: 'new-domain' };
   else if (op.in === 'same') where = { kind: 'beside' };
   else if (typeof op.in === 'string') {
@@ -2619,6 +2670,12 @@ function readStandIn(r: Reader, op: Record<string, unknown>, at: string, view: D
   const ids = op.id === undefined ? undefined : typeof op.id === 'string' ? [op.id] : Array.isArray(op.id) ? op.id : null;
   if (ids === null || (ids && (ids.length !== of.length || ids.some((id) => typeof id !== 'string' || !id.trim())))) {
     r.problems.add('INVALID_INPUT', `${at}/id`, 'is one new id for each element named in for, in the same order');
+    return undefined;
+  }
+  // The same ids an add takes (`NEW_ID`): any other string made a shape no later op could name.
+  const malformed = ids ? ids.findIndex((id) => !NEW_ID.test(id as string)) : -1;
+  if (malformed >= 0) {
+    r.problems.add('INVALID_INPUT', typeof op.id === 'string' ? `${at}/id` : `${at}/id/${malformed}`, 'must be an id: a letter, then letters, digits, "_", "." or "-" (at most 64)');
     return undefined;
   }
   const clash = (ids as string[] | undefined)?.find((id, index, all) => taken.has(id) || all.indexOf(id) !== index);
@@ -2653,5 +2710,6 @@ function readStandIn(r: Reader, op: Record<string, unknown>, at: string, view: D
     ...(replication ? { replication } : {}),
     ...(pathsFrom ? { pathsFrom } : {}),
     ...(ids ? { ids: { nodes: ids as string[] } } : {}),
+    others,
   };
 }

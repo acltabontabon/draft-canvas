@@ -185,10 +185,12 @@ export function callersOf(doc: DraftDocument, ids: readonly string[]): { id: str
 /** The next name in a run a Boundary's own name is part of: "Zone A" gives "Zone B", "Region 1" "Region 2". */
 function nextName(like: string | undefined, taken: ReadonlySet<string>, fallback: string): string {
   const base = like?.trim() ?? '';
-  const lettered = /^(.*?)([A-Z])$/.exec(base);
+  // A letter that stands alone, as in "Zone A" or "AZ-B": the last letter of "Primary DC" or "AWS"
+  // is part of a word, and the next of it would be "Primary DD".
+  const lettered = /^(.*[\s_-])?([A-Z])$/.exec(base);
   if (lettered) {
     for (let code = lettered[2]!.charCodeAt(0) + 1; code <= 90; code += 1) {
-      const name = `${lettered[1]}${String.fromCharCode(code)}`;
+      const name = `${lettered[1] ?? ''}${String.fromCharCode(code)}`;
       if (!taken.has(name.toLowerCase())) return name;
     }
   }

@@ -33,7 +33,7 @@ import {
   type QualityIssue,
   type QualityReport,
 } from './quality';
-import { pastDeadline, relaxLayoutAnchors, repairAnchors, withBudget, withDeadline, type KeptPin } from './route';
+import { CAPTION_BACKSTOP_MS, pastDeadline, relaxLayoutAnchors, repairAnchors, withBudget, withDeadline, type KeptPin } from './route';
 import { repairCaptions } from './captions';
 import { visibleEdges } from '../document/compensation';
 import { buildFromStarter, starterKeptIds, type AgentStarter } from './starter';
@@ -736,7 +736,7 @@ function repairPlacedCaptions(placed: PlacedRoom, ctx: ReturnType<typeof measure
     return { nodes: repair.view.nodes, edges: repair.view.edges };
   };
   const work = Math.min(CAPTION_WORK_MAX, CAPTION_WORK + CAPTION_WORK_PER_CONNECTOR * connectors);
-  const { nodes, edges } = withBudget({ work }, () => visit(placed.nodes, placed.edges)).value;
+  const { nodes, edges } = withBudget({ work, backstopMs: CAPTION_BACKSTOP_MS }, () => visit(placed.nodes, placed.edges)).value;
   return { placed: { ...placed, nodes, edges }, moved };
 }
 

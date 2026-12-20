@@ -279,6 +279,27 @@ function namedApart(node: DraftNode | undefined, nodes: readonly DraftNode[]): s
   return shared ? `${base} (${node.standsAs})` : base;
 }
 
+/**
+ * Every shape's name as `namedApart` gives it, for a reading that names them all (a review, what
+ * lies elsewhere): one pass to count the names, so a large view is not compared against itself
+ * once per shape.
+ */
+export function namesApart(nodes: readonly DraftNode[]): Map<string, string> {
+  const bases = nodes.map(outageNameOf);
+  const counts = new Map<string, number>();
+  nodes.forEach((node, index) => {
+    if (node.type !== 'group') counts.set(bases[index]!, (counts.get(bases[index]!) ?? 0) + 1);
+  });
+  const names = new Map<string, string>();
+  nodes.forEach((node, index) => {
+    const base = bases[index]!;
+    // The same rule as `namedApart`: another shape, not a Boundary, under the same name.
+    const others = (counts.get(base) ?? 0) - (node.type === 'group' ? 0 : 1);
+    names.set(node.id, node.standsAs && others > 0 ? `${base} (${node.standsAs})` : base);
+  });
+  return names;
+}
+
 /** A note's `sources`, when it quotes that sentence of a product fact: spread into the note. */
 function cited(fact: OutageFact | null | undefined, sentence: 'holding' | 'down'): { sources?: OutageSource[] } {
   const sources = sourceOf(fact, sentence);
@@ -324,14 +345,19 @@ function withElsewhere(outage: Outage, nodes: readonly DraftNode[], around: read
   const elsewhere = around.filter((item) => lost.has(item.of));
   if (elsewhere.length === 0) return outage;
   const byId = new Map(nodes.map((node) => [node.id, node]));
-  const name = (id: string) => outageNameOf(byId.get(id));
+  // Told apart among everything these sentences name, here and elsewhere: a standby drawn in
+  // another view is as often called what its primary is, and "Orders DB also stands with Orders DB"
+  // says nothing.
+  const named = namesApart([...nodes, ...elsewhere.flatMap((item) => item.nodes)]);
+  const apart = (node: DraftNode) => named.get(node.id) ?? outageNameOf(node);
+  const name = (id: string) => named.get(id) ?? outageNameOf(byId.get(id));
   const notes: OutageNote[] = [];
   const sentences: string[] = [];
   for (const id of outage.lost) {
     const sets = elsewhere.filter((item) => item.of === id && item.kind === 'set');
     const drawings = elsewhere.filter((item) => item.of === id && item.kind === 'drawing');
     if (sets.length > 0) {
-      const names = sets.flatMap((item) => item.nodes.map(outageNameOf));
+      const names = sets.flatMap((item) => item.nodes.map(apart));
       const where = sets.length === 1 ? viewNameOf(sets[0]!) : 'other views';
       notes.push({
         id: `elsewhere:${id}`,
@@ -1495,7 +1521,7 @@ function readOutage(graph: Graph, flows: readonly FlowSteps[], target: OutageTar
             id: `no-replay:${dlq}`,
             tone: 'question',
             note: 'messages stay here — no replay drawn',
-            text: `Failed messages end up in ${name(dlq)}. Nothing drawn brings them back once ${targetName} ${many ? 'recover' : 'recovers'}.`,
+            text: `Failed messages end up in ${name(dlq)}. Nothing drawn brings them back once ${targetName} ${be} back.`,
             focus: [dlq],
             ask: `How are messages in ${name(dlq)} replayed once ${targetName} ${be} back?`,
             fix: { kind: 'replay', from: dlq, to: queue },

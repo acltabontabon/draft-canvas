@@ -9,6 +9,7 @@ import type { SearchHit } from '../../../library/searchIndex';
 import { fold, tokensOf, wantedOf } from '../../../library/tokens';
 import type { LibraryEntry, LibrarySnapshot } from '../../../library/types';
 import { relativeTime } from '../../../lib/relativeTime';
+import { waiting } from '../workspace/model';
 
 /** Something to run from search: navigation only, never anything that changes or removes. */
 export interface SearchCommand {
@@ -113,7 +114,9 @@ export function searchGroups(query: string, reply: SearchReply | null, snapshot:
  */
 export function coverageLine(reply: SearchReply | null, snapshot: LibrarySnapshot, paused = false): string | null {
   const notListed = snapshot.coverage.some((root) => root.state === 'partial' || root.state === 'interrupted');
-  const unread = reply ? reply.listed - reply.read : 0;
+  // What is still to be read, not every diagram without words: one that will never be read (names
+  // only, unreadable, too large, a Recent file outside every project) kept this line up for good.
+  const unread = reply ? Math.min(reply.listed - reply.read, waiting(snapshot)) : 0;
   const rest = paused ? 'the rest are read back on Home' : `${unread.toLocaleString()} still being read`;
   const reading = reply && unread > 0 ? `Words read in ${reply.read.toLocaleString()} of ${reply.listed.toLocaleString()} diagrams · ${rest}` : null;
   const listing = notListed ? 'Some project folders are not listed yet' : null;

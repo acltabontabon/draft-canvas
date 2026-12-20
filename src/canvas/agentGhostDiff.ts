@@ -100,6 +100,8 @@ function edgeChanged(before: DraftEdge, after: DraftEdge): boolean {
     before.hasResponse !== after.hasResponse ||
     before.response !== after.response ||
     before.deliveryAttempts !== after.deliveryAttempts ||
+    // Drawn in the caption beside the delivery attempts (`edges/captionText.ts`).
+    before.replicationMode !== after.replicationMode ||
     JSON.stringify(before.attachments) !== JSON.stringify(after.attachments) ||
     JSON.stringify(before.evidence) !== JSON.stringify(after.evidence)
   );

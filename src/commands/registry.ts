@@ -510,7 +510,7 @@ export function openPointCommands(ctx: CommandContext): Command[] {
       title: 'Open points',
       group: 'openPoints',
       keywords: ['review', 'unresolved', 'still open', 'resume', 'where we left off'],
-      hint: overview.open.length > 0 ? count(overview.open.length, 'open') : 'All resolved',
+      hint: overview.open.length > 0 ? `${overview.open.length} open` : 'All resolved',
       run: (inner) => inner.ui.setOpenPointsPanelOpen(true),
     });
   }
@@ -2828,8 +2828,6 @@ const READ_SAFE_COMMANDS: ReadonlySet<string> = new Set([
   'leave-session',
   'follow-presenter',
   'settings',
-  // A style is the reader's own, on their device: choosing one changes no shared diagram.
-  'appearance',
   'outline',
   'shortcuts',
   'open-docs',

@@ -165,6 +165,29 @@ describe('the agent skill', () => {
     expect(flagged).toEqual([]);
   });
 
+  it.skipIf(!interpreter)('reads a type word as the app does wherever it sorts elements by type', () => {
+    // "External System" is the app's external-system and "Junction" its junction (`typeNameOf`); the
+    // checker compared the raw word, so a junction counted as an element and an external was asked
+    // for its technology.
+    const request = {
+      title: 'Shop',
+      groups: [{ id: 'partners', label: 'Partners' }],
+      nodes: [
+        { id: 'web', type: 'gateway', label: 'Gateway', description: 'Takes requests.', technology: 'NGINX' },
+        { id: 'pay', type: 'External System', label: 'Payments', description: 'Takes payments.', group: 'partners' },
+        { id: 'ship', type: 'external-system', label: 'Shipping', description: 'Ships orders.', group: 'partners' },
+        { id: 'j', type: 'Junction', label: 'A' },
+      ],
+      relationships: [{ id: 'r1', from: 'web', to: 'pay', label: 'Charges' }, { id: 'r2', from: 'web', to: 'ship', label: 'Books' }],
+    };
+    const run = spawnSync(interpreter!, ['-I', join(SKILL, 'scripts', 'check_diagram.py'), '-', '--json'], { input: JSON.stringify(request), encoding: 'utf8' });
+    const report = JSON.parse(run.stdout) as { warnings: string[] };
+    const said = report.warnings.join('\n');
+    expect(said).toContain('groups only external systems');
+    expect(said).not.toMatch(/no technology on/);
+    expect(said).not.toMatch(/"?j"? connect to nothing/);
+  });
+
   it('warns at the app’s own crowding thresholds', () => {
     expect(checker).toContain(`'viewElements': ${CROWDED_VIEW}`);
     expect(checker).toContain(`'boundaryMembers': ${CROWDED_BOUNDARY}`);

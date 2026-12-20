@@ -84,7 +84,9 @@ export function readArrange(r: Reader, op: Json, at: string, view: DraftDocument
       const missing = ids.filter((id) => !byId.has(id));
       if (missing.length) r.problems.add('INVALID_REFERENCE', `${at}/scope/nodes`, `nothing with id ${missing.map((id) => `"${id}"`).join(', ')} in this view`);
       else if (ids.length) scope = { nodes: ids };
-    }
+      // An empty list scoped nothing, and the whole view was laid out again in its place.
+      else if (Array.isArray(scopeRaw.nodes)) r.problems.add('INVALID_INPUT', `${at}/scope/nodes`, 'list at least one id to rearrange, or leave out scope to rearrange the whole view');
+    } else r.problems.add('INVALID_INPUT', `${at}/scope`, 'name a group or some nodes to rearrange, or leave out scope to rearrange the whole view');
   }
   const direction = op.direction === undefined ? undefined : r.oneOf(op.direction, `${at}/direction`, ['right', 'down'] as const);
   const spacing = op.spacing === undefined ? undefined : r.oneOf(op.spacing, `${at}/spacing`, ['compact', 'comfortable', 'spacious'] as const);

@@ -434,15 +434,25 @@ export function renderDocumentSvg(
   document: DraftDocument,
   options: ExportOptions = {},
 ): RenderedSvg {
+  // Every id in this export carries what it is of (see `ids.ts`): two diagrams on one page keep
+  // their own shadows and arrowheads, and the same export is still the same bytes. Ended whatever
+  // happens: a scope left behind by an export that threw gave the canvas's own shapes ids its
+  // definitions do not have, and their shadows, hatching and clips were lost until the next export.
+  beginIdScope(`${options.idScope ?? 'export'}-${document.metadata.id}`);
+  try {
+    return drawDocumentSvg(document, options);
+  } finally {
+    endIdScope();
+  }
+}
+
+function drawDocumentSvg(document: DraftDocument, options: ExportOptions): RenderedSvg {
   // The diagram's own look wins: a picture of a styled diagram is the same from every device. One
   // that carries no style is drawn in the style its caller gives for this device.
   const style = options.style ?? resolveStyle(document.style ?? options.deviceStyle, options.preset ?? 'clean');
   const theme = style.theme(options.theme ?? 'dark');
   const padding = options.padding ?? DEFAULT_PADDING;
   const measurer = getMeasurer();
-  // Every id in this export carries what it is of (see `ids.ts`): two diagrams on one page keep
-  // their own shadows and arrowheads, and the same export is still the same bytes.
-  beginIdScope(`${options.idScope ?? 'export'}-${document.metadata.id}`);
   const nodeCtx = describeContext(theme, style);
   const edgeCtx = { theme, measurer, showSequence: document.settings.showSequence, style, ...(options.proposedEdges ? { proposedEdges: options.proposedEdges } : {}) };
   const selectedFlow = options.selectedFlowId ? findFlow(document, options.selectedFlowId) : undefined;
@@ -538,7 +548,6 @@ export function renderDocumentSvg(
     children,
   );
 
-  endIdScope();
   return { svg: serialize(root), width, height, origin: { x: originX, y: originY } };
 }
 

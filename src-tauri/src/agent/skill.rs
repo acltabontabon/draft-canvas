@@ -781,6 +781,10 @@ mod tests {
             "111",
             "5ee819aa4283a2d0d808dd2495b84a8a41c53d8f375f2eafd82acb6454e776b7",
         ),
+        (
+            "112",
+            "3de98f33e42c560b89422777f139f53188c6e3dd5725fe5adfb12f32886a8d46",
+        ),
     ];
 
     #[test]

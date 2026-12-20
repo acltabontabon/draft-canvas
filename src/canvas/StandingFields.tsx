@@ -67,7 +67,12 @@ export function StandingFields({ node, readOnly }: { node: DraftNode; readOnly: 
   const inSet = Boolean(node.standsWith);
   if (readOnly && !said) return null;
 
+  // The offered words are kept lowercase and shown capitalised; a person's own word is shown as
+  // written. Capitalising that too wrote "Reader" over "reader", an undo step and all, on a blur
+  // that changed nothing.
+  const shownRole = node.standsAs && (ROLE_WORDS as readonly string[]).includes(node.standsAs) ? node.standsAs.charAt(0).toUpperCase() + node.standsAs.slice(1) : (node.standsAs ?? '');
   const saveRole = (raw: string) => {
+    if (raw === shownRole) return;
     const standsAs = cleanStandsAs(raw);
     if (standsAs === node.standsAs) return;
     editor().updateNodeById(node.id, { standsAs }, standsAs ? 'Set role' : 'Clear role');
@@ -93,7 +98,7 @@ export function StandingFields({ node, readOnly }: { node: DraftNode; readOnly: 
               dir="auto"
               className="dc-inspector-control"
               list={listId}
-              defaultValue={node.standsAs ? node.standsAs.charAt(0).toUpperCase() + node.standsAs.slice(1) : ''}
+              defaultValue={shownRole}
               maxLength={LIMITS.maxRoleLength}
               placeholder="Primary, replica, standby… or your own word"
               spellCheck={false}
