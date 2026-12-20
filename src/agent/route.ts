@@ -525,6 +525,10 @@ export interface Bounded<T> {
  * Runs `work` bounded by `limit` units of work (see `charge`), and, as a backstop only, by `backstopMs`
  * of wall-clock time. Which repairs run depends on the units spent so far and never on the clock, unless
  * the backstop trips; so a result is the same on any machine, and one the backstop stopped says so.
+ *
+ * With `backstopMs` the backstop is the only clock inside: it replaces a deadline the work runs under
+ * (an agent request's `withDeadline`), which would otherwise decide what a budgeted repair does on a
+ * machine that is merely slow. Without it, an outer deadline still applies.
  */
 export function withBudget<T>(limit: { work: number; backstopMs?: number }, work: () => T): Bounded<T> {
   const outer = { limit: workLimit, used: workUsed, deadline: activeDeadline, cutShort, timedOut };
@@ -532,7 +536,7 @@ export function withBudget<T>(limit: { work: number; backstopMs?: number }, work
   workUsed = 0;
   cutShort = false;
   timedOut = false;
-  if (limit.backstopMs !== undefined) activeDeadline = Math.min(outer.deadline, performance.now() + limit.backstopMs);
+  if (limit.backstopMs !== undefined) activeDeadline = performance.now() + limit.backstopMs;
   try {
     const value = work();
     return { value, used: workUsed, partial: cutShort, timedOut };
@@ -564,6 +568,14 @@ export function withinWork<T>(units: number, work: () => T): T {
 export function workLeft(): number {
   return workLimit - workUsed;
 }
+
+/**
+ * The wall-clock backstop of the caption repair a request ends with (`compile.ts`, `patch.ts`), which is
+ * bounded by its work budget: far past what that budget takes, and short enough that a request that
+ * reached its own deadline (`SOFT_BUDGET_MS`) first still answers before the worker is stopped
+ * (`HARD_LIMIT_MS`, `offThread.ts`).
+ */
+export const CAPTION_BACKSTOP_MS = 8_000;
 
 /** Spends `units` of the budget (see `withBudget`); free outside one. */
 export function charge(units: number): void {

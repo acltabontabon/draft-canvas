@@ -735,13 +735,14 @@ export interface IdRenames {
  * its own: the copied flow keeps its continuation points, and they lead to each other, never back
  * into the flow they were copied from. A Junction copied alone keeps its link: it is one more place
  * the same group is drawn, which is what duplicating a single "A" means. Pasted into a file that
- * has no such group it is simply a Junction waiting for a counterpart.
+ * has no such group it is simply a Junction waiting for a counterpart. A group named in `keep` is
+ * carried over as it was: that paste is a move, and the Junctions it puts down are still the group's.
  */
-function regroupCopiedJunctions(nodes: DraftNode[]): DraftNode[] {
+function regroupCopiedJunctions(nodes: DraftNode[], keep: ReadonlySet<string>): DraftNode[] {
   const copies = new Map<string, number>();
   const count = (list: readonly DraftNode[]) => {
     for (const node of list) {
-      if (node.link) copies.set(node.link, (copies.get(node.link) ?? 0) + 1);
+      if (node.link && !keep.has(node.link)) copies.set(node.link, (copies.get(node.link) ?? 0) + 1);
       if (node.inside) count(node.inside.nodes);
     }
   };
@@ -769,16 +770,22 @@ function regroupCopiedJunctions(nodes: DraftNode[]): DraftNode[] {
  * over as it was: that paste is a move.
  */
 function regroupCopiedSets(nodes: DraftNode[], keep: ReadonlySet<string>): DraftNode[] {
-  const copies = new Map<string, number>();
+  // Counted in parts, not drawings: one part drawn twice (`same`, both drawings in the copy) is
+  // one member copied alone and keeps its set, where counting drawings gave it a set of one.
+  const copies = new Map<string, Set<string>>();
   const count = (list: readonly DraftNode[]) => {
     for (const node of list) {
-      if (node.standsWith && !keep.has(node.standsWith)) copies.set(node.standsWith, (copies.get(node.standsWith) ?? 0) + 1);
+      if (node.standsWith && !keep.has(node.standsWith)) {
+        const parts = copies.get(node.standsWith) ?? new Set<string>();
+        parts.add(node.same ?? node.id);
+        copies.set(node.standsWith, parts);
+      }
       if (node.inside) count(node.inside.nodes);
     }
   };
   count(nodes);
   const fresh = new Map<string, string>();
-  for (const [set, seen] of copies) if (seen > 1) fresh.set(set, createId(STANDING_SET_PREFIX));
+  for (const [set, parts] of copies) if (parts.size > 1) fresh.set(set, createId(STANDING_SET_PREFIX));
   if (fresh.size === 0) return nodes;
   const regroup = (list: DraftNode[]): DraftNode[] =>
     list.map((node) => {
@@ -800,6 +807,8 @@ export interface PasteOptions {
   keepSame?: ReadonlySet<string>;
   /** The sets (`DraftNode.standsWith`) carried over as they were, for the same reason: a move. */
   keepSets?: ReadonlySet<string>;
+  /** The groups of linked Junctions (`DraftNode.link`) carried over as they were, for the same reason. */
+  keepLinks?: ReadonlySet<string>;
 }
 
 const KEEP_NONE: ReadonlySet<string> = new Set();
@@ -886,7 +895,7 @@ function instantiateFragment(
     // alone goes on standing for the originals.
     return repointParticipantLinks(next, idMap);
   });
-  const nodes = regroupCopiedSets(regroupCopiedParts(regroupCopiedJunctions(copied), options.keepSame ?? KEEP_NONE), options.keepSets ?? KEEP_NONE);
+  const nodes = regroupCopiedSets(regroupCopiedParts(regroupCopiedJunctions(copied, options.keepLinks ?? KEEP_NONE), options.keepSame ?? KEEP_NONE), options.keepSets ?? KEEP_NONE);
 
   const edgeIdMap = new Map(fragment.edges.map((edge) => [edge.id, createId('e')]));
   const edges = fragment.edges.map((edge) => {
@@ -1066,8 +1075,17 @@ export function pasteDocument(
       if (step.edgeId && !edgeId) continue;
       const next: DraftFlowStep = { ...step, id: createId('fs') };
       if (edgeId) next.edgeId = edgeId;
-      if (step.extraEdgeIds) next.extraEdgeIds = step.extraEdgeIds.flatMap((id) => edges.get(id) ?? []);
-      if (step.extraNodeIds) next.extraNodeIds = step.extraNodeIds.flatMap((id) => nodes.get(id) ?? []);
+      // Only what landed: an empty list is dropped, as a file read back drops it (`validate.ts`).
+      if (step.extraEdgeIds) {
+        const extra = step.extraEdgeIds.flatMap((id) => edges.get(id) ?? []);
+        if (extra.length > 0) next.extraEdgeIds = extra;
+        else delete next.extraEdgeIds;
+      }
+      if (step.extraNodeIds) {
+        const extra = step.extraNodeIds.flatMap((id) => nodes.get(id) ?? []);
+        if (extra.length > 0) next.extraNodeIds = extra;
+        else delete next.extraNodeIds;
+      }
       // What it takes down, where that landed; one that was not copied is not taken down.
       if (step.down) {
         const down = step.down.flatMap((id) => nodes.get(id) ?? []);

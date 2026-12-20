@@ -8,7 +8,9 @@
  * touches the page, so it runs on the agent worker with the rest of `compose`.
  */
 
+import { samePath } from '../depth/tree';
 import { count } from '../lib/plural';
+import { sha256Hex } from '../lib/sha256';
 import { productNamedIn } from '../nodes/technology';
 import type { Legibility } from './legibility';
 import type { RoomSpec } from './input';
@@ -93,6 +95,25 @@ export function kindAdvice(elements: readonly { id: string; label: string; shape
   return out;
 }
 
+
+/** The longest new id and the longest link: `input.ts`'s `NEW_ID` and `AGENT_LIMITS.linkLength`. */
+export const ID_AND_LINK_LENGTH = 64;
+
+/**
+ * A relationship id cut to fit the ids and link made from it, the same way every time: a long id
+ * whole made `<id>-out` and `via-<id>` longer than a new id or a link may be, so the advice's own ops
+ * were refused.
+ */
+function idBase(id: string): string {
+  // The longest base: `-out` and `via-` both take four of the 64 a new id (`NEW_ID`) and a link
+  // (`AGENT_LIMITS.linkLength`) may have. Written out: importing `input.ts` here joins the import
+  // cycle `tests/layering.test.ts` holds (compile → arrange → advice → input).
+  const max = ID_AND_LINK_LENGTH - 4;
+  if (id.length <= max) return id;
+  const tag = sha256Hex(id).slice(0, 8);
+  return `${id.slice(0, max - tag.length - 1)}-${tag}`;
+}
+
 /** A connector has to cross this many others before a pair of junctions is worth what it costs. */
 const MANY_CROSSED = 3;
 
@@ -112,13 +133,14 @@ export function junctionAdvice(room: Pick<RoomSpec, 'relationships' | 'flows'>, 
   const far = room.relationships.filter((r) => !steps.has(r.id) && (legibility.detours.includes(r.id) || (crossedBy.get(r.id) ?? 0) >= MANY_CROSSED));
   const [first] = far;
   if (!first) return [];
-  const link = `via-${first.id}`;
+  const base = idBase(first.id);
+  const link = `via-${base}`;
   const ops = [
     { op: 'remove', ids: [first.id] },
     {
       op: 'add',
-      nodes: [{ id: `${first.id}-out`, type: 'junction', label: 'A', link }, { id: `${first.id}-in`, type: 'junction', label: 'A', link }],
-      relationships: [{ id: `${first.id}-a`, from: first.from, to: `${first.id}-out`, ...(first.label ? { label: first.label } : {}) }, { id: `${first.id}-b`, from: `${first.id}-in`, to: first.to }],
+      nodes: [{ id: `${base}-out`, type: 'junction', label: 'A', link }, { id: `${base}-in`, type: 'junction', label: 'A', link }],
+      relationships: [{ id: `${base}-a`, from: first.from, to: `${base}-out`, ...(first.label ? { label: first.label } : {}) }, { id: `${base}-b`, from: `${base}-in`, to: first.to }],
     },
   ];
   return [`${quote(far.map((r) => r.id))} ${far.length > 1 ? 'run' : 'runs'} round or across the rest of the view to join shapes that stand far apart. Where the line itself is not the point, a pair of linked junctions ("continues at A") replaces it: one beside where it leaves, one beside where it arrives. For "${first.id}": ${JSON.stringify(ops)}. Keep the line when it is a step someone will follow.`];
@@ -256,6 +278,8 @@ export interface ArrangeAsked {
   primaryFlow?: string;
   direction?: string;
   scoped: boolean;
+  /** The arrange the refusal suggests instead (`details.suggestedOp`), when there is one. */
+  suggestedOp?: Record<string, unknown>;
 }
 
 /** The first `arrange` op among `ops`, as far as a refusal needs to know it. */
@@ -319,23 +343,30 @@ function crowdedBoundary(shape: RoomShape): { id: string; members: string[] } | 
  *
  * `arrange`, for an update, gives the op that re-lays out the part a problem is in (`smallestArrange`);
  * a create has nothing to arrange but its request.
+ *
+ * `home` is the view the request itself changes: a problem with no `view` is there. A problem in the
+ * top view (`view: []`) is not the same as one with no view when the request is inside another; both
+ * read as `[]` once, so an update inside "orders" had a top-view overlap merged with its own and was
+ * told to arrange "orders" for it. `shapeAt` and `arrange` are asked with the view in full.
  */
 export function recoveryFor(
   issues: readonly QualityIssue[],
   shapeAt: (view: readonly string[]) => RoomShape | undefined,
   arrange?: (issues: readonly QualityIssue[], view: readonly string[]) => Record<string, unknown> | undefined,
+  home: readonly string[] = [],
 ): Recovery[] {
   const out: Recovery[] = [];
   const views = new Map<string, { view: readonly string[]; issues: QualityIssue[] }>();
   for (const issue of issues) {
-    const view = issue.view ?? [];
+    const view = issue.view ?? home;
     const key = JSON.stringify(view);
     const entry = views.get(key) ?? { view, issues: [] };
     entry.issues.push(issue);
     views.set(key, entry);
   }
   for (const { view, issues: here } of views.values()) {
-    const at = view.length ? { view } : {};
+    // Said only where it is not the request's own view: the top view, from inside one, is `view: []`.
+    const at = samePath(view, home) ? {} : { view };
     const kinds = new Set(here.map((i) => i.kind));
     const shape = shapeAt(view);
     const crowded = shape ? crowdedBoundary(shape) : undefined;
@@ -386,11 +417,15 @@ export function captionAdvice(left: readonly QualityIssue[]): string[] {
 export function constrainedHint(elsewhere: string | undefined, asked: ArrangeAsked | undefined): string {
   if (elsewhere) return `Nothing changed. ${elsewhere} Don't create a replacement diagram.`;
   if (!asked) return 'Nothing changed. Existing shapes are only moved by an arrange op: add {op:"arrange"} (for the view, or a scope) to the same request, or shorten long text. Don\'t create a replacement diagram.';
+  // Said as the op suggested: it may keep a scope of its own ({group}), and then "without its scope"
+  // told the agent the opposite of the op it was handed.
+  const suggested = asked.suggestedOp;
   const held = [
     ...(asked.primaryFlow ? [`primaryFlow "${asked.primaryFlow}"`] : []),
     ...(asked.direction ? [`direction "${asked.direction}"`] : []),
-    ...(asked.scoped ? ['its scope'] : []),
+    ...(asked.scoped && suggested?.scope === undefined ? ['its scope'] : []),
   ];
-  const instead = held.length ? `arrange again without ${held.join(' or ')} (details.suggestedOp)` : 'arrange again with spacing "spacious"';
+  const op = suggested ? ` (details.suggestedOp: ${JSON.stringify(suggested)})` : ' (details.suggestedOp)';
+  const instead = held.length ? `arrange again without ${held.join(' or ')}${op}` : 'arrange again with spacing "spacious"';
   return `Nothing changed. The arrange in this request still leaves this: ${instead}, or shorten long text. Don't create a replacement diagram.`;
 }

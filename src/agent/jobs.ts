@@ -140,24 +140,26 @@ export function runJob(job: Job, deadline: number, report: Report = silent): Job
         ? {
             refusal: {
               problems: problemDetails(issues, 10),
-              // An issue without a view is in the view this request changes.
+              // An issue without a view is in the view this request changes; one with `view: []` is in
+              // the top view, which is another view when this request is inside one.
               recovery: recoveryFor(
                 issues,
                 (at) => {
-                  const room = viewOf(result.file, at.length ? [...at] : job.path);
+                  const room = viewOf(result.file, [...at]);
                   return room && shapeOfView(room);
                 },
                 (found, at) => {
-                  const room = viewOf(result.file, at.length ? [...at] : job.path);
+                  const room = viewOf(result.file, [...at]);
                   return room ? smallestArrange(room, found) : undefined;
                 },
+                job.path,
               ),
             },
           }
         : {}),
       ...(suggestedOp ? { suggestedOp } : {}),
       ...(issues.length && !here.length ? { elsewhere: elsewhereFix(issues) } : {}),
-      ...(issues.length && arrangeAsked(job.ops) ? { arranged: arrangeAsked(job.ops) } : {}),
+      ...(issues.length && arrangeAsked(job.ops) ? { arranged: { ...arrangeAsked(job.ops)!, ...(suggestedOp ? { suggestedOp } : {}) } } : {}),
       quality: strained.length ? { errors: result.quality.errors, warnings: [...result.quality.warnings, ...strained] } : result.quality,
       ...(legibility ? { legibility } : {}),
       ...(proportion ? { proportion } : {}),

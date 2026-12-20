@@ -227,6 +227,41 @@ describe('standIn: the editor\'s own composition, asked for by an agent', () => 
     expect({ x: node(after, 'cache').x, y: node(after, 'cache').y }).toEqual({ x: node(file, 'cache').x, y: node(file, 'cache').y });
   });
 
+  it('left to the drawing, moves on from a place with no room to the next it offers, as the editor does', () => {
+    const file = build({
+      groups: [
+        { id: 'zone-a', label: 'Zone A', failureDomain: 'zone' },
+        { id: 'zone-b', label: 'Zone B', failureDomain: 'zone' },
+      ],
+      nodes: [
+        { id: 'db', type: 'database', label: 'Orders DB', group: 'zone-a' },
+        { id: 'cache', type: 'database', label: 'Cache', group: 'zone-b' },
+      ],
+      relationships: [],
+    });
+    // Zone B, offered first, is locked full: the agent was refused where the editor offered a new zone.
+    const locked = { ...file, nodes: file.nodes.map((item) => (item.id === 'zone-b' ? { ...item, held: true as const } : item)) };
+    const [first, second] = standInChoices(locked, ['db']);
+    expect(refused(planStandIn(locked, { of: ['db'], as: 'standby', where: first!.where }))).toBe(true);
+    const plan = planStandIn(locked, { of: ['db'], as: 'standby', where: second!.where, ids: { nodes: ['db-b'] } });
+    if (refused(plan)) throw new Error(plan.why);
+    const after = update(locked, [{ op: 'standIn', for: 'db', as: 'standby', id: 'db-b' }]);
+    // The same drawing but for the id the planner minted for the new zone.
+    const placed = (item: DraftNode) => ({ ...said(item), parentId: item.parentId === 'zone-a' || item.parentId === 'zone-b' ? item.parentId : item.parentId && 'new' });
+    expect(after.nodes.map(placed)).toEqual(plan.document.nodes.map(placed));
+    expect(node(after, 'db-b').parentId).not.toMatch(/^zone-/);
+    // A place that is named is still refused where it has no room.
+    expect(refusal(() => update(locked, [{ op: 'standIn', for: 'db', as: 'standby', id: 'db-b', in: 'zone-b' }])).code).toBe('LAYOUT_CONSTRAINED');
+  });
+
+  it('takes the same new ids an add does', () => {
+    for (const id of ['1st', 'has space', ['ok', 'x'.repeat(70)]]) {
+      const ops = [{ op: 'standIn', for: Array.isArray(id) ? ['checkout', 'orders-db'] : 'orders-db', as: 'standby', id }];
+      expect(refusal(() => applyUpdate(shop(), [], ops, undefined)).code, JSON.stringify(id)).toBe('INVALID_INPUT');
+      expect(() => validateToolInput('update_diagram', request(ops), { deferUpdateSet: true }), JSON.stringify(id)).toThrow();
+    }
+  });
+
   it('composes several as one block', () => {
     const after = update(shop(), [{ op: 'standIn', for: ['checkout', 'orders-db'], as: 'standby', id: ['checkout-b', 'orders-db-b'] }]);
     const before = shop();
@@ -399,6 +434,23 @@ describe('a step presented as an outage', () => {
   it('names only what is in the view, and says what is not', () => {
     const error = refusal(() => update(told(), [{ op: 'update', id: 'order', set: { steps: ['buys', { relationship: 'writes', down: ['nobody'] }] } }]));
     expect([error.message, ...((error.details?.problems as { message: string }[] | undefined) ?? []).map((problem) => problem.message)].join('\n')).toMatch(/no element or group "nobody" in this view/);
+  });
+
+  it('takes down only what the Flows panel offers: something that runs, or a Boundary holding one', () => {
+    // A person is not something that runs, so the editor never offers to take one down.
+    const error = refusal(() => update(told(), [{ op: 'update', id: 'order', set: { steps: ['buys', { relationship: 'writes', down: ['shopper'] }] } }]));
+    expect([error.message, ...((error.details?.problems as { message: string }[] | undefined) ?? []).map((problem) => problem.message)].join('\n')).toMatch(/"shopper" can't be taken down/);
+    // A new flow is held to it once placed: what cannot be down is left out, and said.
+    const result = applyUpdate(shop(), [], [{ op: 'add', flows: [{ id: 'order', title: 'Place an order', steps: [{ relationship: 'buys', down: ['shopper'] }, { relationship: 'writes', down: ['orders-db', 'shopper'] }] }] }], undefined);
+    const [plain, kept] = result.file.flows[0]!.steps;
+    expect(kept!.down).toEqual(['orders-db']);
+    expect(plain).not.toHaveProperty('down');
+    expect(result.advisories.filter((line) => line.includes('does not take "shopper" down'))).toHaveLength(2);
+    // The same on a create.
+    const created = compose({ title: 'Shop', nodes: [{ id: 'shopper', type: 'person', label: 'Shopper' }, { id: 'checkout', type: 'service', label: 'Checkout' }], relationships: [{ id: 'buys', from: 'shopper', to: 'checkout', label: 'Buys' }], flows: [{ id: 'f', title: 'Buy', steps: [{ relationship: 'buys', down: ['shopper', 'checkout'] }] }] }, 'd_resilience02');
+    const parsed = deserializeDocument(created.text);
+    if (!parsed.ok) throw new Error(parsed.error);
+    expect(parsed.document.flows[0]!.steps[0]!.down).toEqual(['checkout']);
   });
 });
 

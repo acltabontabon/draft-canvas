@@ -545,7 +545,7 @@ def check_view(view: View, r: Report, repo: str | None, request: dict, is_top: b
     level = view.body.get('level')
     if not is_top and level is not None and not is_in(level, LEVELS):
         r.error(f'{p}.level', f'"{level}" is not one of {sorted(LEVELS)}')
-    countable = [n for n in view.nodes if n.get('type') != 'junction']
+    countable = [n for n in view.nodes if normalized_type(n.get('type')) != 'junction']
     if len(countable) > 25:
         r.warn(p, f"{len(countable)} elements — move a part's detail into its inside view (aim for 7–15 per view)")
     elif len(countable) > SOFT['viewElements']:
@@ -585,11 +585,11 @@ def check_view(view: View, r: Report, repo: str | None, request: dict, is_top: b
                 r.error(f'{p} element {nid}', f'{field} longer than {MAX[field]}')
         if text_len(n.get('description')) > SOFT['description']:
             r.warn(f'{p} element {nid}', 'description is long — one sentence of about 90 characters reads best; more belongs in a note')
-        if not is_in(typ, NO_FIELDS):
+        if normalized_type(typ) not in NO_FIELDS:
             if not n.get('description'):
                 missing_desc.append(nid)
             # A software system in a context view has no single technology; containers and components do.
-            if not n.get('technology') and not is_in(typ, EXTERNAL) and level != 'context':
+            if not n.get('technology') and normalized_type(typ) not in EXTERNAL and level != 'context':
                 missing_tech.append(nid)
             if not n.get('evidence'):
                 missing_evidence.append(nid)
@@ -601,7 +601,7 @@ def check_view(view: View, r: Report, repo: str | None, request: dict, is_top: b
             r.error(
                 f'{p} element {nid}', f'a {typ} has no inside view — only services, APIs, workers, gateways and (non-port) components do'
             )
-        if isinstance(n.get('inside'), dict) and is_in(typ, EXTERNAL):
+        if isinstance(n.get('inside'), dict) and normalized_type(typ) in EXTERNAL:
             r.warn(f'{p} element {nid}', 'an inside view of an external system — you rarely know its insides; check this is yours')
         check_attachments(n, f'{p} element {nid}', r)
         check_evidence(n, f'{p} element {nid}', r, repo)
@@ -618,7 +618,7 @@ def check_view(view: View, r: Report, repo: str | None, request: dict, is_top: b
 
     if view.nodes:
         first = view.nodes[0]
-        if str(first.get('type')) not in ENTRY and any(str(n.get('type')) in ENTRY for n in view.nodes):
+        if normalized_type(first.get('type')) not in ENTRY and any(normalized_type(n.get('type')) in ENTRY for n in view.nodes):
             r.warn(
                 p,
                 f'the first element is "{first.get("id")}" — list the entry point (a person, client or gateway) first: the layout reads in input order',
@@ -652,10 +652,10 @@ def check_view(view: View, r: Report, repo: str | None, request: dict, is_top: b
                 f'{p} group {gid}',
                 f'holds {len(inner)} elements — past {SOFT["boundaryMembers"]}, draw the system as one element in a context view with these inside it',
             )
-        if inner and all(str(m.get('type')) in EXTERNAL for m in inner):
+        if inner and all(normalized_type(m.get('type')) in EXTERNAL for m in inner):
             r.warn(f'{p} group {gid}', 'groups only external systems — leave externals ungrouped so each sits beside its caller')
         if g.get('kind') == 'system':
-            ext = [m.get('id') for m in inner if str(m.get('type')) in EXTERNAL]
+            ext = [m.get('id') for m in inner if normalized_type(m.get('type')) in EXTERNAL]
             if ext:
                 r.warn(f'{p} group {gid}', f'external {fmt(ext)} inside a system boundary — externals belong outside it')
 
@@ -734,7 +734,7 @@ def check_view(view: View, r: Report, repo: str | None, request: dict, is_top: b
         check_evidence(rel, f'{p} relationship {rid}', r, repo)
     if unlabelled:
         r.warn(p, f'unlabelled relationships {fmt(unlabelled)} — say what happens ("Places order", "Publishes OrderPlaced")')
-    lonely = [n.get('id') for n in view.nodes if n.get('id') not in connected and n.get('type') != 'junction']
+    lonely = [n.get('id') for n in view.nodes if n.get('id') not in connected and normalized_type(n.get('type')) != 'junction']
     if lonely and view.rels:
         r.warn(p, f'{fmt(lonely)} connect to nothing — connect them or leave them out')
 

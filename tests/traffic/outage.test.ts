@@ -58,6 +58,8 @@ describe('outage walk — the Event-Driven starter', () => {
       ask: 'How are messages in the dead-letter queue replayed once External System is back?',
       fix: { kind: 'replay', from: 'integration-dlq', to: 'integration-queue' },
     });
+    // Said as its question says it: a walk never says that something recovers.
+    expect(outage.notes[2]?.text).toBe('Failed messages end up in the dead-letter queue. Nothing drawn brings them back once External System is back.');
   });
 
   it('turns the replay question into an answer once the route is drawn', () => {

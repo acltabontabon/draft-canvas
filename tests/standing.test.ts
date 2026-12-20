@@ -143,6 +143,20 @@ describe('a set of stand-ins, copied', () => {
     expect(copy.succession).toBe('candidate');
   });
 
+  it('counts one part drawn twice as one member: copied with its other drawing, it keeps its set', () => {
+    // B is drawn at the top and again inside Host; copying both copies one member, not two.
+    const base = pair();
+    const host = shape('host', 'service', { inside: { nodes: [shape('b-in', 'service', { same: 'b', standsWith: 's', succession: 'candidate' })], edges: [], flows: [], viewport: { x: 0, y: 0, zoom: 1 } } });
+    const document = { ...base, nodes: [...base.nodes.map((node) => (node.id === 'b' ? { ...node, same: 'b' } : node)), host] };
+    const pasted = pasteFragment(document, extractFragment(document, ['b', 'host']), { x: 40, y: 40 }, totals);
+    const copies = pasted.doc.nodes.filter((node) => pasted.nodeIds.includes(node.id));
+    const top = copies.find((node) => node.type === 'service' && !node.inside)!;
+    const inner = copies.find((node) => node.inside)!.inside!.nodes[0]!;
+    // Still one part between them, and that part one more member of the set it was copied from.
+    expect(inner.same).toBe(top.same);
+    expect([top.standsWith, inner.standsWith]).toEqual(['s', 's']);
+  });
+
   it('carries a set through a move as it was', () => {
     const document = pair();
     const pasted = pasteFragment(document, extractFragment(document, ['a', 'b']), { x: 40, y: 40 }, totals, { keepSets: new Set(['s']) });

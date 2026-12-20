@@ -16,6 +16,31 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
   what it archived. Quick Look stays on the diagram you were looking at when the list changes under
   it. Collections are listed by name. A very large library sorts, searches and lists again faster,
   and stops reading in the background if its search worker fails, instead of reading without end.
+  "Reading N more diagrams…" no longer stays up once nothing more will be read, and search no longer
+  counts diagrams it will never read (names only, too large) as still being read. Pinning a mix of
+  pinned and unpinned diagrams keeps the order of those already pinned. Kept previews stay within
+  their space on this device.
+- **Position locks** — A shape locked where it is no longer moves or changes size when you change
+  the same part in another view (a new kind, a longer name), or rename a linked Junction's group.
+- **Linked Junctions** — Cutting two or more Junctions of a group and pasting them keeps them in
+  their group, as cutting one already did.
+- **Replicas and standbys** — The outage walk's list and notes tell a primary and its standby apart
+  by role. Details no longer counts a shape itself as "1 in another view", and a proposed standby
+  beside its primary is no longer said to be drawn in another view. Copying a part together with its
+  other drawing keeps it in its set. Tabbing through a role word of your own no longer records an
+  edit, and the zone added after "Primary DC" is no longer called "Primary DD".
+- **⌘K** — The list ⌘K opens on no longer offers Remove DLQ or Delete, even right after you used them.
+- **Open points** — Counts read "2 resolved" and "3 open".
+- **Agents** — An agent can now change a view that already has too many crossings when the change
+  doesn't make them worse, a fix included. Arrange with an empty scope is refused instead of laying
+  out the whole view. Adding a standby without naming where tries the next place when the first is
+  full, as the editor does. A step can only take down what can be taken down. Advice names the right
+  view and the locked shapes actually in the way, and its suggested ids are always accepted.
+- **Command line** — `render` and `discover` refuse an `--output` that names the diagram, or a file
+  they read, in other capitals or through a link. Names from a diagram are printed with control and
+  direction marks shown as their codes, in text and JSON. `impact` answers for an existing part that
+  shares its name with a proposed one, and `render --view` draws proposed connectors as the app's
+  export does.
 
 ### Desktop
 
@@ -34,6 +59,8 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
   once says so, instead of saying it has listed all of it.
 - **Recent** — Opening or saving a file no longer waits on a network drive that has stopped
   answering, and renaming a file onto one already in Recent lists it once.
+- **Library reading** — A file moved while the Library read it no longer starts a second reading
+  of the same diagrams, and a file saved during a read no longer shows what the older copy said.
 
 ## [2.0.0] - 2026-12-13
 

@@ -21,6 +21,7 @@ import { viewOf } from '../src/depth/tree';
 import { candidatesAcross, candidateWords, keyWords } from '../src/discovery/across';
 import { compareSnapshots, comparisonText, discover as runDiscovery, DiscoveryError, DISCOVERY_LIMITS, normalizeScope, parseSnapshot, PROVIDERS, shortHash, snapshotText, type Snapshot } from '../src/discovery';
 import { LIMITS } from '../src/document/limits';
+import { proposedIn } from '../src/document/proposed';
 import { CURRENT_VERSION, type DraftDocument } from '../src/document/types';
 import { describe } from '../src/evolution/summary';
 import { isEmptyDiff, semanticDiff } from '../src/evolution/diff';
@@ -47,6 +48,20 @@ class Failure extends Error {}
 
 const out = (stdout: string, code: number = EXIT.ok): Outcome => ({ code, stdout: stdout.endsWith('\n') ? stdout : `${stdout}\n`, stderr: '' });
 
+/** Lines of a report as it is safe to print: what a diagram says is the diagram author's, not the terminal's. */
+const printed = (lines: readonly string[]): string => lines.map(printable).join('\n');
+
+/**
+ * A report as JSON that prints safely. `JSON.stringify` escapes only what is below U+0020, so a
+ * label carrying a C1 control or a mark that turns the direction of text reached the terminal as it
+ * was; escaped here, inside strings (the only place they can be), the JSON reads back the same.
+ */
+const jsonOf = (value: unknown): string =>
+  JSON.stringify(value, null, 2).replace(/[\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`);
+
+/** An error's words, each line safe to print: some carry an id or a label read from a file. */
+const errorText = (message: string): string => `${printed(message.split('\n'))}\n`;
+
 /** Runs one command, turning what goes wrong into the documented exit codes. */
 export async function run(command: string, args: Args, version: string): Promise<Outcome> {
   try {
@@ -65,9 +80,9 @@ export async function run(command: string, args: Args, version: string): Promise
         throw new UsageError(`Unknown command "${command}". Try: inspect, impact, diff, render, discover.`);
     }
   } catch (error) {
-    if (error instanceof UsageError) return { code: EXIT.usage, stdout: '', stderr: `${error.message}\n` };
-    if (error instanceof Failure || error instanceof RepoError) return { code: EXIT.failed, stdout: '', stderr: `${error.message}\n` };
-    return { code: EXIT.failed, stdout: '', stderr: `draftcanvas could not finish: ${error instanceof Error ? error.message : String(error)}\n` };
+    if (error instanceof UsageError) return { code: EXIT.usage, stdout: '', stderr: errorText(error.message) };
+    if (error instanceof Failure || error instanceof RepoError) return { code: EXIT.failed, stdout: '', stderr: errorText(error.message) };
+    return { code: EXIT.failed, stdout: '', stderr: errorText(`draftcanvas could not finish: ${error instanceof Error ? error.message : String(error)}`) };
   }
 }
 
@@ -110,11 +125,23 @@ function text(args: Args, flag: string): string | undefined {
   return value;
 }
 
+/** Whether two paths name one file that exists. */
+function sameFile(a: string, b: string): boolean {
+  try {
+    const first = statSync(a);
+    const second = statSync(b);
+    return first.dev === second.dev && first.ino === second.ino;
+  } catch {
+    return false;
+  }
+}
+
 function write(args: Args, input: string, content: string): Outcome {
   const target = text(args, 'output');
   if (!target) return out(content);
-  if (input && resolve(target) === resolve(input)) throw new UsageError('The output would overwrite the diagram.');
-  if (target.endsWith('.draftcanvas')) throw new UsageError('The output would be written as a diagram. Give it another name.');
+  // The same file however it is spelled: a file system that ignores case, or a link, names one file twice.
+  if (input && (resolve(target) === resolve(input) || sameFile(target, input))) throw new UsageError('The output would overwrite the diagram.');
+  if (/\.draftcanvas$/i.test(target)) throw new UsageError('The output would be written as a diagram. Give it another name.');
   try {
     writeFileSync(target, content);
   } catch {
@@ -183,7 +210,7 @@ function inspect(args: Args, version: string): Outcome {
   const model = modelOf(document, read);
   const proposed = proposedSection(document, read);
   if (args.flags.json) {
-    return out(JSON.stringify({ schema: 'draftcanvas.inspect/1', tool: { name: 'draftcanvas', version }, diagram: { path, title: document.metadata.title, format: CURRENT_VERSION }, ...modelJson(model), ...proposedField(proposed) }, null, 2));
+    return out(jsonOf({ schema: 'draftcanvas.inspect/1', tool: { name: 'draftcanvas', version }, diagram: { path, title: document.metadata.title, format: CURRENT_VERSION }, ...modelJson(model), ...proposedField(proposed) }));
   }
   const connections = connectionsField(model).connections;
   const lines = [
@@ -217,7 +244,7 @@ function inspect(args: Args, version: string): Outcome {
   }
   if (model.unread.length) lines.push(`${plural(model.unread.length, 'connector')} not read as a relation.`);
   if (proposed && !proposed.included) lines.push(...(model.unread.length ? [''] : []), ...proposedLines(proposed));
-  return out(lines.join('\n').trimEnd());
+  return out(printed(lines).trimEnd());
 }
 
 // --- diff ------------------------------------------------------------------------------------
@@ -239,7 +266,7 @@ function diff(args: Args, version: string): Outcome {
 
   if (args.flags.json) {
     return out(
-      JSON.stringify(
+      jsonOf(
         {
           schema: 'draftcanvas.diff/1',
           tool: { name: 'draftcanvas', version },
@@ -253,8 +280,6 @@ function diff(args: Args, version: string): Outcome {
           findings: { introduced, resolved },
           ...proposedField(proposed),
         },
-        null,
-        2,
       ),
     );
   }
@@ -268,7 +293,7 @@ function diff(args: Args, version: string): Outcome {
   if (introduced.length) lines.push('', 'New findings', ...introduced.map((entry) => `  ${entry.severity.padEnd(7)} ${entry.message}`));
   if (resolved.length) lines.push('', 'No longer found', ...resolved.map((entry) => `  ${entry.message}`));
   if (proposed) lines.push('', ...proposedLines(proposed));
-  return out(lines.join('\n'));
+  return out(printed(lines));
 }
 
 // --- impact ----------------------------------------------------------------------------------
@@ -296,16 +321,18 @@ function impact(args: Args, version: string): Outcome {
   const model = modelOf(document, read);
   const wanted = args.positional[1];
   // A part only proposed is not there to ask about in what exists: say how to read it.
-  if (!read.proposed && wanted && !partOf(model, wanted) && !model.boundaries.has(wanted)) {
+  const plain = (name: string) => name.trim().toLowerCase();
+  // Only when nothing that exists answers to it: an existing "Cache" beside a proposed one is asked about.
+  const exists = (name: string) => [...model.entities.values(), ...model.boundaries.values()].some((part) => part.name && plain(part.name) === plain(name));
+  if (!read.proposed && wanted && !partOf(model, wanted) && !model.boundaries.has(wanted) && !exists(wanted)) {
     const whole = modelOf(document, { proposed: true });
-    const plain = (name: string) => name.trim().toLowerCase();
     if (partOf(whole, wanted)?.proposed || [...whole.entities.values()].some((part) => part.proposed && part.name && plain(part.name) === plain(wanted))) {
       throw new UsageError(`"${wanted}" is proposed, not part of what exists. Add --with-proposed to read the design with it.`);
     }
   }
   const report = impactOf(document, partFor(model, wanted), model, read)!;
   if (args.flags.json) {
-    return out(JSON.stringify({ schema: 'draftcanvas.impact/1', tool: { name: 'draftcanvas', version }, diagram: { path, title: document.metadata.title, format: CURRENT_VERSION }, ...report, ...proposedField(proposedSection(document, read)) }, null, 2));
+    return out(jsonOf({ schema: 'draftcanvas.impact/1', tool: { name: 'draftcanvas', version }, diagram: { path, title: document.metadata.title, format: CURRENT_VERSION }, ...report, ...proposedField(proposedSection(document, read)) }));
   }
   // An id here is what a part is known by, a boundary, or the shape that owns a view.
   const name = (id: string) => {
@@ -330,7 +357,7 @@ function impact(args: Args, version: string): Outcome {
   } else {
     lines.push('', 'The drawing says nothing about what happens if it stops.');
   }
-  return out(lines.join('\n'));
+  return out(printed(lines));
 }
 
 // --- render ----------------------------------------------------------------------------------
@@ -350,7 +377,9 @@ function render(args: Args): Outcome {
   const theme = text(args, 'theme') ?? 'light';
   if (theme !== 'light' && theme !== 'dark') throw new UsageError('--theme takes light or dark.');
   const view = viewFor(document, args);
-  const { svg } = renderDocumentSvg(view, { theme, transparent: args.flags.transparent === true, idScope: text(args, 'view') ?? 'root' });
+  // What is drawn as proposed is the file's answer (`proposedIn`), as every export of one view has it:
+  // a room asked about itself takes a part drawn as proposed here for proposed, though it exists elsewhere.
+  const { svg } = renderDocumentSvg(view, { theme, transparent: args.flags.transparent === true, idScope: text(args, 'view') ?? 'root', proposedEdges: proposedIn(document).edges });
   return write(args, path, svg);
 }
 
@@ -387,7 +416,7 @@ async function discoverCommand(args: Args, version: string): Promise<Outcome> {
     const after = snapshotFrom(args.positional[0], 'the later snapshot');
     const comparison = compareSnapshots(before, after);
     // A difference is something to read, never a failure: this exits 0 whatever it found.
-    if (args.flags.json) return out(JSON.stringify({ tool: { name: 'draftcanvas', version }, ...comparison }, null, 2));
+    if (args.flags.json) return out(jsonOf({ tool: { name: 'draftcanvas', version }, ...comparison }));
     return out([`${before.source.name} — ${text(args, 'compare')} and ${args.positional[0]}`, ...comparisonText(comparison)].map(printable).join('\n'));
   }
 
@@ -449,7 +478,7 @@ function acrossCommand(args: Args, version: string): Outcome {
   const reading = candidatesAcross(snapshots);
   if (args.flags.json) {
     return out(
-      JSON.stringify(
+      jsonOf(
         {
           tool: { name: 'draftcanvas', version },
           schema: 'draftcanvas.discovery-across/1',
@@ -458,8 +487,6 @@ function acrossCommand(args: Args, version: string): Outcome {
           notes: reading.notes,
           candidates: reading.candidates,
         },
-        null,
-        2,
       ),
     );
   }

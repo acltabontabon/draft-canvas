@@ -17,6 +17,7 @@ import type { Attachment, DraftDocument, DraftEdge, DraftFlow, DraftFlowStep, Dr
 import { hasAttachmentRoom } from '../document/operations';
 import { anchorBandOf, bandSpan, middlePointsOnly } from '../document/queueGeometry';
 import { roomOf } from '../depth/tree';
+import { mayTakeDown } from '../traffic/outage';
 import { layoutGraph, LayoutError, type Direction, type LayoutEdge } from '../layout/layered';
 import { assignAnchors, MIN_LABELLED_FAN, type AnchorRect, type TitleSpan } from '../layout/anchors';
 import { compatibilityKey } from '../edges/bundles';
@@ -862,7 +863,7 @@ export function placeRoom(room: RoomSpec, layout: LayoutSpec, ctx: DescribeConte
   // A connector routed by hand keeps its sides; the repair works around it.
   repairAnchors(routes.size ? edges.filter((e) => !routes.has(e.id)) : edges, nodes, captionSizer(nodes, ctx), edges);
 
-  const flows = linkVariants(room.flows.map(flowFromSpec), room.flows, advisories);
+  const flows = linkVariants(room.flows.map((spec) => settleDown(flowFromSpec(spec), nodes, advisories)), room.flows, advisories);
 
   return { nodes, edges, flows, ...(room.level ? { level: room.level } : {}), advisories };
 }
@@ -885,6 +886,30 @@ export function flowFromSpec(spec: FlowSpec): DraftFlow {
   }));
   return flow;
 }
+
+/**
+ * A new flow's steps held to what can be taken down, now that the view is placed: what a step takes
+ * down keeps only what the Flows panel offers for it (`mayTakeDown`: something that runs, or a
+ * Boundary holding one), and what it leaves out is said, as `settleInside` says a way in it drops.
+ * A step that names only things that cannot be down is told as a plain step.
+ */
+export function settleDown(flow: DraftFlow, nodes: readonly DraftNode[], advisories: string[]): DraftFlow {
+  if (!flow.steps.some((step) => step.down)) return flow;
+  const steps = flow.steps.map((step, index) => {
+    if (!step.down) return step;
+    const kept = step.down.filter((id) => mayTakeDown(nodes, id));
+    if (kept.length === step.down.length) return step;
+    const left = step.down.filter((id) => !kept.includes(id));
+    advisories.push(`Step ${index + 1} of flow "${flow.id}" does not take ${left.map((id) => `"${id}"`).join(', ')} down: ${downRule}.`);
+    if (kept.length) return { ...step, down: kept };
+    const { down: _dropped, ...rest } = step;
+    return rest;
+  });
+  return { ...flow, steps };
+}
+
+/** What can be taken down, as `settleDown` and an update's refusal say it. */
+export const downRule = 'only something that runs (a service, a worker, a queue, a data store) or a Boundary holding one can be down';
 
 /**
  * `flows` with each spec's `variantOf` linked, in request order, by the editor's own hub-and-spoke

@@ -50,6 +50,13 @@ const VIEW_ACTIONS = ['sources-review', 'tidy', 'arrange', 'present', 'fit', 'fl
 /** One shape: connect it, then what its kind does best (`primary`), then the everyday edits. Never Delete. */
 const SHAPE_ACTIONS = ['connect-to', 'junction-follow', 'edit-text', 'look-inside', 'duplicate', 'lock-position', 'unlock-position', 'spotlight', 'copy'] as const;
 
+/**
+ * What takes something out of the diagram is never offered before it is asked for, whatever marks it
+ * (a Queue's Remove DLQ is its kind's `primary` action) and however lately it was used: the opening
+ * list is one Return away from running.
+ */
+const NEVER_SUGGESTED: ReadonlySet<string> = new Set(['delete', 'delete-keep-lines', 'ink-delete', 'remove-dead-letter-queue', 'seq-delete', 'seq-remove-branch']);
+
 /** Several things: make them one, line them up. */
 const MULTI_ACTIONS = ['junctions-link', 'group', 'arrange-selection', 'align-left', 'align-top', 'match-width', 'duplicate', 'lock-position', 'spotlight', 'copy', 'export-selection'] as const;
 
@@ -121,7 +128,7 @@ export function suggestionsFor(ctx: CommandContext, commands: Command[], recent:
     for (const id of ids) {
       if (picked.length >= limit) break;
       const command = byId.get(id);
-      if (!command || taken.has(id)) continue;
+      if (!command || taken.has(id) || NEVER_SUGGESTED.has(id)) continue;
       taken.add(id);
       picked.push(command);
     }

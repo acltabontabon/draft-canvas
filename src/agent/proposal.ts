@@ -8,7 +8,7 @@
  */
 
 import type { DepthPath } from '../depth/tree';
-import { roomsOf, viewOf, walkGraphs } from '../depth/tree';
+import { roomsOf, samePath, viewOf, walkGraphs } from '../depth/tree';
 import { AgentError, Problems } from './errors';
 import { Reader } from './input';
 import type { Attachment, DraftDocument, DraftEdge, DraftFlow, DraftNode, OpenPoint, OpenPointReply } from '../document/types';
@@ -83,7 +83,7 @@ export interface PreparedProposal {
  * the op that fixes it in the message itself, as `update_diagram`'s refusal does: agents act on the
  * message, and the problems only in details cost them retries.
  */
-export function unreadableProposal(issues: readonly QualityIssue[], view: DraftDocument | undefined): AgentError {
+export function unreadableProposal(issues: readonly QualityIssue[], view: DraftDocument | undefined, path: DepthPath = []): AgentError {
   // An arrange in these ops lays out the proposal's own view only, never one a problem is in elsewhere.
   const elsewhere = elsewhereFix(issues);
   const here = issues.filter((issue) => !issue.view);
@@ -95,9 +95,9 @@ export function unreadableProposal(issues: readonly QualityIssue[], view: DraftD
     details: {
       problems: problemDetails(issues),
       recovery: recoveryFor(issues, (at) => {
-        const room = at.length ? undefined : view;
+        const room = samePath(at, path) ? view : undefined;
         return room && shapeOfView(room);
-      }, (found, at) => (!at.length && view ? smallestArrange(view, found) : undefined)),
+      }, (found, at) => (samePath(at, path) && view ? smallestArrange(view, found) : undefined), path),
       ...(suggestedOp ? { suggestedOp } : {}),
     },
   });
@@ -105,7 +105,7 @@ export function unreadableProposal(issues: readonly QualityIssue[], view: DraftD
 
 export function prepareProposal(file: DraftDocument, path: DepthPath, rawOps: unknown, rawLayout: unknown, rawScope: unknown): PreparedProposal {
   const result = applyUpdate(file, path, rawOps, rawLayout, rawScope);
-  if (result.quality.errors.length) throw unreadableProposal(result.quality.errors, viewOf(result.file, path));
+  if (result.quality.errors.length) throw unreadableProposal(result.quality.errors, viewOf(result.file, path), path);
   const original = snapshotsOf(file);
   const proposed = snapshotsOf(result.file);
   const entities = Object.create(null) as Record<string, EntitySnapshot>;

@@ -45,34 +45,40 @@ export interface StandingReading {
   elsewhere: number;
 }
 
-const NOTHING_ELSEWHERE: ReadonlyMap<string, number> = new Map();
-const elsewhereCache = new WeakMap<readonly DraftNode[], { key: string; counts: ReadonlyMap<string, number> }>();
+const NOTHING_ELSEWHERE: ReadonlyMap<string, ReadonlySet<string>> = new Map();
+const elsewhereCache = new WeakMap<readonly DraftNode[], { key: string; parts: ReadonlyMap<string, ReadonlySet<string>> }>();
 
-/** Built at module level: the returned map holds counts and nothing of the walk that made it. */
-function countElsewhere(outer: DraftDocument, path: DepthPath): ReadonlyMap<string, number> {
-  const counts = new Map<string, Set<string>>();
+/**
+ * Each set's parts drawn outside this room, by part rather than by count: a part drawn again
+ * (`same`) carries its set into every view it is drawn in, so the shape asked about, or a peer
+ * listed by name, may be drawn elsewhere too, and is not one more member. The caller leaves out
+ * what it already names. Built at module level: the returned map holds parts and nothing of the
+ * walk that made it.
+ */
+function partsElsewhere(outer: DraftDocument, path: DepthPath): ReadonlyMap<string, ReadonlySet<string>> {
+  const out = new Map<string, Set<string>>();
   for (const [set, members] of setIndex(outer).sets) {
     for (const member of members) {
       // `outer` still holds the room on screen as it was when entered: that room is read live.
       if (pathKey(member.path) === pathKey(path)) continue;
-      const parts = counts.get(set) ?? new Set<string>();
+      const parts = out.get(set) ?? new Set<string>();
       parts.add(partOf(member.node));
-      counts.set(set, parts);
+      out.set(set, parts);
     }
   }
-  return new Map([...counts].map(([set, parts]) => [set, parts.size]));
+  return out;
 }
 
-function elsewhere(state: FileState): ReadonlyMap<string, number> {
+function elsewhere(state: FileState): ReadonlyMap<string, ReadonlySet<string>> {
   const file = state.outer;
   // At the top there is no `outer`: what is not in this room is inside one of its shapes.
   const source = file ?? state.document;
   const key = pathKey(state.path);
   const cached = elsewhereCache.get(source.nodes);
-  if (cached && cached.key === key) return cached.counts;
-  const counts = file || source.nodes.some((node) => node.inside) ? countElsewhere(source, state.path) : NOTHING_ELSEWHERE;
-  elsewhereCache.set(source.nodes, { key, counts });
-  return counts;
+  if (cached && cached.key === key) return cached.parts;
+  const parts = file || source.nodes.some((node) => node.inside) ? partsElsewhere(source, state.path) : NOTHING_ELSEWHERE;
+  elsewhereCache.set(source.nodes, { key, parts });
+  return parts;
 }
 
 const readings = new WeakMap<readonly DraftNode[], Map<string, StandingReading>>();
@@ -108,7 +114,9 @@ export function standingReading(state: FileState, nodeId: string): StandingReadi
       ...(shared ? { shares: displayNameFor(shared) } : {}),
     });
   }
-  const away = elsewhere(state).get(node.standsWith) ?? 0;
+  let away = 0;
+  // The shape itself and the peers named above are not "in another view" because they are drawn there too.
+  for (const part of elsewhere(state).get(node.standsWith) ?? []) if (!parts.has(part)) away += 1;
   const reading = peers.length === 0 && away === 0 ? NONE : { peers, elsewhere: away };
   room.set(nodeId, reading);
   return reading;

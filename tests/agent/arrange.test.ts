@@ -192,6 +192,11 @@ describe('arrange', () => {
     expect(() => applyUpdate(orders(), [], [{ op: 'arrange', scope: { group: 'nope' } }], undefined)).toThrow(/no group "nope"/);
   });
 
+  it('refuses a scope that names nothing, instead of laying out the whole view in its place', () => {
+    expect(() => applyUpdate(orders(), [], [{ op: 'arrange', scope: { nodes: [] } }], undefined)).toThrow(/at least one id/);
+    expect(() => applyUpdate(orders(), [], [{ op: 'arrange', scope: {} }], undefined)).toThrow(/name a group or some nodes/);
+  });
+
   it('keeps a free note at its own offset from its host when that host moves, instead of replacing the offset', () => {
     const doc = build({
       nodes: [

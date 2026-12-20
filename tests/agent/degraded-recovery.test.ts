@@ -5,7 +5,8 @@ import { AgentError } from '../../src/agent/errors';
 import { runJob } from '../../src/agent/jobs';
 import { applyUpdate } from '../../src/agent/patch';
 import { prepareProposal } from '../../src/agent/proposal';
-import { newProblems, settleCosmetic, type QualityIssue } from '../../src/agent/quality';
+import { CAPTION_BACKSTOP_MS, charge, pastDeadline, withBudget, withDeadline } from '../../src/agent/route';
+import { denseCrossings, newProblems, settleCosmetic, type QualityIssue } from '../../src/agent/quality';
 import { embed, viewOf } from '../../src/depth/tree';
 import { deserializeDocument } from '../../src/export/project';
 import type { DraftDocument, DraftNode } from '../../src/document/types';
@@ -171,6 +172,24 @@ describe('the caption repair of an edit', () => {
     expect(result.file.edges.find((e) => e.id === 'cd')?.captionAt).toBe(0.3);
     for (const id of ['a', 'b', 'c', 'd']) expect({ x: node(result.file, id).x, y: node(result.file, id).y }).toEqual({ x: node(pinned, id).x, y: node(pinned, id).y });
   });
+
+  it('is bounded by its work budget, not by the request clock it runs under', () => {
+    // A request past its 6 s deadline skipped the repair whole on a slow machine: `withBudget` kept the
+    // outer deadline, so the "budget, not a clock" repair was decided by the clock.
+    const spent = performance.now() - 1;
+    const inside = withDeadline(spent, () => withBudget({ work: 10, backstopMs: CAPTION_BACKSTOP_MS }, () => pastDeadline()));
+    expect(inside.value).toBe(false);
+    expect(withDeadline(spent, () => withBudget({ work: 10 }, () => pastDeadline())).value).toBe(true);
+    // The budget still binds, and the request's own deadline is back once the repair is done.
+    expect(withBudget({ work: 10, backstopMs: CAPTION_BACKSTOP_MS }, () => {
+      charge(11);
+      return pastDeadline();
+    }).value).toBe(true);
+    expect(withDeadline(spent, () => {
+      withBudget({ work: 10, backstopMs: CAPTION_BACKSTOP_MS }, () => undefined);
+      return pastDeadline();
+    })).toBe(true);
+  });
 });
 
 describe('newProblems', () => {
@@ -191,6 +210,22 @@ describe('newProblems', () => {
 
   it('matches by ids whatever their order', () => {
     expect(newProblems([{ ...overlap(10), ids: ['b', 'a'] }], [overlap(10)]).kept).toHaveLength(1);
+  });
+
+  it('matches by ids whatever order the words name them in', () => {
+    expect(newProblems([{ ...overlap(10), message: 'b and a overlap.' }], [overlap(10)]).kept).toHaveLength(1);
+  });
+
+  it('keeps a view its own tangle when an edit takes a crossed connector away', () => {
+    // A tangle's words carry counts and its ids are the most-crossed connectors: both change with any
+    // edit. Removing one tangled connector (40 → 39, 30 crossings → 25) was refused as a new problem.
+    const pairs = (n: number, prefix: string) => Array.from({ length: n }, (_, i) => [`${prefix}${i % 7}`, `${prefix}x${i}`] as const);
+    const before = denseCrossings({ crossings: 30, crossed: pairs(30, 'a') }, 40)!;
+    const after = denseCrossings({ crossings: 25, crossed: pairs(25, 'b') }, 39)!;
+    expect(before && after).toBeTruthy();
+    expect(newProblems([before], [after])).toMatchObject({ added: [], worse: [], kept: [after] });
+    const tangled = denseCrossings({ crossings: 60, crossed: pairs(60, 'a') }, 41)!;
+    expect(newProblems([before], [tangled]).worse).toEqual([tangled]);
   });
 });
 

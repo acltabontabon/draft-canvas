@@ -547,7 +547,8 @@ const opArrange: Schema = {
     scope: {
       type: 'object',
       description: 'What to rearrange — one group (with its contents) or some elements. Default: the whole view.',
-      properties: { group: { type: 'string' }, nodes: { type: 'array', items: { type: 'string' }, maxItems: 300 } },
+      properties: { group: { type: 'string' }, nodes: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 300 } },
+      minProperties: 1,
       additionalProperties: false,
     },
     connectors: { enum: ['tidy', 'keep', 'orthogonal'], description: 'tidy (default) drops hand-routing on connectors in scope; keep leaves it; orthogonal also makes them right-angled.' },
@@ -583,7 +584,7 @@ const opStandIn: Schema = {
     op: { enum: ['standIn'] },
     for: { ...idOrIds(40), description: 'The element it is for, or several: a data store or queue for a replica; a service, data store or queue for a standby or a peer.' },
     as: { enum: ['replica', 'standby', 'peer'], description: 'replica: a copy, copied to, in no set. standby: next in line for what holds the work. peer: holds the same work.' },
-    id: { ...idOrIds(40), description: 'A new id for each element made, in the order of for.' },
+    id: { anyOf: [{ type: 'string', pattern: NEW_ID.source }, { type: 'array', minItems: 1, maxItems: 40, items: { type: 'string', pattern: NEW_ID.source } }], description: 'A new id for each element made, in the order of for.' },
     in: { type: 'string', description: 'Where it goes: a group id, "new" for a failure domain made for it, "same" for beside its source. Left out: the first place the drawing offers.' },
     takesOver: { type: 'boolean', description: 'A replica only: say it can take over from what it copies. Never assumed.' },
     replication: { enum: ['none', 'sync', 'async'], description: 'Whether a write waits for the copy. Left out: a copy is drawn where one applies and the mode is not said.' },

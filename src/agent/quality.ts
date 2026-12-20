@@ -468,7 +468,18 @@ export function problemDetails(issues: readonly QualityIssue[], cap = 20) {
 const WORSE_RATIO = 0.25;
 const WORSE_MARGIN = 4;
 
-const issueKey = (issue: QualityIssue) => `${issue.kind}\u0000${[...issue.ids].sort().join('\u0000')}\u0000${issue.message}`;
+/**
+ * What makes two problems the same problem: its kind and what it is between, never its words. A
+ * message names its ids in the order the shapes were met (`a and b overlap`), so keying on it made a
+ * reordered view's old overlap new. `dense-crossings` is one per view whatever it names: its ids are
+ * the most-crossed connectors and its words carry counts, so any edit that changed either (removing a
+ * tangled connector included) made the view's own tangle new and refused the edit. Its `extent`, the
+ * crossings, says whether the change made it worse.
+ */
+const issueKey = (issue: QualityIssue) =>
+  issue.kind === 'dense-crossings'
+    ? `${issue.kind}\u0000${JSON.stringify(issue.view ?? null)}`
+    : `${issue.kind}\u0000${[...issue.ids].sort().join('\u0000')}`;
 
 /**
  * Errors in `after` measured against `before`, the same part of the same view as it was: each is

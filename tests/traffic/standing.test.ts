@@ -319,4 +319,13 @@ describe('the review, before anything is taken down', () => {
     expect(apart.covered).toContainEqual({ id: 'za', name: 'Zone A', by: ['Orders standby'] });
     expect(apart.spared.map((item) => item.id)).not.toContain('za');
   });
+
+  it('names a primary and the standby copied from it apart, as the walk does', () => {
+    // "Add standby" copies the name: the review read "Orders: Orders stands in" for the zone.
+    const base = activePassive({ path: true, zones: 'apart' });
+    const same = { ...base, nodes: base.nodes.map((node) => (node.id === 'standby' ? { ...node, text: 'Orders' } : node)) };
+    const named = review(same);
+    expect(named.covered).toContainEqual({ id: 'za', name: 'Zone A', by: ['Orders (standby)'] });
+    expect(named.covered.find((item) => item.id === 'active')).toMatchObject({ name: 'Orders (active)', by: ['Orders (standby)'] });
+  });
 });

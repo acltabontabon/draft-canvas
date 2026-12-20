@@ -240,6 +240,15 @@ export function fileSystemReader(folder: string, limits: RepoLimits = REPO_LIMIT
   return { list: async () => list(), read: async (path) => read(path) };
 }
 
+function existsAt(path: string): boolean {
+  try {
+    lstatSync(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Where `target` is inside `folder`, as the reader names it (relative, forward slashes), or `null`
  * when it is not inside. Told through every link, so a second spelling of the same place is the
@@ -247,9 +256,12 @@ export function fileSystemReader(folder: string, limits: RepoLimits = REPO_LIMIT
  */
 export function pathInside(folder: string, target: string): string | null {
   try {
-    const root = realpathSync(resolve(folder));
+    // Spelled as the disk has it (`realpathSync.native`): on a file system that ignores case,
+    // `Package.json` typed is `package.json` listed, and a check against the reader's names that
+    // kept the typed spelling let an output be written over a file the reader reads.
+    const root = realpathSync.native(resolve(folder));
     const wanted = resolve(target);
-    const real = join(realpathSync(dirname(wanted)), basename(wanted));
+    const real = existsAt(wanted) ? realpathSync.native(wanted) : join(realpathSync.native(dirname(wanted)), basename(wanted));
     const within = relative(root, real);
     if (within === '' || within.startsWith('..') || resolve(root, within) !== real) return null;
     return normalizeRepoPath(within.split(sep).join('/'));

@@ -124,6 +124,20 @@ describe('labels', () => {
   });
 });
 
+describe('a locked junction', () => {
+  it('keeps its size and place when its group takes a longer label from another view', () => {
+    const file = fileWith([junction('a', 0, 0, { link: 'g', text: 'A' })], [junction('b', 100, 100, { link: 'g', text: 'A', held: true })]);
+    const before = file.nodes.find((node) => node.id === 'orders')!.inside!.nodes[0]!;
+    const renamed = renameJunctionGroup(file, 'g', 'Payments');
+    const top = renamed.nodes.find((node) => node.id === 'a')!;
+    const locked = renamed.nodes.find((node) => node.id === 'orders')!.inside!.nodes[0]!;
+    // The free one grows to hold its words; the locked one says them and stays as it was.
+    expect(top.width).toBeGreaterThan(junction('a', 0, 0).width);
+    expect(locked.text).toBe('Payments');
+    expect([locked.x, locked.y, locked.width, locked.height]).toEqual([before.x, before.y, before.width, before.height]);
+  });
+});
+
 describe('linking', () => {
   it('starts a group with the next free letter and writes it on every junction joining', () => {
     const file = fileWith([junction('a', 0, 0), junction('b', 900, 0), junction('taken', 0, 300, { text: 'A' })]);
@@ -315,6 +329,15 @@ describe('copying linked junctions', () => {
     expect(copiedTop.link).not.toBe('g');
     expect(copiedOrders.inside!.nodes[0]!.link).toBe(copiedTop.link);
     expect(membersOf(result.doc, 'g')).toHaveLength(2);
+  });
+
+  it('a group named to keep (a cut put down again) stays the group it was', () => {
+    const file = fileWith([junction('a', 0, 0, { link: 'g', text: 'A' })], [junction('b', 0, 0, { link: 'g', text: 'A' }), junction('c', 200, 0, { link: 'g', text: 'A' })]);
+    const result = pasteFragment(file, extractFragment(file, ['a']), { x: 0, y: 0 }, undefined, { keepLinks: new Set(['g']) });
+    expect(result.doc.nodes.find((node) => node.id === result.nodeIds[0])?.link).toBe('g');
+    const pairFile = pair();
+    const moved = pasteFragment(pairFile, extractFragment(pairFile, ['a', 'b']), { x: 0, y: 0 }, undefined, { keepLinks: new Set(['g']) });
+    expect(moved.nodeIds.map((id) => moved.doc.nodes.find((node) => node.id === id)?.link)).toEqual(['g', 'g']);
   });
 
   it('pasted into another diagram, a lone junction waits for a counterpart and a pair stays a pair', () => {
