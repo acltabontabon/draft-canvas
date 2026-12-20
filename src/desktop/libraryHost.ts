@@ -322,7 +322,6 @@ export class DesktopLibrary implements LibraryHost {
 
   private async listNow(): Promise<void> {
     const taken = this.scansTaken;
-    const walking = [...this.roots.values()].some((root) => root.scanning);
     let listing: LibraryListing;
     try {
       listing = await this.shell.libraryList();
@@ -349,9 +348,11 @@ export class DesktopLibrary implements LibraryHost {
     this.takeRecents();
     this.changed();
     void this.readOn();
-    // A scan that finished (or was under way) while the shell was asked may have written what this listing
-    // was worked out before: its added files would be missing until something else looked. Look again.
-    if (walking || this.scansTaken !== taken || [...this.roots.values()].some((root) => root.scanning)) void this.scanAll();
+    // A scan taken in while the shell was asked may have written what this listing was worked out
+    // before: its added files would be missing until something else looked. List again, after this
+    // one. Walking again could not bring them back: the shell reports only what is new to its own
+    // store, and they are already there. A walk still under way lands on top of this listing.
+    if (this.scansTaken !== taken) void this.relist();
   }
 
   /**

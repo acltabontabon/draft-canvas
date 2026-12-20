@@ -110,6 +110,31 @@ describe('a walk told what lies in other views', () => {
     expect(told.headline).toMatch(/ Orders DB \(standby\), drawn in the view inside DR site, stands with Orders DB \(primary\) and is not read here\.$/);
   });
 
+  it('names a member elsewhere once when two members down stand with it', () => {
+    // Both members in one Boundary list the same standby: counted twice, it was told apart from
+    // itself and read "Orders replica (standby)".
+    const base = split();
+    const file = {
+      ...base,
+      nodes: [
+        shape('zone', 'group', { text: 'Zone A' }),
+        ...base.nodes.map((node) =>
+          node.id === 'db'
+            ? { ...node, parentId: 'zone' }
+            : node.id === 'dr'
+              ? { ...node, inside: inside([shape('db-dr', 'database', { text: 'Orders replica', standsAs: 'standby', standsWith: 'r1', succession: 'candidate' })]) }
+              : node,
+        ),
+        shape('db2', 'database', { text: 'Orders DB 2', standsWith: 'r1', succession: 'candidate', parentId: 'zone' }),
+      ],
+    };
+    const told = walk(file, 'zone');
+    expect(told.elsewhere!.map((item) => item.of).sort()).toEqual(['db', 'db2']);
+    const texts = told.notes.filter((item) => item.id.startsWith('elsewhere:')).map((item) => item.text);
+    expect(texts.length).toBe(2);
+    for (const text of texts) expect(text).toContain('stands with Orders replica, drawn in');
+  });
+
   it('never concludes nothing takes over from members here while one elsewhere was not read', () => {
     // At the top, a copy said never to take over; in the DR site, a candidate.
     const base = split();

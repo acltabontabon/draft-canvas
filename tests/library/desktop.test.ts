@@ -344,23 +344,35 @@ describe('DesktopLibrary keeping up with a folder', () => {
     library.close();
   });
 
-  it('looks again after a listing that was asked for while a scan finished, which may have been worked out before it', async () => {
-    const shell = fakeShell([], {});
+  it('lists again after a listing that was asked for while a scan finished, which may have been worked out before it', async () => {
+    const entries: DeskEntry[] = [];
+    const shell = fakeShell(entries, {});
     const library = new DesktopLibrary(shell as never, workerClient());
     library.pause();
     await library.start();
     shell.libraryScan.mockClear();
+    shell.libraryList.mockClear();
     let answer: (listing: LibraryListing) => void = () => {};
-    const stale = (await shell.libraryList()) as LibraryListing;
+    // As the shell answered before the walk: its own copy, without what the walk adds.
+    const stale = { ...((await shell.libraryList()) as LibraryListing), entries: [] };
+    shell.libraryList.mockClear();
     shell.libraryList.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
     const listing = library.relist();
-    shell.libraryScan.mockResolvedValueOnce(walked([desk('e_1', 'Made meanwhile')]));
+    // The shell keeps what its walk found before it answers: from then on it is in every listing.
+    const made = desk('e_1', 'Made meanwhile');
+    shell.libraryScan.mockImplementationOnce(async () => {
+      entries.push(made);
+      return walked([made]);
+    });
     await library.scan('p1');
     // The listing was taken before the scan wrote its file: it does not hold it.
     answer(stale);
     await listing;
-    await until(() => shell.libraryScan.mock.calls.length >= 2);
-    expect(shell.libraryScan.mock.calls.length).toBeGreaterThanOrEqual(2);
+    await until(() => listed(library).includes('e_1'));
+    expect(listed(library)).toEqual(['e_1']);
+    // Walking again would not have brought it back: the shell reports only what is new to it.
+    expect(shell.libraryScan).toHaveBeenCalledTimes(1);
+    expect(shell.libraryList).toHaveBeenCalledTimes(2);
     library.close();
   });
 

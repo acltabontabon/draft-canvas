@@ -347,8 +347,12 @@ function withElsewhere(outage: Outage, nodes: readonly DraftNode[], around: read
   const byId = new Map(nodes.map((node) => [node.id, node]));
   // Told apart among everything these sentences name, here and elsewhere: a standby drawn in
   // another view is as often called what its primary is, and "Orders DB also stands with Orders DB"
-  // says nothing.
-  const named = namesApart([...nodes, ...elsewhere.flatMap((item) => item.nodes)]);
+  // says nothing. Each shape is counted once: two members down that stand with the same one
+  // elsewhere both list it, and counted twice it was told apart from itself ("Orders replica
+  // (standby)" with no other Orders replica anywhere).
+  const shapes = new Map<string, DraftNode>();
+  for (const node of [...nodes, ...elsewhere.flatMap((item) => item.nodes)]) if (!shapes.has(node.id)) shapes.set(node.id, node);
+  const named = namesApart([...shapes.values()]);
   const apart = (node: DraftNode) => named.get(node.id) ?? outageNameOf(node);
   const name = (id: string) => named.get(id) ?? outageNameOf(byId.get(id));
   const notes: OutageNote[] = [];
