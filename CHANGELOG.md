@@ -6,61 +6,48 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-21
+
 ### Shared
 
 #### Fixed
 
-- **Library** — **Last opened**, Recent and **From a while ago** now count the times you open a
-  diagram, not only the times you edit it. Duplicates no longer lists blank pages as copies of each
-  other, or an archived copy as the twin of one you kept. **Undo** after Archive puts back only
-  what it archived. Quick Look stays on the diagram you were looking at when the list changes under
-  it. Collections are listed by name. A very large library sorts, searches and lists again faster,
-  and stops reading in the background if its search worker fails, instead of reading without end.
-  "Reading N more diagrams…" no longer stays up once nothing more will be read, and search no longer
-  counts diagrams it will never read (names only, too large) as still being read. Pinning a mix of
-  pinned and unpinned diagrams keeps the order of those already pinned. Kept previews stay within
-  their space on this device.
-- **Position locks** — A shape locked where it is no longer moves or changes size when you change
-  the same part in another view (a new kind, a longer name), or rename a linked Junction's group.
-- **Linked Junctions** — Cutting two or more Junctions of a group and pasting them keeps them in
-  their group, as cutting one already did.
-- **Replicas and standbys** — The outage walk's list and notes tell a primary and its standby apart
-  by role. Details no longer counts a shape itself as "1 in another view", and a proposed standby
-  beside its primary is no longer said to be drawn in another view. Copying a part together with its
-  other drawing keeps it in its set. Tabbing through a role word of your own no longer records an
-  edit, and the zone added after "Primary DC" is no longer called "Primary DD".
-- **⌘K** — The list ⌘K opens on no longer offers Remove DLQ or Delete, even right after you used them.
+- **Library** — Recent and Last opened count the diagrams you open, not only those you edit. Large
+  libraries sort and search faster, and reading in the background ends once nothing is left to
+  read. <!-- highlight -->
+- **Duplicates and Archive** — Blank pages and archived copies are no longer called duplicates,
+  Undo after Archive brings back only what it archived, and Quick Look stays on its diagram.
+- **Position locks** — A locked shape stays where it is when the same part changes in another view
+  or a linked Junction's group is renamed.
+- **Cutting Junctions** — Cutting several linked Junctions of a group and pasting them keeps them
+  in their group.
+- **Replicas and standbys** — The outage walk tells a primary from its standby by role, a copy
+  keeps its set, and Details no longer says a shape is drawn in another view when it isn't.
+- **⌘K** — The list ⌘K opens on no longer offers Remove DLQ or Delete.
 - **Open points** — Counts read "2 resolved" and "3 open".
-- **Agents** — An agent can now change a view that already has too many crossings when the change
-  doesn't make them worse, a fix included. Arrange with an empty scope is refused instead of laying
-  out the whole view. Adding a standby without naming where tries the next place when the first is
-  full, as the editor does. A step can only take down what can be taken down. Advice names the right
-  view and the locked shapes actually in the way, and its suggested ids are always accepted.
-- **Command line** — `render` and `discover` refuse an `--output` that names the diagram, or a file
-  they read, in other capitals or through a link. Names from a diagram are printed with control and
-  direction marks shown as their codes, in text and JSON. `impact` answers for an existing part that
-  shares its name with a proposed one, and `render --view` draws proposed connectors as the app's
-  export does.
+- **Command line** — `render` and `discover` refuse to write over the diagram or a file they read,
+  however it is spelled, and names are printed with hidden control marks shown as codes.
 
 ### Desktop
 
 #### Fixed
 
-- **Library** — A diagram made or opened in a project is listed once, no longer again as a recent
-  file. A file you save is read once instead of over and over, and shows its new date. A file you
-  rename or move, and a draft you save into a project, show where they are now. A project you
-  disconnect while its folder is being listed stays gone, and a file added at that moment is no
-  longer missed.
-- **A folder with an odd name** — A folder whose name holds a backslash, deep inside a project, no
-  longer leaves the Library unable to save pins and collections on the next start.
-- **Pins that stay with a diagram** — Renaming a project's folder, dragging a file from one project
-  to another in Finder or Explorer, and saving a file for the first time that a script made without
-  an id all keep what you pinned and filed. A project with more folders than the Library can list at
-  once says so, instead of saying it has listed all of it.
-- **Recent** — Opening or saving a file no longer waits on a network drive that has stopped
-  answering, and renaming a file onto one already in Recent lists it once.
-- **Library reading** — A file moved while the Library read it no longer starts a second reading
-  of the same diagrams, and a file saved during a read no longer shows what the older copy said.
+- **Projects and Recent** — A diagram in a project is listed once, no longer again as a recent
+  file, and a file you save, rename or move shows where it is now. Opening no longer waits on a
+  network drive that stopped answering. <!-- highlight -->
+- **Pins that stay with a diagram** — Pins and collections survive renaming a project's folder,
+  moving a file between projects in Finder or Explorer, and a folder name with a backslash.
+- **Reading projects** — A saved file is read once, not over and over, a disconnected project
+  stays gone, and a project with more folders than can be listed at once says so.
+- **Agents** — An agent can edit a view that already has many crossings without making it worse,
+  and a standby added without a place goes to the next free one, as in the editor.
+
+### Web
+
+#### Fixed
+
+- **A tall window** — The Library's dotted page and its sidebar now reach the bottom of the window,
+  however few diagrams it lists.
 
 ## [2.0.0] - 2026-12-13
 
@@ -3343,7 +3330,8 @@ pre-release milestone; this is the one meant for real use.
 - Fully local and private by design — no accounts, no cloud sync, nothing you draw ever leaves
   your device. Documents are encrypted at rest in your browser.
 
-[Unreleased]: https://github.com/acltabontabon/draft-canvas/compare/v2.0.0...main
+[Unreleased]: https://github.com/acltabontabon/draft-canvas/compare/v2.0.1...main
+[2.0.1]: https://github.com/acltabontabon/draft-canvas/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/acltabontabon/draft-canvas/compare/v1.22.1...v2.0.0
 [1.22.1]: https://github.com/acltabontabon/draft-canvas/compare/v1.22.0...v1.22.1
 [1.22.0]: https://github.com/acltabontabon/draft-canvas/compare/v1.21.1...v1.22.0

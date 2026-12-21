@@ -1,0 +1,12 @@
+[
+  {
+    "file": "library.png",
+    "alt": "The Library sorted by Last opened: two diagrams opened just now lead, though neither was edited.",
+    "platform": "shared"
+  },
+  {
+    "file": "projects-and-recent.png",
+    "alt": "The desktop Library listing a project's four diagrams once each, with the folder each is in.",
+    "platform": "desktop"
+  }
+]
