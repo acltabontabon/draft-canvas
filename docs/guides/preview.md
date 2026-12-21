@@ -1,8 +1,8 @@
 # Draft Canvas Preview
 
 Draft Canvas Preview, at [preview.draftcanvas.dev](https://preview.draftcanvas.dev/), is where
-upcoming features can be tried before they reach Stable. It runs the newest release of any kind:
-alphas, betas and release candidates as they come, and each stable release too.
+upcoming features can be tried before they reach Stable. It runs releases put there to be tried
+first: alphas, betas and release candidates.
 [Stable](https://app.draftcanvas.dev/) runs only stable releases.
 
 ## What is separate

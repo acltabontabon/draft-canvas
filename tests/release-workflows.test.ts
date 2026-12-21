@@ -35,14 +35,8 @@ describe('release workflows', () => {
     expect(pages).toContain("if: needs.channel.outputs.production == 'true'");
     expect(pages).toContain('channel: production');
     expect(job(release, 'homebrew')).toContain("if: needs.channel.outputs.kind == 'stable'");
-    const preview = job(release, 'pages-preview');
-    expect(preview).toContain("if: needs.channel.outputs.preview == 'true'");
-    expect(preview).toContain('channel: preview');
-    // The site's Preview link is refreshed by the default branch's own workflow, never by this tag.
-    const link = job(release, 'site-preview-link');
-    expect(link).toContain("if: needs.pages-preview.result == 'success'");
-    expect(link).toContain('gh workflow run pages-site.yml --repo "$GITHUB_REPOSITORY" --ref "$DEFAULT_BRANCH"');
-    expect(link).not.toMatch(/checkout|secrets\./);
+    // Draft Canvas Preview is deployed only by dispatching pages.yml, never by a release.
+    expect(release).not.toMatch(/channel: preview|outputs\.preview|pages-site\.yml/);
   });
 
   // Was: 2.0.0's and 2.0.1's release runs deployed nothing to the web. pages.yml declared no secrets,
@@ -60,13 +54,11 @@ describe('release workflows', () => {
         expect(passed(job(text, 'cloudflare'))).toEqual([...NAMES].sort());
         expect(job(text, 'cloudflare')).toContain('did not reach this job');
       } else if (file === 'release.yml') {
-        // Passed by name to the two deploys, and to nothing else in the release.
-        for (const name of ['pages', 'pages-preview']) {
-          const block = job(text, name);
-          expect(block).toContain('uses: ./.github/workflows/pages.yml');
-          for (const secret of NAMES) expect(block).toContain(`${secret}: \${{ secrets.${secret} }}`);
-        }
-        expect(passed(text)).toEqual([...NAMES, ...NAMES].sort());
+        // Passed by name to the production deploy, and to nothing else in the release.
+        const block = job(text, 'pages');
+        expect(block).toContain('uses: ./.github/workflows/pages.yml');
+        for (const secret of NAMES) expect(block).toContain(`${secret}: \${{ secrets.${secret} }}`);
+        expect(passed(text)).toEqual([...NAMES].sort());
       } else {
         expect(passed(text), file).toEqual([]);
       }

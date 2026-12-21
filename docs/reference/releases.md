@@ -105,19 +105,21 @@ updates. Both happen only for a stable release that is the newest of its kind.
 | Channel | Address | Serves | Storage |
 |---|---|---|---|
 | Stable | `app.draftcanvas.dev`, relay `relay.draftcanvas.dev` | the newest stable release | the long-standing origin |
-| Draft Canvas Preview | `preview.draftcanvas.dev`, relay `relay-preview.draftcanvas.dev` | the newest release of any kind | its own origin, so diagrams and settings stay apart |
+| Draft Canvas Preview | `preview.draftcanvas.dev`, relay `relay-preview.draftcanvas.dev` | a release a maintainer deploys there, of any kind | its own origin, so diagrams and settings stay apart |
 
 **What each tag does:**
 
 | Tag | Stable web | Preview web | GitHub "Latest" and Homebrew |
 |---|---|---|---|
-| `vX.Y.Z`, newest of its kind | deployed | deployed, if newer than Preview | yes, if the newest published stable release |
+| `vX.Y.Z`, newest of its kind | deployed | not by the release | yes, if the newest published stable release |
 | `vX.Y.Z`, older than what a channel may serve (a 1.x fix after 2.0) | skipped | skipped | no |
-| `vX.Y.Z-alpha.N`, `-beta.N`, `-rc.N` | never | deployed, if newest there | no |
+| `vX.Y.Z-alpha.N`, `-beta.N`, `-rc.N` | never | not by the release | no |
 | `desktop-vX.Y.Z-alpha.N` / `-beta.N` | never | never | no |
 | anything else (`-preview.1`, `-beta`, `+build`) | the release stops | the release stops | — |
 
 **Rules:**
+- A release run deploys only Stable. Preview gets a published release when a maintainer dispatches
+  **Deploy the web** (`pages.yml`) with channel `preview` and mode `release`.
 - Neither channel ever moves backwards.
 - Preview never serves the site, and its Workers, Durable Objects and rate limits are its own.
 - Preview may be released from a development branch; production only from `main`.
@@ -130,7 +132,8 @@ as newer. The 1.x line holds the freeze with its own `tests/format-freeze.test.t
 
 - A release is tag `vX.Y.Z`, matching `package.json`; web and desktop share it.
 - A prerelease of everything is tag `vX.Y.Z-alpha.N`, `-beta.N` or `-rc.N`, also matching
-  `package.json`. It goes to Preview only, and may be tagged on `develop/2.x`. Its compare link at
+  `package.json`. It never reaches Stable's web; a maintainer may deploy it to Preview, and it may be
+  tagged on `develop/2.x`. Its compare link at
   the end of the changelog names that tag (`compare/vPREVIOUS...vX.Y.Z-rc.N`), which is how What's
   New and its notes tell it from a desktop preview: without the link they take any prerelease for
   one. `[Unreleased]` keeps the headline and introduction the release itself will open with, over an

@@ -109,8 +109,9 @@ the release, rollback or bootstrap `tag`. The site and docs come from the workfl
 
 ### Draft Canvas Preview
 
-`app-preview.jsonc` and `relay-preview.jsonc` deploy the same verified editor build and relay as
-production, to `preview.draftcanvas.dev` and `relay-preview.draftcanvas.dev`.
+`app-preview.jsonc` and `relay-preview.jsonc` deploy the same editor build and relay as production,
+to `preview.draftcanvas.dev` and `relay-preview.draftcanvas.dev`. A release never deploys Preview: a
+maintainer dispatches this workflow with channel `preview` and mode `release` and the tag.
 - **Its own Workers:** `draftcanvas-app-preview` and `draftcanvas-relay-preview`.
 - **Its own relay state:** the relay's Durable Object namespace belongs to its Worker, and it has its
   own rate-limit namespace (`1002`).
@@ -129,9 +130,8 @@ newer than what production serves.
 - **How:** the site build decides with `main`'s rules (`DC_PREVIEW_VERSION`, set in `pages.yml`),
   and `www/scripts/previewLink.mjs` writes the link.
 - **Override:** setting `www/preview.json` to `{"link": "hidden"}` hides it whatever the records say.
-- **Keeping it current:** a successful Preview deploy re-runs **Deploy site changes**
-  (`pages-site.yml`) from `main`, so the link follows Preview without a release of the site. If
-  that run fails, Preview itself is unaffected.
+- **Keeping it current:** the link is decided again whenever the site is built. After deploying
+  Preview, run **Deploy site changes** (`pages-site.yml`) from `main` to show or hide it at once.
 
 ### The deploy boundary
 
