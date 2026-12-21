@@ -1,6 +1,13 @@
 /* The Library (`LibraryWorkspace.tsx`): an archive of drawings on the dotted canvas. A sidebar that
    reads as an index, a page named for where it is, one row of controls, then the work. Whitespace
    and hairlines separate things; the only frames are the drawings' own. */
+/* The web's wrapper (`LibraryScreen.tsx`, a drop target): the window's height, so `.dc-ws` below
+   fills it. Without one it was only as tall as the cards, and a tall window showed plain colour
+   under the dots and the sidebar's hairline. The desktop mounts `.dc-ws` straight into the shell. */
+.dc-library-workspace {
+  height: 100%;
+}
+
 .dc-ws {
   display: flex;
   flex-direction: column;

@@ -97,6 +97,19 @@ test.describe('Home screen', () => {
     await expect(page.locator('.dc-web-scene')).toBeVisible();
   });
 
+  test('the Library fills the window however little it lists', async ({ page }) => {
+    // Its wrapper on the web had no height, so the dotted page and the sidebar's hairline stopped
+    // where the last card did and a tall window showed a band of plain colour beneath them.
+    await page.setViewportSize({ width: 1280, height: 1400 });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Try an example' }).click();
+    await page.getByRole('button', { name: 'Back to your diagrams' }).click();
+    await openGallery(page);
+    await expect(page.locator('.dc-ws-card')).toHaveCount(1);
+    const height = await page.locator('.dc-ws').evaluate((element) => element.getBoundingClientRect().height);
+    expect(Math.round(height)).toBe(1400);
+  });
+
   test('search from Home opens the full gallery, searches, clears a miss, and Escape returns Home', async ({ page }) => {
     await page.goto('/');
     await page.getByRole('button', { name: 'Try an example' }).click();
