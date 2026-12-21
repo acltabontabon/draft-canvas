@@ -68,6 +68,16 @@ on:
       version:
         type: string
         default: ''
+    # A called workflow sees only the secrets it declares and is passed, even in a job that names an
+    # environment: undeclared, these were empty in 2.0.0's and 2.0.1's release runs, and neither
+    # could deploy. The caller passes them by name; there are none at repository level, so it passes
+    # nothing, and the deploy job's environment fills them in (GitHub uses an environment's secret
+    # over the caller's). The other jobs here name no environment and never read them.
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        required: false
+      CLOUDFLARE_ACCOUNT_ID:
+        required: false
 
 permissions:
   contents: read
@@ -308,6 +318,11 @@ jobs:
           COMMIT: ${{ inputs.verified-commit || github.sha }}
           RELAY: ${{ inputs.relay == true }}
         run: |
+          # Without them Wrangler can read nothing, and the deploy would fail as unreadable live state.
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::The $CHANNEL environment's Cloudflare credentials did not reach this job."
+            exit 1
+          fi
           node trusted/scripts/deploy-web.mjs run --channel "$CHANNEL" --mode "$MODE" --tag "$TAG" \
             --version "$VERSION" --commit "$COMMIT" --relay "$RELAY" --artifact artifact \
             --record-file "$RUNNER_TEMP/deploy-record"

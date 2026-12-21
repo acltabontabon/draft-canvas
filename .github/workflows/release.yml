@@ -147,7 +147,9 @@ jobs:
       WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
 
   # Production only, and only for a stable release that is the newest there. Cloudflare credentials
-  # live in the `production` environment, which only the deploy job inside pages.yml can use.
+  # live in the `production` environment, which only the deploy job inside pages.yml can use. They
+  # are named here so pages.yml may receive them (see its `workflow_call.secrets`); this job holds
+  # none, and the environment supplies them.
   pages:
     needs: [channel, verification, desktop]
     if: needs.channel.outputs.production == 'true'
@@ -155,6 +157,9 @@ jobs:
       contents: read
       deployments: write
     uses: ./.github/workflows/pages.yml
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     with:
       channel: production
       artifact-name: ${{ needs.verification.outputs.artifact-name }}
@@ -163,7 +168,8 @@ jobs:
       version: ${{ needs.channel.outputs.version }}
 
   # Draft Canvas Preview (preview.draftcanvas.dev and its own relay): every full-product release that
-  # is the newest there, prerelease or stable. Never the site. Credentials in the `preview` environment.
+  # is the newest there, prerelease or stable. Never the site. Credentials in the `preview` environment,
+  # named here as for `pages`.
   pages-preview:
     needs: [channel, verification, desktop]
     if: needs.channel.outputs.preview == 'true'
@@ -171,6 +177,9 @@ jobs:
       contents: read
       deployments: write
     uses: ./.github/workflows/pages.yml
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     with:
       channel: preview
       artifact-name: ${{ needs.verification.outputs.artifact-name }}

@@ -34,12 +34,10 @@ describe('release workflows', () => {
     const pages = job(release, 'pages');
     expect(pages).toContain("if: needs.channel.outputs.production == 'true'");
     expect(pages).toContain('channel: production');
-    expect(pages).not.toMatch(/secrets:/);
     expect(job(release, 'homebrew')).toContain("if: needs.channel.outputs.kind == 'stable'");
     const preview = job(release, 'pages-preview');
     expect(preview).toContain("if: needs.channel.outputs.preview == 'true'");
     expect(preview).toContain('channel: preview');
-    expect(preview).not.toMatch(/secrets:/);
     // The site's Preview link is refreshed by the default branch's own workflow, never by this tag.
     const link = job(release, 'site-preview-link');
     expect(link).toContain("if: needs.pages-preview.result == 'success'");
@@ -47,15 +45,30 @@ describe('release workflows', () => {
     expect(link).not.toMatch(/checkout|secrets\./);
   });
 
-  it('pass Cloudflare credentials to no workflow: only the deploy job’s environment holds them', () => {
+  // Was: 2.0.0's and 2.0.1's release runs deployed nothing to the web. pages.yml declared no secrets,
+  // so its deploy job saw empty Cloudflare credentials although it names the environment that holds
+  // them: a called workflow sees only the secrets it declares and is passed.
+  it('hand the Cloudflare credentials only to the deploy job, by name, from the environment', () => {
+    const NAMES = ['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ACCOUNT_ID'];
+    const passed = (block: string) => (block.match(/(?<=secrets\.)CLOUDFLARE_[A-Z_]+/g) ?? []).sort();
     for (const file of files) {
       const text = read(file);
-      const uses = text.match(/secrets\.CLOUDFLARE_[A-Z_]+/g) ?? [];
       if (file === 'pages.yml') {
-        expect(uses.length, file).toBe(2);
-        expect(job(text, 'cloudflare')).toContain('secrets.CLOUDFLARE_API_TOKEN');
+        // Declared for callers, read in the deploy job and nowhere else.
+        for (const name of NAMES) expect(text).toMatch(new RegExp(`^      ${name}:\\n        required: false$`, 'm'));
+        expect(passed(text)).toEqual([...NAMES].sort());
+        expect(passed(job(text, 'cloudflare'))).toEqual([...NAMES].sort());
+        expect(job(text, 'cloudflare')).toContain('did not reach this job');
+      } else if (file === 'release.yml') {
+        // Passed by name to the two deploys, and to nothing else in the release.
+        for (const name of ['pages', 'pages-preview']) {
+          const block = job(text, name);
+          expect(block).toContain('uses: ./.github/workflows/pages.yml');
+          for (const secret of NAMES) expect(block).toContain(`${secret}: \${{ secrets.${secret} }}`);
+        }
+        expect(passed(text)).toEqual([...NAMES, ...NAMES].sort());
       } else {
-        expect(uses, file).toEqual([]);
+        expect(passed(text), file).toEqual([]);
       }
       // The old environment, which retried runs of older tags still name, holds nothing any more.
       expect(text, file).not.toMatch(/name: cloudflare\b/);

@@ -171,7 +171,10 @@ and the records differ, Cloudflare wins and is recorded as a `reconcile`.
 
 - `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` exist only as **environment secrets** of the
   `production` environment, never at repository level.
-  - A reusable workflow's job that names an environment uses that environment's secret.
+  - A called workflow sees only the secrets it declares and is passed, even in a job that names an
+    environment. `pages.yml` declares both under `workflow_call`, and `release.yml` passes them by
+    name to its two deploys. The caller has none to pass, so the deploy job's environment supplies
+    them; no other job names an environment, so none can read them.
   - Older tags' workflows name the retired `cloudflare` environment, which holds nothing, so a re-run
     of one cannot deploy.
 - The same two secrets exist separately in the `preview` environment, which deploys only from `v*`
