@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { namedKey } from '../../../commands/chords';
 import { openEntry, useLibraryHost } from '../../../host/library';
 import { RULE_QUERY_MAX, type SavedSearch } from '../../../library/meta';
 import type { SearchHit } from '../../../library/searchIndex';
@@ -408,7 +409,7 @@ export function LibraryWorkspace({ actions, onClose, brand }: LibraryWorkspacePr
         if (selected.size > 0) setSelected(new Set());
         else if (railFloats()) setFloating(false);
         else onClose();
-      } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'a' && !typing) {
+      } else if ((event.metaKey || event.ctrlKey) && namedKey(event).toLowerCase() === 'a' && !typing) {
         event.preventDefault();
         setSelected(new Set(shown.entries.map((entry) => entry.id)));
       } else if (event.key === '/' && !typing && !event.metaKey && !event.ctrlKey) {

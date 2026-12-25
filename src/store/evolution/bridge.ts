@@ -6,6 +6,7 @@
  * the desktop shell installs its own backend first (`desktop/history.ts`). Everything else —
  * noticing edits, waiting for gesture boundaries, coalescing agent batches — happens here.
  */
+import { totals } from '../../depth/tree';
 import { DEFAULT_SCHEDULE, type SchedulerConfig } from '../../evolution/scheduler';
 import type { HistoryBackend } from '../../evolution/backend';
 import { HistoryError, type RefEntry, type Signature, type VersionStore } from '../../evolution/contracts';
@@ -289,6 +290,9 @@ export function historyService(): HistoryService {
  */
 let externalAfterLoad: number | null = null;
 
+/** How many shapes gone at once are worth a version of what was there. */
+const LARGE_LOSS = 3;
+
 function listen(documentId: string): void {
   unsubscribe?.();
   externalAfterLoad = null;
@@ -300,7 +304,8 @@ function listen(documentId: string): void {
     if (external) externalAfterLoad = null;
     // Another file opened in this window under the same id (a duplicate made outside the app): the
     // shell's working copy changed, so history follows it rather than the id.
-    if (loaded !== loads) {
+    const replaced = loaded !== loads;
+    if (replaced) {
       loads = loaded;
       const key = hostCopyKey();
       if (key && copyIdOf(key) !== useEvolutionStore.getState().copyId) {
@@ -311,6 +316,12 @@ function listen(documentId: string): void {
     if (state.document.metadata.id !== documentId) return;
     historyService().noteEdit();
     if (external) historyService().requestCapture('external');
+    // Another version put in its place (a switch between alternatives) has taken nothing away. Rooms are
+    // counted only when one on screen got smaller: this runs for every frame of a drag.
+    else if (!replaced && state.document.nodes.length < previous.document.nodes.length) {
+      const before = fileOf(previous);
+      if (totals(before).nodes - totals(fileOf(state)).nodes >= LARGE_LOSS) historyService().keepFromBefore(before, previous.revision);
+    }
   });
 }
 

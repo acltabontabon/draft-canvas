@@ -587,6 +587,24 @@ describe('taking manual control of a bundle', () => {
     expect(doc.openPoints.find((point) => point.id === pointId)?.targets).toEqual([{ kind: 'edge', id: leg.id }]);
   });
 
+  it('keeps everything a member said on its own leg, and what undoes it', () => {
+    const { edges } = bundleInStore();
+    const { document } = useEditorStore.getState();
+    const undo: DraftEdge = { ...createEdge({ source: edges[2]!.target, target: edges[1]!.target, semantic: 'compensates' }), compensationFor: edges[1]!.id };
+    useEditorStore.setState({
+      document: { ...document, edges: [...document.edges.map((edge) => (edge.id === edges[1]!.id ? { ...edge, cadence: 'every hour', proposed: true as const, label: 'ships' } : edge)), undo] },
+    });
+    useEditorStore.getState().convertBundleToJunction(edges[0]!.id);
+    const doc = useEditorStore.getState().document;
+    const junction = doc.nodes.find((node) => node.type === 'ellipse')!;
+    const leg = doc.edges.find((edge) => edge.source === junction.id && edge.target === edges[1]!.target)!;
+    expect(leg).toMatchObject({ cadence: 'every hour', proposed: true, label: 'ships' });
+    // What the leg every member shares says is only what all of them do: this one is not proposed.
+    expect(doc.edges.find((edge) => edge.target === junction.id)!.proposed).toBeUndefined();
+    // It used to be deleted with the connector the leg took the place of.
+    expect(doc.edges.find((edge) => edge.id === undo.id)?.compensationFor).toBe(leg.id);
+  });
+
   it('does nothing for a connector that is not bundled', () => {
     reset();
     const state = useEditorStore.getState();

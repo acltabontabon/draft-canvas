@@ -208,3 +208,59 @@ test("draws a connector from a handle that a short connector's caption lies acro
     )
     .toBe('orders>events');
 });
+
+// A connector of a selected shape was lifted over every other shape: at its far end it lay across the
+// outer half of the dot, which went as the pointer reached it, and a press there took the connector.
+test('draws another arrow from the dot a connector ends at, whichever of its shapes is selected', async ({ page }) => {
+  await openNeighbours(page);
+  const events = page.locator('.react-flow__node[data-id="events"]');
+  await page.locator('.react-flow__node[data-id="orders"]').click();
+  await page.mouse.move(2, 2);
+  await events.hover();
+  const dot = events.locator('.dc-handle[data-handleid="left@1"]');
+  await expect(dot).toBeVisible();
+  const at = (await dot.boundingBox())!;
+  // The side of it that faces the other shape, where the connector comes in.
+  await page.mouse.move(at.x + 1, at.y + at.height / 2, { steps: 5 });
+  await frames(page, 2);
+  await expect(dot).toBeVisible();
+  await page.mouse.down();
+  const billing = (await page.locator('.react-flow__node[data-id="billing"]').boundingBox())!;
+  await page.mouse.move(billing.x + billing.width / 2, billing.y + billing.height / 2, { steps: 8 });
+  await frames(page, 1);
+  await page.mouse.up();
+  await expect.poll(() => connectors(page)).toContain('events>billing');
+});
+
+// A boundary lies behind every connector, so the one that ends at its dot lay over half of that dot.
+test('draws another arrow from the dot of a boundary that a connector ends at', async ({ page }) => {
+  await openNeighbours(page);
+  await page.evaluate(async () => {
+    const [{ useEditorStore }, { createNode }] = await Promise.all([import('/src/store/editorStore.ts'), import('/src/document/factory.ts')]);
+    const store = useEditorStore.getState();
+    // Its middle is level with Billing's, so the connector runs straight to its middle dot.
+    store.addNode(createNode({ id: 'cloud', type: 'group', x: 640, y: 512, width: 300, height: 240, text: 'Cloud' }));
+    store.connect('billing', 'cloud');
+    store.setSelection({ nodes: [], edges: [] });
+  });
+  await frames(page, 3);
+  const boundary = page.locator('.react-flow__node[data-id="cloud"]');
+  const box = (await boundary.boundingBox())!;
+  await page.mouse.move(box.x + 40, box.y + box.height / 2);
+  const dot = boundary.locator('.dc-handle[data-handleid="left@1"]');
+  await expect(dot).toBeVisible();
+  const at = (await dot.boundingBox())!;
+  await page.mouse.move(at.x + 1, at.y + at.height / 2, { steps: 5 });
+  await frames(page, 2);
+  await expect(dot).toBeVisible();
+  await page.mouse.down();
+  const events = (await page.locator('.react-flow__node[data-id="events"]').boundingBox())!;
+  await page.mouse.move(events.x + events.width / 2, events.y + events.height / 2, { steps: 8 });
+  await frames(page, 1);
+  await page.mouse.up();
+  await expect.poll(() => connectors(page)).toContain('cloud>events');
+
+  // The rest of that connector is still what a click on it takes.
+  await page.mouse.click(at.x - 12, at.y + at.height / 2);
+  await expect(page.locator('.react-flow__edge.selected')).toHaveCount(1);
+});

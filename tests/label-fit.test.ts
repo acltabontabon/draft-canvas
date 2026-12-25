@@ -115,6 +115,12 @@ describe('shape labels render through the same graceful hierarchy', () => {
     expect(node.text).toBe(longName);
   });
 
+  it('reads a line break in a Boundary title as a space, not as the end of it', () => {
+    const node = { ...createNode({ type: 'group', x: 0, y: 0, text: 'Payments\nzone' }), width: 400 };
+    const label = describeNode(node, describeContext(LIGHT)).shapes.find((shape) => shape.t === 'text' && shape.role === 'label');
+    expect(label).toMatchObject({ layout: { truncated: false, lines: [{ text: 'Payments zone' }] } });
+  });
+
   it('a Group/Boundary title shrinks but never wraps to a second line', () => {
     const node = createNode({ type: 'group', x: 0, y: 0, width: 130, height: 80, text: longName });
     const label = labelShape(node);

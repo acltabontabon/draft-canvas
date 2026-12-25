@@ -28,6 +28,8 @@ export interface PlacementPoint {
 export interface PlacementSize {
   width: number;
   height: number;
+  /** How much of the height is a section one of its rows has open (its colours, its details). */
+  opened?: number;
 }
 
 /** All distances in screen (CSS pixel) space. */
@@ -172,7 +174,9 @@ export function placementTransform(
   }
   const halfHeight = size.height / 2;
   const clampedScreenY = clamp(
-    screenAnchor.y,
+    // Beside its element the rows are what is centred on it: a section opened under them hangs
+    // below, or the row that opened it moves out from under the pointer.
+    screenAnchor.y + (size.opened ?? 0) / 2,
     clearances.top + halfHeight,
     window.innerHeight - clearances.bottom - halfHeight,
   );

@@ -4,7 +4,7 @@ import { parseVersion } from '../../lib/semver';
 import { PRODUCT } from '../../product';
 import { EDITIONS } from '../../releases/editions';
 import { markWelcomed, readWelcomedMajor, shouldWelcome, type WelcomeEvidence } from '../../releases/majorWelcome';
-import { releaseSeenBeforeThisRun } from '../../releases/seen';
+import { releaseSeenBeforeThisRun, workspaceBeforeThisRun } from '../../releases/seen';
 import type { DraftRepository } from '../../storage';
 import { readProfiles } from '../../storage/styleProfiles';
 import { useUiStore } from '../../store/uiStore';
@@ -31,7 +31,7 @@ function useMajorWelcome(input: {
       const welcomedMajor = readWelcomedMajor();
       // Cheap answers first: most runs end here.
       if (!shouldWelcome({ previous, current: PRODUCT.version, welcomedMajor, earlierWorkspace: true })) return;
-      if (!shouldWelcome({ previous, current: PRODUCT.version, welcomedMajor, earlierWorkspace: await earlierWorkspace().catch(() => false) })) return;
+      if (!shouldWelcome({ previous, current: PRODUCT.version, welcomedMajor, earlierWorkspace: await workspaceBeforeThisRun(earlierWorkspace) })) return;
       const [found, styles] = await Promise.all([evidence().catch(() => null), readProfiles().then((profiles) => profiles.length).catch(() => null)]);
       if (live) setState(found ? { ...found, styles } : { storageOpened: false, diagrams: null, originals: null, styles });
     })();
@@ -115,7 +115,8 @@ export function MajorWelcome({ evidence, dismiss }: { evidence: WelcomeEvidence;
 /** The web Library's welcome: its evidence is the repository's own list and kept copies. */
 export function WebMajorWelcome({ repository }: { repository: DraftRepository }) {
   const welcome = useMajorWelcome({
-    earlierWorkspace: async () => (await repository.list()).length > 0 || (await repository.listProjects()).length > 0,
+    // Older than this run: a share link opens the editor first, and Home is asked after something is drawn.
+    earlierWorkspace: async () => [...(await repository.list()), ...(await repository.listProjects())].some((entry) => entry.createdAt < performance.timeOrigin),
     evidence: async () => ({
       storageOpened: repository.durable,
       diagrams: (await repository.list()).length,

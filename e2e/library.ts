@@ -12,6 +12,25 @@ export async function openGallery(page: Page) {
 }
 
 /**
+ * An untitled draft, left for Home with one thing on it. A canvas left blank is not kept, so a draft
+ * a journey needs to find again holds a Junction, which has no words to name the diagram by.
+ * Answers with the address it had while it was open.
+ */
+export async function leaveUntitledDraft(page: Page): Promise<string> {
+  await page.getByRole('button', { name: 'Quick Draft' }).click();
+  await expect(page.locator('.dc-editor')).toBeVisible();
+  const drawn = page.locator('.dc-node');
+  await expect(async () => {
+    // A key pressed before the editor listens for it draws nothing: pressed again until it does.
+    if ((await drawn.count()) === 0) await page.keyboard.press('j');
+    await expect(drawn).toHaveCount(1, { timeout: 1_000 });
+  }).toPass({ timeout: 15_000 });
+  const address = page.url();
+  await page.getByRole('button', { name: 'Back to your diagrams' }).click();
+  return address;
+}
+
+/**
  * A featured starter from the blank editor, the way someone who loaded the starters gallery adds
  * one. The gallery is served from the vendored snapshot and switched on, which takes a reload.
  */

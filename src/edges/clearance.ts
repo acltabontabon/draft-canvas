@@ -5,6 +5,7 @@ import type { DraftDocument, DraftEdge, DraftNode } from '../document/types';
 import { LABEL_PADDING_X, LABEL_PADDING_Y, layoutEdgeLabel } from './labelLayout';
 import { connectorRouteInputs } from './connectorRoutes';
 import { edgeRoutes } from './edgeRoutes';
+import { withWords, wordsPlan } from './wordsPlan';
 import { LABEL_LINE_GAP, flattenPath, labelLaneOffset } from './routing';
 
 /**
@@ -123,7 +124,8 @@ function routeBoxes(doc: Pick<DraftDocument, 'nodes' | 'edges'>, { edge, source,
   // document asked about may be one that never reaches the screen.
   const byId = new Map<string, DraftNode>([[source.id, source], [target.id, target]]);
   const inputs = connectorRouteInputs(edge, doc, 'transient', byId);
-  const route = inputs ? edgeRoutes(inputs, 'transient').request : null;
+  // Its words where they are drawn, which is not always where its own route put them.
+  const route = inputs ? withWords(edgeRoutes(inputs, 'transient'), wordsPlan(doc.nodes, doc.edges, 'transient').spotFor(edge.id)).request : null;
   const lane = inputs?.lane ?? 0;
   if (!route) return null;
   const points = flattenPath(route.d);

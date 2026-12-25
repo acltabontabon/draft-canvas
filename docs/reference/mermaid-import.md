@@ -16,13 +16,14 @@ out itself. To import, see
 | `-->`, `==>`, and their longer spellings | Connector |
 | `---` (no head) | Undirected connector |
 | `-.->` dotted | Asynchronous connector |
-| `-->\|label\|`, `-- label -->`, `-. label .->`, `== label ==>` | Connector label |
+| `-->\|label\|`, `-- label -->`, `-. label .->`, `== label ==>`, with or without the spaces (`A--label-->B`) | Connector label |
+| Ids as Mermaid takes them: `order-service`, `src/app`, `app:web` | The shape's name, where it has no label |
 | `A --> B --> C`, `A & B --> C` | Each arrow in the chain or fan |
 | Two or more arrows from the same shape to the same shape | One connector: labels joined with ` / `, solid and headed if any of them was; listed in the notice |
 | `subgraph id [Title] … end`, nested | Boundary, nested |
 | `TD`/`TB` and `LR` | The reading direction of the layout |
-| `"quoted"` labels, `<br>` line breaks, `#quot;`-style entities | The text, as Mermaid shows it |
-| `%%` comments, a ```` ```mermaid ```` fence in Markdown | Ignored and unwrapped; in a file with several, the first flowchart is read |
+| `"quoted"` labels, over several lines too, `<br>` line breaks, and entities such as `#quot;`, `&rarr;` and `#9829;` | The text, as Mermaid shows it |
+| `%%` comments, a `%%{init: …}%%` directive, a ```` ```mermaid ```` fence in Markdown | Ignored and unwrapped; in a file with several, the first flowchart is read |
 
 Skipped or changed (the import notice lists unsupported syntax):
 

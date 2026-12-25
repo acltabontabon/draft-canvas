@@ -11,6 +11,7 @@
  *
  * Words and marks are counted apart from the tiers, each held to its own baseline (`labels`):
  *   - shape: a box of words over a shape;
+ *   - line: a box of words with another connector's line through it;
  *   - arrowhead: a box of words over any arrowhead;
  *   - corner: a box of words reached by its own line's bend, or within a gap of one;
  *   - junction: a box of words within a gap of where a bundled branch leaves its trunk;
@@ -18,13 +19,14 @@
  *   - marks: an attachment chip or open-point tab on words, a shape, another mark or its own line.
  */
 
+import { isCollapsedCompensation } from '../../../src/document/compensation';
 import type { DraftEdge, DraftNode, OpenPoint } from '../../../src/document/types';
 import { CONNECTOR_STYLE } from '../../../src/render/connectorStyle';
 import { drawnConnectors, type DrawnConnector, type DrawnLine } from './drawn';
 import { flattenPath, rectOf, wordsOf, type Rect, type Side } from '../../../src/edges/routing';
 import { stepPolyline } from '../../../src/edges/waypoints';
 import { endpointPlan } from '../../../src/edges/endpoints';
-import { bandSpan } from '../../../src/document/queueGeometry';
+import { bandReach, bandSpan } from '../../../src/document/queueGeometry';
 import { separationPlan } from '../../../src/edges/separation';
 
 interface Point {
@@ -46,6 +48,7 @@ export interface Quality {
 
 export interface LabelCounts {
   shape: number;
+  line: number;
   arrowhead: number;
   corner: number;
   junction: number;
@@ -195,13 +198,27 @@ function drawnParts(rect: Rect): Rect[] {
 /** An end point lies on its side's anchor line, within that side's extent. */
 function onSide(point: Point, rect: Rect, side: Side): boolean {
   const line = sideLine(rect, side);
+  // A figure is taller than the stretch its three points are spread along: an end may be anywhere on it.
+  const { min, max } = bandReach(rect, rect.anchorBand, side);
   const [fixed, along] = line.horizontal ? [point.x, point.y] : [point.y, point.x];
-  return Math.abs(fixed - line.fixed) <= 1 && along >= line.from - 1 && along <= line.to + 1;
+  return (Math.abs(fixed - line.fixed) <= 1 && along >= Math.min(line.from, min) - 1 && along <= Math.max(line.to, max) + 1) || besideWords(point, rect, side);
 }
 
-/** A pinned end holds when it is drawn on its side, within ⅜ of a slot gap of its anchor point. */
+/** An end that keeps its line straight by stopping at the words under a person, on the edge of their box. */
+function besideWords(point: Point, rect: Rect, side: Side): boolean {
+  const words = rect.anchorBand?.words;
+  if (!words || side === 'top' || side === 'bottom') return false;
+  return Math.abs(point.x - (side === 'left' ? rect.x : rect.x + rect.width)) <= 1 && point.y >= words.min - 1 && point.y <= words.max + 1;
+}
+
+/**
+ * A pinned end holds when it is drawn on its side, within ⅜ of a slot gap of its anchor point. The
+ * three points of a side with little drawn on it (a person's shoulders, a Junction) are one place, so
+ * anywhere on it holds, and so does beside a person's words, no lower than the point of the box.
+ */
 function pinHolds(point: Point, side: Side, rect: Rect, anchor: NonNullable<DraftEdge['sourceAnchor']>): boolean {
   if (side !== anchor.side) return false;
+  if (rect.anchorBand?.reach?.[side]) return onSide(point, rect, side) && (!besideWords(point, rect, side) || point.y <= rect.y + rect.height * anchor.offset + 1);
   const line = sideLine(rect, side);
   const at = line.from + (line.to - line.from) * anchor.offset;
   const along = line.horizontal ? point.y : point.x;
@@ -249,7 +266,7 @@ export function measure(
   const quality: Quality = {
     violations: { endpoint: 0, continuity: 0, bends: 0, pins: 0 },
     tiers: { obstruction: 0, overlap: 0, crossings: 0, cost: 0 },
-    labels: { shape: 0, arrowhead: 0, corner: 0, junction: 0, words: 0, marks: 0 },
+    labels: { shape: 0, line: 0, arrowhead: 0, corner: 0, junction: 0, words: 0, marks: 0 },
     unresolved: { blocked: 0, budget: 0, crowded: 0, skipped: 0 },
     detail: { through: [], overlapping: [], pinsMoved: [], labels: [] },
   };
@@ -416,6 +433,11 @@ function countLabels(quality: Quality, connectors: readonly DrawnConnector[], li
       const own = ownLines.get(c) ?? [];
       const near = grow(box, WORDS_GAP);
       const inner = inset(box, 1);
+      // As drawn, rounded bends and all, by a line that is: a portal has none across the view, nor has a
+      // compensation folded into its parent. Those that share a trunk or a label meet it on purpose.
+      const drawn = ({ edge }: DrawnConnector) => !edge.portal && !isCollapsedCompensation(edge);
+      const others = !drawn(c) ? [] : lines.filter((m) => m.connector !== c && drawn(m.connector) && !(c.spine && c.spine === m.connector.spine) && !(c.labelGroup && c.labelGroup === m.connector.labelGroup));
+      if (others.some((m) => m.drawn.some((p, k) => k > 0 && entersRect(m.drawn[k - 1]!, p, inner)))) note('line', id);
       if (own.some((m) => m.corners.some((p, k) => k > 0 && entersRect(m.corners[k - 1]!, p, inner)) || bendPoints(m.corners).some((p) => contains(near, p)))) note('corner', id);
       if (junctions.some((p) => contains(near, p))) note('junction', id);
     }

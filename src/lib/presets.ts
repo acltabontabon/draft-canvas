@@ -30,7 +30,7 @@ export interface Preset {
   text?: string;
   /**
    * A shape offered *as* a technology (the shape picker's "kafka" → a Queue that is Apache Kafka):
-   * the new shape starts with this technology and the kind it implies. The eleven built-in presets
+   * the new shape starts with this technology and the kind it implies. The built-in presets
    * never carry one.
    */
   technology?: string;
@@ -38,6 +38,25 @@ export interface Preset {
   start?: PresetStart;
   /** The `ToolGlyph` this preset shows, when it is not the one its `id` names. */
   glyph?: string;
+}
+
+/**
+ * The Arrow, listed among the shapes because that is where somebody looks for one ("arrow", "line",
+ * "connector"). It is not a shape and is never placed: it has a tool of its own (`canvas/useArrowTool.ts`).
+ */
+export const ARROW_TOOL = {
+  id: 'arrow',
+  label: 'Arrow',
+  shortcut: '',
+  hint: 'Drag from one shape to another',
+  description: 'Connects two shapes: drag from one to the other, or click one and then the other.',
+  keywords: ['arrow', 'line', 'connector', 'connection', 'connect', 'link', 'edge', 'relationship', 'association', 'relation', 'wire', 'join'],
+} as const;
+
+/** Whether what was typed is a word for an arrow, from its beginning ("conn", "arrows"). */
+export function namesArrow(query: string): boolean {
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean).map((word) => (word.length > 3 ? word.replace(/s$/, '') : word));
+  return words.length > 0 && words.every((word) => ARROW_TOOL.keywords.some((keyword) => keyword.startsWith(word)));
 }
 
 /** The toolbar tooltip's content shape — also covers Select, which isn't a `Preset` (it's
@@ -53,7 +72,7 @@ export interface PrimitiveTooltipContent {
   shortcut?: string;
 }
 
-export function tooltipContentFor(preset: Preset): PrimitiveTooltipContent {
+export function tooltipContentFor(preset: Pick<Preset, 'label' | 'description' | 'usageHint' | 'shortcut'>): PrimitiveTooltipContent {
   return {
     title: preset.label,
     description: preset.description,
@@ -221,11 +240,11 @@ export function basePresetFor(preset: Preset): Preset {
  * toolbar's shape picker both search, so "cache" finds a Data Store in either place.
  */
 export const PRESET_KEYWORDS: Record<string, string[]> = {
-  text: ['label', 'caption', 'heading', 'annotation'],
-  note: ['remark', 'question', 'warning', 'decision', 'sticky'],
+  text: ['label', 'caption', 'heading', 'title', 'annotation'],
+  note: ['remark', 'question', 'warning', 'decision', 'sticky', 'comment'],
   code: ['snippet', 'json', 'yaml', 'sql', 'log', 'config'],
-  boundary: ['container', 'system', 'domain', 'network', 'deployment'],
-  service: ['api', 'app', 'worker', 'microservice'],
+  boundary: ['container', 'system', 'domain', 'network', 'deployment', 'group', 'frame', 'zone'],
+  service: ['api', 'app', 'worker', 'microservice', 'box', 'rectangle', 'block', 'square'],
   database: ['db', 'database', 'sql', 'store', 'cache', 'table'],
   queue: ['topic', 'stream', 'kafka', 'event bus', 'message'],
   actor: ['user', 'person', 'client', 'device', 'agent', 'bot'],
@@ -241,6 +260,11 @@ export const PRESET_KEYWORDS: Record<string, string[]> = {
   artifact: ['file', 'document', 'config', 'secret', 'key', 'certificate', 'package', 'library', 'schema', 'contract', 'policy', 'model'],
   sequence: ['sequence diagram', 'lifeline', 'participant', 'message', 'interaction', 'uml', 'call flow', 'timeline'],
 };
+
+/** Whether what was typed is exactly one of a shape's other names: "box" is a Service, whoever else is called Box. */
+export function goesBy(preset: Preset, query: string): boolean {
+  return (PRESET_KEYWORDS[preset.id] ?? []).includes(query.trim().toLowerCase());
+}
 
 /**
  * The shapes a search for `query` means, best first: a name that starts with it, then a name that

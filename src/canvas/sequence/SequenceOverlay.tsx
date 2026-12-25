@@ -9,8 +9,10 @@ import { getMeasurer } from '../../render/text/measure';
 import { moveProblem } from '../../sequence/check';
 import { itemRange, type SequenceEditTarget, type SequenceFocus } from '../../sequence/focus';
 import {
-  columnNear,
   hitSequence,
+  LIFELINE_DROP,
+  offsetOnLifeline,
+  participantAt,
   participantGapX,
   participantIndexAt,
   slotAt,
@@ -72,17 +74,7 @@ interface Arrival {
   operator?: SeqOperator;
 }
 
-const DROP_REACH = 20;
 const NEW_PARTICIPANT_REACH = 180;
-
-function participantAt(layout: SequenceLayout, { x, y }: Point) {
-  const head = layout.columns.find((column) =>
-    x >= column.head.x && x <= column.head.x + column.head.w && y >= column.head.y && y <= column.head.y + column.head.h,
-  );
-  if (head) return head;
-  const column = columnNear(layout, x, DROP_REACH);
-  return column && y >= column.lifeTop - DROP_REACH && y <= column.lifeBottom + DROP_REACH ? column : null;
-}
 
 const box = (rect: Rect, grow = 0): CSSProperties => ({ left: rect.x - grow, top: rect.y - grow, width: rect.w + grow * 2, height: rect.h + grow * 2 });
 
@@ -232,7 +224,7 @@ export const SequenceOverlay = memo(function SequenceOverlay({ node, layout, rea
       const column = hoveredNode && hoveredNode !== nodeId ? null : participantAt(layout, point);
       const beyond = !column && (hoveredNode === nodeId || (!hoveredNode && hovered?.classList.contains('react-flow__pane'))) && !!last && point.x > last.head.x + last.head.w
         && point.x <= layout.width + NEW_PARTICIPANT_REACH
-        && point.y >= layout.bodyTop - DROP_REACH && point.y <= layout.bodyBottom + DROP_REACH;
+        && point.y >= layout.bodyTop - LIFELINE_DROP && point.y <= layout.bodyBottom + LIFELINE_DROP;
       const slot = column || beyond ? slotAt(layout, point.x, point.y) : null;
       // Drawn back to whoever is waiting on this participant, it is the reply (`answeredCall`).
       // Alt keeps it a call, for the rare time the callee really does call its caller back.
@@ -735,10 +727,6 @@ export const SequenceOverlay = memo(function SequenceOverlay({ node, layout, rea
     </div>
   );
 });
-
-function offsetOnLifeline(column: { lifeTop: number; lifeBottom: number }, y: number): number {
-  return Math.max(0, Math.min(1, (y - column.lifeTop) / Math.max(1, column.lifeBottom - column.lifeTop)));
-}
 
 /** Whether a branch is somewhere inside an item: a fragment cannot be moved into itself. */
 function holds(item: SeqItem, operandId: string): boolean {

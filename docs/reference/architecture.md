@@ -67,6 +67,11 @@ canvas and export. Selection, handles and other chrome are React and CSS only, s
 export. A style changes how a shape looks, never its size, where a connector meets it, or what it
 means.
 
+Where a line touches a shape is read from that same drawing. The router works with straight sides, so
+a plan does not depend on a style; what is drawn of a line, and the dots it can be drawn from, then run
+on until they meet ink (`nodes/contact.ts`), or the foot of the words from below. A new kind of shape
+needs nothing written for its connectors to touch it.
+
 ## The two seams
 
 | Seam | Failure mode |
@@ -85,11 +90,11 @@ pairing stays free; an unusual one gets guidance, not rejection.
 - **Semantic graph vs. routing graph.** Spines, bundles and line jumps are presentation: never nodes,
   never saved, no effect on semantics. Spine geometry is relative to the hub, so it follows a drag
   without writing the document.
-- **A stored anchor is a pin.** Routing never changes its side or point; only its own reply line
-  steps beside it, and connectors pinned to one point spread within a quarter of a handle gap. An end
-  without an anchor faces the other shape and moves with it. Nothing guesses a pin from geometry:
-  only **Auto attach** and **Pin ends here** turn one into the other. **Tidy connectors** clears only
-  route modes and bends.
+- **A stored anchor is a pin.** Routing never changes its side. Its point moves only for its own reply
+  line, for others pinned to that very point, and by a few pixels on a drawn shape (never on the plain
+  edge of a box) when that is what keeps the line straight. An end without an anchor faces the other
+  shape and moves with it. Nothing guesses a pin from geometry: only **Auto attach** and **Pin ends
+  here** turn one into the other. **Tidy connectors** clears only route modes and bends.
 - **One route function.** Canvas, export and agent checks all call `edgeRoutes`
   (`edges/edgeRoutes.ts`): export and agents through `edges/connectorRoutes.ts`, the canvas with live
   geometry so a drag stays responsive. Its passes run in one order with no cycles, and lines settle in
@@ -99,8 +104,18 @@ pairing stays free; an unusual one gets guidance, not rejection.
   clear. A clean line is never touched, so a laid-out diagram draws as it did.
 - A line the pathfinder cannot clear says `blocked` or `budget` rather than passing as clear. Gesture
   frames are drawn the quick way and never searched; the drop settles them.
+- **A step too small to mean anything is taken out.** A searched line that shifts by a few pixels on
+  its way runs at one level instead, wherever everything it passes still has its room.
+- **Words settle last.** The router sees one connector at a time. Once every line is known,
+  `edges/wordsPlan.ts` moves words another connector runs through to the nearest clear place on their
+  own line, and a reply's words slide along theirs (`edges/replyLabels.ts`). Words a boundary's edge
+  runs through step off it when a clear place is close by. No line moves for them and nothing is saved.
+  Arrangements are compared before that step, since how many words would have to move says how tight
+  one is.
 - Agent repair checks the complete view before accepting a candidate, since a shared corridor can
-  move lines that share no endpoint. Explicit routes and hand-placed bends stay as authored.
+  move lines that share no endpoint. Explicit routes stay as authored, and so do hand-placed bends
+  while the connector runs between the same two shapes. Pointed at another, or cut in two by a shape
+  put into it, it keeps the bends that still help (`edges/bends.ts`).
 - Hover traces are transient: absent during gestures, outage walks and presentation, off under
   reduced motion, and never exported or saved.
 
@@ -234,16 +249,18 @@ hands and nothing else. `tests/experience.test.ts` holds every row, and
 `commands/registry.ts` derives commands from selection, mode and document on demand; each calls one
 existing store action. The context menu (`commands/contextMenu.ts`) is a flat, curated subset of the
 same commands, sometimes with shorter labels. It leaves out any command that opens a follow-up picker
-(a `CommandStage`, such as **Connect to…**). Every menu ends with **More…**, which opens the palette
-on everything that applies to what was right-clicked (a stage marked `commands`, whose choices are
-recorded as themselves), or on the whole palette from the canvas. That row is how what a menu leaves
-out stays one step away from the menu.
+(a `CommandStage`, such as **Connect to…**), but for **Turn into…**, whose shapes would be a row
+each. Every menu ends with **More…**, which opens the palette on everything that applies to what was
+right-clicked (a stage marked `commands`, whose choices are recorded as themselves), or on the whole
+palette from the canvas. That row is how what a menu leaves out stays one step away from the menu.
 
 What `⌘K` lists before anything is typed is `commands/suggest.ts`: an ordering over that same
 catalogue, by id, for the selection and view in hand. It holds no commands of its own, so a command
 that does not apply cannot be suggested, and it decides nothing from what the diagram contains.
 Typing ranks the whole catalogue and the jump targets together (`commands/fuzzy.ts`); the palette
-then files rows under headings ordered by their best row, so the top match always leads. The
+then files rows under headings ordered by their best row, so the top match always leads. A match that
+is only scattered letters, or a forgiven slip, is a guess, and is listed only when nothing else is
+found. The
 highlight is kept by a row's identity, never its position, and a picked command is looked up in a
 freshly built catalogue before it runs.
 

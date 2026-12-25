@@ -126,7 +126,7 @@ export function sequenceCommands(ctx: CommandContext, node: DraftNode): Command[
   for (const wrap of WRAPS) {
     add({ id: `seq-wrap-${wrap.operator}`, title: wrap.title, keywords: ['fragment', 'frame', ...wrap.keywords], run: () => void sequenceActions.wrap(node.id, held.ids, wrap.operator) });
   }
-  if (item) add({ id: 'seq-duplicate', title: 'Duplicate', run: () => sequenceActions.duplicate(node.id, id) });
+  add({ id: 'seq-duplicate', title: 'Duplicate', run: () => sequenceActions.duplicate(node.id, held.ids) });
   add({
     id: 'seq-delete',
     title: item?.t === 'fragment' && item.operator !== 'ref' ? 'Delete with its messages' : 'Delete',

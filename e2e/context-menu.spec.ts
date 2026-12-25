@@ -346,6 +346,7 @@ test.describe('context menu — a boundary', () => {
     await page.locator('.dc-node').first().click();
     await page.locator('.dc-node').nth(1).click({ modifiers: ['Shift'] });
     await page.getByRole('button', { name: 'Group', exact: true }).click();
+    await page.keyboard.press('Enter'); // the new boundary's name field, left as it is
     // Ungroup, leaving an empty boundary behind is awkward to set up via the UI directly — instead,
     // drag the two members back out from under a *second*, freshly-created empty boundary.
     const empty = await page.evaluate(async () => {
@@ -462,11 +463,9 @@ test.describe('context menu — keyboard-only operation', () => {
     await expect(menuItem(page, 'Edit text')).toBeVisible();
 
     // Opened from the keyboard, the first row starts highlighted; the menu reads Edit text,
-    // Look inside, Attach note, Attach code.
+    // Turn into…, Look inside, Attach note, Attach code.
     await expect(menu(page).locator('[data-highlighted="true"]')).toContainText('Edit text');
-    await page.keyboard.press('ArrowDown');
-    await page.keyboard.press('ArrowDown');
-    await page.keyboard.press('ArrowDown');
+    for (let row = 0; row < 4; row += 1) await page.keyboard.press('ArrowDown');
     await expect(menu(page).locator('[data-highlighted="true"]')).toHaveText('Attach code');
     await page.keyboard.press('Enter');
     await expect(menu(page)).toBeHidden();

@@ -26,7 +26,7 @@ const internal = /\/[a-z]+\/\d|\bn\d+\b|"n\d|composed diagram|next open|JSON|mer
 describe('a layout failure on import', () => {
   it.each([
     ['an invalid request with a JSON pointer', new AgentError('UNSUPPORTED', '/relationships/1: an ordinary relationship already runs from "n1" to "n2"; merge the labels, or draw the reverse direction', { path: '/relationships/1' })],
-    ['the composed file would change when reopened', new AgentError('INTERNAL', 'The composed diagram would be altered on its next open.', { details: { repairs: ['Removed 8 invalid grouping link(s).'] } })],
+    ['the composed file would change when reopened', new AgentError('INTERNAL', 'The composed diagram would be altered on its next open.', { details: { repairs: ['Took 8 shapes out of a boundary that couldn’t be read.'] } })],
     ['the composed file did not read back', new AgentError('INTERNAL', 'The composed diagram did not read back.')],
     ['an unexpected error', new TypeError('Cannot read properties of undefined (reading "x")')],
     ['something thrown that is not an error', 'boom'],

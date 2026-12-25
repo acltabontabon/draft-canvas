@@ -770,6 +770,163 @@ describe('outage walk — what a shape is decides how it reads', () => {
   });
 });
 
+describe('outage walk — what one failure does to several routes', () => {
+  // Said the same whichever way round it was drawn: read as they were met, the first of a caller's
+  // routes decided, and the other was never looked at.
+  const bothWays = (nodes: DraftNode[], edges: DraftEdge[], target: string) => [walk(nodes, edges, target), walk([...nodes].reverse(), [...edges].reverse(), target)];
+
+  it('lets a gateway fail when what is left of its routes fails too', () => {
+    const nodes = [
+      node('shopper', 'actor'),
+      node('gateway', 'service', { serviceKind: 'gateway', text: 'API Gateway' }),
+      node('orders', 'service', { text: 'Orders' }),
+      node('stock', 'service', { text: 'Stock' }),
+      node('help', 'service', { text: 'Help' }),
+    ];
+    const edges = [edge('in', 'shopper', 'gateway'), edge('to-stock', 'gateway', 'stock'), edge('to-orders', 'gateway', 'orders'), edge('asks', 'orders', 'stock')];
+
+    for (const outage of bothWays(nodes, edges, 'stock')) {
+      expect([outage.nodes.get('orders'), outage.nodes.get('gateway'), outage.nodes.get('shopper')]).toEqual(['failing', 'failing', 'failing']);
+      expect(outage.notes.some((note) => note.note === 'some requests fail')).toBe(false);
+    }
+    for (const outage of bothWays(nodes, [...edges, edge('to-help', 'gateway', 'help')], 'stock')) {
+      expect([outage.nodes.get('gateway'), outage.nodes.get('shopper')]).toEqual(['degraded', 'unaffected']);
+      expect(outage.notes.find((note) => note.note === 'some requests fail')?.text).toMatch(/^Some of the routes out of API Gateway lead to Stock; the rest get through\./);
+    }
+  });
+
+  it('never lets a cache that is down hide that the store behind it is down too', () => {
+    const nodes = [
+      node('api', 'service', { text: 'Orders API' }),
+      node('tier', 'group', { text: 'Data tier' }),
+      node('cache', 'database', { databaseKind: 'cache', text: 'Cache', parentId: 'tier' }),
+      node('db', 'database', { databaseKind: 'sql', text: 'Orders DB', parentId: 'tier' }),
+    ];
+    const edges = [edge('hit', 'api', 'cache', { semantic: 'reads' }), edge('miss', 'api', 'db', { semantic: 'reads' })];
+
+    for (const outage of bothWays(nodes, edges, 'tier')) {
+      expect(outage.nodes.get('api')).toBe('failing');
+      expect(outage.notes.map((note) => note.note)).toEqual(['calls fail — no fallback drawn']);
+    }
+    for (const outage of bothWays(nodes, edges, 'cache')) expect([outage.nodes.get('api'), outage.notes[0]?.note]).toEqual(['degraded', 'every read falls to Orders DB?']);
+  });
+});
+
+describe('outage walk — the shapes at the edge of a system', () => {
+  const nodes = [
+    node('shopper', 'actor', { text: 'Shopper' }),
+    node('web', 'service', { serviceKind: 'web-app', text: 'Storefront' }),
+    node('phone', 'service', { serviceKind: 'mobile-app', text: 'Store App' }),
+    node('net', 'service', { serviceKind: 'internet', text: 'Internet' }),
+    node('firewall', 'service', { serviceKind: 'firewall', text: 'Firewall' }),
+    node('orders', 'service', { serviceKind: 'api', text: 'Orders API' }),
+    node('guard', 'service', { serviceKind: 'firewall', text: 'Database Firewall' }),
+    node('db', 'database', { databaseKind: 'sql', text: 'Orders DB' }),
+  ];
+  // As the editor draws them: a person uses an app, a line at the Internet carries no word, and a
+  // firewall routes what it lets through.
+  const edges = [
+    edge('uses-web', 'shopper', 'web', { semantic: 'uses' }),
+    edge('uses-phone', 'shopper', 'phone', { semantic: 'uses' }),
+    edge('web-net', 'web', 'net'),
+    edge('phone-net', 'phone', 'net'),
+    edge('net-firewall', 'net', 'firewall'),
+    edge('firewall-orders', 'firewall', 'orders', { semantic: 'routes' }),
+    edge('orders-guard', 'orders', 'guard', { semantic: 'calls' }),
+    edge('guard-db', 'guard', 'db', { semantic: 'routes' }),
+  ];
+
+  it('carries a failure through the Internet, which itself goes on', () => {
+    const outage = walk(nodes, edges, 'firewall');
+
+    expect(Object.fromEntries(outage.nodes)).toEqual({ firewall: 'down', web: 'failing', phone: 'failing', shopper: 'failing', net: 'unaffected', orders: 'quiet', guard: 'quiet', db: 'quiet' });
+    expect(outage.headline).toBe('Firewall is down. Internet carries on.');
+    // Whoever is on the other side of the network meets the failure, never the network.
+    expect(outage.notes[0]?.text).toBe('Store App and Storefront wait on Firewall, and nothing drawn says what happens instead.');
+    expect(outage.notes.map((note) => note.text).join(' ')).not.toMatch(/Internet (waits|is failing)/);
+  });
+
+  it('says of the Internet what it says of anything outside the system, and asks for no second one', () => {
+    const outage = walk(nodes, edges, 'net');
+
+    expect(outage.nodes.get('orders')).toBe('quiet');
+    expect(outage.notes[0]?.text).toMatch(/Internet is outside your system/);
+    expect(outage.notes.some((note) => note.note === 'one instance drawn')).toBe(false);
+  });
+
+  it('is only on the way to a store, a queue or a partner too: whoever sent the work meets what became of it', () => {
+    const net = node('net', 'service', { serviceKind: 'internet', text: 'Internet' });
+    const past = (from: DraftNode, to: DraftNode, over: Partial<DraftEdge> = {}) => walk([from, net, to], [edge('in', from.id, 'net', over), edge('out', 'net', to.id)], to.id);
+    const first = (outage: ReturnType<typeof walk>) => outage.notes[0]?.text;
+
+    const pictures = past(node('buyer', 'actor', { text: 'Buyer' }), node('pictures', 'database', { databaseKind: 'object-storage', text: 'Pictures' }));
+    expect(Object.fromEntries(pictures.nodes)).toEqual({ pictures: 'down', buyer: 'failing', net: 'unaffected' });
+    const db = past(node('shop', 'service', { text: 'Shop' }), node('db', 'database', { text: 'Orders DB' }));
+    expect(first(db)).toBe('Shop waits on Orders DB, and nothing drawn says what happens instead.');
+    const readings = past(node('sensor', 'actor', { actorKind: 'device', text: 'Sensor' }), node('readings', 'queue', { text: 'Readings' }));
+    expect(readings.nodes.get('sensor')).toBe('degraded');
+    expect(first(readings)).toMatch(/^Sensor hands work to Readings\. Nothing drawn says what becomes of a message/);
+    const events = past(node('events', 'queue', { queueKind: 'topic', text: 'Events' }), node('partner', 'service', { serviceKind: 'external', text: 'Partner' }));
+    expect(first(events)).toMatch(/^Partner subscribes to Events directly/);
+    // Nobody waits, so nobody fails, and what doesn't arrive is still asked about.
+    const mail = past(node('shop', 'service', { text: 'Shop' }), node('mail', 'service', { serviceKind: 'external', text: 'Mail' }), { async: true });
+    expect(first(mail)).toMatch(/^Shop doesn't wait on Mail, so it carries on\./);
+    for (const outage of [pictures, db, readings, events, mail]) expect(outageSummary(outage).join(' ')).not.toMatch(/Internet (waits|hands|is failing|can't finish)/);
+  });
+
+  it('that leads to several places takes only some of what is sent over it down with one of them', () => {
+    const nodes = [
+      node('buyer', 'actor', { text: 'Buyer' }),
+      node('net', 'service', { serviceKind: 'internet', text: 'Internet' }),
+      node('balancer', 'service', { serviceKind: 'load-balancer', text: 'Balancer' }),
+      node('shop', 'service', { text: 'Shop' }),
+      node('stripe', 'service', { serviceKind: 'external', text: 'Stripe' }),
+    ];
+    const edges = [edge('b-n', 'buyer', 'net'), edge('n-l', 'net', 'balancer'), edge('l-s', 'balancer', 'shop'), edge('s-n', 'shop', 'net'), edge('n-p', 'net', 'stripe')];
+
+    // One cloud in both directions, as most people draw it: nobody can say whose work was for Stripe.
+    const stripe = walk(nodes, edges, 'stripe');
+    expect(Object.fromEntries(stripe.nodes)).toEqual({ stripe: 'down', buyer: 'degraded', shop: 'degraded', balancer: 'unaffected', net: 'unaffected' });
+    expect(stripe.notes[0]).toMatchObject({ note: 'some requests fail', focus: ['buyer', 'shop'] });
+    expect(stripe.notes[0]?.text).toBe("Only one of the routes through Internet leads to Stripe, so some of what Buyer and Shop send over it doesn't arrive. The drawing doesn't say whose that is.");
+
+    const shop = walk(nodes, edges, 'shop');
+    expect([shop.nodes.get('balancer'), shop.nodes.get('buyer')]).toEqual(['failing', 'degraded']);
+    // With every way out of it gone, all of it fails.
+    const both = walk(nodes, edges, { id: 'shop', also: ['stripe'] });
+    expect([both.nodes.get('buyer'), both.nodes.get('net')]).toEqual(['failing', 'unaffected']);
+  });
+
+  it('follows a firewall in front of a store to whoever asked for the data', () => {
+    const outage = walk(nodes, edges, 'db');
+
+    expect([outage.nodes.get('guard'), outage.nodes.get('orders'), outage.nodes.get('shopper')]).toEqual(['failing', 'failing', 'failing']);
+  });
+
+  it('lets a person see an app they use go down, and asks for no second copy of one on a phone', () => {
+    const web = walk(nodes, edges, 'web');
+    const phone = walk(nodes, edges, 'phone');
+
+    expect(web.nodes.get('shopper')).toBe('failing');
+    expect(web.notes.some((note) => note.note === 'one instance drawn')).toBe(true);
+    expect(phone.nodes.get('shopper')).toBe('failing');
+    expect(phone.notes.some((note) => note.note === 'one instance drawn')).toBe(false);
+  });
+
+  it('never says a bucket waits on the function it sets off', () => {
+    const uploads = [
+      node('orders', 'service', { serviceKind: 'api', text: 'Orders API' }),
+      node('files', 'database', { databaseKind: 'object-storage', text: 'Receipts' }),
+      node('resize', 'service', { serviceKind: 'function', text: 'Resize' }),
+    ];
+    const outage = walk(uploads, [edge('keeps', 'orders', 'files', { semantic: 'writes' }), edge('sets-off', 'files', 'resize', { semantic: 'triggers' })], 'resize');
+
+    // The file was kept before anybody was told of it.
+    expect(outage.nodes.get('orders')).toBe('unaffected');
+    expect(outage.notes.map((note) => note.text)).toEqual(["Receipts doesn't wait on Resize, so it carries on. Nothing drawn says what becomes of the calls that don't arrive."]);
+  });
+});
+
 describe('outage walk — work that goes round a loop', () => {
   // The analysis counts a loop once, so the routes inside one carry no counted paths. Work still
   // travels them: the walk once skipped them, called everything only a loop reached quiet whatever

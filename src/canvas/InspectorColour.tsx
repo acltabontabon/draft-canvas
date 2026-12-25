@@ -1,3 +1,4 @@
+import { accentName } from '../commands/recolour';
 import { ACCENTS, type Accent } from '../document/types';
 import { useThemeValue } from '../theme/useTheme';
 
@@ -34,7 +35,7 @@ export function InspectorColourPalette({ accent, onChange }: {
           key={colour}
           type="button"
           className="dc-swatch"
-          title={colour === 'neutral' ? 'Default colour' : colour}
+          title={colour === 'neutral' ? 'Default colour' : accentName(colour)}
           aria-label={`Colour ${colour}`}
           aria-pressed={(accent ?? 'neutral') === colour}
           style={{ background: theme.accents[colour].chip }}

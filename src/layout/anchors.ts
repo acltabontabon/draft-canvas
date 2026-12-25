@@ -115,20 +115,31 @@ function corridorClear(source: Rect, target: Rect, rects: Map<string, Rect>, edg
   return horizontal ? Math.abs(a.y - b.y) <= Math.max(source.height, target.height) : Math.abs(a.x - b.x) <= Math.max(source.width, target.width);
 }
 
-/** A shape's box, and for a queue or Data Store the band its left/right connectors land on.
- *  `bandLeft`/`bandRight`: the stretch its top and bottom connectors are spread along, when that is
- *  not the box's whole width (`bandSpan`). */
-/** `middleOnly`: the shape has just the middle point of each side (a Junction, `middlePointsOnly`). */
-export type AnchorRect = Rect & { bandTop?: number; bandBottom?: number; bandLeft?: number; bandRight?: number; middleOnly?: boolean };
+/**
+ * A shape's box, and for a queue or Data Store the band its left/right connectors land on.
+ * `bandLeft`/`bandRight`: the stretch its top and bottom connectors are spread along, when that is
+ * not the box's whole width (`bandSpan`). `reach`: the part of a side an end may be on at all, where
+ * the drawing is only in the middle of it (a person's shoulders, `bandReach`). `middleOnly`: the shape
+ * has just the middle point of each side (a Junction, `middlePointsOnly`).
+ */
+export type AnchorRect = Rect & {
+  bandTop?: number;
+  bandBottom?: number;
+  bandLeft?: number;
+  bandRight?: number;
+  reach?: Partial<Record<Side, { min: number; max: number }>>;
+  middleOnly?: boolean;
+};
 
 const HANDLES = [0.25, 0.5, 0.75];
 const OPPOSITE: Record<Side, Side> = { top: 'bottom', bottom: 'top', left: 'right', right: 'left' };
-/** How long a side must be for two opposite connectors at 0.25 and 0.75 to keep their captions apart. */
-const TWIN_SPAN = 60;
+/** How far apart two opposite connectors at a side's outer handles must be to keep their captions apart. */
+const TWIN_GAP = 30;
 
-function spanOf(rect: AnchorRect, direction: Direction): number {
-  if (direction === 'down') return rect.bandLeft !== undefined && rect.bandRight !== undefined ? rect.bandRight - rect.bandLeft : rect.width;
-  return rect.bandTop !== undefined && rect.bandBottom !== undefined ? rect.bandBottom - rect.bandTop : rect.height;
+/** How far apart the outer two handles are on the side `rect` is left by. */
+function twinGap(rect: AnchorRect, direction: Direction): number {
+  const side = direction === 'down' ? 'bottom' : 'right';
+  return handleAt(rect, side, 0.75) - handleAt(rect, side, 0.25);
 }
 /** How much straighter a line must get before a lone connector leaves the middle of its side. */
 const CENTRE_PREFERENCE = 6;
@@ -141,10 +152,7 @@ const CENTRE_PREFERENCE = 6;
  */
 function alignedOffsets(own: AnchorRect, side: Side, others: Rect[], barred: (index: number, offset: number) => boolean = () => false): number[] | undefined {
   const horizontal = side === 'top' || side === 'bottom';
-  // A glyph's top and bottom anchors are spread across the glyph, not its box (`bandSpan`).
-  const start = horizontal ? (own.bandLeft ?? own.x) : (own.bandTop ?? own.y);
-  const span = (horizontal ? (own.bandRight ?? own.x + own.width) : (own.bandBottom ?? own.y + own.height)) - start;
-  const at = (offset: number) => start + offset * span;
+  const at = (offset: number) => handleAt(own, side, offset);
   const target = (r: AnchorRect) => (horizontal ? r.x + r.width / 2 : r.bandTop !== undefined && r.bandBottom !== undefined ? (r.bandTop + r.bandBottom) / 2 : r.y + r.height / 2);
   const n = others.length;
   let best: number[] | undefined;
@@ -199,14 +207,15 @@ interface SideEntry {
 /** Whether a handle at `offset` would draw `entry`'s line through a title (see `TitleSpan`). */
 type Barred = (entry: SideEntry, offset: number) => boolean;
 
-/** Where along `side` of `own` a handle sits, on the axis across it (y for left/right). */
+/** Where along `side` of `own` a handle sits, on the axis across it (y for left/right): spread along
+ *  the glyph and not its box, and never off what is drawn there (`bandPoint`). */
 function handleAt(own: AnchorRect, side: Side, offset: number): number {
-  if (side === 'top' || side === 'bottom') {
-    const left = own.bandLeft ?? own.x;
-    return left + offset * ((own.bandRight ?? own.x + own.width) - left);
-  }
-  const start = own.bandTop ?? own.y;
-  return start + offset * ((own.bandBottom ?? own.y + own.height) - start);
+  const across = side === 'top' || side === 'bottom';
+  const start = across ? (own.bandLeft ?? own.x) : (own.bandTop ?? own.y);
+  const end = across ? (own.bandRight ?? own.x + own.width) : (own.bandBottom ?? own.y + own.height);
+  const reach = own.reach?.[side];
+  const at = start + offset * (end - start);
+  return reach ? Math.max(reach.min, Math.min(reach.max, at)) : at;
 }
 
 /**
@@ -380,7 +389,7 @@ export function assignAnchors(
     // A self-loop is its own reverse, so it needs a second loop to have a twin.
     const reverse = pairs.get(`${edge.target}\u0000${edge.source}`) ?? 0;
     const twin = edge.source === edge.target ? reverse > 1 : reverse > 0;
-    const roomy = Math.min(spanOf(s, direction), spanOf(t, direction)) >= TWIN_SPAN;
+    const roomy = Math.min(twinGap(s, direction), twinGap(t, direction)) >= TWIN_GAP;
     const free = fixed ? { source: fixed.sourceAnchor.side, target: fixed.targetAnchor.side } : (options.sides?.get(edge.id) ?? sidesFor(s, t, direction, (!twin || roomy) && corridorClear(s, t, rects, edge, direction)));
     // A reserved side gives way to the one the reading direction leaves (or arrives) by.
     const chosen = fixed

@@ -3,7 +3,7 @@ import { Panel, useReactFlow } from '@xyflow/react';
 import { applyOutageFix, goToElsewhere, keepAsOpenPoint, keptAsOpenPoint, outageFixLabel } from '../commands/outage';
 import { displayNameFor } from '../document/factory';
 import { failureDomainNoun } from '../document/standing';
-import type { DraftNode } from '../document/types';
+import type { DraftNode, DraftViewport } from '../document/types';
 import { CAMERA_MS } from '../camera/moves';
 import { motionMs } from '../lib/motion';
 import { familyOf } from '../render/text/fonts';
@@ -17,6 +17,8 @@ import { listOf, outageNameOf, outageSummary, viewNameOf } from '../traffic/outa
 import { useShallow } from 'zustand/react/shallow';
 import standingCss from '../styles/outage-standing.css?inline';
 import { arrowFor, placeSketches, type Rect, type SketchRequest } from '../traffic/sketchLayout';
+import { sameView } from '../camera/view';
+import { headingTo, settled } from './liveCamera';
 import { markerArrow, markerLoop } from './sketchPaths';
 
 /**
@@ -681,14 +683,39 @@ function layout(outage: Outage | null, nodes: readonly DraftNode[], title: strin
   return { notes, headline, extent, plain };
 }
 
+/** Which drawing is on screen, as it stands: another one, another view of it or an edit is another. */
+const drawnNow = (): string => {
+  const { document, path, revision } = useEditorStore.getState();
+  return [document.metadata.id, revision, ...path].join('/');
+};
+
 /**
  * A walk writes on the diagram, so the diagram — and the room its notes need — has to be in view:
  * once per shape taken down, the camera eases out just enough when it isn't. Never zooms in, and
  * never moves again until another shape is chosen.
+ *
+ * The view it moved from is given back when the walk ends. It was left where the notes had needed
+ * it, so looking at an outage cost the person their place. Not when they have moved it since, drawn
+ * something (the answer to a question may be outside the view they had) or gone somewhere else.
  */
 function useFrameNotes(extent: Bounds | null, key: string, besideList = false) {
   const { getViewport, setViewport } = useReactFlow();
   const framed = useRef<string | null>(null);
+  const moved = useRef<{ from: DraftViewport; to: DraftViewport; drawn: string } | null>(null);
+  useEffect(
+    () => () => {
+      const view = moved.current;
+      const state = useEditorStore.getState();
+      // Gone for any other reason than the walk's own end (another view or diagram, a flow being
+      // told, Home), it moves nothing.
+      if (!view || state.outage.active || state.flowPlayback.active || drawnNow() !== view.drawn) return;
+      if (!sameView(settled(getViewport()), view.to)) return;
+      const duration = motionMs(CAMERA_MS.seek);
+      headingTo(view.from, duration);
+      void setViewport(view.from, { duration });
+    },
+    [getViewport, setViewport],
+  );
   useEffect(() => {
     if (framed.current === key || !extent) return;
     const frame = requestAnimationFrame(() => {
@@ -720,14 +747,18 @@ function useFrameNotes(extent: Bounds | null, key: string, besideList = false) {
       const room = beside && zoomFor(beside.left, beside.bottom) > zoomFor(above.left, above.bottom) ? beside : above;
       const { left, bottom } = room;
       const next = zoomFor(left, bottom);
-      void setViewport(
-        {
-          x: left + (pane.width - left - (maxX - minX) * next) / 2 - minX * next,
-          y: TOP_CLEARANCE + (pane.height - TOP_CLEARANCE - bottom - (maxY - minY) * next) / 2 - minY * next,
-          zoom: next,
-        },
-        { duration: motionMs(CAMERA_MS.seek) },
-      );
+      const to = {
+        x: left + (pane.width - left - (maxX - minX) * next) / 2 - minX * next,
+        y: TOP_CLEARANCE + (pane.height - TOP_CLEARANCE - bottom - (maxY - minY) * next) / 2 - minY * next,
+        zoom: next,
+      };
+      const here = settled({ x, y, zoom });
+      // Several things taken down one after another: the view to give back is still the first.
+      const kept = moved.current && sameView(here, moved.current.to) ? moved.current : { from: here, drawn: drawnNow() };
+      moved.current = { ...kept, to };
+      const duration = motionMs(CAMERA_MS.seek);
+      headingTo(to, duration);
+      void setViewport(to, { duration });
     });
     return () => cancelAnimationFrame(frame);
   }, [extent, key, besideList, getViewport, setViewport]);

@@ -1,4 +1,5 @@
 import { Fragment, useEffect } from 'react';
+import { latestStep, noticeWithUndo } from '../../commands/undoNotice';
 import { isImeKeyEvent, overlayAboveCanvasIsOpen } from '../../lib/isEditableTarget';
 import { isInteracting, useEditorStore } from '../../store/editorStore';
 import { useUiStore, type TidyPreview } from '../../store/uiStore';
@@ -87,7 +88,7 @@ export function TidyBar() {
 function applyTidy(preview: TidyPreview) {
   const ui = useUiStore.getState();
   const editor = useEditorStore.getState();
-  const before = editor.history.past.at(-1);
+  const before = latestStep();
   // A drag in progress holds the diagram; the preview stays up for when it ends (see `applyArrange`).
   if (isInteracting()) {
     ui.notify('Finish what you are dragging first, then apply the cleanup.');
@@ -99,14 +100,6 @@ function applyTidy(preview: TidyPreview) {
     ui.notify('The diagram changed. Choose Tidy up again.');
     return;
   }
-  const entry = useEditorStore.getState().history.past.at(-1);
-  if (!entry || entry === before) return;
-  ui.notify('Tidied up.', 'info', {
-    label: 'Undo',
-    // Only while this is still the latest step: after anything else, Undo here would undo that.
-    run: () => {
-      const latest = useEditorStore.getState();
-      if (latest.history.past.at(-1) === entry) latest.undo();
-    },
-  });
+  const step = latestStep();
+  if (step && step !== before) noticeWithUndo('Tidied up.', step);
 }

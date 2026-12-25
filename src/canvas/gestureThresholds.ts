@@ -9,6 +9,13 @@
 export const DRAG_THRESHOLD_PX = 4;
 
 /**
+ * A press with a shape in hand starts drawing it once it has travelled this far (`DrawShapeLayer.tsx`).
+ * Wider than any other: the same press, let go sooner, places the shape at its own size, and a click
+ * that slipped must never be taken for the smallest shape somebody could draw.
+ */
+export const DRAW_THRESHOLD_PX = 12;
+
+/**
  * A press on a sketch stroke moves it once it has travelled this far. Smaller than
  * `DRAG_THRESHOLD_PX` on purpose: a stroke is thin, and a pen's wobble is smaller than a mouse's.
  */

@@ -9,7 +9,7 @@
  *
  * Correctness rules the search keeps:
  *
- * - Each end leaves along its side's outward normal for `STUB` before anything else, and the last
+ * - Each end leaves along its side's outward normal for `stubBetween` before anything else, and the last
  *   move arrives the same way: the state carries the direction of travel, and a U-turn is never a move.
  * - Every link between two grid points is checked, not just the points.
  * - The search never leaves `bounds`, the area the caller collected every shape in: a route can't
@@ -73,6 +73,19 @@ export interface PathResult {
 
 /** How far a line runs straight out of a side before it may turn — `getSmoothStepPath`'s offset. */
 export const STUB = 20;
+
+/**
+ * That run for a line between these two ends: `STUB`, or half the gap where they face each other
+ * across less than two of them. Held to its full length the two runs passed each other, so a line
+ * between shapes close together doubled back under both of them, or with the ends a little out of
+ * line went all the way round one to cross two pixels.
+ */
+export function stubBetween(from: Point, fromSide: Side, to: Point, toSide: Side): number {
+  const out = DIRECTION[fromSide];
+  if (DIRECTION[toSide] !== (out + 2) % 4) return STUB;
+  const gap = (to.x - from.x) * DX[out]! + (to.y - from.y) * DY[out]!;
+  return gap > 0 ? Math.min(STUB, gap / 2) : STUB;
+}
 /** What a turn costs, in pixels of length — the agent's `BEND_COST`. */
 export const BEND_COST = 48;
 const CLEARANCE = 16;
@@ -91,7 +104,7 @@ const SAME_LINE = 6;
 const REPLY_GAP = 12;
 /** What running alongside the `avoid` line costs, per pixel, on top of the length. */
 const ALONGSIDE_COST = 2;
-/** How far into a shape a line may graze before it counts as passing through — `segmentEntersRect`'s. */
+/** How far into a shape a line may graze before it counts as passing through. */
 const INSET = 3;
 
 const DX = [1, 0, -1, 0] as const;
@@ -110,6 +123,8 @@ export function segmentEnters(a: Point, b: Point, box: Box): boolean {
   const top = box.y + INSET;
   const bottom = box.y + box.height - INSET;
   if (left >= right || top >= bottom) return false;
+  // To one side of it altogether, as most are.
+  if ((a.x < left && b.x < left) || (a.x > right && b.x > right) || (a.y < top && b.y < top) || (a.y > bottom && b.y > bottom)) return false;
   let t0 = 0;
   let t1 = 1;
   const dx = b.x - a.x;
@@ -165,6 +180,33 @@ function squareEnds(corners: readonly Point[], from: Point, fromSide: Side, to: 
   return out;
 }
 
+/** A run this near a shape's border and this long beside it is drawn on the border itself. */
+const ON_BORDER = 3;
+const BORDER_RUN = 16;
+
+/**
+ * Whether any level or upright run is drawn along a box's border, a pixel or two to either side of
+ * it. Such a line crosses nothing, but it reads as the shape's own edge, or as going in at one corner
+ * and out at the other: two connectors where there is one.
+ */
+export function runsAlongBorder(points: readonly Point[], boxes: readonly Box[]): boolean {
+  for (let i = 1; i < points.length; i += 1) {
+    const a = points[i - 1]!;
+    const b = points[i]!;
+    const level = Math.abs(a.y - b.y) < 0.5;
+    if (!level && Math.abs(a.x - b.x) >= 0.5) continue;
+    if (Math.abs(a.x - b.x) + Math.abs(a.y - b.y) < BORDER_RUN) continue;
+    for (const box of boxes) {
+      const [at, low, high, from, to, start, end] = level
+        ? [a.y, box.y, box.y + box.height, Math.min(a.x, b.x), Math.max(a.x, b.x), box.x, box.x + box.width]
+        : [a.x, box.x, box.x + box.width, Math.min(a.y, b.y), Math.max(a.y, b.y), box.y, box.y + box.height];
+      if (Math.min(Math.abs(at - low), Math.abs(at - high)) >= ON_BORDER) continue;
+      if (Math.min(to, end) - Math.max(from, start) >= BORDER_RUN) return true;
+    }
+  }
+  return false;
+}
+
 /** Drops corners that don't turn. */
 function simplify(points: readonly Point[]): Point[] {
   const out: Point[] = [];
@@ -181,58 +223,92 @@ function simplify(points: readonly Point[]): Point[] {
   return out;
 }
 
+/** A step sideways shorter than this has no room to round both its corners: it is drawn as a wiggle. */
+const WIGGLE = 20;
+
+/**
+ * The corners with each small step taken out that one straight run can do without. The search keeps
+ * its distance from every shape in turn, so a line just under one shape and just over the next stepped
+ * a few pixels between the two, where a person would draw it straight through the middle. A run that
+ * leaves or meets a shape stays at its end's level, and the line keeps `NARROW_CLEARANCE` from
+ * everything it passes.
+ */
+function levelSteps(corners: Point[], shapes: readonly Box[]): Point[] {
+  const kept = shapes.map((box) => inflate(box, NARROW_CLEARANCE - INSET));
+  for (let i = 2; i < corners.length - 1; i += 1) {
+    const [before, a, b, after] = [corners[i - 2]!, corners[i - 1]!, corners[i]!, corners[i + 1]!];
+    const axis = Math.abs(a.x - b.x) < 0.01 ? 'y' : 'x';
+    const run = axis === 'y' ? 'x' : 'y';
+    if (Math.abs(a[axis] - b[axis]) >= WIGGLE || Math.sign(a[run] - before[run]) !== Math.sign(after[run] - b[run])) continue;
+    const leaves = i === 2;
+    const arrives = i === corners.length - 2;
+    const levels = leaves && arrives ? [] : leaves ? [a[axis]] : arrives ? [b[axis]] : [round((a[axis] + b[axis]) / 2), a[axis], b[axis]];
+    for (const level of levels) {
+      const at = (p: Point): Point => ({ ...p, [axis]: level });
+      const [from, to] = [at(before), at(after)];
+      // Where it touches its own shape it is as near as can be: looked at from the end of that run on.
+      const out = Math.sign(after[run] - before[run]) * STUB;
+      const passing = [leaves ? { ...from, [run]: from[run] + out } : from, arrives ? { ...to, [run]: to[run] - out } : to];
+      // The runs either side of it still run the same way, and are no shorter than an end's own run.
+      const holds = (beyond: Point | undefined, was: Point, now: Point) => {
+        if (!beyond) return true;
+        const [length, left] = [was[axis] - beyond[axis], now[axis] - beyond[axis]];
+        return Math.sign(length) === Math.sign(left) && Math.abs(left) >= Math.min(STUB, Math.abs(length));
+      };
+      if (!holds(corners[i - 3], before, from) || !holds(corners[i + 2], after, to) || !polylineClear(passing, kept)) continue;
+      return levelSteps(simplify([...corners.slice(0, i - 2), from, to, ...corners.slice(i + 2)]), shapes);
+    }
+  }
+  return corners;
+}
+
 /** A binary min-heap of search states, ordered by estimate, then remaining distance, then id: the
  *  same request always expands in the same order. */
 class Heap {
-  private f: number[] = [];
-  private h: number[] = [];
-  private id: number[] = [];
+  private readonly f: number[] = [];
+  private readonly h: number[] = [];
+  private readonly id: number[] = [];
+  size = 0;
 
-  get size(): number {
-    return this.id.length;
+  /** Whether entry `i` comes out before a state of these. */
+  private before(i: number, f: number, h: number, id: number): boolean {
+    const own = this.f[i]!;
+    return own < f || (own === f && (this.h[i]! < h || (this.h[i] === h && this.id[i]! < id)));
   }
 
-  private less(i: number, j: number): boolean {
-    return this.f[i]! < this.f[j]! || (this.f[i] === this.f[j] && (this.h[i]! < this.h[j]! || (this.h[i] === this.h[j] && this.id[i]! < this.id[j]!)));
-  }
-
-  private swap(i: number, j: number): void {
-    [this.f[i], this.f[j]] = [this.f[j]!, this.f[i]!];
-    [this.h[i], this.h[j]] = [this.h[j]!, this.h[i]!];
-    [this.id[i], this.id[j]] = [this.id[j]!, this.id[i]!];
+  private put(i: number, f: number, h: number, id: number): void {
+    this.f[i] = f;
+    this.h[i] = h;
+    this.id[i] = id;
   }
 
   push(f: number, h: number, id: number): void {
-    this.f.push(f);
-    this.h.push(h);
-    this.id.push(id);
-    let i = this.id.length - 1;
+    let i = this.size;
+    this.size += 1;
     while (i > 0) {
       const parent = (i - 1) >> 1;
-      if (!this.less(i, parent)) break;
-      this.swap(i, parent);
+      if (this.before(parent, f, h, id)) break;
+      this.put(i, this.f[parent]!, this.h[parent]!, this.id[parent]!);
       i = parent;
     }
+    this.put(i, f, h, id);
   }
 
   pop(): number {
     const top = this.id[0]!;
-    const last = this.id.length - 1;
-    this.swap(0, last);
-    this.f.pop();
-    this.h.pop();
-    this.id.pop();
+    this.size -= 1;
+    const last = this.size;
+    const [f, h, id] = [this.f[last]!, this.h[last]!, this.id[last]!];
     let i = 0;
     for (;;) {
-      const l = 2 * i + 1;
-      const r = l + 1;
-      let m = i;
-      if (l < this.id.length && this.less(l, m)) m = l;
-      if (r < this.id.length && this.less(r, m)) m = r;
-      if (m === i) break;
-      this.swap(i, m);
-      i = m;
+      let next = 2 * i + 1;
+      if (next >= last) break;
+      if (next + 1 < last && this.before(next + 1, this.f[next]!, this.h[next]!, this.id[next]!)) next += 1;
+      if (!this.before(next, f, h, id)) break;
+      this.put(i, this.f[next]!, this.h[next]!, this.id[next]!);
+      i = next;
     }
+    this.put(i, f, h, id);
     return top;
   }
 }
@@ -420,12 +496,15 @@ function search(request: PathRequest, start: Point, goal: Point, region: Box, cl
  */
 export function orthogonalRoute(request: PathRequest, pops = MAX_POPS): PathResult {
   const { from, to, fromSide, toSide, bounds } = request;
-  const start = { x: round(from.x + DX[DIRECTION[fromSide]]! * STUB), y: round(from.y + DY[DIRECTION[fromSide]]! * STUB) };
-  const goal = { x: round(to.x + DX[DIRECTION[toSide]]! * STUB), y: round(to.y + DY[DIRECTION[toSide]]! * STUB) };
+  const stub = stubBetween(from, fromSide, to, toSide);
+  const start = { x: round(from.x + DX[DIRECTION[fromSide]]! * stub), y: round(from.y + DY[DIRECTION[fromSide]]! * stub) };
+  const goal = { x: round(to.x + DX[DIRECTION[toSide]]! * stub), y: round(to.y + DY[DIRECTION[toSide]]! * stub) };
   // A stub that runs into a shape can't be routed from at all.
   const shapes = [...request.obstacles, ...request.ends, ...(request.words ?? [])];
   if (!polylineClear([from, start], request.obstacles) || !polylineClear([goal, to], request.obstacles)) return { points: null, status: 'blocked', work: 0 };
   if (!within(start, bounds) || !within(goal, bounds)) return { points: null, status: 'blocked', work: 0 };
+  // With nothing to spend, nothing is set up to spend it on. It counts as looked for all the same.
+  if (pops <= 0) return { points: null, status: 'budget', work: 1 };
 
   const span = {
     x: Math.min(from.x, to.x, start.x, goal.x),
@@ -453,7 +532,10 @@ export function orthogonalRoute(request: PathRequest, pops = MAX_POPS): PathResu
     }
     if (!attempt.points) continue;
     const points = simplify([from, ...squareEnds(attempt.points, from, fromSide, to, toSide), to]);
-    if (polylineClear(points, shapes)) return { points, status: 'clear', work };
+    if (!polylineClear(points, shapes)) continue;
+    // A reply is left where the search put it, clear of its request's own line.
+    const level = request.avoid ? points : levelSteps(points, shapes);
+    return { points: level !== points && polylineClear(level, shapes) ? level : points, status: 'clear', work };
   }
   return { points: null, status: exhausted ? 'budget' : 'blocked', work };
 }

@@ -15,7 +15,7 @@
 
 import { LIMITS } from '../../document/limits';
 import { CONTROL_CHARS, cleanTitle } from '../../document/sanitize';
-import { DEFAULT_IMPORT_TITLE, frontMatterTitle, HEADER, MERMAID_TEXT_LIMIT, otherFencedBlocks, stripFrontMatter, unfence } from './sniff';
+import { DEFAULT_IMPORT_TITLE, frontMatterTitle, HEADER, MERMAID_TEXT_LIMIT, otherFencedBlocks, stripPreamble, unfence } from './sniff';
 
 export { looksLikeMermaid } from './sniff';
 
@@ -75,10 +75,15 @@ const DIRECTIONS: Record<string, { direction: 'right' | 'down'; note?: string }>
   BT: { direction: 'down', note: 'direction BT (drawn top to bottom)' },
 };
 
-const ID = /^[\p{L}\p{N}_][\p{L}\p{N}_.]*/u;
+/**
+ * A shape's id, in the letters Mermaid takes: `order-service`, `src/app` and `app:web` are ids as
+ * much as `A` is. A hyphen belongs to it unless it begins an arrow, and so does an equals sign.
+ */
+const ID = /^[\p{L}\p{N}_./*+$#!?'%](?:[\p{L}\p{N}_./*+$#!?'%,]|-(?![->.])|=(?!=)|:(?!::))*/u;
 
-/** Lines that style, link or script the drawing — Mermaid's, not the diagram's. */
-const IGNORED = /^(classDef|class|style|linkStyle|click|accTitle|accDescr|direction)\b/;
+/** Lines that style, link or script the drawing — Mermaid's, not the diagram's. The word is the whole
+ *  first word: `style-guide --> App` is a shape. */
+const IGNORED = /^(classDef|class|style|linkStyle|click|accTitle|accDescr|direction)(?=[\s:{]|$)/;
 const IGNORED_NAMES: Record<string, string> = {
   classDef: 'classDef',
   class: 'class',
@@ -113,7 +118,7 @@ const SHAPES: { open: string; close: string; type: MermaidElement['type'] }[] = 
   { open: '>', close: ']', type: 'service' },
 ];
 
-// `A -- text --> B` and `A -. text .-> B` and `A == text ==> B`: an opener, words, a closer.
+/** How far the end of an arrow's words is looked for: a label is cut at 120 characters anyway. */
 const TEXT_ARROW_SPAN = 600;
 /**
  * How far a shape's closing bracket is looked for. An opener without its closer was read to the end
@@ -122,9 +127,24 @@ const TEXT_ARROW_SPAN = 600;
  * the same bound as a text arrow's leaves every label anyone wrote by hand readable.
  */
 const BRACKET_SPAN = TEXT_ARROW_SPAN;
-const TEXT_ARROW = /^\s*(<)?(x|o)?(--|-\.|==)\s+(.+?)\s+(-{2,}|\.+-|={2,})(>|x|o)?(?=\s|$|\|)/;
-// `-->`, `---`, `-.->`, `==>`, `--x`, `--o`, `<-->`, `~~~` and every longer spelling of each.
-const PLAIN_ARROW = /^\s*(<)?(x|o)?(-{2,}|={2,}|-\.+-|~{3,})(>|x|o)?(?=\s|$|\||[\p{L}\p{N}_("[{>])/u;
+/**
+ * A whole arrow: `-->`, `---`, `-.->`, `==>`, `--x`, `--o`, `<-->`, `~~~` and every longer spelling of
+ * each, with or without spaces round it. Two strokes alone (`--`, `==`) are not one: they begin the
+ * words of `A -- text --> B`, which was read as a shape called "text" when nothing stood between them.
+ */
+const PLAIN_ARROW = /^\s*(<|x|o)?(-{3,}|-{2}(?=[>xo])|={3,}|={2}(?=[>xo])|-\.+-|~{3,})([>xo])?/;
+/**
+ * The start of an arrow with words on it, and what ends them: a stroke of the same kind. Two dashes
+ * with no head end them only where they stand alone, since `pre--paid` is a word.
+ */
+const TEXT_ARROW = /^\s*(<|x|o)?(--|-\.|==)/;
+const TEXT_ARROW_END: Record<string, RegExp> = {
+  '--': /(-{3,}|-{2}(?=[>xo])|\s-{2}(?=\s))([>xo])?/,
+  '==': /(={3,}|={2}(?=[>xo])|\s={2}(?=\s))([>xo])?/,
+  '-.': /(\.+-)([>xo])?/,
+};
+/** Mermaid 11 can name an arrow: `A e1@--> B`. Nothing here reads the name. */
+const ARROW_ID = /^\s*[^\s"@|]{1,80}@(?=[-=~<xo])/;
 const PIPE_LABEL = /^\s*\|([^|]*)\|/;
 
 interface NodeRecord {
@@ -152,18 +172,64 @@ class Unsupported {
   }
 }
 
-/** Splits a line on `;` outside quotes and brackets — `graph LR; A-->B;` is three statements. */
+/** What a quoted label stands after: a shape's bracket, an arrow's `|` or first strokes, `label:`, `subgraph`. */
+const BEFORE_LABEL = /(?:[[({|:]|\[[/\\]|[^-=]>|--|==|-\.|\bsubgraph)$/i;
+/** What stands after one: whatever closes what it is in, a comment, or nothing more. */
+const AFTER_LABEL = /^\s*(?:$|[\])}|/\\,;%=.-])/;
+
+function beginsLabel(text: string, at: number): boolean {
+  let end = at;
+  while (end > 0 && /\s/.test(text[end - 1]!)) end -= 1;
+  return BEFORE_LABEL.test(text.slice(Math.max(0, end - 9), end));
+}
+
+/**
+ * Where the words quoted from the `"` at `at` end, or -1 where it quotes nothing: `5" pipe` is a
+ * mark in the words it stands in, and every one of them used to be taken for half a pair. One that
+ * begins a label ends at the next, over several lines only if the label ends there too; any other
+ * is half of a pair when the brackets between the two are whole.
+ */
+function quoteEnd(text: string, at: number): number {
+  const end = text.indexOf('"', at + 1);
+  if (end === -1) return -1;
+  const between = text.slice(at + 1, end);
+  if (beginsLabel(text, at)) return !between.includes('\n') || AFTER_LABEL.test(text.slice(end + 1, end + 80)) ? end : -1;
+  let depth = 0;
+  let bars = 0;
+  for (const ch of between) {
+    if ('[({'.includes(ch)) depth += 1;
+    else if ('])}'.includes(ch)) depth -= 1;
+    else if (ch === '|') bars += 1;
+    if (depth < 0) return -1;
+  }
+  return depth === 0 && bars % 2 === 0 ? end : -1;
+}
+
+/** Whether the `;` at `at` ends an entity (`&gt;`, `#35;`), and not `fill:#f9f` or `B & C`. */
+function endsEntity(line: string, start: number, at: number): boolean {
+  const entity = /(?:&?#\d+|[&#][a-z]{2,8});$/.exec(line.slice(Math.max(start, at - 12), at + 1))?.[0];
+  if (!entity || IGNORED.test(line.slice(start, at).trimStart())) return false;
+  const said = decodeEntities(entity);
+  return said !== entity && said.replace(CONTROL_CHARS, '') !== '';
+}
+
+/**
+ * Splits a line on `;` outside quotes, brackets and an arrow's `|label|` — `graph LR; A-->B;` is
+ * three statements. The one that ends an entity is part of the words.
+ */
 function statementsOf(line: string): string[] {
   const out: string[] = [];
   let depth = 0;
-  let quoted = false;
+  let piped = false;
   let start = 0;
   for (let i = 0; i < line.length; i += 1) {
     const ch = line[i]!;
-    if (ch === '"') quoted = !quoted;
-    else if (!quoted && (ch === '[' || ch === '(' || ch === '{')) depth += 1;
-    else if (!quoted && (ch === ']' || ch === ')' || ch === '}')) depth = Math.max(0, depth - 1);
-    else if (!quoted && depth === 0 && ch === ';') {
+    if (ch === '"') i = Math.max(i, quoteEnd(line, i));
+    else if (ch === '|' && depth === 0) piped = !piped;
+    else if (piped) continue;
+    else if (ch === '[' || ch === '(' || ch === '{') depth += 1;
+    else if (ch === ']' || ch === ')' || ch === '}') depth = Math.max(0, depth - 1);
+    else if (depth === 0 && ch === ';' && !endsEntity(line, start, i)) {
       out.push(line.slice(start, i));
       start = i + 1;
     }
@@ -172,13 +238,49 @@ function statementsOf(line: string): string[] {
   return out.map((s) => s.trim()).filter((s) => s.length > 0);
 }
 
+/** How many lines a quoted label may run over; past it, the quote is taken for a slip of its own line. */
+const LABEL_LINES = 20;
+
+/** Where a label begins that `line` does not end, or -1. */
+function labelLeftOpen(line: string): number {
+  for (let i = line.indexOf('"'); i !== -1; i = line.indexOf('"', i + 1)) {
+    const end = quoteEnd(line, i);
+    if (end === -1 && beginsLabel(line, i)) return i;
+    i = Math.max(i, end);
+  }
+  return -1;
+}
+
+/** The lines of a chart, comments off, a label written over several of them kept in one piece. */
+function linesOf(body: string): string[] {
+  const lines = body.split(/\r?\n/);
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    let line = stripComment(lines[i]!);
+    if (labelLeftOpen(line) !== -1) {
+      let joined = line;
+      for (let j = i + 1; j < lines.length && j - i < LABEL_LINES; j += 1) {
+        joined += `\n${lines[j]}`;
+        if (labelLeftOpen(joined) !== -1) continue;
+        line = stripComment(joined);
+        i = j;
+        break;
+      }
+    }
+    line = line.trim();
+    if (line !== '') out.push(line);
+  }
+  return out;
+}
+
 /** A `%%` comment is the rest of the line, unless the `%%` sits inside a quoted label. */
 function stripComment(line: string): string {
-  let quoted = false;
-  for (let i = 0; i < line.length - 1; i += 1) {
+  const open = labelLeftOpen(line);
+  const last = open === -1 ? line.length : open;
+  for (let i = 0; i < last; i += 1) {
     const ch = line[i]!;
-    if (ch === '"') quoted = !quoted;
-    else if (!quoted && ch === '%' && line[i + 1] === '%') return line.slice(0, i);
+    if (ch === '"') i = Math.max(i, quoteEnd(line, i));
+    else if (ch === '%' && line[i + 1] === '%') return line.slice(0, i);
   }
   return line;
 }
@@ -189,7 +291,12 @@ function codePoint(entity: string, code: string): string {
   return value <= 0x10ffff ? String.fromCodePoint(value) : entity;
 }
 
-const NAMED_ENTITIES: Record<string, string> = { quot: '"', amp: '&', lt: '<', gt: '>' };
+const NAMED_ENTITIES = new Map(
+  Object.entries({
+    quot: '"', apos: "'", amp: '&', lt: '<', gt: '>', nbsp: ' ', copy: '©', reg: '®', trade: '™', deg: '°', middot: '·', bull: '•', hellip: '…',
+    ndash: '–', mdash: '—', lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”', larr: '←', rarr: '→', uarr: '↑', darr: '↓', harr: '↔', times: '×', ge: '≥', le: '≤', ne: '≠', euro: '€', pound: '£',
+  }),
+);
 
 /**
  * One pass, so a decoded `&` never starts another entity: chained replaces turned `&amp;lt;` into `<`.
@@ -197,17 +304,21 @@ const NAMED_ENTITIES: Record<string, string> = { quot: '"', amp: '&', lt: '<', g
  * what the flowchart export writes, so a round trip must read it back.
  */
 function decodeEntities(text: string): string {
-  return text.replace(/[&#](quot|amp|lt|gt);|&?#(\d+);/g, (entity, name?: string, code?: string) =>
-    name ? NAMED_ENTITIES[name]! : codePoint(entity, code!),
+  return text.replace(/&?#(\d+);|[&#]([a-z]{2,8});/g, (entity: string, code?: string, name?: string) =>
+    code === undefined ? NAMED_ENTITIES.get(name!) ?? entity : codePoint(entity, code),
   );
 }
 
-/** Label text as the diagram shows it: quotes and backticks off, `<br>` a line break, other tags gone. */
+/**
+ * Label text as the diagram shows it: quotes and backticks off, `<br>` a line break, other tags
+ * gone. No more of it is read than a shape's brackets hold: the words between two pipes, or after
+ * `subgraph`, may be any length, and tags are taken off one inside another.
+ */
 function cleanLabel(raw: string, unsupported: Unsupported): string {
   let text = raw.trim();
   if (text.length >= 2 && text.startsWith('"') && text.endsWith('"')) text = text.slice(1, -1);
   if (text.length >= 2 && text.startsWith('`') && text.endsWith('`')) text = text.slice(1, -1);
-  text = text.replace(/<br\s*\/?>/gi, '\n');
+  text = text.slice(0, BRACKET_SPAN).replace(/<br\s*\/?>/gi, '\n');
   if (/<[a-z][^>]*>/i.test(text)) {
     unsupported.add('HTML in labels (tags removed)');
     // Until nothing changes: removing a tag can join its neighbours into a new one (`<<b>i>`).
@@ -239,12 +350,10 @@ function fit(text: string, max: number, unsupported: Unsupported): string {
  * within `BRACKET_SPAN`.
  */
 function readBracketed(text: string, from: number, close: string): { raw: string; end: number } | null {
-  let quoted = false;
   const last = Math.min(text.length, from + BRACKET_SPAN);
   for (let i = from; i < last; i += 1) {
-    const ch = text[i]!;
-    if (ch === '"') quoted = !quoted;
-    else if (!quoted && text.startsWith(close, i)) return { raw: text.slice(from, i), end: i + close.length };
+    if (text[i] === '"') i = Math.max(i, quoteEnd(text, i));
+    else if (text.startsWith(close, i)) return { raw: text.slice(from, i), end: i + close.length };
   }
   return null;
 }
@@ -325,29 +434,40 @@ interface Arrow {
   invisible: boolean;
 }
 
+/**
+ * `-- words -->`, `-.words.->`, `== "words" ==>`: found by position, so a long run of anything costs
+ * its length once. Words in quotes may hold an arrow of their own.
+ */
+function readArrowWords(text: string): { tail?: string; body: string; head?: string; raw: string; rest: string } | null {
+  const opener = TEXT_ARROW.exec(text);
+  if (!opener) return null;
+  const from = opener[0].length;
+  const span = text.slice(from, from + TEXT_ARROW_SPAN);
+  const quoted = /^\s*"[^"]*"/.exec(span)?.[0].length ?? 0;
+  const closer = TEXT_ARROW_END[opener[2]!]!.exec(span.slice(quoted));
+  if (!closer) return null;
+  const raw = span.slice(0, quoted + closer.index);
+  if (raw.trim() === '') return null;
+  return { tail: opener[1], body: `${opener[2]}${closer[1]}`, head: closer[2], raw, rest: text.slice(from + raw.length + closer[0].length) };
+}
+
 function readArrow(text: string, unsupported: Unsupported): { arrow: Arrow; rest: string } | null {
   let label: string | undefined;
-  let rest = text;
-  // The lazy `.+?` between two `\s+` backtracks quadratically on a long run of spaces with no closing
-  // arrow (1.5 s at 40k, minutes at the 512 KB cap). A label is capped at 120 characters, so the opener
-  // and closer of a real text arrow are always within the first few hundred.
-  let match = TEXT_ARROW.exec(rest.length > TEXT_ARROW_SPAN ? rest.slice(0, TEXT_ARROW_SPAN) : rest);
+  let rest = text.replace(ARROW_ID, '');
   let body: string;
   let head: string | undefined;
   let tail: string | undefined;
-  if (match) {
-    label = cleanLabel(match[4]!, unsupported);
-    body = `${match[3]}${match[5]}`;
-    tail = match[1] ?? match[2];
-    head = match[6];
+  const plain = PLAIN_ARROW.exec(rest);
+  if (plain) {
+    [, tail, body = '', head] = plain;
+    rest = rest.slice(plain[0].length);
   } else {
-    match = PLAIN_ARROW.exec(rest);
-    if (!match) return null;
-    body = match[3]!;
-    tail = match[1] ?? match[2];
-    head = match[4];
+    const words = readArrowWords(rest);
+    if (!words) return null;
+    ({ tail, body, head } = words);
+    label = cleanLabel(words.raw, unsupported);
+    rest = words.rest;
   }
-  rest = rest.slice(match[0].length);
   const piped = PIPE_LABEL.exec(rest);
   if (piped) {
     label = cleanLabel(piped[1]!, unsupported);
@@ -364,10 +484,12 @@ function readArrow(text: string, unsupported: Unsupported): { arrow: Arrow; rest
   return { arrow, rest };
 }
 
+const SUBGRAPH = /^subgraph(?=[\s"[]|$)/i;
+
 /** `subgraph id [title]`, `subgraph "title"`, `subgraph A title with spaces`. */
 function readSubgraphHeader(statement: string, unsupported: Unsupported): { id: string; label: string } {
   const text = statement.slice('subgraph'.length).trim();
-  const bracketed = /^([^\s[]+)\s*\[(.*)\]\s*$/.exec(text);
+  const bracketed = /^([^\s[]+)\s*\[(.*)\]\s*$/s.exec(text);
   if (bracketed) return { id: bracketed[1]!, label: cleanLabel(bracketed[2]!, unsupported) };
   const label = cleanLabel(text, unsupported);
   return { id: text, label };
@@ -389,14 +511,7 @@ export function parseMermaidFlowchart(text: string): MermaidParse {
   if (others > 0) unsupported.add(others === 1 ? 'another Mermaid block in the file (not imported)' : `${others} other Mermaid blocks in the file (not imported)`);
   const named = frontMatterTitle(unfenced);
   const title = named ? cleanLabel(named, unsupported) : undefined;
-  const body = stripFrontMatter(unfenced);
-
-  const statements: string[] = [];
-  for (const line of body.split(/\r?\n/)) {
-    const stripped = stripComment(line).trim();
-    if (stripped === '') continue;
-    statements.push(...statementsOf(stripped));
-  }
+  const statements = linesOf(stripPreamble(unfenced)).flatMap(statementsOf);
   if (statements.length === 0) return { ok: false, error: 'There is no flowchart in that text.' };
 
   const header = HEADER.exec(statements[0]!);
@@ -414,15 +529,16 @@ export function parseMermaidFlowchart(text: string): MermaidParse {
   const relationships: { from: string; to: string; arrow: Arrow }[] = [];
   /** Where each ordered pair's one connector is in `relationships` — a diagram has one line per pair. */
   const pairAt = new Map<string, number>();
-  /** Subgraphs below `MERMAID_LIMITS.groupDepth`: not drawn as boundaries, their shapes join the deepest one. */
-  const flattened = new Set<string>();
   const stack: string[] = [];
+  /** Every subgraph the chart will name: an arrow may point at one before it is written, and was given
+   *  a shape of its own that nothing in the chart says. */
+  const boundaries = new Set(statements.filter((statement) => SUBGRAPH.test(statement)).map((statement) => readSubgraphHeader(statement, new Unsupported()).id));
 
   const declare = (ref: NodeRef): NodeRecord | null => {
     const group = stack.length ? stack[stack.length - 1] : undefined;
     let node = nodes.get(ref.id);
     if (!node) {
-      if (subgraphs.has(ref.id) || flattened.has(ref.id)) return null;
+      if (boundaries.has(ref.id)) return null;
       if (nodes.size >= MERMAID_LIMITS.nodes) throw new Limit(`This flowchart has more than ${MERMAID_LIMITS.nodes} shapes; Draft Canvas imports up to ${MERMAID_LIMITS.nodes} at a time.`);
       node = { id: ref.id, type: ref.type ?? 'service', label: ref.label ?? ref.id, shaped: ref.type !== undefined, group };
       nodes.set(ref.id, node);
@@ -440,17 +556,23 @@ export function parseMermaidFlowchart(text: string): MermaidParse {
   };
 
   try {
+    /** Inside an `accDescr { … }` that runs over several lines: words about the chart, not its shapes. */
+    let describing = false;
     for (const statement of statements.slice(1)) {
+      if (describing || /^accDescr\s*\{/.test(statement)) {
+        unsupported.add(IGNORED_NAMES.accDescr!);
+        describing = !statement.includes('}');
+        continue;
+      }
       if (/^end$/i.test(statement)) {
         stack.pop();
         continue;
       }
-      if (/^subgraph\b/i.test(statement)) {
+      if (SUBGRAPH.test(statement)) {
         const { id, label } = readSubgraphHeader(statement, unsupported);
         if (stack.length >= MERMAID_LIMITS.groupDepth) {
           // Too deep to keep as a boundary: it still has an `end`, so it still takes a place on the
           // stack — as the boundary it sits in, so what is declared inside lands there.
-          flattened.add(id);
           unsupported.add(`subgraphs nested more than ${MERMAID_LIMITS.groupDepth} deep (the shapes inside are kept in the ${MERMAID_LIMITS.groupDepth}th)`);
           stack.push(stack[stack.length - 1]!);
           continue;

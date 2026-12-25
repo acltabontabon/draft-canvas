@@ -1,9 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { decodeClipboard, encodeClipboard } from '../src/document/clipboardCodec';
 import { createDocument, createEdge, createNode } from '../src/document/factory';
 import { addEdges, addNodes, extractFragment } from '../src/document/operations';
 import { LIMITS } from '../src/document/limits';
 import { __resetClipboardSync, __resetInteraction, useEditorStore } from '../src/store/editorStore';
+import { namesOfCopied, pasteHeld } from '../src/commands/pasting';
 import { useUiStore } from '../src/store/uiStore';
 import type { DraftNode, ViewLevel } from '../src/document/types';
 
@@ -298,58 +299,56 @@ describe('applyExternalClipboardText', () => {
   });
 });
 
-describe('syncClipboardFromSystem', () => {
+describe('pasting what the clipboard holds', () => {
+  const texts = () => store.getState().document.nodes.map((node) => node.text);
   beforeEach(() => {
     reset();
-    vi.stubGlobal('navigator', {
-      ...navigator,
-      clipboard: { readText: vi.fn() },
-    });
+    useUiStore.setState({ toasts: [] });
+    const { id } = store.getState().addNode({ type: 'service', x: 0, y: 0, text: 'Orders' });
+    store.getState().setSelection({ nodes: [id], edges: [] });
+    store.getState().copySelection();
   });
 
-  afterEach(() => {
-    vi.unstubAllGlobals();
+  it('is one answer: text copied after the shapes is not the shapes again', () => {
+    pasteHeld({ text: 'just some text' }, { x: 600, y: 0 }, { exact: true });
+    expect(texts()).toEqual(['Orders']);
+    expect(useUiStore.getState().toasts.at(-1)!.message).toMatch(/holds text, not shapes/);
+    pasteHeld({ text: '', picture: true }, { x: 600, y: 0 });
+    expect(texts()).toEqual(['Orders']);
+    expect(useUiStore.getState().toasts.at(-1)!.message).toMatch(/holds a picture/);
   });
 
-  it('adopts valid system-clipboard content and resets the paste stagger', async () => {
-    const node = createNode({ type: 'note', x: 0, y: 0, text: 'From the OS' });
-    const text = encodeClipboard({ nodes: [node], edges: [] });
-    (navigator.clipboard.readText as ReturnType<typeof vi.fn>).mockResolvedValue(text);
-    store.setState({ pasteRepeat: 3 });
-
-    await expect(store.getState().syncClipboardFromSystem()).resolves.toBe(true);
-
-    expect(store.getState().clipboard?.nodes[0]?.text).toBe('From the OS');
-    expect(store.getState().pasteRepeat).toBe(0);
+  it('takes shapes copied somewhere else, and this tab’s own when the clipboard cannot be read', () => {
+    pasteHeld({ text: encodeClipboard({ nodes: [createNode({ type: 'note', x: 0, y: 0, text: 'From another tab' })], edges: [] }) }, { x: 600, y: 0 });
+    expect(texts()).toEqual(['Orders', 'From another tab']);
+    store.getState().setSelection({ nodes: [store.getState().document.nodes[0]!.id], edges: [] });
+    store.getState().copySelection();
+    pasteHeld({}, { x: 1200, y: 0 });
+    expect(texts()).toEqual(['Orders', 'From another tab', 'Orders']);
   });
 
-  it('ignores non-Draft-Canvas clipboard content, but still reports the read as successful', async () => {
-    (navigator.clipboard.readText as ReturnType<typeof vi.fn>).mockResolvedValue('just some text');
-
-    // The permission read itself worked — `false` is reserved for denied/unavailable/rejected,
-    // not for "the clipboard happened to hold something else."
-    await expect(store.getState().syncClipboardFromSystem()).resolves.toBe(true);
-
-    expect(store.getState().clipboard).toBeNull();
+  it('is its shapes’ names in a field, not the text they travel as', () => {
+    const group = createNode({ type: 'group', x: 0, y: 0, text: 'Payments' });
+    const inside = { ...createNode({ type: 'service', x: 20, y: 40, text: 'Ledger' }), parentId: group.id };
+    expect(namesOfCopied(encodeClipboard({ nodes: [group, inside, createNode({ type: 'queue', x: 900, y: 0, text: 'Orders' })], edges: [] }))).toBe('Payments, Orders');
+    expect(namesOfCopied('Payments, Orders')).toBeNull();
   });
 
-  it('does not re-apply identical text on a second call', async () => {
-    const node = createNode({ type: 'note', x: 0, y: 0, text: 'Once' });
-    const text = encodeClipboard({ nodes: [node], edges: [] });
-    (navigator.clipboard.readText as ReturnType<typeof vi.fn>).mockResolvedValue(text);
-
-    await store.getState().syncClipboardFromSystem();
-    store.setState({ pasteRepeat: 7 });
-    await store.getState().syncClipboardFromSystem();
-
-    // Same text as before — the second call is a no-op, so the stagger it
-    // would otherwise reset is left untouched.
-    expect(store.getState().pasteRepeat).toBe(7);
-  });
-
-  it('never throws when readText rejects, and resolves false', async () => {
-    (navigator.clipboard.readText as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('denied'));
-    await expect(store.getState().syncClipboardFromSystem()).resolves.toBe(false);
+  it('never puts a copy right over a shape like it, unless that point was asked for', () => {
+    const [original] = store.getState().document.nodes;
+    const middle = { x: original!.x + original!.width / 2, y: original!.y + original!.height / 2 };
+    pasteHeld({}, middle);
+    pasteHeld({}, middle);
+    // Duplicated twice from the same original: the second does not hide behind the first.
+    for (let i = 0; i < 2; i += 1) {
+      store.getState().setSelection({ nodes: [original!.id], edges: [] });
+      store.getState().duplicateSelection();
+    }
+    const places = store.getState().document.nodes.map((node) => `${node.x},${node.y}`);
+    expect(places).toHaveLength(5);
+    expect(new Set(places).size).toBe(5);
+    pasteHeld({}, middle, { exact: true });
+    expect(store.getState().document.nodes.at(-1)).toMatchObject({ x: original!.x, y: original!.y });
   });
 });
 

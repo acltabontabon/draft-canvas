@@ -1,6 +1,6 @@
 
 import { playbackFlowOf } from '../document/sequenceFlow';
-import { isCollapsedCompensation, visibleEdges } from '../document/compensation';
+import { asDrawn, isCollapsedCompensation, visibleEdges } from '../document/compensation';
 import type { DraftDocument, DraftEdge } from '../document/types';
 import { NO_CROSSINGS, type Crossing } from '../edges/crossings';
 import type { FlowPlaybackState } from '../store/editorStore';
@@ -21,7 +21,7 @@ export function visibleEdgesForPlayback(document: DraftDocument, playback: FlowP
     const flow = playbackFlowOf(document, playback.flowId, playback.sequenceNodeId, playback.walk);
     const step = flow ? resolveFlowSteps(flow, document.edges, document.nodes)[playback.step - 1] : undefined;
     const hiddenIds = new Set(step?.edges.filter(isCollapsedCompensation).map((edge) => edge.id));
-    if (hiddenIds.size > 0) result = document.edges.filter((edge) => !isCollapsedCompensation(edge) || hiddenIds.has(edge.id));
+    if (hiddenIds.size > 0) result = asDrawn(document.edges.filter((edge) => !isCollapsedCompensation(edge) || hiddenIds.has(edge.id)));
   }
 
   byPlayback.set(playback, result);

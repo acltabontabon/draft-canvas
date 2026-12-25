@@ -10,13 +10,13 @@ export const DEFAULT_IMPORT_TITLE = 'Imported diagram';
 /** Text past this is not a flowchart anyone drew by hand; refused before any line is read. */
 export const MERMAID_TEXT_LIMIT = 512 * 1024;
 
-export const HEADER = /^(?:flowchart|graph)(?:\s+(TD|TB|LR|RL|BT))?\s*$/i;
+export const HEADER = /^(?:flowchart(?:-elk)?|graph)(?:\s+(TD|TB|LR|RL|BT))?\s*$/i;
 /**
  * A fence opens and closes at the start of a line, as Markdown has it: one closed by three backticks
  * anywhere ended a block at a message saying "returns ```json".
  */
 const FENCE = /^[ \t]*```[ \t]*mermaid[^\n]*\n([\s\S]*?)^[ \t]*```/gim;
-export const FRONT_MATTER = /^\s*---\s*\n([\s\S]*?)\n---\s*\n/;
+export const FRONT_MATTER = /^\s*---[ \t]*\r?\n([\s\S]*?)\n---[ \t]*\r?\n/;
 
 /**
  * The flowchart inside a Markdown document, when the text is one; else the text itself. The first
@@ -34,8 +34,23 @@ export function otherFencedBlocks(text: string): number {
   return Math.max(0, [...text.matchAll(FENCE)].length - 1);
 }
 
-export function stripFrontMatter(text: string): string {
-  return text.replace(FRONT_MATTER, '');
+/**
+ * The diagram without what stands in front of it: the front matter, and the `%%{init: …}%%`
+ * directives, which say how Mermaid draws and often run over several lines. Read a line at a time,
+ * the second line of one was taken for the diagram's first, and the whole chart was refused. Found
+ * by position: a directive that never closes is left where it is.
+ */
+export function stripPreamble(text: string): string {
+  const body = text.replace(FRONT_MATTER, '');
+  let out = '';
+  let from = 0;
+  for (;;) {
+    const open = body.indexOf('%%{', from);
+    const close = open === -1 ? -1 : body.indexOf('}%%', open + 3);
+    if (close === -1) return out + body.slice(from);
+    out += body.slice(from, open);
+    from = close + 3;
+  }
 }
 
 /**
@@ -58,7 +73,7 @@ function firstStatement(line: string): string {
 }
 
 function isFlowchart(source: string): boolean {
-  for (const line of stripFrontMatter(source).split(/\r?\n/)) {
+  for (const line of stripPreamble(source).split(/\r?\n/)) {
     const trimmed = line.trim();
     if (trimmed === '' || trimmed.startsWith('%%')) continue;
     return HEADER.test(firstStatement(trimmed));
@@ -67,7 +82,7 @@ function isFlowchart(source: string): boolean {
 }
 
 function isSequenceDiagram(source: string): boolean {
-  for (const line of stripFrontMatter(source).split(/\r?\n/)) {
+  for (const line of stripPreamble(source).split(/\r?\n/)) {
     const trimmed = line.trim();
     if (trimmed === '' || trimmed.startsWith('%%')) continue;
     return /^sequenceDiagram\s*$/i.test(firstStatement(trimmed));

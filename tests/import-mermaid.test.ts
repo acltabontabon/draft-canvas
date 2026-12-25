@@ -153,6 +153,73 @@ describe('parseMermaidFlowchart — arrows', () => {
     expect(result.unsupported).toEqual([]);
   });
 
+  it.each([
+    'A-- reads -->B', 'A--reads-->B', 'A --"reads"--> B', 'A -- reads ---->B', 'A -.reads.-> B', 'A-. reads .->B', 'A==reads==>B', 'A == reads ==>B', 'A e1@-- reads --> B',
+    'A -->|"reads"| B', 'A-->|reads|B', 'A <-- reads --> B',
+  ])('reads the words on an arrow however it is spaced: %s', (line) => {
+    const result = parsed(`flowchart LR\n  ${line}`);
+    // Not a third shape called "reads", which is what an arrow without spaces round its words became.
+    expect(result.create.nodes.map((node) => node.label)).toEqual(['A', 'B']);
+    expect(edge(result, 'A', 'B').label).toBe('reads');
+    expect(result.unsupported.filter((line) => !line.startsWith('two-headed'))).toEqual([]);
+  });
+
+  it.each([['A -- pre--paid --> B', 'pre--paid'], ['A == a==b ==> B', 'a==b'], ['A -- reads -- B', 'reads']])('takes two dashes inside a word for part of it: %s', (line, label) => {
+    const result = parsed(`flowchart LR\n  ${line}`);
+    expect(result.create.nodes.map((node) => node.label)).toEqual(['A', 'B']);
+    expect(edge(result, 'A', 'B').label).toBe(label);
+  });
+
+  it('keeps an arrow inside quoted words, a semicolon that ends an entity, and words over two lines', () => {
+    const result = parsed(`graph LR
+      A -- "a --> b" --> B
+      B -->|x &gt; 5; y &lt; 2| C
+      C["First line
+      second line"] --> D[A&nbsp;B&hellip;]`);
+    expect(edge(result, 'A', 'B').label).toBe('a --> b');
+    expect(edge(result, 'B', 'First line\nsecond line').label).toBe('x > 5; y < 2');
+    expect(edge(result, 'First line\nsecond line', 'A B…')).toBeDefined();
+    expect(result.unsupported).toEqual([]);
+  });
+
+  it.each([
+    ['a colour before it', 'graph LR; A-->B; style A fill:#f9f; B-->C; classDef hot fill:#333; C-->D;'],
+    ['a shape after &', 'graph LR; A-->B; B-->C&E; C-->D;'],
+    ['words that hold entities', 'graph LR; A -- 1 &gt; 0 --> B; B -- #9829; --> C; C-->D;'],
+  ])('ends a statement at a semicolon after %s', (_what, text) => {
+    const result = parsed(text);
+    for (const [from, to] of [['A', 'B'], ['B', 'C'], ['C', 'D']] as const) expect(edge(result, from, to)).toBeDefined();
+    expect(result.unsupported.filter((line) => line.includes('couldn’t be read'))).toEqual([]);
+  });
+
+  it('takes a quote for a mark where it quotes nothing, on its own line or over several', () => {
+    const result = parsed(`flowchart LR
+      A[5" pipe] --> B; B -->|6" pipe| C
+      C --> D[8" pipe]
+      D --> E["Valve
+      room"] %% the 5" one
+      E --> F[Returns "[]" when empty]
+      G["Never closed] --> H
+      H --> I["Gauge"]`);
+    const chain = ['5" pipe', 'B', 'C', '8" pipe', 'Valve\nroom', 'Returns "[]" when empty'];
+    for (const [i, from] of chain.slice(0, -1).entries()) expect(edge(result, from, chain[i + 1]!)).toBeDefined();
+    expect(edge(result, 'B', 'C').label).toBe('6" pipe');
+    expect(edge(result, 'H', 'Gauge')).toBeDefined();
+    expect(result.create.relationships).toHaveLength(7);
+    expect(result.unsupported).toEqual([]);
+  });
+
+  it('takes the ids Mermaid takes: hyphens, slashes, colons, and words that begin like a keyword', () => {
+    const result = parsed(`graph TD
+      api-gateway[API Gateway]-->user-service[User Service]
+      user-service --> user-db[(User DB)]
+      src/app-->app:web:::green
+      style-guide --> class-diagram-->subgraph-1`);
+    expect(result.create.nodes.map((node) => node.label)).toEqual(['API Gateway', 'User Service', 'User DB', 'src/app', 'app:web', 'style-guide', 'class-diagram', 'subgraph-1']);
+    expect(result.create.relationships).toHaveLength(5);
+    expect(result.unsupported).toEqual([':::class on a shape']);
+  });
+
   it('knows every arrow form: open lines, dotted, thick, markers, two-headed, long, invisible', () => {
     const result = parsed(`flowchart LR
       A --> B
@@ -222,6 +289,31 @@ describe('parseMermaidFlowchart — subgraphs, comments, directions, the ignored
     expect(byLabel(result, 'DB').group).toBe('g3');
     expect(byLabel(result, 'User').group).toBeUndefined();
     expect(result.create.relationships).toHaveLength(3);
+  });
+
+  it('reads past a directive over several lines and a description of the chart', () => {
+    const text = `%%{
+  init: { "theme": "dark" }
+}%%
+flowchart LR
+  accDescr {
+    Orders --> are placed by shoppers
+  }
+  A --> B`;
+    expect(looksLikeMermaid(text)).toBe(true);
+    const result = parsed(text);
+    expect(result.create.nodes.map((node) => node.label)).toEqual(['A', 'B']);
+    expect(result.unsupported).toEqual(['accDescr']);
+    // One that never closes is left as it is, and costs its length once.
+    const start = performance.now();
+    looksLikeMermaid('%%{'.repeat(150_000));
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
+  it('draws no shape for a subgraph an arrow names before it is written', () => {
+    const result = parsed('graph LR\n A --> later\n subgraph later [Later]\n  B\n end');
+    expect(result.create.nodes.map((node) => node.label)).toEqual(['A', 'B']);
+    expect(result.unsupported).toEqual(['arrows to or from a subgraph']);
   });
 
   it('skips arrows to a subgraph itself, naming the loss', () => {
@@ -442,6 +534,18 @@ describe('hostile text', () => {
     const started = performance.now();
     parseMermaidFlowchart(`flowchart TD\n  A -- x${' '.repeat(60_000)}y`);
     expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  it.each([
+    ['blank lines after front matter opens', `---${'\n'.repeat(120_000)}x`],
+    ['tags that never close', `flowchart LR\nsubgraph ${'<a'.repeat(60_000)}\nA --> B\nend`],
+    ['tags one inside another', `flowchart LR\nA -->|${'<'.repeat(40_000)}${'b>'.repeat(40_000)}| B`],
+    ['quotes that never close', `flowchart LR\n${'A["\n'.repeat(40_000)}`],
+  ])('is quick with %s', (_what, text) => {
+    const started = performance.now();
+    looksLikeMermaid(text);
+    parseMermaidFlowchart(text);
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 
   it('does not backtrack for seconds on a long run of spaces in a front-matter title', () => {

@@ -9,6 +9,13 @@ import { replyAuthorName, replyTag, whenWritten } from './replyAuthor';
 
 const FULL = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
+/**
+ * Replies typed and not sent, for as long as the app is open. The popover goes on a click anywhere
+ * else, and took a half-written reply with it; opened again, the words are where they were left.
+ */
+const unsent = new Map<string, string>();
+const unsentKey = (diagramId: string, pointId: string) => `${diagramId}/${pointId}`;
+
 /** Said wherever a reply offers Edit and Delete: the offer is this device's, not anyone's right. */
 const WRITTEN_HERE = 'Its id says this device wrote it. Anyone with the file can still change it.';
 
@@ -27,9 +34,10 @@ export function OpenPointReplies({ point, readOnly, field }: { point: OpenPoint;
   const replies = point.replies ?? [];
   const tag = replies.length > 0 ? replyTag(diagramId) : null;
   const [editing, setEditing] = useState<string | null>(null);
-  const [asked, setAsked] = useState(false);
+  const draftKey = unsentKey(diagramId, point.id);
+  const [asked, setAsked] = useState<'pressed' | 'unsent' | null>(() => (unsent.has(draftKey) ? 'unsent' : null));
   const full = replies.length >= LIMITS.maxOpenPointReplies;
-  const showField = !readOnly && !full && (field === 'open' || asked);
+  const showField = !readOnly && !full && (field === 'open' || asked !== null);
   const box = useRef<HTMLDivElement>(null);
   // A reply deleted takes the button pressed with it: the keyboard goes on to the field (or Reply),
   // never back to the top of the page.
@@ -56,10 +64,10 @@ export function OpenPointReplies({ point, readOnly, field }: { point: OpenPoint;
         </ol>
       )}
       {showField ? (
-        <ReplyField pointId={point.id} autoFocus={field === 'asked'} onDone={() => setAsked(false)} />
+        <ReplyField pointId={point.id} draftKey={draftKey} autoFocus={asked === 'pressed'} onDone={() => setAsked(null)} />
       ) : (
         !readOnly && !full && field === 'asked' && (
-          <button type="button" className="dc-open-point-link dc-open-point-reply-ask" onClick={() => setAsked(true)}>
+          <button type="button" className="dc-open-point-link dc-open-point-reply-ask" onClick={() => setAsked('pressed')}>
             Reply
           </button>
         )
@@ -158,9 +166,14 @@ function useGrow(ref: RefObject<HTMLTextAreaElement | null>, value: string): voi
   }, [ref, value]);
 }
 
-function ReplyField({ pointId, autoFocus, onDone }: { pointId: string; autoFocus: boolean; onDone: () => void }) {
+function ReplyField({ pointId, draftKey, autoFocus, onDone }: { pointId: string; draftKey: string; autoFocus: boolean; onDone: () => void }) {
   const ref = useRef<HTMLTextAreaElement>(null);
-  const [draft, setDraft] = useState('');
+  const [draft, showDraft] = useState(() => unsent.get(draftKey) ?? '');
+  const setDraft = (text: string) => {
+    showDraft(text);
+    if (normalizeReplyText(text)) unsent.set(draftKey, text);
+    else unsent.delete(draftKey);
+  };
   useGrow(ref, draft);
   useLayoutEffect(() => {
     if (autoFocus) ref.current?.focus({ preventScroll: true });

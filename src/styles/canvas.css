@@ -318,12 +318,23 @@
   --dc-handle-dot: 9px;
 }
 
+.dc-resize-line {
+  --dc-side-out: var(--dc-hit-side-out, 5px);
+  --dc-side-in: var(--dc-hit-side-in, 3px);
+}
+
 /* An invisible hit ring that stays a comfortable size on screen as the canvas zooms out — the
    9px dot itself is drawn in flow units and shrinks to a 2px target at 25%. The extra reach is
    pushed outward, off the node, so it never covers the body a node drag starts from. */
-.dc-handle,
-.dc-resize-handle {
+.dc-handle {
   --dc-hit: var(--dc-hit-handle, 18px);
+}
+
+/* Above the dots: the square drawn on a corner is the corner wherever a side is short enough for a
+   dot to lie beside it. Under them, pulling the corner of a Text or a Queue drew a connector. */
+.dc-resize-handle {
+  --dc-hit: var(--dc-hit-grip, 18px);
+  z-index: 1;
 }
 
 .dc-handle::before,
@@ -376,6 +387,23 @@
   translate: calc(-50% + var(--dc-out)) calc(-50% + var(--dc-out));
 }
 
+/* A selected shape is resized by its sides as well as connected from them, so there a dot takes no
+   more of the side than it is drawn on, as far out as ever; between two dots is the side itself
+   (`.dc-resize-line`). A finger keeps the whole ring. */
+@media (pointer: fine) {
+  .dc-node[data-selected='true'] .dc-handle::before {
+    border-radius: 3px;
+  }
+
+  .dc-node[data-selected='true'] .dc-handle:is(.react-flow__handle-left, .react-flow__handle-right)::before {
+    height: var(--dc-hit-along, 11px);
+  }
+
+  .dc-node[data-selected='true'] .dc-handle:is(.react-flow__handle-top, .react-flow__handle-bottom)::before {
+    width: var(--dc-hit-along, 11px);
+  }
+}
+
 /* A repoint endpoint stays centred, its ring held in screen pixels even at minimum zoom. */
 .dc-edge-endpoint {
   --dc-hit: var(--dc-hit-endpoint, 20px);
@@ -387,9 +415,17 @@
    handle still costs no hit test. Neighbouring rings on one side overlap; React Flow's own
    nearest-handle pick decides between them, as it already does mid-connection. */
 @media (pointer: coarse) {
-  .dc-handle,
-  .dc-resize-handle {
+  .dc-handle {
     --dc-hit: var(--dc-hit-coarse, 32px);
+  }
+
+  .dc-resize-handle {
+    --dc-hit: var(--dc-hit-grip-coarse, 32px);
+  }
+
+  .dc-resize-line {
+    --dc-side-out: var(--dc-hit-side-out-coarse, 12px);
+    --dc-side-in: var(--dc-hit-side-in-coarse, 6px);
   }
 
   .dc-edge-endpoint {
@@ -405,6 +441,13 @@
   visibility: visible;
 }
 
+/* The dots with no room of their own (`canvas/handlePlaces.ts`): there to aim at while a connector is
+   being drawn or re-pointed over the shape, or is about to snap to one, and out of the way until then. */
+.react-flow__node:not([data-connect-over]) .dc-node:not([data-reconnect-target='true']) .dc-handle-spare:not(.connectingto) {
+  opacity: 0;
+  visibility: hidden;
+}
+
 /* Many shapes selected or cleared in one go (`canvas/bulkSelection.ts` marks the frame it lands in):
    their handles appear and go at once, as the selection ring does. An `opacity` transition runs on a
    compositor layer of the element's own, and twelve handles on each of 500 shapes were 6,000 layers
@@ -418,7 +461,8 @@
    gets a layer of its own: 11,631 of them at 1,000 shapes, and two seconds of Select all waiting.
    A finger still gets its ring. */
 @media (pointer: fine) {
-  .dc-canvas[data-bulk-selection] .dc-resize-handle::before {
+  .dc-canvas[data-bulk-selection] .dc-resize-handle::before,
+  .dc-canvas[data-bulk-selection] .dc-resize-line::before {
     content: none;
   }
 }
@@ -432,9 +476,9 @@
   visibility: visible;
 }
 
-/* Keeps the whole node edge a valid drop target while a connection is in
-   flight, so aiming at a 9px dot is never required. */
-.react-flow.connecting .dc-handle {
+/* The shape a connector is being drawn over shows every point it can end on, under a finger too,
+   which never hovers. (`data-connect-over` is `Canvas.tsx`'s own mark: React Flow has none.) */
+.react-flow__node[data-connect-over] .dc-handle {
   opacity: 1;
   visibility: visible;
 }
@@ -453,7 +497,7 @@
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--dc-selection) 25%, transparent);
 }
 
-.react-flow:not(.connecting) .dc-node[data-seq-editing='true'] .dc-handle {
+.react-flow__node:not([data-connect-over]) .dc-node[data-seq-editing='true'] .dc-handle {
   opacity: 0;
   visibility: hidden;
 }
@@ -468,6 +512,34 @@
 .dc-resize-line {
   border-color: var(--dc-selection);
   opacity: 0.55;
+}
+
+/* What of a side answers to a press: the line itself is one pixel, and a press a pixel outside it
+   let go of the shape. Under the dots and the corner squares (`canvas/hitRings.ts` has the sizes). */
+.dc-resize-line::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.dc-resize-line.left::before {
+  left: calc(-1 * var(--dc-side-out));
+  right: calc(-1 * var(--dc-side-in));
+}
+
+.dc-resize-line.right::before {
+  left: calc(-1 * var(--dc-side-in));
+  right: calc(-1 * var(--dc-side-out));
+}
+
+.dc-resize-line.top::before {
+  top: calc(-1 * var(--dc-side-out));
+  bottom: calc(-1 * var(--dc-side-in));
+}
+
+.dc-resize-line.bottom::before {
+  top: calc(-1 * var(--dc-side-in));
+  bottom: calc(-1 * var(--dc-side-out));
 }
 
 /* A boundary's outline *is* its kind and colour, and its resize line would sit exactly on top of
@@ -552,12 +624,12 @@
    `--dc-yield-*` is the gap from that side of the box to the shape facing it; a handle reaches its
    hit ring past the shape's edge, less the half of the dot that is inside it. A label being typed
    in is never one of these. */
-.dc-edge-overlay :is(.dc-edge-caption, .dc-edge-label)[data-yields] {
+.dc-edge-overlay :is(.dc-edge-caption, .dc-edge-label, .dc-edge-response-label)[data-yields] {
   --dc-yield-reach: calc(var(--dc-hit-handle, 18px) - var(--dc-handle-dot, 9px) / 2);
   pointer-events: none;
 }
 
-.dc-edge-overlay :is(.dc-edge-caption, .dc-edge-label)[data-yields]::after {
+.dc-edge-overlay :is(.dc-edge-caption, .dc-edge-label, .dc-edge-response-label)[data-yields]::after {
   content: '';
   position: absolute;
   top: max(0px, calc(var(--dc-yield-reach) - var(--dc-yield-top, 999) * 1px));
@@ -568,7 +640,7 @@
 }
 
 @media (pointer: coarse) {
-  .dc-edge-overlay :is(.dc-edge-caption, .dc-edge-label)[data-yields] {
+  .dc-edge-overlay :is(.dc-edge-caption, .dc-edge-label, .dc-edge-response-label)[data-yields] {
     --dc-yield-reach: calc(var(--dc-hit-coarse, 32px) - var(--dc-handle-dot, 9px) / 2);
   }
 }
@@ -582,7 +654,8 @@
    on the connector there (see `edgePick.ts`), the cursor says so instead of offering a new one. The
    attribute sits on that one handle (`Canvas.tsx`'s `setHover`), never on the canvas: every handle in
    the diagram would be restyled each time it came or went. */
-.dc-canvas .react-flow__handle[data-edge-hover] {
+.dc-canvas .react-flow__handle[data-edge-hover],
+.dc-canvas .dc-resize-line[data-edge-hover] {
   cursor: var(--dc-cursor-hover, pointer);
 }
 
@@ -628,7 +701,7 @@
 }
 
 /* And what is left of a chip that gives way to a handle (`[data-yields]`, above) steps back with it. */
-.dc-canvas:not([data-explain='on']):not([data-explain-stage]) .react-flow[data-zoom-band] .dc-edge-overlay .dc-edge-caption[data-yields]::after,
+.dc-canvas:not([data-explain='on']):not([data-explain-stage]) .react-flow[data-zoom-band] .dc-edge-overlay :is(.dc-edge-caption, .dc-edge-response-label)[data-yields]::after,
 .dc-canvas:not([data-explain='on']):not([data-explain-stage]) .react-flow[data-zoom-band='overview'] .dc-edge-overlay .dc-edge-label[data-yields]::after {
   pointer-events: none;
 }
@@ -964,6 +1037,18 @@
   color: var(--dc-text);
 }
 
+/* A field while it is typed in: with no label yet there was only a caret on bare canvas. */
+.dc-edge-label[data-editing='true'],
+.dc-edge-response-label[data-editing='true'] {
+  background: var(--dc-canvas);
+  box-shadow: 0 0 0 1.5px var(--dc-selection);
+}
+
+.dc-edge-label-input::placeholder {
+  color: var(--dc-text-muted);
+  opacity: 0.8;
+}
+
 .dc-recovery-hover-tooltip {
   position: absolute;
   z-index: 5;
@@ -1133,8 +1218,9 @@
    default (a low, but never fully invisible, opacity — this is a meeting-time sketching tool, and
    a diagram screenshotted mid-conversation shouldn't look incomplete), revealed more prominently
    on hover, selection, or (see `[data-flow-active='response']` below) while its own half of a
-   Presentation Mode step is playing. `pointer-events: none` throughout: neither element should
-   ever compete with the primary line's own `interactionWidth` hit-box for clicks/selection.
+   Presentation Mode step is playing. The line takes no pointer, so it never competes with the
+   primary line's own `interactionWidth` hit-box; its words are the connector's as its label is,
+   clicked to select it and double-clicked to change them.
    `[data-revealed]` is set from JS (`DraftEdgeView.tsx`'s `responseRevealed`), not a `:hover`/
    `[data-selected]` ancestor selector on `.dc-edge`: the label lives in React Flow's
    `EdgeLabelRenderer` portal, a sibling overlay div elsewhere in the DOM tree, so no ancestor
@@ -1160,7 +1246,10 @@
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  pointer-events: none;
+  pointer-events: all;
+  cursor: text;
+  -webkit-user-select: none;
+  user-select: none;
   opacity: 0.5;
   transition: opacity var(--dc-dur-fast) ease;
   text-shadow:
@@ -1173,6 +1262,10 @@
 .dc-edge-response-line[data-revealed='true'],
 .dc-edge-response-label[data-revealed='true'] {
   opacity: 0.85;
+}
+
+.dc-edge-response-label[data-editing='true'] {
+  opacity: 1;
 }
 
 /* ------------------------------------------------------ edge detail -- */
@@ -1669,6 +1762,7 @@
 
 /* A connector-endpoint drag's candidate drop target — solid, not dashed, so
    it never reads as the same affordance as an attach drag. */
+.react-flow__node[data-arrow-from] .dc-node::after,
 .dc-node[data-reconnect-target='true']::after {
   content: '';
   position: absolute;
@@ -2001,6 +2095,15 @@
 
 .dc-popover[data-placement='below'] .dc-popover-inner {
   transform-origin: 50% 0;
+}
+
+/* Above its shape the panel stands on its last row, so it grows upward. What a row opens goes above
+   the rows then: under them, the colours pushed the swatch up and a second press on it, to close
+   them, landed on the button that had come up in its place. */
+.dc-element-inspector[data-placement='above'] .dc-popover-inner > .dc-popover-panel {
+  order: -1;
+  border-top: 0;
+  border-bottom: 1px solid var(--dc-border);
 }
 
 .dc-popover[data-placement='right'] .dc-popover-inner {
@@ -2780,7 +2883,6 @@
   }
 }
 
-.dc-edge-inspector-caption,
 /* Said under a connector's controls when no clear line could be drawn; the quiet buttons after it
    let its pinned ends attach automatically. */
 .dc-edge-inspector-blocked {
@@ -2794,6 +2896,7 @@
   font-size: var(--dc-popover-font);
 }
 
+.dc-edge-inspector-caption,
 .dc-edge-inspector-flows {
   max-width: 180px;
   min-height: var(--dc-popover-control);
@@ -2803,6 +2906,7 @@
   border-radius: var(--dc-radius-pill);
   background: var(--dc-surface-raised);
   color: var(--dc-text);
+  font-family: inherit;
   font-size: var(--dc-popover-font);
   cursor: pointer;
   white-space: normal;
@@ -3926,6 +4030,17 @@
   color: var(--dc-selection);
 }
 
+/* What the options under it have in common ("Turn into"), across a grid's columns. */
+.dc-inspector-select-section {
+  grid-column: 1 / -1;
+  margin: 4px 0 2px;
+  padding: 8px 8px 2px;
+  border-top: 1px solid var(--dc-border);
+  color: var(--dc-text-faint);
+  font-size: 11px;
+  font-weight: 600;
+}
+
 /* A kind picker's compact 2-column preview grid — scoped entirely under `data-layout='grid'` so a
  * picker without meaningful visual variety to preview (Boundary, Note, Code, …) keeps rendering as
  * the plain single-column list above, untouched. Not every family with an `icon` uses this: a
@@ -4285,6 +4400,12 @@
   outline: none;
 }
 
+/* A menu taller than its window scrolls. Left to shrink, its heading and dividers gave way first: the
+   heading squashed to a sliver and the lines gone, with the rows still running out of the bottom. */
+.dc-context-menu > * {
+  flex: none;
+}
+
 .dc-context-menu-item {
   display: flex;
   align-items: center;
@@ -4297,6 +4418,24 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
+}
+
+/* **More…** stays in view at the foot of a menu too tall for its window. The rows running out under
+   it are also what says the menu scrolls: with no scrollbar showing, one cut off exactly between two
+   rows read as all there was. */
+.dc-context-menu-item[data-last-word] {
+  position: sticky;
+  bottom: -4px;
+  /* Over the separator above it: this row carries its own line, wherever it stands. */
+  margin: -4px -4px;
+  padding: 10px 14px;
+  border-radius: 0;
+  background: var(--dc-surface);
+  box-shadow: 0 -1px 0 var(--dc-border);
+}
+
+.dc-context-menu-item[data-last-word][data-highlighted='true'] {
+  background: linear-gradient(var(--dc-selection-soft), var(--dc-selection-soft)), var(--dc-surface);
 }
 
 /* The row the keyboard (or pointer) is on wears the ⌘K palette's selection tint: a hover grey alone
@@ -4522,6 +4661,11 @@
   border-bottom-color: var(--dc-selection);
 }
 
+/* The one part of the panel that gives way: the field above it and the line below stay. */
+.dc-shape-picker > .dc-shape-picker-list {
+  flex: 0 1 auto;
+}
+
 .dc-shape-picker-list {
   display: flex;
   flex-direction: column;
@@ -4533,6 +4677,19 @@
 .dc-shape-picker-list > [role='group'] {
   display: flex;
   flex-direction: column;
+}
+
+/* Pictures and names two abreast: what is looked for by its look, and named in a word or two. */
+.dc-shape-picker-list > [data-tiles] {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 2px;
+}
+
+.dc-shape-picker-list > [data-tiles] .dc-shape-picker-heading,
+/* An odd one out at the end has the line to itself (the heading is the first child). */
+.dc-shape-picker-list > [data-tiles] > :last-child:nth-child(even) {
+  grid-column: 1 / -1;
 }
 
 .dc-shape-picker-heading {
@@ -4614,6 +4771,17 @@
   background: var(--dc-border);
 }
 
+/* On a laptop's screen a connected shape's menu ran past the bottom by a row or two. */
+@media (max-height: 800px) {
+  .dc-context-menu-item {
+    padding-block: 4px;
+  }
+
+  .dc-context-menu-separator {
+    margin-block: 3px;
+  }
+}
+
 /* --------------------------------------------------------------- guides -- */
 
 .dc-guide {
@@ -4633,10 +4801,10 @@
 
 /* Make room (`canvas/useMakeRoom.ts`): the tool in hand shows as its cursor; its drag as the band of
    room being opened, edged by the line everything past it is pushed from. */
-.dc-canvas[data-make-room] .react-flow__pane,
-.dc-canvas[data-make-room] .react-flow__pane::before,
-.dc-canvas[data-make-room] .react-flow__node,
-.dc-canvas[data-make-room] .react-flow__edge {
+.dc-canvas:is([data-make-room], [data-arrow]) .react-flow__pane,
+.dc-canvas:is([data-make-room], [data-arrow]) .react-flow__pane::before,
+.dc-canvas:is([data-make-room], [data-arrow]) .react-flow__node,
+.dc-canvas:is([data-make-room], [data-arrow]) .react-flow__edge {
   cursor: var(--dc-cursor-precision, crosshair);
 }
 
@@ -4676,41 +4844,41 @@
   margin-top: -0.5px;
 }
 
-/* One of a run of equal gaps: a measured span with end ticks and its size. */
-.dc-guide[data-kind='gap']::before,
-.dc-guide[data-kind='gap']::after {
+/* One of a run of equal gaps, or a size two shapes share: a measured span with end ticks and its size. */
+.dc-guide:is([data-kind='gap'], [data-kind='size'])::before,
+.dc-guide:is([data-kind='gap'], [data-kind='size'])::after {
   content: '';
   position: absolute;
   background: inherit;
 }
 
-.dc-guide[data-kind='gap'][data-axis='y']::before,
-.dc-guide[data-kind='gap'][data-axis='y']::after {
+.dc-guide:is([data-kind='gap'], [data-kind='size'])[data-axis='y']::before,
+.dc-guide:is([data-kind='gap'], [data-kind='size'])[data-axis='y']::after {
   top: -4px;
   width: 1px;
   height: 9px;
 }
 
-.dc-guide[data-kind='gap'][data-axis='y']::before {
+.dc-guide:is([data-kind='gap'], [data-kind='size'])[data-axis='y']::before {
   left: 0;
 }
 
-.dc-guide[data-kind='gap'][data-axis='y']::after {
+.dc-guide:is([data-kind='gap'], [data-kind='size'])[data-axis='y']::after {
   right: 0;
 }
 
-.dc-guide[data-kind='gap'][data-axis='x']::before,
-.dc-guide[data-kind='gap'][data-axis='x']::after {
+.dc-guide:is([data-kind='gap'], [data-kind='size'])[data-axis='x']::before,
+.dc-guide:is([data-kind='gap'], [data-kind='size'])[data-axis='x']::after {
   left: -4px;
   width: 9px;
   height: 1px;
 }
 
-.dc-guide[data-kind='gap'][data-axis='x']::before {
+.dc-guide:is([data-kind='gap'], [data-kind='size'])[data-axis='x']::before {
   top: 0;
 }
 
-.dc-guide[data-kind='gap'][data-axis='x']::after {
+.dc-guide:is([data-kind='gap'], [data-kind='size'])[data-axis='x']::after {
   bottom: 0;
 }
 
@@ -4727,6 +4895,12 @@
   white-space: nowrap;
   transform: translate(-50%, calc(-100% - 5px)) scale(calc(1 / var(--dc-zoom, 1)));
   transform-origin: 50% 100%;
+}
+
+/* On its line, not above it: there it would stand on the shape it measures. */
+.dc-guide[data-kind='size'] > .dc-guide-label {
+  transform: translate(-50%, -50%) scale(calc(1 / var(--dc-zoom, 1)));
+  transform-origin: 50% 50%;
 }
 
 .dc-guide[data-axis='x'] > .dc-guide-label {
@@ -4873,14 +5047,10 @@
   align-items: center;
   justify-content: center;
   gap: 4px 8px;
-  margin: 8px 0 0;
-  color: var(--dc-text-faint);
-  font-size: 11.5px;
-  line-height: 20px;
+  margin: 4px 0 0;
 }
 
 .dc-empty-key {
-  padding: 0 6px;
   white-space: nowrap;
 }
 
@@ -5261,6 +5431,7 @@
  */
 .dc-edge-label[data-dimmed='true'],
 .dc-edge-caption[data-dimmed='true'],
+.dc-edge-response-label[data-dimmed='true'],
 .dc-edge-step[data-dimmed='true'],
 .dc-edge-meta[data-dimmed='true'] {
   opacity: 0.3;
@@ -5269,7 +5440,7 @@
 
 /* While a step is told they give way as far as their connectors do. Not for a flow's lens or
    Focus, which read the rules above: there the rest of the diagram is still being worked on. */
-.dc-canvas[data-explain='on'] :is(.dc-edge-label, .dc-edge-caption, .dc-edge-step, .dc-edge-meta, .dc-edge-portal-label)[data-dimmed='true'] {
+.dc-canvas[data-explain='on'] :is(.dc-edge-label, .dc-edge-caption, .dc-edge-response-label, .dc-edge-step, .dc-edge-meta, .dc-edge-portal-label)[data-dimmed='true'] {
   opacity: 0.18;
 }
 
@@ -5806,6 +5977,7 @@
 
 .dc-edge-label[data-focus-dimmed='true'],
 .dc-edge-caption[data-focus-dimmed='true'],
+.dc-edge-response-label[data-focus-dimmed='true'],
 .dc-edge-step[data-focus-dimmed='true'],
 .dc-edge-meta[data-focus-dimmed='true'] {
   opacity: 0.22;
@@ -5997,6 +6169,7 @@
 
 .dc-edge-label[data-lens-dimmed='true'],
 .dc-edge-caption[data-lens-dimmed='true'],
+.dc-edge-response-label[data-lens-dimmed='true'],
 .dc-edge-step[data-lens-dimmed='true'],
 .dc-edge-meta[data-lens-dimmed='true'] {
   opacity: 0.4;
@@ -7100,6 +7273,32 @@
   pointer-events: none;
 }
 
+/* A shape being drawn by dragging (`DrawShapeLayer.tsx`): it is the pointer's, so it keeps up with it,
+   and all but there already. */
+.dc-being-drawn {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
+
+/* A boundary is the floor its shapes stand on: drawn over them, its tint washed out what was inside. */
+.dc-being-drawn[data-type='group'] {
+  z-index: -1;
+}
+
+.dc-being-drawn .dc-ghost-node {
+  transition: none;
+}
+
+.dc-being-drawn .dc-ghost-node-body {
+  opacity: 0.8;
+}
+
+.dc-being-drawn .dc-ghost-node-body::after {
+  border: 1.5px solid var(--dc-selection);
+}
+
 .dc-ghost-node[data-type='ellipse'] .dc-ghost-node-body::after {
   border-radius: 50%;
 }
@@ -7274,8 +7473,8 @@
   font: 500 10px/1.5 var(--dc-mono);
 }
 
-/* A gesture in flight owns the canvas; the ghost yields until it ends. */
-.react-flow.connecting .dc-ghost,
+/* A gesture in flight owns the canvas; the ghost yields until it ends. (Every other gesture takes it
+   down altogether: `useContinuation.ts` offers nothing while `interactionActive`.) */
 .dc-editor[data-reconnecting='true'] .dc-ghost {
   visibility: hidden;
 }

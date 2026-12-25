@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { offerFor, quickConnectItems } from '../src/canvas/quickConnectItems';
 import { inferRelationship } from '../src/document/connectorSemantics';
 import { createDocument, createEdge, createNode } from '../src/document/factory';
-import { addEdges, addNodes, DROP_CLEARANCE } from '../src/document/operations';
+import { addEdges, addNodes, COMPANION_GAP, DROP_CLEARANCE } from '../src/document/operations';
 import type { QuickConnectState } from '../src/store/uiStore';
 
 function topicDoc() {
@@ -77,14 +77,15 @@ describe('quickConnectItems — a suggestion stands in for a preset only when it
       'preset:Queue',
       'preset:Actor',
     ]);
-    // A Topic is not a plain Queue: only the suggested Queue, not the Topic beside it, replaces that preset.
+    // A Topic is not a plain Queue: only the suggested Queue, not the Topic beside it, replaces that
+    // preset. Nor is a Function the plain Service.
     const publisher = createNode({ id: 'p', type: 'service', x: 0, y: 0 });
     const bucket = createNode({ id: 'b', type: 'database', databaseKind: 'object-storage', x: 400, y: 0 });
     const bucketDoc = addEdges(addNodes(createDocument('B'), [publisher, bucket]), [
       createEdge({ source: 'p', target: 'b', ...inferRelationship(publisher, bucket), semantic: 'writes' }),
     ]);
     const rows = quickConnectItems(bucketDoc, drop('b')).map((r) => `${r.kind}:${r.label}`);
-    expect(rows).toEqual(['continuation:Queue', 'continuation:Topic', 'preset:Service', 'preset:Data Store', 'preset:Actor']);
+    expect(rows).toEqual(['continuation:Queue', 'continuation:Topic', 'continuation:Function', 'preset:Service', 'preset:Data Store', 'preset:Actor']);
   });
 });
 
@@ -178,6 +179,53 @@ describe('offerFor', () => {
     const state: QuickConnectState = { source: 'a', flowPosition: centre, screenPosition: centre, center: centre };
     const row = quickConnectItems(doc, state).find((r) => r.label === 'Service')!;
     expect(offerFor(doc, state, row)!.nodes[0]).toMatchObject({ x: centre.x - size.width / 2, y: 33 - size.height / 2 });
+  });
+
+  it('leaves the connector room to be seen, however short the pull', () => {
+    // Let go 100 px out of a Service, a Service centred on that point had 12 px left for its arrow; let
+    // go nearer, the two stood 3 px apart and the arrow went all the way round one of them.
+    const a = createNode({ id: 'a', type: 'service', x: 0, y: 0 });
+    const doc = addNodes(createDocument('Short'), [a]);
+    for (const [dx, dy] of [[8, 0], [40, 0], [100, 0], [100, 40], [60, 50], [0, 30], [-60, 70], [-8, 0], [0, -90]] as const) {
+      const out = { x: dx > 0 ? a.width + dx : dx < 0 ? dx : a.width / 2, y: dy > 0 ? a.height + dy : dy < 0 ? dy : a.height / 2 };
+      const state: QuickConnectState = { source: 'a', flowPosition: out, screenPosition: out, center: out };
+      for (const label of ['Service', 'Data Store', 'Queue']) {
+        const offer = offerFor(doc, state, quickConnectItems(doc, state).find((row) => row.label === label)!)!;
+        const made = offer.nodes[0]!;
+        const beside = Math.max(made.x - (a.x + a.width), a.x - (made.x + made.width));
+        const below = Math.max(made.y - (a.y + a.height), a.y - (made.y + made.height));
+        expect(beside >= 60 || below >= COMPANION_GAP, `${label} pulled ${dx},${dy}: ${beside} beside, ${below} below`).toBe(true);
+        // Never further than it takes: the shape is still where the drag was heading.
+        expect(Math.hypot(made.x + made.width / 2 - out.x, made.y + made.height / 2 - out.y)).toBeLessThan(200);
+      }
+    }
+  });
+
+  it('belongs to the boundary it was dropped in, and so does what follows it', () => {
+    const outer = createNode({ id: 'outer', type: 'group', x: 400, y: -300, width: 1100, height: 700 });
+    const inner = createNode({ id: 'inner', type: 'group', x: 500, y: -200, width: 900, height: 500, parentId: 'outer' });
+    const doc = addNodes(topicDoc(), [outer, inner]);
+    const rows = quickConnectItems(doc, drop('t'));
+    expect(offerFor(doc, drop('t'), rows.find((r) => r.label === 'Data Store')!)!.nodes[0]!.parentId).toBe('inner');
+    const chain = offerFor(doc, drop('t'), rows.find((r) => r.label === 'Queue → Worker')!)!;
+    expect(chain.nodes.map((node) => node.parentId)).toEqual(['inner', 'inner']);
+    // Dropped outside, it is in none, though the shape it comes from is in one.
+    const home = createNode({ id: 'home', type: 'group', x: -300, y: -200, width: 640, height: 400 });
+    const within = addNodes(topicDoc(), [home]);
+    const owned = { ...within, nodes: within.nodes.map((node) => (node.id === 't' ? { ...node, parentId: 'home' } : node)) };
+    expect(offerFor(owned, drop('t'), quickConnectItems(owned, drop('t')).find((r) => r.label === 'Data Store')!)!.nodes[0]!.parentId).toBeUndefined();
+  });
+
+  it('lands where it was let go inside the boundary it was pulled from', () => {
+    const shop = createNode({ id: 'shop', type: 'group', x: 0, y: 0, width: 700, height: 460 });
+    const api = createNode({ id: 'api', type: 'service', x: 60, y: 80, parentId: 'shop' });
+    const doc = addNodes(createDocument('Shop'), [shop, api]);
+    const pulled = (x: number, y: number): QuickConnectState => ({ ...drop('shop'), center: { x, y }, flowPosition: { x, y } });
+    const made = (state: QuickConnectState) => offerFor(doc, state, quickConnectItems(doc, state).find((row) => row.label === 'Service')!)!.nodes[0]!;
+    const inside = made(pulled(460, 300));
+    expect([inside.x + inside.width / 2, inside.y + inside.height / 2, inside.parentId]).toEqual([460, 300, 'shop']);
+    // Let go just outside, it still leaves the arrow room to be seen.
+    expect(made(pulled(720, 300)).x).toBeGreaterThanOrEqual(700 + COMPANION_GAP);
   });
 
   it('is nothing for a picker with no source', () => {

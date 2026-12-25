@@ -12,11 +12,11 @@ import { addEdges, addNodes, reconnectEdge, reverseEdge } from '../src/document/
 import type { DraftDocument, DraftEdge } from '../src/document/types';
 import { parseDocument } from '../src/document/validate';
 import { connectorWords } from '../src/edges/captionBox';
-import { connectorRoutes } from '../src/edges/connectorRoutes';
 import { describeEdge } from '../src/edges/describe';
 import { CAPTION_PADDING_X, CAPTION_PADDING_Y } from '../src/edges/labelLayout';
 import { labelGroupPlan } from '../src/edges/labelGroups';
 import { arrowheadBox, laneIndex } from '../src/edges/routing';
+import { drawnRoutes } from '../src/edges/wordsPlan';
 import { serializeDocument } from '../src/export/project';
 import { crowdedNote } from '../src/lib/arrangeFixes';
 import { getMeasurer } from '../src/render/text/measure';
@@ -30,6 +30,8 @@ import { stubContext } from './commandStubs';
 /*
  * #183: words a connector carries that something crowds — a shape, another connector's words, line
  * or arrowhead — are cleared with the smallest change that does it, judged on the words as drawn.
+ * Words with a clear place near by are drawn there to begin with (`words-plan.test.ts`): what is left
+ * for Tidy up is words hemmed in on both sides of where they are.
  */
 
 const service = (id: string, x: number, y: number, w = 100, h = 60) => createNode({ id, type: 'service', x, y, width: w, height: h, text: id.toUpperCase() });
@@ -43,25 +45,25 @@ function crossed(): DraftDocument {
   ]);
 }
 
-/** `fenced`, with `e2`'s words sitting in `e1`'s one spare spot, both crowded. */
-function contested(held = false): DraftDocument {
-  const hold = (node: ReturnType<typeof service>) => (held ? { ...node, held: true } : node);
-  return fenced(
-    { nodes: [hold(service('p', 390, -250, 60, 40)), hold(service('q', 390, 230, 60, 40))], edges: [createEdge({ id: 'e2', source: 'p', target: 'q', label: 'retry after 30s' })] },
-    true,
-  );
-}
-
-/** Vertical connectors through every spot along `e1`'s line but one. */
-function fenced(extra: { nodes?: ReturnType<typeof service>[]; edges?: DraftEdge[] } = {}, pinned = false): DraftDocument {
-  const nodes = [service('a', 0, 0), service('b', 1000, 0), service('c', 520, -300, 60, 40), service('d', 520, 300, 60, 40), ...(extra.nodes ?? [])];
-  const first = createEdge({ id: 'e1', source: 'a', target: 'b', label: 'after 3 attempts' });
-  const edges: DraftEdge[] = [pinned ? pin(first) : first, createEdge({ id: 'v0', source: 'c', target: 'd' }), ...(extra.edges ?? [])];
-  [150, 210, 270, 330, 390, 600, 660, 720, 780, 840, 900, 960].forEach((x, i) => {
-    nodes.push(service(`t${i}`, x - 10, -360, 20, 20), service(`u${i}`, x - 10, 340, 20, 20));
-    edges.push(createEdge({ id: `v${i + 1}`, source: `t${i}`, target: `u${i}` }));
-  });
-  return addEdges(addNodes(createDocument('Captions'), nodes), edges);
+/**
+ * Rows of labelled connectors (`e1`, `e2`, …), 1,500 long, with unlabelled ones running down through all
+ * of them too close together for words between them: round the middle, further than words are moved by
+ * themselves, or the whole way (`solid`).
+ */
+function hemmed({ rows = 1, solid = false, held = [] }: { rows?: number; solid?: boolean; held?: string[] } = {}): DraftDocument {
+  const nodes: ReturnType<typeof service>[] = [];
+  const edges: DraftEdge[] = [];
+  for (let r = 1; r <= rows; r += 1) {
+    const y = (r - 1) * 200;
+    nodes.push(service(`a${r}`, 0, y), service(`b${r}`, 1600, y));
+    const row = createEdge({ id: `e${r}`, source: `a${r}`, target: `b${r}`, label: 'after 3 attempts' });
+    edges.push(solid ? pin(row) : row);
+  }
+  for (let x = solid ? 130 : 550; x <= (solid ? 1570 : 1150); x += 60) {
+    nodes.push(service(`t${x}`, x - 10, -360, 20, 20), service(`u${x}`, x - 10, rows * 200 + 140, 20, 20));
+    edges.push(createEdge({ id: `v${x}`, source: `t${x}`, target: `u${x}` }));
+  }
+  return addEdges(addNodes(createDocument('Captions'), nodes.map((node) => (held.includes(node.id) ? { ...node, held: true } : node))), edges);
 }
 
 const edge = (doc: DraftDocument, id: string) => doc.edges.find((e) => e.id === id)!;
@@ -69,7 +71,7 @@ const edge = (doc: DraftDocument, id: string) => doc.edges.find((e) => e.id === 
 function wordsOf(doc: DraftDocument, id: string) {
   const e = edge(doc, id);
   const byId = new Map(doc.nodes.map((n) => [n.id, n]));
-  const routes = connectorRoutes(e, doc, 'transient', byId)!;
+  const routes = drawnRoutes(e, doc, 'transient', byId)!;
   return connectorWords(e, routes, {
     lane: laneIndex(doc.edges).get(id)?.offset ?? 0,
     source: categoryOf(byId.get(e.source)!),
@@ -80,9 +82,14 @@ function wordsOf(doc: DraftDocument, id: string) {
 
 describe('finding crowded words', () => {
   it('finds words a line runs through, and leaves readable ones alone', () => {
-    expect(crowdedCaptions(crossed())).toEqual(['e1']);
-    const clear = { ...crossed(), edges: crossed().edges.filter((e) => e.id !== 'v0') };
+    expect(crowdedCaptions(hemmed())).toEqual(['e1']);
+    const clear = { ...hemmed(), edges: hemmed().edges.filter((e) => !e.id.startsWith('v')) };
     expect(crowdedCaptions(clear)).toEqual([]);
+  });
+
+  it('has nothing to say of words that are drawn beside the line that would have crossed them', () => {
+    expect(crowdedCaptions(crossed())).toEqual([]);
+    expect(planTidy(crossed())).toMatchObject({ kind: 'unchanged', captionsLeft: 0 });
   });
 
   it('counts another connector’s arrowhead on the words', () => {
@@ -99,7 +106,7 @@ describe('finding crowded words', () => {
 
 describe('repairing crowded words', () => {
   it('moves the words along their own line first, leaving the line and its ends as drawn', () => {
-    const doc = crossed();
+    const doc = hemmed();
     const repaired = repairCaptions(doc, undefined);
     expect(repaired.captions).toEqual(['e1']);
     expect(repaired.converged).toBe(true);
@@ -111,25 +118,25 @@ describe('repairing crowded words', () => {
   });
 
   it('moves the words of a pinned connector and never its ends, nor a bend drawn by hand', () => {
-    const pinned = { ...crossed(), edges: crossed().edges.map((e) => (e.id === 'e1' ? pin(e) : e)) };
+    const pinned = { ...hemmed(), edges: hemmed().edges.map((e) => (e.id === 'e1' ? pin(e) : e)) };
     const repaired = repairCaptions(pinned, undefined);
     expect(edge(repaired.view, 'e1')).toMatchObject({ sourceAnchor: { side: 'right' }, targetAnchor: { side: 'left' } });
     expect(repaired.captions).toEqual(['e1']);
 
-    const bent = { ...crossed(), edges: crossed().edges.map((e) => (e.id === 'e1' ? { ...e, waypoints: [{ x: 300, y: 30 }, { x: 800, y: 30 }] } : e)) };
+    const bent = { ...hemmed(), edges: hemmed().edges.map((e) => (e.id === 'e1' ? { ...e, waypoints: [{ x: 400, y: 30 }, { x: 1200, y: 30 }] } : e)) };
     const rebent = repairCaptions(bent, undefined);
-    expect(edge(rebent.view, 'e1').waypoints).toEqual([{ x: 300, y: 30 }, { x: 800, y: 30 }]);
+    expect(edge(rebent.view, 'e1').waypoints).toEqual([{ x: 400, y: 30 }, { x: 1200, y: 30 }]);
     expect(rebent.reattached).toEqual([]);
   });
 
   it('leaves words with no safe spot as they are, and says so', () => {
-    // Pinned, every spot along the line fenced off or taken by words that are not to be touched (e2
-    // is out of scope): nothing to move them to, and no line to re-route.
-    const doc = contested();
-    const repaired = repairCaptions(doc, new Set(['c']));
-    expect(repaired.view).toBe(doc);
-    expect(repaired.left).toEqual([]);
-    const inScope = repairCaptions(doc, new Set(['a', 'b']));
+    // Pinned, and every spot along the line fenced off: nothing to move them to, and no line to re-route.
+    const doc = hemmed({ solid: true });
+    // In scope only through what fences it off, its words are not repaired.
+    const beside = repairCaptions(doc, new Set(['t550']));
+    expect(beside.view).toBe(doc);
+    expect(beside.left).toEqual([]);
+    const inScope = repairCaptions(doc, new Set(['a1', 'b1']));
     expect(inScope.left).toEqual(['e1']);
     expect(inScope.unchecked).toEqual([]);
     expect(inScope.converged).toBe(true);
@@ -137,25 +144,11 @@ describe('repairing crowded words', () => {
     expect(inScope.view.nodes).toBe(doc.nodes);
   });
 
-  it('looks again at words left crowded once a later repair has made room', () => {
-    // e1's one free spot is taken by e2's words, and e2's words are crowded too. Visited first, e1 has
-    // nowhere to go; once e2's words move, the next pass finds e1 its spot.
-    const doc = contested();
-    expect(crowdedCaptions(doc)).toEqual(['e1', 'e2']);
-    // On its own (e2 out of scope) e1 cannot be cleared.
-    expect(repairCaptions(doc, new Set(['a'])).left).toEqual(['e1']);
-    const both = repairCaptions(doc, new Set(['a', 'p', 'q']));
-    expect(both.captions).toEqual(['e1', 'e2']);
-    expect(both.left).toEqual([]);
-    expect(both.converged).toBe(true);
-    expect(crowdedCaptions(both.view)).toEqual([]);
-  });
-
   it('never touches what is out of scope, and never crowds words that were clear', () => {
-    const doc = crossed();
-    // In scope only through c/d: e1 is not, so its words are not repaired.
-    const scoped = repairCaptions(doc, new Set(['c', 'd']));
-    expect(scoped.view).toBe(doc);
+    const doc = hemmed({ rows: 2 });
+    const scoped = repairCaptions(doc, new Set(['a2', 'b2']));
+    expect(scoped.captions).toEqual(['e2']);
+    expect(edge(scoped.view, 'e1')).toBe(edge(doc, 'e1'));
     // Wherever words move, nothing that read well reads worse.
     const repaired = repairCaptions(doc, undefined);
     for (const id of crowdedCaptions(repaired.view)) expect(crowdedCaptions(doc)).toContain(id);
@@ -163,7 +156,7 @@ describe('repairing crowded words', () => {
 
   it('stops on its work budget and says which crowded words it never got to', async () => {
     const { withBudget } = await import('../src/agent/route');
-    const doc = crossed();
+    const doc = hemmed();
     const bounded = withBudget({ work: 1 }, () => repairCaptions(doc, undefined));
     expect(bounded.partial).toBe(true);
     expect(bounded.value.converged).toBe(false);
@@ -172,7 +165,7 @@ describe('repairing crowded words', () => {
   });
 
   it('gives the same answer whatever order things were drawn in', () => {
-    const doc = contested();
+    const doc = hemmed({ rows: 3 });
     const shuffled = { ...doc, nodes: [...doc.nodes].reverse(), edges: [...doc.edges].reverse() };
     const a = repairCaptions(doc, undefined);
     const b = repairCaptions(shuffled, undefined);
@@ -184,7 +177,7 @@ describe('repairing crowded words', () => {
 
 describe('Tidy up with crowded words', () => {
   it('repairs them as its last step, and a second run after one that finished changes nothing', () => {
-    const doc = crossed();
+    const doc = hemmed();
     const once = tidyView(doc, undefined, measureContext());
     expect(once.captions).toEqual(['e1']);
     expect(once.converged).toBe(true);
@@ -194,12 +187,12 @@ describe('Tidy up with crowded words', () => {
   });
 
   it('plans the repair with what it changed and what it left', () => {
-    const plan = planTidy(crossed());
+    const plan = planTidy(hemmed());
     expect(plan.kind).toBe('plan');
     if (plan.kind !== 'plan') return;
     expect(plan.plan).toMatchObject({ captions: 1, captionsLeft: 0, captionsUnchecked: 0, moved: 0, reattached: 0 });
     // Held shapes are out of Tidy up's scope: e2's words stay, and e1 has nowhere to go.
-    const stuck = planTidy(contested(true));
+    const stuck = planTidy(hemmed({ rows: 2, solid: true, held: ['a2', 'b2'] }));
     expect(stuck).toMatchObject({ kind: 'unchanged', captionsLeft: 1 });
   });
 
@@ -224,7 +217,7 @@ describe('Tidy up with crowded words', () => {
     });
 
     it('applies a caption move as one undo step, and undoes it', async () => {
-      useEditorStore.getState().setDocument(crossed());
+      useEditorStore.getState().setDocument(hemmed());
       const before = useEditorStore.getState().document;
       const preview = (await useEditorStore.getState().planTidy()) as TidyPreview;
       expect(preview).toMatchObject({ captions: 1 });
@@ -238,7 +231,7 @@ describe('Tidy up with crowded words', () => {
     });
 
     it('never calls a room with crowded words it could not clear "already tidy"', async () => {
-      useEditorStore.getState().setDocument(contested(true));
+      useEditorStore.getState().setDocument(hemmed({ rows: 2, solid: true, held: ['a2', 'b2'] }));
       const notify = vi.fn();
       const ctx = stubContext({ ui: { ...useUiStore.getState(), notify } });
       canvasCommands(ctx).find((command) => command.id === 'tidy')!.run(ctx);
@@ -272,12 +265,12 @@ describe('a caption’s preferred spot in the file', () => {
     const doc = { ...crossed(), edges: crossed().edges.map((e) => (e.id === 'e1' ? { ...e, captionAt: 0.3, hasResponse: true, response: 'ok' } : e)) };
     const byId = new Map(doc.nodes.map((n) => [n.id, n]));
     const e1 = edge(doc, 'e1');
-    const routes = connectorRoutes(e1, doc, 'transient', byId)!;
+    const routes = drawnRoutes(e1, doc, 'transient', byId)!;
     const shared = wordsOf(doc, 'e1')!;
     const exported = describeEdge(e1, byId, { theme: LIGHT, measurer: getMeasurer(), showSequence: false, lane: 0, routes })!;
     expect(exported.boxes.words).toContainEqual({ x: shared.box.x, y: shared.box.y, width: shared.box.width, height: shared.box.height });
     // The reply's words follow the request's: moved along, never left where the request's were.
-    const plain = connectorRoutes({ ...e1, captionAt: undefined }, doc, 'transient', byId)!;
+    const plain = drawnRoutes({ ...e1, captionAt: undefined }, doc, 'transient', byId)!;
     expect(routes.responseLabel).not.toEqual(plain.responseLabel);
   });
 
@@ -286,7 +279,7 @@ describe('a caption’s preferred spot in the file', () => {
     const b = service('b', 600, 0);
     const doc = addEdges(addNodes(createDocument('Caption'), [a, b]), [createEdge({ id: 'ab', source: 'a', target: 'b', semantic: 'calls', semanticsOrigin: 'explicit' })]);
     const byId = new Map(doc.nodes.map((n) => [n.id, n]));
-    const routes = connectorRoutes(edge(doc, 'ab'), doc, 'transient', byId)!;
+    const routes = drawnRoutes(edge(doc, 'ab'), doc, 'transient', byId)!;
     const shared = wordsOf(doc, 'ab')!;
     const exported = describeEdge(edge(doc, 'ab'), byId, { theme: LIGHT, measurer: getMeasurer(), showSequence: false, lane: 0, routes })!;
     const text = exported.boxes.words[0]!;
@@ -308,24 +301,13 @@ describe('a caption’s preferred spot in the file', () => {
 });
 
 describe('the work it takes', () => {
-  /** `rows` labelled connectors, each with an unlabelled one running straight through its words. */
-  function crowded(rows: number): DraftDocument {
-    const nodes = [];
-    const edges = [];
-    for (let r = 0; r < rows; r += 1) {
-      const y = r * 260;
-      nodes.push(service(`a${r}`, 0, y), service(`b${r}`, 1000, y), service(`c${r}`, 520, y - 110, 60, 30), service(`d${r}`, 520, y + 120, 60, 30));
-      edges.push(createEdge({ id: `h${r}`, source: `a${r}`, target: `b${r}`, label: 'after 3 attempts' }), createEdge({ id: `v${r}`, source: `c${r}`, target: `d${r}` }));
-    }
-    return addEdges(addNodes(createDocument('Crowded'), nodes), edges);
-  }
-
   it('clears 40 crowded captions within Tidy up’s budget, and finishes', () => {
-    const plan = planTidy(crowded(40));
+    const doc = hemmed({ rows: 40 });
+    const plan = planTidy(doc);
     expect(plan.kind).toBe('plan');
     if (plan.kind !== 'plan') return;
     expect(plan.plan).toMatchObject({ captions: 40, captionsLeft: 0, captionsUnchecked: 0, partial: false });
-    expect(plan.plan.used).toBeLessThanOrEqual(tidyBudget(80));
+    expect(plan.plan.used).toBeLessThanOrEqual(tidyBudget(doc.edges.length));
   });
 
   it('never spends Tidy up’s whole budget on captions: a 300-shape diagram still finishes', async () => {
@@ -341,7 +323,7 @@ describe('the work it takes', () => {
 
   it('costs one drawing of each connector when nothing is crowded: no assessment, no repair', async () => {
     const { withBudget } = await import('../src/agent/route');
-    const doc = crowded(10);
+    const doc = hemmed({ rows: 10 });
     const clear = { ...doc, edges: doc.edges.filter((e) => !e.id.startsWith('v')) };
     const bounded = withBudget({ work: 1_000_000 }, () => repairCaptions(clear, undefined));
     expect(bounded.value.view).toBe(clear);

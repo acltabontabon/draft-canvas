@@ -113,3 +113,29 @@ export function evaluateAttachCandidates(
   return { overlapId, centerHitId };
 }
 
+/**
+ * The shape at a point, as the canvas paints it: the highest, and of two at one height the later in
+ * the file, which is drawn over the earlier. `lifted` is what is selected, which React Flow brings up
+ * over the rest. A boundary is behind everything and is no answer here.
+ */
+export function shapeAt(nodes: readonly DraftNode[], point: { x: number; y: number }, lifted: readonly string[] = []): DraftNode | undefined {
+  let top: DraftNode | undefined;
+  let topIsLifted = false;
+  for (const node of nodes) {
+    if (node.type === 'group' || !pointInBox(point, node)) continue;
+    const isLifted = lifted.includes(node.id);
+    if (top && (topIsLifted === isLifted ? node.z < top.z : topIsLifted)) continue;
+    top = node;
+    topIsLifted = isLifted;
+  }
+  return top;
+}
+
+/** The innermost boundary round a point. */
+export function boundaryAt(nodes: readonly DraftNode[], point: { x: number; y: number }): DraftNode | undefined {
+  let inner: DraftNode | undefined;
+  for (const node of nodes) {
+    if (node.type === 'group' && pointInBox(point, node) && (!inner || rectArea(node) < rectArea(inner))) inner = node;
+  }
+  return inner;
+}

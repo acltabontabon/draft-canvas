@@ -4,6 +4,7 @@ import { isImeKeyEvent } from '../../lib/isEditableTarget';
 import { Button } from '../common/Button';
 import { Icon } from '../common/Icon';
 import { Modal } from '../common/LazyModal';
+import { useNameInHand } from './useNameInHand';
 import './project-dialog.css';
 
 /**
@@ -51,6 +52,7 @@ export function ProjectNameDialog({
   onSubmit: (name: string) => void;
 }) {
   const [value, setValue] = useState(initialValue);
+  const field = useNameInHand();
   // An empty name is simply not submittable (the button says so by being disabled) — not a silent close.
   const submit = () => {
     const name = value.trim();
@@ -77,7 +79,7 @@ export function ProjectNameDialog({
       <label className="dc-field">
         <span>Name</span>
         <input
-          autoFocus
+          ref={field}
           value={value}
           maxLength={200}
           onChange={(event) => setValue(event.target.value)}

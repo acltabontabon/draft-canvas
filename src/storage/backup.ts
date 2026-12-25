@@ -13,15 +13,18 @@
  */
 
 import { cloneDocumentAsNew } from '../document/factory';
+import { historyContent } from '../document/content';
 import { titleWithSuffix } from '../document/sanitize';
 import { LIMITS } from '../document/limits';
 import { cleanText } from '../document/sanitize';
 import type { DraftDocument, Project } from '../document/types';
-import { parseDocument } from '../document/validate';
+import { parseDocument, realRepairs } from '../document/validate';
 import { fileNameFor, serializeDocument } from '../export/project';
 import { unzipFilesLeniently, zipFiles } from '../export/zip';
 import type { DraftRepository } from './DraftRepository';
-import { exportLibrary, importLibrary, readLibraryBackup } from './libraryStore';
+import { count } from '../lib/plural';
+import { exportLibrary, importLibrary, patchLibrary, readDeletedIds, readLibraryBackup, type LibraryBackup } from './libraryStore';
+import { saveFailureOf, type SaveFailure } from './saveFailure';
 
 export { backupIsStale, LAST_BACKUP_PREFERENCE, worthBackingUp } from './backupStatus';
 
@@ -49,8 +52,14 @@ export interface RestoreResult {
   restored: number;
   /** Of those, how many arrived as a new copy because their id was already taken. */
   renamed: number;
+  /** Diagrams that were here already, just as the backup has them: left alone, not copied. */
+  already?: number;
   /** Entries that couldn't be read as a diagram, by archive path. */
   skipped: string[];
+  /** Diagrams that came back without something of theirs that was damaged, with what the reader said of each. */
+  repaired?: { title: string; repairs: string[] }[];
+  /** Diagrams that were read and could not be stored, and why: a full disk is no damaged file. */
+  unsaved?: { count: number; why: SaveFailure };
 }
 
 /** `draft-canvas-backup-2026-10-01.zip` — the day, local time, so two backups a week apart sort. */
@@ -109,7 +118,7 @@ export async function buildBackup(repository: DraftRepository): Promise<BackupRe
   entries.push({ name: MANIFEST_NAME, data: `${JSON.stringify(manifest, null, 2)}\n` });
   // Optional, like the Library's own storage: a backup without it restores exactly as before.
   const library = await exportLibrary(new Set(summaries.map((summary) => summary.id))).catch(() => null);
-  if (library && (Object.keys(library.entries).length > 0 || library.collections.length > 0)) {
+  if (library && (Object.keys(library.entries).length > 0 || library.collections.length > 0 || library.folios)) {
     entries.push({ name: LIBRARY_NAME, data: `${JSON.stringify(library, null, 2)}\n` });
   }
   return { bytes: zipFiles(entries), count: entries.filter((entry) => entry.name.endsWith(DOCUMENT_EXTENSION)).length, skipped };
@@ -158,11 +167,32 @@ function readManifest(data: Uint8Array | undefined): Manifest {
   }
 }
 
+/** `library.json` read as defensively: `null` when it is there and says nothing that can be read. */
+function readLibraryFile(data: Uint8Array): LibraryBackup | null {
+  try {
+    return readLibraryBackup(JSON.parse(decoder.decode(data)));
+  } catch {
+    return null;
+  }
+}
+
+/** The stored diagram with this one's id, when it is this one: all of it but when it was saved and
+ *  where somebody was looking. */
+async function sameHere(repository: DraftRepository, document: DraftDocument): Promise<DraftDocument | null> {
+  const { id } = document.metadata;
+  const stored = await (repository.read ? repository.read(id) : repository.load(id)).catch(() => null);
+  return stored && serializeDocument(historyContent(stored)) === serializeDocument(historyContent(document)) ? stored : null;
+}
+
 /**
  * Puts every diagram in `bytes` into the repository without overwriting anything there. Projects
  * named by the manifest are recreated when missing (an existing project with the same id is kept
  * as it is), and each restored diagram lands in the project the backup had it in, when that
  * project now exists; otherwise it is simply unorganized, never invisible.
+ *
+ * A diagram that is here just as the backup has it stays the one it is: only one that has changed
+ * since comes back as a copy beside it. A restore that ran out of room says to try again, and each
+ * try used to double everything the one before had brought back.
  */
 export async function restoreBackup(repository: DraftRepository, bytes: Uint8Array): Promise<RestoreResult> {
   // One entry that cannot be read (compressed by some other tool, corrupt) is named and left; the rest
@@ -182,12 +212,15 @@ export async function restoreBackup(repository: DraftRepository, bytes: Uint8Arr
   }
   const manifestUsed = manifest.projects.length > 0 || Object.keys(manifest.membership).length > 0;
   let manifestFailed = existing === null && manifestUsed;
+  /** Projects that were not here until now. */
+  const brought = new Set<string>();
   if (existing) {
     for (const project of manifest.projects) {
       if (existing.has(project.id)) continue;
       try {
         await repository.saveProject(project);
         existing.add(project.id);
+        brought.add(project.id);
       } catch {
         manifestFailed = true;
       }
@@ -196,6 +229,10 @@ export async function restoreBackup(repository: DraftRepository, bytes: Uint8Arr
   if (manifestFailed) result.skipped.push(MANIFEST_NAME);
   // Each restored diagram's id in the backup → the id it has here (a copy when the id was taken).
   const restoredIds = new Map<string, string>();
+  const libraryData = entries.find((entry) => entry.name === LIBRARY_NAME)?.data;
+  const library = libraryData ? readLibraryFile(libraryData) : null;
+  const deleted = await readDeletedIds();
+  const stayed = new Set<string>();
 
   for (const entry of entries) {
     if (!entry.name.endsWith(DOCUMENT_EXTENSION)) continue;
@@ -214,34 +251,72 @@ export async function restoreBackup(repository: DraftRepository, bytes: Uint8Arr
       document = { ...document, metadata };
       // Taken means stored under that id, readable or not — the same question an import asks.
       const taken = await repository.has(document.metadata.id).catch(() => true);
-      // A copy under the same title would be indistinguishable in the Library from the diagram it clashed with.
       const backupId = document.metadata.id;
-      if (taken) document = cloneDocumentAsNew(document, titleWithSuffix(document.metadata.title, ' copy'));
-      await repository.save(document);
+      const here = taken ? await sameHere(repository, document) : null;
+      const outOfSight = deleted.has(backupId);
+      // In Recently deleted here, and not when the backup was made: it comes back from there.
+      const back = outOfSight && library?.entries[backupId]?.deleted === undefined;
+      if (here && (!back || (await patchLibrary([{ op: 'undelete', ids: [backupId] }]))?.has(backupId))) {
+        // Its project was gone and is back, so it goes back in. Out of one that was here all along,
+        // it was taken out.
+        if (metadata.projectId && brought.has(metadata.projectId) && !here.metadata.projectId) await repository.moveDocumentToProject(backupId, metadata.projectId).catch(() => {});
+        restoredIds.set(backupId, backupId);
+        if (back) result.restored += 1;
+        else stayed.add(backupId);
+        continue;
+      }
+      // A copy under the same title would be indistinguishable in the Library from the diagram it
+      // clashed with, unless that one is in Recently deleted.
+      const renamed = taken && !outOfSight;
+      if (taken) document = cloneDocumentAsNew(document, renamed ? titleWithSuffix(document.metadata.title, ' copy') : document.metadata.title);
+      try {
+        await repository.save(document);
+      } catch (error) {
+        result.unsaved = { count: (result.unsaved?.count ?? 0) + 1, why: saveFailureOf(error) };
+        continue;
+      }
       restoredIds.set(backupId, document.metadata.id);
       result.restored += 1;
-      if (taken) result.renamed += 1;
+      if (renamed) result.renamed += 1;
+      const repairs = realRepairs(parsed.repairs);
+      if (repairs.length > 0) (result.repaired ??= []).push({ title: document.metadata.title, repairs });
     } catch {
       result.skipped.push(entry.name);
     }
   }
-  const libraryEntry = entries.find((entry) => entry.name === LIBRARY_NAME);
-  if (libraryEntry) {
-    let library = null;
-    try {
-      library = readLibraryBackup(JSON.parse(decoder.decode(libraryEntry.data)));
-    } catch {
-      library = null;
-    }
-    if (!library || !(await importLibrary(library, restoredIds))) result.skipped.push(LIBRARY_NAME);
-  }
+  if (stayed.size > 0) result.already = stayed.size;
+  if (libraryData && (!library || !(await importLibrary(library, restoredIds, existing ?? undefined, stayed)))) result.skipped.push(LIBRARY_NAME);
   return result;
 }
 
 /** "Restored 12 diagrams (3 renamed as copies)" — what the toast says. */
 export function describeRestore(result: RestoreResult): string {
+  const { already = 0 } = result;
+  // A ZIP of something else altogether: "Restored 0 diagrams; 1 file couldn't be read" left the
+  // person wondering what had been lost.
+  if (result.restored === 0 && !result.unsaved && !result.skipped.some((name) => name.endsWith(DOCUMENT_EXTENSION))) {
+    if (already === 0) return 'That archive has no Draft Canvas diagrams in it. Nothing was restored.';
+    return already === 1 ? 'The diagram in that backup is already here.' : `All ${already} diagrams in that backup are already here.`;
+  }
   const diagrams = result.restored === 1 ? '1 diagram' : `${result.restored} diagrams`;
   const renamed = result.renamed === 0 ? '' : ` (${result.renamed} renamed as ${result.renamed === 1 ? 'a copy' : 'copies'})`;
   const skipped = result.skipped.length === 0 ? '' : `; ${result.skipped.length} ${result.skipped.length === 1 ? 'file' : 'files'} couldn’t be read`;
-  return `Restored ${diagrams}${renamed}${skipped}.`;
+  return `Restored ${diagrams}${renamed}${skipped}.${alreadyHere(result)}${restoreTroubles(result)}`;
+}
+
+/** What a restore says of the diagrams it had no need to bring back. */
+export function alreadyHere({ already = 0 }: Pick<RestoreResult, 'already'>): string {
+  return already === 0 ? '' : ` ${already} ${already === 1 ? 'was' : 'were'} already here.`;
+}
+
+/** What else there is to know of a restore: what could not be stored, and what came back repaired.
+ *  `again` is what the person does to have the rest. */
+export function restoreTroubles({ unsaved, repaired = [] }: Pick<RestoreResult, 'unsaved' | 'repaired'>, again = 'restore again'): string {
+  const room = { full: `this browser is out of storage space. Free some, then ${again}`, closed: `Draft Canvas lost its connection to this browser’s storage. Reload the page, then ${again}` };
+  const kept = unsaved ? ` ${count(unsaved.count, 'diagram')} couldn’t be saved: ${unsaved.why === 'full' || unsaved.why === 'closed' ? room[unsaved.why] : 'this browser’s storage didn’t accept it'}.` : '';
+  const [first] = repaired;
+  if (!first) return kept;
+  if (repaired.length === 1) return `${kept} “${first.title}” was repaired: ${first.repairs.join(' ')}`;
+  const named = repaired.slice(0, 3).map((entry) => `“${entry.title}”`).join(', ');
+  return `${kept} ${repaired.length} were damaged and repaired: ${named}${repaired.length > 3 ? ` and ${repaired.length - 3} more` : ''}.`;
 }

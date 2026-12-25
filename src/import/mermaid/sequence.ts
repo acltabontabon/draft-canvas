@@ -16,7 +16,7 @@ import { LIMITS } from '../../document/limits';
 import { normalizeSequence } from '../../document/validateSequence';
 import type { DraftSequence, SeqFragment, SeqGroup, SeqItem, SeqMessage, SeqMessageKind, SeqNote, SeqOperand, SeqOperator, SeqParticipant } from '../../document/types';
 import { isCssColour } from './cssColour';
-import { frontMatterTitle, MERMAID_TEXT_LIMIT, otherFencedBlocks, stripFrontMatter, unfence } from './sniff';
+import { frontMatterTitle, MERMAID_TEXT_LIMIT, otherFencedBlocks, stripPreamble, unfence } from './sniff';
 
 export type MermaidSequenceParse =
   | {
@@ -265,7 +265,7 @@ export function parseMermaidSequence(text: string, participantIds?: ReadonlyMap<
   const others = otherFencedBlocks(text);
   if (others > 0) unsupported.add(others === 1 ? 'another Mermaid block in the file (not imported)' : `${others} other Mermaid blocks in the file (not imported)`);
   let title = frontMatterTitle(unfenced);
-  const statements = statementsOf(stripFrontMatter(unfenced));
+  const statements = statementsOf(stripPreamble(unfenced));
   if (!/^sequenceDiagram\b/i.test(statements[0] ?? '')) return { ok: false, error: 'That text does not start with "sequenceDiagram".' };
 
   const participants: SeqParticipant[] = [];

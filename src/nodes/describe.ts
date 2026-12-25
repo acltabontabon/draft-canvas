@@ -21,8 +21,9 @@ import { CONTRAST } from '../render/style/scheme';
 import { artShapes, drawnBounds, isWords } from '../render/style/art';
 import { artSlotOf, shapeKindOf } from '../document/style';
 import { BOUNDARY_HEADER_HEIGHT } from '../document/boundaryHeader';
-import { ADAPTER_BODY_INSET, ARTIFACT_GLYPH_WIDTH, PARCEL_DEPTH_X, PARCEL_DEPTH_Y, DS_GLYPH_HEIGHT, DS_GLYPH_TOP, MODULE_GLYPH_WIDTH, PORT_GLYPH_WIDTH, SCHEDULER_GLYPH_WIDTH, dataStoreGlyphTop, dataStoreScale, isGlyphComponentKind, isGlyphServiceKind, isGlyphShape, setWordsMeasure } from '../document/dataStoreGeometry';
-import { queueTubeSpan } from '../document/queueGeometry';
+import { ADAPTER_BODY_INSET, ADAPTER_CUP, ADAPTER_PLUG, ARTIFACT_GLYPH_WIDTH, BALANCER_RING, FUNCTION_CUT, PARCEL_DEPTH_X, PARCEL_DEPTH_Y, DS_GLYPH_HEIGHT, DS_GLYPH_TOP, MODULE_GLYPH_WIDTH, PHONE_GLYPH_WIDTH, PORT_BALL, PORT_GLYPH_WIDTH, PROXY_GAP, PROXY_PLATE, SCHEDULER_GLYPH_WIDTH, SERVER_GLYPH_WIDTH, dataStoreGlyphTop, dataStoreScale, hasKindWord, isGlyphComponentKind, isGlyphServiceKind, isGlyphShape, setWordsMeasure } from '../document/dataStoreGeometry';
+import { ACTOR_FIGURE_HEIGHT, ACTOR_FIGURE_REACH, ACTOR_FIGURE_TOP, setActorStanding } from '../document/actorGeometry';
+import { queueTubeOf, tubeCapOf } from '../document/queueGeometry';
 import { HATCH_STEP, HATCH_TOWARD_CANVAS, HATCH_WIDTH } from '../render/hatch';
 import { roughenPath } from '../render/roughness/roughPath';
 import { bowControlPoint, roughEllipsePath, roughRectOvershootPath, roughRectPath } from '../render/roughness/roughRect';
@@ -96,7 +97,7 @@ const PADDING = 12;
 setWordsMeasure((text, width, part) => {
   const font = part === 'name' ? FONTS.nodeLabel : FONTS.nodeDescription;
   return layoutText(text, { font, maxWidth: width, lineHeight: font.size * LINE_HEIGHTS.label, measurer: getMeasurer() }).lines.length;
-});
+}, (node) => technologyWritten(node as DraftNode));
 const CODE_HEADER_HEIGHT = 26;
 const CODE_PADDING_X = 12;
 const CODE_PADDING_Y = 8;
@@ -169,6 +170,12 @@ const SERVICE_KIND_LABELS: Partial<Record<ServiceKind, string>> = {
   gateway: 'GATEWAY',
   'load-balancer': 'LOAD BALANCER',
   proxy: 'PROXY',
+  internet: 'INTERNET',
+  'web-app': 'WEB APP',
+  'mobile-app': 'MOBILE APP',
+  function: 'FUNCTION',
+  firewall: 'FIREWALL',
+  server: 'SERVER',
 };
 /** `file` is the family's baseline, so it carries just its name: the sheet already says "a file". */
 const ARTIFACT_KIND_LABELS: Partial<Record<ArtifactKind, string>> = {
@@ -343,6 +350,10 @@ function nameOnCanvas(palette: AccentPalette, ctx: DescribeContext): string {
  * missing name still shows the kind alone — every one of this pattern's
  * kinds is "equally specific" the way Queue's three are, with no "generic,
  * unspecified" placeholder to fall back to.
+ *
+ * In a box made too small for both, the kind is what goes: the drawing says it already, and the
+ * word used to hang below the shape or be struck through by its frame. The name keeps the lines it
+ * has with the kind there, so a box is found too small for its name at the same size either way.
  */
 function pinnedCaption(
   node: DraftNode,
@@ -358,21 +369,14 @@ function pinnedCaption(
     maxLines: 1,
     measurer: ctx.measurer,
   });
+  // Capitals, so what has to be inside is down to the baseline and a hair under it.
+  const kindAt = (y: number): Shape[] =>
+    y + baselineOf(kindLayout, 0) + 2 > node.height
+      ? []
+      : [{ t: 'text', x: node.width / 2, y, layout: kindLayout, font: kindFont, fill: ctx.theme.textMuted, align: 'middle' }];
   const text = node.text ?? '';
   const nameGap = 2;
-  if (!text.trim()) {
-    return [
-      {
-        t: 'text',
-        x: node.width / 2,
-        y: options.top,
-        layout: kindLayout,
-        font: kindFont,
-        fill: ctx.theme.textMuted,
-        align: 'middle',
-      },
-    ];
-  }
+  if (!text.trim()) return kindAt(options.top);
   // Pinned, not centred: the caption grows down from `top` rather than filling a band with a
   // known bottom, so the fit ceiling is simply whatever room is left to the node's own edge.
   const bottomMargin = 4;
@@ -400,15 +404,7 @@ function pinnedCaption(
       role: 'label',
       labelWidth: maxWidth,
     },
-    {
-      t: 'text',
-      x: node.width / 2,
-      y: kindTop,
-      layout: kindLayout,
-      font: kindFont,
-      fill: ctx.theme.textMuted,
-      align: 'middle',
-    },
+    ...kindAt(kindTop),
     ...(detail ? detail.place(node.width / 2, detailTop, 'middle') : []),
   ];
 }
@@ -1138,21 +1134,10 @@ function serviceGlyph(node: DraftNode, ctx: DescribeContext): Shape[] {
     rect: (key, rect) => outlineShape(`${node.id}:${key}`, ctx, rect, { fill: palette.fill, stroke: { color: palette.line, width: 1.5 } }),
     path: (key, d) => ({ t: 'path', d: roughOutline(d, `${node.id}:${key}`, ctx), fill: palette.fill, stroke: { color: palette.line, width: 1.5 } }),
   };
-  const glyph =
-    kind === 'api'
-      ? apiGlyph(box, palette, hand)
-      : kind === 'proxy'
-      ? proxyGlyph(box, palette, hand)
-      : kind === 'gateway'
-        ? gatewayGlyph(box, palette, hand)
-        : kind === 'worker'
-          ? workerGlyph(box, palette, hand)
-          : kind === 'scheduler'
-            ? schedulerGlyph(box, palette, hand)
-            : loadBalancerGlyph(box, palette, hand);
+  const glyph = (SERVICE_GLYPHS[kind] ?? loadBalancerGlyph)(box, palette, hand);
   const shapes = [
     ...scaledGlyph(glyph, scale, node.width / 2, top - DS_GLYPH_TOP * scale),
-    ...glyphCaption(node, ctx, palette, SERVICE_KIND_LABELS[kind]!, scale, top),
+    ...glyphCaption(node, ctx, palette, hasKindWord(node) ? SERVICE_KIND_LABELS[kind] : undefined, scale, top),
   ];
   const count = node.replicas ?? 1;
   if (count < 2) return shapes;
@@ -1168,6 +1153,22 @@ function serviceGlyph(node: DraftNode, ctx: DescribeContext): Shape[] {
   const y = top + DS_GLYPH_HEIGHT * scale - layout.height;
   return [...shapes, { t: 'text', x, y, layout, font: FONTS.variantTag, fill: ctx.theme.textMuted, align: 'start' }];
 }
+
+/** What each Service kind that is a glyph is drawn as. Generic and External are cards (`service`). */
+const SERVICE_GLYPHS: Partial<Record<ServiceKind, (box: GlyphBox, palette: AccentPalette, hand: Hand) => Shape[]>> = {
+  api: apiGlyph,
+  worker: workerGlyph,
+  scheduler: schedulerGlyph,
+  gateway: gatewayGlyph,
+  'load-balancer': loadBalancerGlyph,
+  proxy: proxyGlyph,
+  internet: internetGlyph,
+  'web-app': webAppGlyph,
+  'mobile-app': mobileAppGlyph,
+  function: functionGlyph,
+  firewall: firewallGlyph,
+  server: serverGlyph,
+};
 
 type GlyphBox = { x: number; y: number; w: number; h: number };
 /** A glyph's filled, outlined bodies, drawn at the canvas's current roughness. */
@@ -1230,15 +1231,16 @@ function apiGlyph(box: GlyphBox, palette: AccentPalette, hand: Hand): Shape[] {
 function loadBalancerGlyph(box: GlyphBox, palette: AccentPalette, hand: Hand): Shape[] {
   const { x, y, w, h } = box;
   const mid = y + h / 2;
-  const ring = 5.5;
+  const ring = BALANCER_RING;
   const cx = x + ring + 0.75;
-  const instance = { w: 11, h: 9 };
+  // Square, and tall enough that the glyph's three right connection points are each on one of them.
+  const instance = { w: 11, h: 11 };
   const left = x + w - instance.w - 0.75;
   const tip = left - 2.5;
   const rows = [y + instance.h / 2 + 0.75, mid, y + h - instance.h / 2 - 0.75];
   const from = cx + ring;
   const branch = (cy: number) =>
-    cy === mid ? `M${from},${mid} L${tip},${mid}` : `M${from},${mid} C${from + 11},${mid} ${tip - 16},${cy} ${tip},${cy}`;
+    cy === mid ? `M${from},${mid} L${tip},${mid}` : `M${from},${mid} C${from + 10},${mid} ${tip - 14},${cy} ${tip},${cy}`;
   const line: Stroke = { color: palette.chip, width: 1.4, linecap: 'round' };
   return [
     { t: 'path', d: rows.map(branch).join(' '), fill: 'none', stroke: line },
@@ -1276,8 +1278,8 @@ function roundedPolygon(points: Array<[number, number]>, radius: number): string
 function proxyGlyph(box: GlyphBox, palette: AccentPalette, hand: Hand): Shape[] {
   const { x, y, w, h } = box;
   const mid = y + h / 2;
-  const plate = { w: 8, h: h - 1.5 };
-  const gap = 5;
+  const plate = { w: PROXY_PLATE, h: h - 1.5 };
+  const gap = PROXY_GAP;
   const left = x + w / 2 - gap / 2 - plate.w;
   const right = x + w / 2 + gap / 2;
   const line: Stroke = { color: palette.chip, width: 1.4, linecap: 'round' };
@@ -1373,6 +1375,136 @@ function schedulerGlyph(box: GlyphBox, palette: AccentPalette, hand: Hand): Shap
   ];
 }
 
+/** The cloud's outline, as curves from a point: its flat foot, a small lobe, a big one, two more. */
+const CLOUD: ReadonlyArray<readonly [number, number, number, number, number, number]> = [
+  [6.34, 40.5, 1.91, 36.83, 0.94, 31.76],
+  [-0.03, 26.69, 2.75, 21.65, 7.55, 19.75],
+  [6.12, 12.65, 9.89, 5.53, 16.55, 2.71],
+  [23.22, -0.12, 30.95, 2.14, 35.06, 8.1],
+  [38.45, 7.63, 41.87, 8.85, 44.2, 11.36],
+  [46.53, 13.87, 47.49, 17.37, 46.76, 20.72],
+  [51.34, 22.52, 53.99, 27.33, 53.07, 32.17],
+  [52.15, 37, 47.92, 40.5, 43, 40.5],
+];
+
+/**
+ * Internet: the cloud, which is what everyone already draws for "a network between us that is not
+ * ours, and we are not saying what is in it", holding three machines joined up. An outline on its own
+ * says weather as readily as network; the machines are what makes it one.
+ */
+function internetGlyph(box: GlyphBox, palette: AccentPalette, hand: Hand): Shape[] {
+  const { x, y } = box;
+  const cloud = `M${x + 11.5},${y + 40.5} ${CLOUD.map(([ax, ay, bx, by, cx, cy]) => `C${x + ax},${y + ay} ${x + bx},${y + by} ${x + cx},${y + cy}`).join(' ')} Z`;
+  const machines = [[16, 30.5], [26, 17.5], [37, 27.5]].map(([dx, dy]) => ({ x: x + dx!, y: y + dy! }));
+  return [
+    hand.path('cloud', cloud),
+    { t: 'path', d: machines.map((at, i) => `${i === 0 ? 'M' : 'L'}${at.x},${at.y}`).join(' '), fill: 'none', stroke: { color: palette.chip, width: 1.4, linecap: 'round' } },
+    ...machines.map((at): Shape => ({ t: 'ellipse', cx: at.x, cy: at.y, rx: 2.8, ry: 2.8, fill: palette.chip })),
+  ];
+}
+
+/**
+ * Web App: the window it is used in, with somebody pointing at it. The bar and its buttons say a
+ * browser; the pointer says it is a thing people do something in, where a page of text would have
+ * said a document.
+ */
+function webAppGlyph(box: GlyphBox, palette: AccentPalette, hand: Hand): Shape[] {
+  const { x, y, w, h } = box;
+  const pointer = ([[0, 0], [0, 17.8], [4.2, 14], [7, 20.2], [10.4, 18.6], [7.6, 12.5], [13.2, 12]] as const).map(([dx, dy]): [number, number] => [x + 22.8 + dx, y + 15.2 + dy]);
+  return [
+    hand.rect('window', { x: x + 0.75, y: y + 0.75, w: w - 1.5, h: h - 1.5, r: 5 }),
+    { t: 'path', d: `M${x + 0.75},${y + 11} H${x + w - 0.75}`, fill: 'none', stroke: { color: palette.line, width: 1.5 } },
+    ...[6.5, 11.5, 16.5].map((dx): Shape => ({ t: 'ellipse', cx: x + dx, cy: y + 6, rx: 1.5, ry: 1.5, fill: palette.chip })),
+    { t: 'path', d: roundedPolygon(pointer, 0.9), fill: palette.chip },
+  ];
+}
+
+/**
+ * Mobile App: an app, on a phone. A title along the top, two lines of what it shows and the button
+ * it is there for. The Device among the people is the same phone with a blank screen, because that
+ * one is the thing in someone's hand; this is what runs on it.
+ */
+function mobileAppGlyph(box: GlyphBox, palette: AccentPalette, hand: Hand): Shape[] {
+  const { x, y, w, h } = box;
+  const pw = PHONE_GLYPH_WIDTH - 1.5;
+  const px = x + w / 2 - pw / 2;
+  const line: Stroke = { color: palette.line, width: 2.4, linecap: 'round' };
+  return [
+    hand.rect('phone', { x: px, y: y + 0.75, w: pw, h: h - 1.5, r: 5.5 }),
+    { t: 'path', d: `M${px},${y + 10} H${px + pw}`, fill: 'none', stroke: { color: palette.line, width: 1.4 } },
+    { t: 'path', d: `M${x + w / 2 - 3},${y + 5.4} h6`, fill: 'none', stroke: { color: palette.line, width: 1.6, linecap: 'round' } },
+    { t: 'path', d: `M${px + 5},${y + 16} H${px + pw - 5} M${px + 5},${y + 22} H${px + pw - 10.5}`, fill: 'none', stroke: line },
+    { t: 'rect', x: px + 5, y: y + 28, w: pw - 10, h: 7, r: 3.5, fill: palette.chip },
+  ];
+}
+
+/**
+ * Function: a lambda, which is what code with no name and no server of its own has been called since
+ * long before anybody sold it. In a hexagon rather than a card or a circle: small, self-contained,
+ * and the one body of this family with that outline, so it is told apart before the letter is read.
+ */
+function functionGlyph(box: GlyphBox, palette: AccentPalette, hand: Hand): Shape[] {
+  const { x, y, w, h } = box;
+  const cut = FUNCTION_CUT;
+  const [left, right, top, bottom, mid] = [x + 0.5, x + w - 0.5, y + 0.75, y + h - 0.75, y + h / 2];
+  const cx = x + w / 2;
+  return [
+    hand.path('body', roundedPolygon([[left, mid], [left + cut, top], [right - cut, top], [right, mid], [right - cut, bottom], [left + cut, bottom]], 3)),
+    {
+      t: 'path',
+      d: `M${cx - 6.5},${y + 10.5} h3.5 L${cx + 7},${y + 31.5} h2.5 M${cx + 0.4},${y + 18} L${cx - 7},${y + 31.5}`,
+      fill: 'none',
+      stroke: { color: palette.chip, width: 3, linecap: 'round' },
+    },
+  ];
+}
+
+/**
+ * Firewall: a wall, and a fire held at it. The bricks are laid the way bricks are, each course
+ * standing over the joints of the one below, because a grid of boxes this size is a Table.
+ */
+function firewallGlyph(box: GlyphBox, palette: AccentPalette, hand: Hand): Shape[] {
+  const { x, y, w, h } = box;
+  const [left, right, top, bottom] = [x + 0.75, x + w - 0.75, y + 0.75, y + h - 0.75];
+  const [first, second] = [y + 14.25, y + 27.75];
+  const outer = [18.5, 35.5].map((dx) => `M${x + dx},${top} V${first} M${x + dx},${second} V${bottom}`);
+  const inner = [9.5, 44.5].map((dx) => `M${x + dx},${first} V${second}`);
+  const fx = x + w / 2;
+  const flame =
+    `M${fx + 0.4},${y + 10} C${fx + 1.4},${y + 15.6} ${fx + 8.6},${y + 18.6} ${fx + 8.6},${y + 27} C${fx + 8.6},${y + 32.2} ${fx + 4.9},${y + 35.6} ${fx},${y + 35.6} ` +
+    `C${fx - 4.9},${y + 35.6} ${fx - 8.6},${y + 32.2} ${fx - 8.6},${y + 27.4} C${fx - 8.6},${y + 24} ${fx - 6.7},${y + 21.8} ${fx - 5.2},${y + 19.9} ` +
+    `C${fx - 4.8},${y + 22.2} ${fx - 3.8},${y + 23.6} ${fx - 2.2},${y + 24.6} C${fx - 2.9},${y + 18.9} ${fx - 2.2},${y + 13.4} ${fx + 0.4},${y + 10} Z`;
+  return [
+    hand.rect('wall', { x: left, y: top, w: right - left, h: bottom - top, r: 3.5 }),
+    { t: 'path', d: [`M${left},${first} H${right}`, `M${left},${second} H${right}`, ...outer, ...inner].join(' '), fill: 'none', stroke: { color: palette.line, width: 1.4 } },
+    // The wall's own colour round the fire first, so no joint of the bricks runs into it.
+    { t: 'path', d: flame, fill: 'none', stroke: { color: palette.fill, width: 4 } },
+    { t: 'path', d: flame, fill: palette.chip },
+  ];
+}
+
+/**
+ * Server: three units in a rack, each with its light on and its vents. Units and not one box: a box
+ * with a light on it could be anything with a plug, and the slots of a rack are what a machine room
+ * looks like to somebody who has only seen one in a diagram.
+ */
+function serverGlyph(box: GlyphBox, palette: AccentPalette, hand: Hand): Shape[] {
+  const { x, y, w, h } = box;
+  const sw = SERVER_GLYPH_WIDTH - 1.5;
+  const sx = x + w / 2 - sw / 2;
+  const unit = 12;
+  const step = (h - 1.5 - unit) / 2;
+  return [0, 1, 2].flatMap((row): Shape[] => {
+    const top = y + 0.75 + row * step;
+    const vents = [17.5, 13.5, 9.5, 5.5].map((dx) => `M${sx + sw - dx},${top + 3.6} V${top + unit - 3.6}`).join(' ');
+    return [
+      hand.rect(`unit-${row}`, { x: sx, y: top, w: sw, h: unit, r: 3 }),
+      { t: 'ellipse', cx: sx + 7, cy: top + unit / 2, rx: 2, ry: 2, fill: palette.chip },
+      { t: 'path', d: vents, fill: 'none', stroke: { color: palette.line, width: 1.5, linecap: 'round' } },
+    ];
+  });
+}
+
 const COMPONENT_KIND_LABELS: Partial<Record<ComponentKind, string>> = {
   module: 'MODULE',
   adapter: 'ADAPTER',
@@ -1456,9 +1588,6 @@ function moduleGlyph(box: GlyphBox, _palette: AccentPalette, hand: Hand): Shape[
   ];
 }
 
-/** The radius of a Port's ball, and of the cup in an Adapter that holds one. */
-const PORT_BALL = 7.5;
-
 /**
  * Port: an interface offered at the edge of something, as a ball on a stem. The plate is the edge;
  * the ball is what a caller sees, and it is empty because a port is an agreement with nothing in it
@@ -1489,15 +1618,15 @@ function adapterGlyph(box: GlyphBox, palette: AccentPalette, hand: Hand): Shape[
   const { x, y, w, h } = box;
   const mid = y + h / 2;
   const body = { x: x + w / 2 - 7, w: 14 };
-  const cup = x + 1.5 + PORT_BALL;
-  const plug = 12;
+  const cup = x + 4;
+  const plug = ADAPTER_PLUG;
   const plugX = x + w - plug - 0.75;
   const line: Stroke = { color: palette.chip, width: 1.4, linecap: 'round' };
   return [
-    { t: 'path', d: `M${cup},${mid} H${body.x} M${body.x + body.w},${mid} H${plugX}`, fill: 'none', stroke: line },
+    { t: 'path', d: `M${cup + ADAPTER_CUP},${mid} H${body.x} M${body.x + body.w},${mid} H${plugX}`, fill: 'none', stroke: line },
     {
       t: 'path',
-      d: `M${cup - PORT_BALL + 2.5},${mid - PORT_BALL - 1} A${PORT_BALL + 1},${PORT_BALL + 1} 0 0 1 ${cup - PORT_BALL + 2.5},${mid + PORT_BALL + 1}`,
+      d: `M${cup},${mid - ADAPTER_CUP} A${ADAPTER_CUP},${ADAPTER_CUP} 0 0 1 ${cup},${mid + ADAPTER_CUP}`,
       fill: 'none',
       stroke: { color: palette.line, width: 1.5, linecap: 'round' },
     },
@@ -2089,10 +2218,10 @@ function dataStoreCache(node: DraftNode, ctx: DescribeContext): Shape[] {
   const stroke: Stroke = { color: palette.line, width: 1.5 };
   const chipW = Math.min(48, node.width - PADDING * 2);
   const chipH = 15;
-  const gap = 5;
   const cx = node.width / 2;
-  const stackH = chipH + (chipH + gap - chipH) + (chipH / 2) * 2 + gap * 2;
-  const top = DS_GLYPH_TOP + (DS_GLYPH_HEIGHT - stackH) / 2 + chipH / 2;
+  // A quarter of the glyph apart, so each chip's corners are where a side's connection points are.
+  const step = DS_GLYPH_HEIGHT / 4;
+  const top = DS_GLYPH_TOP + step;
 
   const chip = (cy: number): Shape => ({
     t: 'path',
@@ -2112,7 +2241,6 @@ function dataStoreCache(node: DraftNode, ctx: DescribeContext): Shape[] {
   });
 
   // Back to front, so each chip's outline sits cleanly on the one below it.
-  const step = chipH / 2 + gap;
   return [
     chip(top + step * 2),
     chip(top + step),
@@ -2340,14 +2468,10 @@ function queue(node: DraftNode, ctx: DescribeContext): Shape[] {
   const line = isDlq && node.accent === undefined ? accentOf(ctx.theme, 'amber').line : palette.line;
   const w = node.width - 1.5;
   const x = 0.75;
-  const span = queueTubeSpan(node.height, node.width);
+  const span = queueTubeOf(node);
   const y = span.top;
   const tubeH = span.bottom - span.top;
-  // Capped at half the tube's own height, not just a width fraction — a cap
-  // wider than the tube is tall reads as a flattened oval bulging past the
-  // pill's own ends rather than a rounded one, which is what a short queue
-  // node (tubeH below the historical 32px cap) would otherwise get.
-  const rx = Math.min(tubeH <= 32 ? 14 : tubeH * (14 / 32), w * 0.12, tubeH / 2);
+  const rx = tubeCapOf(tubeH, w);
   const profile = ctx.style.hand;
 
   // A horizontal cylinder — a pipe messages travel through — built the same
@@ -2509,15 +2633,15 @@ function queue(node: DraftNode, ctx: DescribeContext): Shape[] {
  * position when the user switches Human/System/Device, and each glyph reads as filling roughly the
  * same share of the container rather than floating as a small icon in a mostly-empty card.
  */
-const GLYPH_TOP = 13;
-const GLYPH_SLOT = 41;
+const GLYPH_TOP = ACTOR_FIGURE_TOP;
+const GLYPH_SLOT = ACTOR_FIGURE_HEIGHT;
 const GLYPH_BOTTOM = GLYPH_TOP + GLYPH_SLOT;
 /** Tight on purpose — the glyph and the participant's name need to read as one unit, not two
  *  separate things with a gap between them. */
 const GLYPH_LABEL_GAP = 6;
-// Group is the widest actor glyph: 34px either side of centre. Keep a small side margin while
-// letting a resized actor's drawing fill most of its box; the label keeps its readable font size.
-const ACTOR_GLYPH_WIDTH = 68;
+// Group is the widest actor glyph. Keep a small side margin while letting a resized actor's drawing
+// fill most of its box; the label keeps its readable font size.
+const ACTOR_GLYPH_WIDTH = ACTOR_FIGURE_REACH.group * 2;
 const ACTOR_CAPTION_MARGIN = 26;
 
 /**
@@ -2531,7 +2655,7 @@ function humanGlyph(
   cx: number,
   stroke: Stroke,
   ctx: DescribeContext,
-): { shapes: Shape[]; glyphBottom: number } {
+): Shape[] {
   const headR = 13;
   const headCy = GLYPH_TOP + headR;
   const torsoRx = 30;
@@ -2617,7 +2741,7 @@ function humanGlyph(
     });
   }
 
-  return { shapes, glyphBottom: bottom };
+  return shapes;
 }
 
 /**
@@ -2632,7 +2756,7 @@ function systemGlyph(
   cx: number,
   stroke: Stroke,
   ctx: DescribeContext,
-): { shapes: Shape[]; glyphBottom: number } {
+): Shape[] {
   const monitorW = 58;
   const monitorH = 31;
   const monitorX = cx - monitorW / 2;
@@ -2643,28 +2767,25 @@ function systemGlyph(
   const footY = neckBottom + 1;
   const footHalf = 14;
 
-  return {
-    shapes: [
-      outlineShape(`${node.id}:actor-glyph`, ctx, { x: monitorX, y: monitorY, w: monitorW, h: monitorH, r: 4 }, { fill: 'none', stroke }),
-      // The screen — restrained relative to the outer silhouette, like Device's.
-      outlineShape(
-        `${node.id}:actor-glyph-screen`,
-        ctx,
-        { x: monitorX + screenInset, y: monitorY + screenInset, w: monitorW - screenInset * 2, h: monitorH - screenInset * 2, r: 2 },
-        { fill: stroke.color, opacity: 0.08 },
-        0.6,
-      ),
-      // A tapered neck and a flat foot — what turns a rectangle into a desktop monitor.
-      {
-        t: 'path',
-        d: `M${cx - 4},${neckTop} L${cx - 6},${neckBottom} M${cx + 4},${neckTop} L${cx + 6},${neckBottom}`,
-        fill: 'none',
-        stroke,
-      },
-      { t: 'path', d: `M${cx - footHalf},${footY} L${cx + footHalf},${footY}`, fill: 'none', stroke },
-    ],
-    glyphBottom: footY + 1,
-  };
+  return [
+    outlineShape(`${node.id}:actor-glyph`, ctx, { x: monitorX, y: monitorY, w: monitorW, h: monitorH, r: 4 }, { fill: 'none', stroke }),
+    // The screen — restrained relative to the outer silhouette, like Device's.
+    outlineShape(
+      `${node.id}:actor-glyph-screen`,
+      ctx,
+      { x: monitorX + screenInset, y: monitorY + screenInset, w: monitorW - screenInset * 2, h: monitorH - screenInset * 2, r: 2 },
+      { fill: stroke.color, opacity: 0.08 },
+      0.6,
+    ),
+    // A tapered neck and a flat foot — what turns a rectangle into a desktop monitor.
+    {
+      t: 'path',
+      d: `M${cx - 4},${neckTop} L${cx - 6},${neckBottom} M${cx + 4},${neckTop} L${cx + 6},${neckBottom}`,
+      fill: 'none',
+      stroke,
+    },
+    { t: 'path', d: `M${cx - footHalf},${footY} L${cx + footHalf},${footY}`, fill: 'none', stroke },
+  ];
 }
 
 /**
@@ -2677,7 +2798,7 @@ function deviceGlyph(
   cx: number,
   stroke: Stroke,
   ctx: DescribeContext,
-): { shapes: Shape[]; glyphBottom: number } {
+): Shape[] {
   const rectW = 26;
   const rectH = GLYPH_SLOT;
   const rectX = cx - rectW / 2;
@@ -2688,21 +2809,18 @@ function deviceGlyph(
   const screenW = rectW - screenInset * 2;
   const screenH = rectH - 14;
 
-  return {
-    shapes: [
-      outlineShape(`${node.id}:actor-glyph`, ctx, { x: rectX, y: rectY, w: rectW, h: rectH, r: 5 }, { fill: 'none', stroke }),
-      // A small internal detail — restrained relative to the outer silhouette so it doesn't
-      // out-express it, at 0.6x the outer body's own boost.
-      outlineShape(
-        `${node.id}:actor-glyph-screen`,
-        ctx,
-        { x: screenX, y: screenY, w: screenW, h: screenH, r: 2 },
-        { fill: 'none', stroke },
-        0.6,
-      ),
-    ],
-    glyphBottom: rectY + rectH,
-  };
+  return [
+    outlineShape(`${node.id}:actor-glyph`, ctx, { x: rectX, y: rectY, w: rectW, h: rectH, r: 5 }, { fill: 'none', stroke }),
+    // A small internal detail — restrained relative to the outer silhouette so it doesn't
+    // out-express it, at 0.6x the outer body's own boost.
+    outlineShape(
+      `${node.id}:actor-glyph-screen`,
+      ctx,
+      { x: screenX, y: screenY, w: screenW, h: screenH, r: 2 },
+      { fill: 'none', stroke },
+      0.6,
+    ),
+  ];
 }
 
 /**
@@ -2717,7 +2835,7 @@ function groupGlyph(
   cx: number,
   stroke: Stroke,
   ctx: DescribeContext,
-): { shapes: Shape[]; glyphBottom: number } {
+): Shape[] {
   const bottom = GLYPH_BOTTOM;
   const profile = ctx.style.hand;
   const outlineAmp = profile.outline;
@@ -2776,7 +2894,7 @@ function groupGlyph(
     ...bust('right', cx + 19, 9, 15, 6, 0.55),
     ...bust('centre', cx, 12, 22, 7, 1),
   ];
-  return { shapes, glyphBottom: bottom };
+  return shapes;
 }
 
 /**
@@ -2792,7 +2910,7 @@ function agentGlyph(
   cx: number,
   stroke: Stroke,
   ctx: DescribeContext,
-): { shapes: Shape[]; glyphBottom: number } {
+): Shape[] {
   const bottom = GLYPH_BOTTOM;
   const headW = 44;
   const headH = 30;
@@ -2807,22 +2925,19 @@ function agentGlyph(
   const mouthY = headY + headH - 8;
   const feature = { fill: stroke.color };
 
-  return {
-    shapes: [
-      outlineShape(`${node.id}:actor-glyph-ear-left`, ctx, { x: headX - earW, y: earY, w: earW, h: earH, r: 1.5 }, { fill: 'none', stroke }),
-      outlineShape(`${node.id}:actor-glyph-ear-right`, ctx, { x: headX + headW, y: earY, w: earW, h: earH, r: 1.5 }, { fill: 'none', stroke }),
-      { t: 'path', d: `M${cx},${antennaCy + antennaR} L${cx},${headY}`, fill: 'none', stroke },
-      { t: 'ellipse', cx, cy: antennaCy, rx: antennaR, ry: antennaR, ...feature },
-      // Wash and outline as two shapes on one seed, so they trace the same hand-drawn path — the
-      // same split Human's torso uses to keep the outline at full strength over a faint fill.
-      outlineShape(`${node.id}:actor-glyph`, ctx, { x: headX, y: headY, w: headW, h: headH, r: 8 }, { fill: stroke.color, opacity: 0.12 }),
-      outlineShape(`${node.id}:actor-glyph`, ctx, { x: headX, y: headY, w: headW, h: headH, r: 8 }, { fill: 'none', stroke }),
-      { t: 'ellipse', cx: cx - 9, cy: eyeY, rx: 3.2, ry: 3.2, ...feature },
-      { t: 'ellipse', cx: cx + 9, cy: eyeY, rx: 3.2, ry: 3.2, ...feature },
-      { t: 'path', d: `M${cx - 7},${mouthY} L${cx + 7},${mouthY}`, fill: 'none', stroke: { ...stroke, linecap: 'round' } },
-    ],
-    glyphBottom: bottom,
-  };
+  return [
+    outlineShape(`${node.id}:actor-glyph-ear-left`, ctx, { x: headX - earW, y: earY, w: earW, h: earH, r: 1.5 }, { fill: 'none', stroke }),
+    outlineShape(`${node.id}:actor-glyph-ear-right`, ctx, { x: headX + headW, y: earY, w: earW, h: earH, r: 1.5 }, { fill: 'none', stroke }),
+    { t: 'path', d: `M${cx},${antennaCy + antennaR} L${cx},${headY}`, fill: 'none', stroke },
+    { t: 'ellipse', cx, cy: antennaCy, rx: antennaR, ry: antennaR, ...feature },
+    // Wash and outline as two shapes on one seed, so they trace the same hand-drawn path — the
+    // same split Human's torso uses to keep the outline at full strength over a faint fill.
+    outlineShape(`${node.id}:actor-glyph`, ctx, { x: headX, y: headY, w: headW, h: headH, r: 8 }, { fill: stroke.color, opacity: 0.12 }),
+    outlineShape(`${node.id}:actor-glyph`, ctx, { x: headX, y: headY, w: headW, h: headH, r: 8 }, { fill: 'none', stroke }),
+    { t: 'ellipse', cx: cx - 9, cy: eyeY, rx: 3.2, ry: 3.2, ...feature },
+    { t: 'ellipse', cx: cx + 9, cy: eyeY, rx: 3.2, ry: 3.2, ...feature },
+    { t: 'path', d: `M${cx - 7},${mouthY} L${cx + 7},${mouthY}`, fill: 'none', stroke: { ...stroke, linecap: 'round' } },
+  ];
 }
 
 /**
@@ -2837,7 +2952,7 @@ function thirdPartyGlyph(
   cx: number,
   stroke: Stroke,
   ctx: DescribeContext,
-): { shapes: Shape[]; glyphBottom: number } {
+): Shape[] {
   const bottom = GLYPH_BOTTOM;
   // The tower sits left of centre and the wing right of it, so the pair as a whole is centred.
   const towerW = 30;
@@ -2861,20 +2976,35 @@ function thirdPartyGlyph(
 
   const doorW = 7;
   const doorH = 8;
-  return {
-    shapes: [
-      outlineShape(`${node.id}:actor-glyph-wing`, ctx, { x: wingX, y: wingY, w: wingW, h: wingH, r: 2 }, { fill: 'none', stroke }),
-      outlineShape(`${node.id}:actor-glyph`, ctx, { x: towerX, y: towerY, w: towerW, h: towerH, r: 2 }, { fill: 'none', stroke }),
-      ...windows,
-      {
-        t: 'path',
-        d: `M${towerX + towerW / 2 - doorW / 2},${bottom} v${-doorH} h${doorW} v${doorH}`,
-        fill: 'none',
-        stroke,
-      },
-    ],
-    glyphBottom: bottom,
-  };
+  return [
+    outlineShape(`${node.id}:actor-glyph-wing`, ctx, { x: wingX, y: wingY, w: wingW, h: wingH, r: 2 }, { fill: 'none', stroke }),
+    outlineShape(`${node.id}:actor-glyph`, ctx, { x: towerX, y: towerY, w: towerW, h: towerH, r: 2 }, { fill: 'none', stroke }),
+    ...windows,
+    {
+      t: 'path',
+      d: `M${towerX + towerW / 2 - doorW / 2},${bottom} v${-doorH} h${doorW} v${doorH}`,
+      fill: 'none',
+      stroke,
+    },
+  ];
+}
+
+/** The figure an Actor's kind is drawn as, at its normal size. */
+function actorFigure(node: DraftNode, cx: number, stroke: Stroke, ctx: DescribeContext): Shape[] {
+  switch (node.actorKind ?? 'human') {
+    case 'system':
+      return systemGlyph(node, cx, stroke, ctx);
+    case 'device':
+      return deviceGlyph(node, cx, stroke, ctx);
+    case 'group':
+      return groupGlyph(node, cx, stroke, ctx);
+    case 'thirdParty':
+      return thirdPartyGlyph(node, cx, stroke, ctx);
+    case 'agent':
+      return agentGlyph(node, cx, stroke, ctx);
+    default:
+      return humanGlyph(node, cx, stroke, ctx);
+  }
 }
 
 /**
@@ -2882,8 +3012,11 @@ function thirdPartyGlyph(
  * participant-card treatment; absent `actorFrame` preserves that look for existing diagrams.
  */
 function actor(node: DraftNode, ctx: DescribeContext): Shape[] {
-  const { palette, stroke, glyphShapes, scale, offsetY, label, detailShapes } = actorStanding(node, ctx);
+  const { palette, scale, offsetY, label, detailShapes } = actorFit(node, ctx);
   const cx = node.width / 2;
+  // 1.5 — same body stroke weight as Service/Data Store/Queue, for one consistent line weight
+  // across every technical shape.
+  const stroke: Stroke = { color: palette.line, width: 1.5 };
 
   const card = { x: 0.75, y: 0.75, w: node.width - 1.5, h: node.height - 1.5, r: corner(ctx, 10) };
   const container = outlineShape(node.id, ctx, card, { fill: palette.fill, stroke });
@@ -2905,7 +3038,7 @@ function actor(node: DraftNode, ctx: DescribeContext): Shape[] {
 
   // Keep the glyph's original top inset instead of scaling the empty space above it, then centre
   // the visible glyph-and-label block in whatever height remains.
-  const grownGlyph = scaledGlyph(glyphShapes, scale, cx, GLYPH_TOP * (1 - scale) + offsetY);
+  const grownGlyph = scaledGlyph(actorFigure(node, cx, stroke, ctx), scale, cx, GLYPH_TOP * (1 - scale) + offsetY);
   const shapes: Shape[] = node.actorFrame === 'borderless' ? grownGlyph : [container, topBar, ...grownGlyph];
   if (label) shapes.push({ ...label, y: label.y + offsetY });
   shapes.push(...detailShapes.map((shape) => (shape.t === 'text' ? { ...shape, y: shape.y + offsetY } : shape)));
@@ -2913,45 +3046,21 @@ function actor(node: DraftNode, ctx: DescribeContext): Shape[] {
 }
 
 /**
- * How far either side of its centre each Actor kind's figure reaches at its normal size: the
- * bust's shoulders, the monitor, the phone, the outer two of a group, the tower of a third party,
- * a robot's ears.
+ * How an Actor's words are set in its box and what room they leave its figure: the scale the figure
+ * is drawn at, how far the figure and its words are lowered together, and the words themselves.
+ * Everything that knows where the figure is reads this one arrangement, the drawing (`actor`) and,
+ * through `setActorStanding`, the connectors that end on it.
  */
-const ACTOR_FIGURE_REACH: Record<NonNullable<DraftNode['actorKind']>, number> = { human: 30, system: 29, device: 13, group: 34, thirdParty: 24, agent: 26 };
-
-/**
- * Where an Actor's figure stands in its box and what is set under it: everything `actor` draws
- * from, worked out once, so anything that needs to know where the figure is (`actorFigureBox`)
- * reads the same arrangement the drawing does.
- */
-function actorStanding(node: DraftNode, ctx: DescribeContext) {
+function actorFit(node: DraftNode, ctx: DescribeContext) {
   const palette = accentOf(ctx.theme, node.accent);
   const cx = node.width / 2;
-  // 1.5 — same body stroke weight as Service/Data Store/Queue, for one consistent line weight
-  // across every technical shape.
-  const stroke: Stroke = { color: palette.line, width: 1.5 };
-  const kind = node.actorKind ?? 'human';
-
-  const { shapes: glyphShapes, glyphBottom } =
-    kind === 'system'
-      ? systemGlyph(node, cx, stroke, ctx)
-      : kind === 'device'
-        ? deviceGlyph(node, cx, stroke, ctx)
-        : kind === 'group'
-          ? groupGlyph(node, cx, stroke, ctx)
-          : kind === 'thirdParty'
-            ? thirdPartyGlyph(node, cx, stroke, ctx)
-            : kind === 'agent'
-              ? agentGlyph(node, cx, stroke, ctx)
-              : humanGlyph(node, cx, stroke, ctx);
-
   // No on-shape kind caption ("HUMAN"/"SYSTEM"/"DEVICE") — unlike Service/Data Store/Queue, whose
   // silhouette is shared across every sub-kind, Actor's three kinds are already visually distinct
   // by shape; the only text this glyph needs is the participant's own name.
   const text = node.text ?? '';
   const maxWidth = Math.max(16, node.width - PADDING);
   const captionAt = (scale: number) => {
-    const top = GLYPH_TOP + (glyphBottom - GLYPH_TOP) * scale + GLYPH_LABEL_GAP;
+    const top = GLYPH_TOP + GLYPH_SLOT * scale + GLYPH_LABEL_GAP;
     if (!text.trim()) {
       return {
         label: null,
@@ -2993,20 +3102,27 @@ function actorStanding(node: DraftNode, ctx: DescribeContext) {
   const scale = Math.max(1, Math.min((node.width - PADDING * 2) / ACTOR_GLYPH_WIDTH, 1 + extraHeight / GLYPH_SLOT));
   const { label, detailShapes, contentBottom } = scale === 1 ? baseline : captionAt(scale);
   const offsetY = Math.max(0, Math.floor((node.height - contentBottom - GLYPH_TOP) / 2));
-  return { palette, stroke, kind, glyphShapes, glyphBottom, scale, offsetY, label, detailShapes };
+  return { palette, scale, offsetY, label, detailShapes };
 }
 
 /**
- * The box an Actor's figure is drawn in, from the node's own top-left corner: what canvas chrome
- * that stands by the figure rather than by the box (a borderless Actor has no card to stand in)
- * places itself against. The same standing `actor` draws from, so the two cannot drift.
+ * Where an Actor's figure stands depends on the words under it, and only this module lays words
+ * out: it hands the geometry the arrangement it draws, as it hands the glyphs their line counts
+ * (`setWordsMeasure` above). A technology is taken out of the words exactly as `describeNode` takes
+ * it out, for the mark it is drawn as.
  */
-export function actorFigureBox(node: DraftNode, ctx: DescribeContext): { left: number; right: number; top: number; bottom: number } {
-  const { kind, glyphBottom, scale, offsetY } = actorStanding(node, ctx);
-  const reach = ACTOR_FIGURE_REACH[kind] * scale;
-  const top = GLYPH_TOP + offsetY;
-  return { left: node.width / 2 - reach, right: node.width / 2 + reach, top, bottom: top + (glyphBottom - GLYPH_TOP) * scale };
-}
+setActorStanding((shape) => {
+  const node = { id: '', type: 'actor', x: 0, y: 0, ...shape } as DraftNode;
+  const written = technologyWritten(node);
+  const { scale, offsetY, label, detailShapes } = actorFit(
+    written ? node : { ...node, technology: undefined },
+    written ? { ...sizingContext(), spareTechnology: true } : sizingContext(),
+  );
+  const words = [label, ...detailShapes].flatMap((shape) =>
+    shape?.t === 'text' ? shape.layout.lines.map((line, i) => ({ half: line.width / 2, top: shape.y + offsetY + i * shape.layout.lineHeight, bottom: shape.y + offsetY + (i + 1) * shape.layout.lineHeight })) : [],
+  );
+  return { scale, top: GLYPH_TOP + offsetY, words };
+});
 
 /* ----------------------------------------------------------------- notes -- */
 
@@ -3715,11 +3831,14 @@ export function boundaryTitleX(node: DraftNode): number {
   return BOUNDARY_STYLES[node.boundaryPreset ?? 'boundary'].marker ? 1 + BOUNDARY_PLATE_GAP + BOUNDARY_PLATE + BOUNDARY_TEXT_GAP : BOUNDARY_INSET_X;
 }
 
+/** A boundary's name as its one line: a break typed into it reads as a space, not as an ellipsis with the rest unseen. */
+const boundaryTitle = (node: DraftNode) => (node.text ?? '').trim().replace(/\s*\n\s*/g, ' ');
+
 /** A boundary's title shares a row with its children below, so grow its width rather than
  *  wrapping the title into their space. Use the same font and insets as its display list. */
 export function naturalBoundaryWidth(node: DraftNode, ctx: DescribeContext): number {
   const style = BOUNDARY_STYLES[node.boundaryPreset ?? 'boundary'];
-  const title = layoutText(node.text ?? '', {
+  const title = layoutText(boundaryTitle(node), {
     font: FONTS.groupTitle,
     maxWidth: Number.POSITIVE_INFINITY,
     lineHeight: FONTS.groupTitle.size * LINE_HEIGHTS.label,
@@ -3779,7 +3898,7 @@ function boundaryHeader(node: DraftNode, ctx: DescribeContext, style: BoundarySt
     shapes.push(boundaryMarker(style.marker, plate + inset, plate + inset, palette.chip));
   }
 
-  const title = (node.text ?? '').trim() ? (node.text ?? '') : '';
+  const title = boundaryTitle(node);
   // Shrinks (one step) but never wraps: the title sits above whatever children the boundary
   // contains, positioned independently of it, so a second line risks colliding with them —
   // unlike every other label here, a Boundary title stays single-line by design.
@@ -4044,9 +4163,18 @@ export function naturalCodeSize(
 }
 
 
+/** Whether a shape is a drawing in the middle of its box with its words below, not a card round them. */
+export function wordsHang(node: DraftNode): boolean {
+  return node.type === 'database' || node.type === 'artifact' || node.type === 'actor' || node.type === 'queue' || isGlyphShape(node);
+}
+
 /** How many lines of name a glyph shape keeps under its glyph while being edited, before the name
- *  is treated as a paragraph and given the wide column. */
+ *  is treated as a paragraph and given a wider column. */
 const GLYPH_NAME_LINES = 3;
+/** The boxes tried, while being edited, between the one a shape has and the wide column. */
+const WIDER_BOXES = [160, 200, 240, 320];
+/** How much deeper than it is wide a box may be when its words hang below a drawing. */
+const COLUMN_DEPTH = 1.75;
 /** How much larger than in the box it starts from a glyph may be drawn in the box its words are
  *  given (`naturalArchitectureSize`): past this it reads as a bigger thing, not the same one. */
 const GLYPH_KEPT = 1.3;
@@ -4101,25 +4229,30 @@ export function naturalArchitectureSize(
     return high;
   };
   // Editing permits additional name lines. Avoid scanning every intermediate width for a pasted
-  // paragraph: each verdict lays out the whole label. A compact box first, then the wider column,
-  // gives the same readable result with bounded work even at the document's text limit.
+  // paragraph: each verdict lays out the whole label. The box it has first, then a few a little
+  // wider, then the wide column, gives the same readable result with bounded work even at the
+  // document's text limit.
   if (bounds.maxNameLines === Number.POSITIVE_INFINITY) {
-    const compactHeight = minHeightAt(node.width);
-    if (compactHeight !== undefined && compactHeight <= Math.max(node.height, node.width)) {
-      return { width: node.width, height: compactHeight, fits: true };
-    }
-    // A glyph shape's name hangs below its glyph, so its box is already about as tall as it is wide
-    // with a one-line name: a second line failed the test above and sent a Gateway renamed "Renamed
-    // orders" to the wide column, 640 across and over its neighbours. A name of a few lines stays
-    // under its glyph; only a pasted paragraph takes the wide column.
-    if (compactHeight !== undefined && glyph && nameLineCount({ ...node, height: compactHeight }, ctx) <= GLYPH_NAME_LINES) {
-      return { width: node.width, height: compactHeight, fits: true };
+    // Words that hang below a drawing make a box about as tall as it is wide with one line of name,
+    // so a second line, or a sentence of description, is a taller box and nothing out of the
+    // ordinary. Held to a card's proportions, a Gateway renamed "Renamed orders" and a person given
+    // one sentence went to the wide column, 640 across and over their neighbours.
+    const hangs = wordsHang(node);
+    const widths = [node.width, ...WIDER_BOXES.filter((wider) => wider > node.width && wider < bounds.maxWidth)];
+    let first: { width: number; height: number } | undefined;
+    for (const width of widths) {
+      const height = minHeightAt(width);
+      if (height === undefined) continue;
+      first ??= { width, height };
+      // A name past a few lines is a pasted paragraph: it takes the widest of these it can.
+      const reads = hangs
+        ? height <= width * COLUMN_DEPTH && (width === widths.at(-1) || nameLineCount({ ...node, width, height }, ctx) <= GLYPH_NAME_LINES)
+        : height <= Math.max(node.height, width);
+      if (reads) return { width, height, fits: true };
     }
     const height = minHeightAt(bounds.maxWidth);
     if (height !== undefined) return { width: bounds.maxWidth, height, fits: true };
-    return compactHeight !== undefined
-      ? { width: node.width, height: compactHeight, fits: true }
-      : { width: bounds.maxWidth, height: bounds.maxHeight, fits: false };
+    return first ? { ...first, fits: true } : { width: bounds.maxWidth, height: bounds.maxHeight, fits: false };
   }
   // A Data Store's glyph grows with the smaller of its box's two growths (`dataStoreScale`), so a box
   // grown both ways draws a giant glyph: for one, the shortest box that fits wins outright.

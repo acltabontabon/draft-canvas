@@ -10,16 +10,33 @@ interface PathSegment {
 
 const NUMBER_RE = /-?\d*\.?\d+(?:[eE][-+]?\d+)?/g;
 
+/**
+ * `Z` is read as the line it draws, back to where its outline started, unless the outline is already
+ * there. It used to be passed over, and a shape that leaves its last side to it was drawn by hand
+ * with that side missing: every lozenge of a Cache, the triangle behind a Gateway.
+ */
 function parseSegments(d: string): PathSegment[] {
   const segments: PathSegment[] = [];
-  const commandRe = /([MLQC])([^MLQC]*)/g;
+  const commandRe = /([MLQCZ])([^MLQCZ]*)/g;
+  let start: { x: number; y: number } | undefined;
   let match: RegExpExecArray | null;
   while ((match = commandRe.exec(d))) {
-    const nums = (match[2]?.match(NUMBER_RE) ?? []).map(Number);
-    segments.push({ cmd: match[1]!, nums });
+    if (match[1] === 'Z') {
+      const last = segments[segments.length - 1];
+      if (!start || !last) continue;
+      const at = segmentEndpoint(last);
+      if (Math.hypot(at.x - start.x, at.y - start.y) > CLOSED) segments.push({ cmd: 'L', nums: [start.x, start.y] });
+      continue;
+    }
+    const segment = { cmd: match[1]!, nums: (match[2]?.match(NUMBER_RE) ?? []).map(Number) };
+    if (segment.cmd === 'M') start = segmentEndpoint(segment);
+    segments.push(segment);
   }
   return segments;
 }
+
+/** How near its start an outline has to end to count as closed already: less than the pen is wide. */
+const CLOSED = 0.05;
 
 function segmentEndpoint(segment: PathSegment): { x: number; y: number } {
   const n = segment.nums;
@@ -31,8 +48,8 @@ function segmentEndpoint(segment: PathSegment): { x: number; y: number } {
  * leaving the very first and very last point exactly where `route.d` put them — a connector's
  * actual attachment coordinates never move, only the line drawn between them wobbles. Only
  * handles the `M`/`L`/`Q`/`C`, all-absolute-uppercase command set `edges/routing.ts` actually
- * produces (React Flow's own path builders plus the hand-built detour/step-corner paths);
- * anything else passes through untouched. `amplitude === 0 && bow === 0` is the identity
+ * produces (React Flow's own path builders plus the hand-built detour/step-corner paths), and the
+ * `Z` a shape's outline closes with. `amplitude === 0 && bow === 0` is the identity
  * function, so Clean's line is byte-for-byte what it always was.
  *
  * `bow` is a second, independent pass: it adds a perpendicular mid-segment curve to every

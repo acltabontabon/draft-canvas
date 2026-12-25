@@ -18,6 +18,7 @@ import {
   nodeCommands,
   openPointCommands,
   pasteAtCommand,
+  turnIntoCommands,
   viewCommands,
 } from './registry';
 import { SEQUENCE_WRAP_IDS } from './sequence';
@@ -44,6 +45,8 @@ import { AROUND } from './explore';
  * What a menu leaves out is one row away: every menu ends with **More…** (`moreRow`), which opens
  * the palette on everything that applies to what was right-clicked, pickers included. It is how
  * someone who only ever right-clicks learns the palette is there, and what it holds for this.
+ * **Turn into…** (`turnIntoRow`) opens it the same way, on the shapes this one can become: four rows
+ * of them would cost this menu more than they save, and none left people deleting and redrawing.
  */
 
 export interface ContextMenuItem {
@@ -248,6 +251,21 @@ function junctionMenu(node: DraftNode, commands: Command[]): ContextMenuEntry[] 
   ]);
 }
 
+/** One row for the shapes this one can become, and the palette opened on just those. */
+function turnIntoRow(ctx: CommandContext, node: DraftNode): Command[] {
+  const options = turnIntoCommands(ctx);
+  if (options.length === 0) return [];
+  return [
+    {
+      id: TURN_INTO,
+      title: 'Turn into…',
+      group: 'selection',
+      run: (inner) =>
+        inner.ui.openCommandPaletteOn({ prompt: `${displayNameFor(node).split('\n')[0]}`, options: turnIntoCommands(inner), commands: true }),
+    },
+  ];
+}
+
 function regularNodeMenu(ctx: CommandContext, node: DraftNode, commands: Command[]): ContextMenuEntry[] {
   // `flow-start-here` resolves directly only with exactly one outgoing edge — with more, its
   // `run()` returns a `CommandStage` (a picker), which the stage-command rule excludes.
@@ -261,7 +279,7 @@ function regularNodeMenu(ctx: CommandContext, node: DraftNode, commands: Command
   const drawnAgain = hasAnotherView(ctx) ? [WHERE_ELSE, DRAW_AGAIN, SEPARATE] : [WHERE_ELSE, SEPARATE];
   const standIn = usualStandIn(node);
   return grouped(nodeHeader(node), [
-    pick(commands, ['edit-text', 'look-inside']),
+    [...pick(commands, ['edit-text']), ...turnIntoRow(ctx, node), ...pick(commands, ['look-inside'])],
     pick(commands, drawnAgain),
     pick(commands, ['add-consumer', 'add-dead-letter-queue', 'remove-dead-letter-queue', 'add-subscriber']),
     pick(commands, ATTACH),
@@ -364,6 +382,8 @@ function selectionMenu(ctx: CommandContext, commands: Command[]): ContextMenuEnt
 
 /** The one command behind every menu's **More…** row. */
 export const MORE_COMMANDS = 'more-commands';
+/** The one behind a shape's **Turn into…** row. */
+export const TURN_INTO = 'turn-into';
 
 /**
  * A menu's last row: the palette, opened on what applies to the target. Right-click has already

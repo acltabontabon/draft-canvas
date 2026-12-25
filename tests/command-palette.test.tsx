@@ -413,6 +413,17 @@ describe('CommandPalette', () => {
     expect(prefs.size).toBe(0);
   });
 
+  it('offers a technology by a name as short as "s3", and before any command that only shares its letters', () => {
+    mount();
+    fireEvent.change(input(), { target: { value: 's3' } });
+    expect(highlighted()).toHaveTextContent('Add Amazon S3');
+    fireEvent.change(input(), { target: { value: 'redis' } });
+    expect(highlighted()).toHaveTextContent('Add Redis');
+    // Two letters that only begin a word are not a name: nothing about "re" asks for Redis.
+    fireEvent.change(input(), { target: { value: 're' } });
+    expect(screen.queryByRole('option', { name: /Redis/ })).toBeNull();
+  });
+
   it('offers no technology where shapes cannot be made', () => {
     useUiStore.setState({ readOnly: { sharedTitle: 'Shared' } });
     mount();

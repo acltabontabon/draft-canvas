@@ -254,6 +254,15 @@ export function useFlowPlayback({ reader = false }: { reader?: boolean } = {}): 
     [composeFor, steps],
   );
 
+  /** Everything drawn in the room on screen: its shapes, and its connectors' routes and words. */
+  const roomBounds = useCallback(
+    (nodes: readonly DraftNode[]) => {
+      const drawn = drawnFor();
+      return roomContentBounds(nodes, drawn ? [...drawn.routes.values(), ...[...drawn.labels.values()].flat()] : undefined);
+    },
+    [drawnFor],
+  );
+
   /**
    * Frame one step: hold, slide or cut (`frameStep`), and seat its words in the part of the picture
    * it leaves clear (`regionFor`).
@@ -285,11 +294,17 @@ export function useFlowPlayback({ reader = false }: { reader?: boolean } = {}): 
       }
       const { document } = useEditorStore.getState();
       const composed = composeFor(target, document.nodes);
-      if (!composed) return;
       const view = { width: viewWidth, height: viewHeight };
       // A camera the presenter took by hand moves only for a step that left the screen; anything
       // else just reseats the caption (`frameManualStep`), so Re-centre stays on offer.
       const manual = ui.presentation.framing === 'manual' && !fresh;
+      if (!composed) {
+        // Words with nothing lit, or an outage of its own: the room as it stands, as at an opening.
+        const room = roomBounds(document.nodes);
+        if (room && !manual && view.width > 0 && view.height > 0) moveTo(frameEstablishing(room, view, reader ? insets : establishInsets(view)), resize ? RESIZE_MS : CUT_MS);
+        ui.setPresentation({ focus: null, narrative: 'bottom-left', told: null });
+        return;
+      }
       // A camera in the presenter's hand is not composed for what comes next: it moves only when
       // it must, to this step and no further.
       let frame = manual
@@ -314,16 +329,7 @@ export function useFlowPlayback({ reader = false }: { reader?: boolean } = {}): 
       const narrative = regionFor(told, frame.camera, view, insets, narrativeFootprint(view, target.scene), settle ? null : ui.presentation.narrative);
       ui.setPresentation({ focus: composed.bounds, told, narrative });
     },
-    [aheadOf, cameraNow, composeFor, flow, insets, moveTo, toldFor, viewHeight, viewWidth],
-  );
-
-  /** Everything drawn in the room on screen: its shapes, and its connectors' routes and words. */
-  const roomBounds = useCallback(
-    (nodes: readonly DraftNode[]) => {
-      const drawn = drawnFor();
-      return roomContentBounds(nodes, drawn ? [...drawn.routes.values(), ...[...drawn.labels.values()].flat()] : undefined);
-    },
-    [drawnFor],
+    [aheadOf, cameraNow, composeFor, flow, insets, moveTo, reader, roomBounds, toldFor, viewHeight, viewWidth],
   );
 
   /**

@@ -520,9 +520,12 @@ export function newProblems(before: readonly QualityIssue[], after: readonly Qua
 export const DENSE_CROSSINGS_FLOOR = 12;
 export const DENSE_CROSSINGS_PER_CONNECTOR = 0.5;
 
+/** How many crossings a view of this many connectors may have. */
+export const crossingLimit = (connectors: number): number => Math.max(DENSE_CROSSINGS_FLOOR, Math.round(DENSE_CROSSINGS_PER_CONNECTOR * connectors));
+
 /** The `dense-crossings` problem of a view, if it has one: the most-crossed connectors are its ids. */
 export function denseCrossings(legibility: { crossings: number; crossed: readonly (readonly [string, string])[] }, connectors: number): QualityIssue | undefined {
-  const limit = Math.max(DENSE_CROSSINGS_FLOOR, Math.round(DENSE_CROSSINGS_PER_CONNECTOR * connectors));
+  const limit = crossingLimit(connectors);
   if (legibility.crossings <= limit) return undefined;
   const times = new Map<string, number>();
   for (const pair of legibility.crossed) for (const id of pair) times.set(id, (times.get(id) ?? 0) + 1);

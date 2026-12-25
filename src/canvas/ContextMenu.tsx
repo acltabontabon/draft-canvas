@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { useToolbarHeight } from './useToolbarHeight';
-import { menuItemsOf, type AlignIcon, type ContextMenuEntry } from '../commands/contextMenu';
+import { menuItemsOf, MORE_COMMANDS, type AlignIcon, type ContextMenuEntry } from '../commands/contextMenu';
 import { warmCopyExports } from '../commands/registry';
 import type { Command } from '../commands/types';
 import { Icon, type IconName } from '../ui/common/Icon';
@@ -304,6 +304,7 @@ export function ContextMenu({ screenPosition, entries, viaKeyboard = false, onSe
                 {...itemProps(entry.command)}
                 className="dc-context-menu-item"
                 data-destructive={entry.command.id === 'delete' ? 'true' : undefined}
+                data-last-word={entry.command.id === MORE_COMMANDS ? '' : undefined}
               >
                 <span className="dc-context-menu-title">{entry.label}</span>
                 {keysOf(entry.command) && (

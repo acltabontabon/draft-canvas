@@ -568,7 +568,7 @@ test.describe('Junction connector', () => {
     await expect(page.getByRole('button', { name: 'Stepped route' })).toHaveAttribute('aria-pressed', 'true');
     await page.getByRole('button', { name: 'Straight route' }).click();
     await expect(page.getByRole('button', { name: 'Straight route' })).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByRole('button', { name: 'Arrow', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Arrowhead', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Connector colour' })).toBeVisible();
     await page.getByRole('button', { name: 'Connector colour' }).hover();
     await expect(page.getByRole('tooltip')).toContainText('Automatic colour');

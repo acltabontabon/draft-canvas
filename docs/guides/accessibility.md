@@ -23,8 +23,9 @@ tree too: arrows move between flows, and `→` and `←` open and close one onto
 ## Touch and pen
 
 On a tablet or a touch-screen laptop with room for the editor, tap to select, press and hold for
-the context menu, and pinch to zoom. On touch screens, handles, buttons, menu rows and the canvas's
-corner controls are at least 40 px. To draw with a pen or a finger, see [Sketching](sketching.md).
+the context menu, and pinch to zoom. **Undo** and **Redo** come to the canvas's bottom-left corner
+with your first change. On touch screens, handles, buttons, menu rows and the canvas's corner
+controls are at least 40 px. To draw with a pen or a finger, see [Sketching](sketching.md).
 
 A window too small for the editor shows the read-only [viewer](viewing.md) instead. Its controls
 are at least 40 px too, it follows the same themes and reduced-motion setting, and its details,

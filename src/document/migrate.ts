@@ -997,6 +997,10 @@ const MIGRATIONS: Record<number, Migration> = {
   // replication connector that was there before. The version moves so an older build refuses the
   // file rather than dropping what a person said about how the system fails on save.
   41: (document) => document,
+  // Six Service kinds (`internet`, `web-app`, `mobile-app`, `function`, `firewall`, `server`), which
+  // nothing older holds. A diagram without them means what it always did. The version moves so an
+  // older build refuses the file rather than reading the Internet as a plain Service and saving it so.
+  42: (document) => document,
 };
 
 /**

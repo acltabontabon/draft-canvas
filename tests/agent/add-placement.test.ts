@@ -65,6 +65,30 @@ describe('where an add puts new shapes', () => {
     expect(updateMetrics(base, file, 'down')).toEqual({ farAdded: [], longConnectors: [], backward: [], offPath: [] });
   });
 
+  it.each([['down', 'database'], ['right', 'external-system']] as const)('stands a new shape level with the row it joins, reading %s', (direction, kind) => {
+    const services = ['orders', 'payments', 'shipping'];
+    const base = build({
+      layout: { direction },
+      nodes: [n('web', 'service', 'Storefront'), ...services.map((id) => n(id, 'service', id)), n('orders-end', kind, 'Orders end'), n('payments-end', kind, 'Payments end')],
+      relationships: [...services.map((id) => r(`web-${id}`, 'web', id, 'Calls')), r('o', 'orders', 'orders-end', 'Reads and writes'), r('p', 'payments', 'payments-end', 'Reads and writes')],
+    });
+    // Shorter words than the row's own, so its own gap is not the one the row was given.
+    const { file } = applyUpdate(base, [], [{ op: 'add', nodes: [n('shipping-end', kind, 'Shipping end')], relationships: [r('s', 'shipping', 'shipping-end', 'Saves')] }], undefined);
+    const [shipping, added, beside] = ['shipping', 'shipping-end', 'payments-end'].map((id) => lineOf(of(file, id))) as [{ x: number; y: number }, { x: number; y: number }, { x: number; y: number }];
+    const [along, across] = direction === 'down' ? (['y', 'x'] as const) : (['x', 'y'] as const);
+    expect(Math.abs(added[along] - beside[along])).toBeLessThan(1);
+    // Straight ahead of what it connects to all the same.
+    expect(Math.abs(added[across] - shipping[across])).toBeLessThan(1);
+  });
+
+  it('keeps the room its words need, whatever stands level with it at the other end of the view', () => {
+    const base = row();
+    const add = (view: DraftDocument) => of(applyUpdate(view, [], [{ op: 'add', nodes: [n('mail', 'service', 'Mailer')], relationships: [r('x', 'db', 'mail', 'Publishes order placed event')] }], undefined).file, 'mail');
+    const alone = add(base);
+    const far = createNode({ id: 'far', type: 'service', text: 'Something else', x: alone.x - 20, y: 4000 });
+    expect(add({ ...base, nodes: [...base.nodes, far] })).toMatchObject({ x: alone.x, y: alone.y });
+  });
+
   it('sets a new caller upstream of what it calls', () => {
     const base = row();
     const { file } = applyUpdate(base, [], [{ op: 'add', nodes: [n('admin', 'person', 'Admin')], relationships: [r('x', 'admin', 'ship', 'Tracks')] }], undefined);

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createDocument, createEdge, createNode } from '../src/document/factory';
 import { addNodes } from '../src/document/operations';
-import { splitReplicaCount } from '../src/document/replicas';
+import { countsInstances, splitReplicaCount } from '../src/document/replicas';
 import { normalizeDocument } from '../src/document/validate';
 import { serializeDocument } from '../src/export/project';
 import { describeContext, describeNode } from '../src/nodes/describe';
@@ -22,6 +22,21 @@ describe('splitReplicaCount', () => {
 
   it.each(['Redux3', 'Box 2', 'Fulfilment', '×3', 'Fulfilment ×0'])('leaves %s alone', (text) => {
     expect(splitReplicaCount(text)).toBeNull();
+  });
+});
+
+describe('countsInstances', () => {
+  it('is asked of what somebody runs a number of', () => {
+    expect(countsInstances({})).toBe(true);
+    for (const serviceKind of ['api', 'worker', 'server', 'web-app', 'firewall'] as const) expect(countsInstances({ serviceKind }), serviceKind).toBe(true);
+  });
+
+  it('is not asked of the network, an app on other people’s phones, or a function', () => {
+    for (const serviceKind of ['internet', 'mobile-app', 'function'] as const) {
+      expect(countsInstances({ serviceKind }), serviceKind).toBe(false);
+      // One that was given a count keeps the control that takes it off.
+      expect(countsInstances({ serviceKind, replicas: 3 }), serviceKind).toBe(true);
+    }
   });
 });
 

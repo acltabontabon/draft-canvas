@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { LIMITS } from '../document/limits';
 import { isImeKeyEvent } from '../lib/isEditableTarget';
-import { GENERIC_TECHNOLOGY_ICON, technologyIcon, technologySuggestions, type TechnologyIcon } from '../nodes/technology';
+import { GENERIC_TECHNOLOGY_ICON, meansTechnology, technologyIcon, technologySuggestions, type TechnologyIcon } from '../nodes/technology';
 import { useTechnologyIcon } from './useTechnologyIcon';
 
 function Icon({ icon: candidate }: { icon: TechnologyIcon }) {
@@ -20,13 +20,14 @@ export function TechnologyInput({ value, onCommit, onConfirm, autoFocus }: {
   const [draft, setDraft] = useState(value);
   const [previousValue, setPreviousValue] = useState(value);
   const [open, setOpen] = useState(false);
-  const [active, setActive] = useState(0);
+  /** The suggestion picked with an arrow or the pointer, until something else is typed. */
+  const [picked, setPicked] = useState<number | null>(null);
   // Undo must replace the draft without remounting a focused field after a suggestion is picked.
   if (previousValue !== value) {
     setPreviousValue(value);
     setDraft(value);
     setOpen(false);
-    setActive(0);
+    setPicked(null);
   }
   const [placement, setPlacement] = useState({ above: false, height: 188 });
   const rootRef = useRef<HTMLDivElement>(null);
@@ -34,6 +35,8 @@ export function TechnologyInput({ value, onCommit, onConfirm, autoFocus }: {
   const id = useId();
   const suggestions = technologySuggestions(draft);
   const expanded = open && suggestions.length > 0;
+  /** What Enter takes from the list; -1 takes what was typed, as it was typed. */
+  const active = picked ?? (suggestions[0] && meansTechnology(draft, suggestions[0].icon) ? 0 : -1);
   const desiredHeight = suggestions.length * 30 + 8;
 
   const measure = useCallback(() => {
@@ -79,7 +82,7 @@ export function TechnologyInput({ value, onCommit, onConfirm, autoFocus }: {
           aria-autocomplete="list"
           aria-expanded={expanded}
           aria-controls={expanded ? `${id}-options` : undefined}
-          aria-activedescendant={expanded ? `${id}-option-${active}` : undefined}
+          aria-activedescendant={expanded && active >= 0 ? `${id}-option-${active}` : undefined}
           dir="auto"
           className="dc-inspector-control"
           value={draft}
@@ -90,8 +93,8 @@ export function TechnologyInput({ value, onCommit, onConfirm, autoFocus }: {
           autoFocus={autoFocus}
           // Opened by a click, by typing or by an arrow key, never by focus alone: arriving here from
           // Edit details or Tab opened the list over the rest of the panel, its source evidence too.
-          onPointerDown={() => { setOpen(true); setActive(0); }}
-          onChange={(event) => { setDraft(event.currentTarget.value); setOpen(true); setActive(0); }}
+          onPointerDown={() => { setOpen(true); setPicked(null); }}
+          onChange={(event) => { setDraft(event.currentTarget.value); setOpen(true); setPicked(null); }}
           onBlur={() => {
             setOpen(false);
             if (draft.trim() !== value) onCommit(draft);
@@ -102,11 +105,13 @@ export function TechnologyInput({ value, onCommit, onConfirm, autoFocus }: {
             if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && suggestions.length) {
               event.preventDefault();
               setOpen(true);
-              const step = event.key === 'ArrowDown' ? 1 : -1;
-              setActive(open ? (active + step + suggestions.length) % suggestions.length : 0);
+              const last = suggestions.length - 1;
+              if (!open) setPicked(0);
+              else if (event.key === 'ArrowDown') setPicked(active === last ? 0 : active + 1);
+              else setPicked(active <= 0 ? last : active - 1);
             } else if (event.key === 'Enter') {
               event.preventDefault();
-              if (expanded) choose(suggestions[active]!.value);
+              if (expanded && active >= 0) choose(suggestions[active]!.value);
               else {
                 event.currentTarget.blur();
                 onConfirm?.();
@@ -133,7 +138,7 @@ export function TechnologyInput({ value, onCommit, onConfirm, autoFocus }: {
                 key={suggestion.icon.slug}
                 role="option"
                 aria-selected={active === index}
-                onPointerMove={() => setActive(index)}
+                onPointerMove={() => setPicked(index)}
                 onPointerDown={(event) => event.preventDefault()}
                 onClick={() => choose(suggestion.value)}
               >

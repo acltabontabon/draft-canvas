@@ -57,6 +57,7 @@ process.env.STARTERS_SNAPSHOT ??= 'current';
  *   npx tsx e2e/docs-screenshots.ts --same-thing-only (one part drawn in a second view, and its mark)
  *   npx tsx e2e/docs-screenshots.ts --review-only     (a change from a connected source, reviewed on the canvas)
  *   npx tsx e2e/docs-screenshots.ts --connector-only  (a connector's panel beside its connector)
+ *   npx tsx e2e/docs-screenshots.ts --shapes-only     (`shapes-and-connectors.md`: the kinds of Service and Artifact, and a system drawn with them)
  *
  * The guides' own set is what you get with no arguments, unchanged.
  */
@@ -137,10 +138,13 @@ async function shot(page: Page, name: string, clip?: { x: number; y: number; wid
   log(`  ${name}.png`);
 }
 
-/** A dialog on its own, without the dimmed editor behind it. */
+/** A dialog on its own, without the dimmed editor behind it: whole pixels only, or a sliver of the
+ *  canvas shows along an edge that falls between two. */
 async function shotDialog(page: Page, name: string) {
   await page.waitForTimeout(600);
-  await page.getByRole('dialog').screenshot({ path: join(OUT, `${name}.png`) });
+  const at = await box(page.getByRole('dialog'));
+  const [x, y] = [Math.ceil(at.x), Math.ceil(at.y)];
+  await page.screenshot({ path: join(OUT, `${name}.png`), clip: { x, y, width: Math.floor(at.x + at.width) - x, height: Math.floor(at.y + at.height) - y } });
   log(`  ${name}.png`);
 }
 
@@ -161,12 +165,8 @@ async function drop(page: Page, key: string, at: { x: number; y: number }, name:
 
 /** Where a shape's connectors leave or enter on one side: the middle of that side's three handles. */
 async function sideY(page: Page, index: number, side: 'left' | 'right') {
-  const boxes = await page.locator('.dc-node').nth(index).locator('.dc-handle').evaluateAll((els) =>
-    els.map((el) => el.getBoundingClientRect()).map((r) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 })),
-  );
-  const edge = side === 'left' ? Math.min(...boxes.map((b) => b.x)) : Math.max(...boxes.map((b) => b.x));
-  const ys = boxes.filter((b) => Math.abs(b.x - edge) < 4).map((b) => b.y).sort((a, b) => a - b);
-  return ys[Math.floor(ys.length / 2)]!;
+  const dot = await box(page.locator('.dc-node').nth(index).locator(`.dc-handle[data-handleid="${side}@1"]`));
+  return dot.y + dot.height / 2;
 }
 
 /**
@@ -1390,6 +1390,78 @@ async function openDocument(page: Page, document: unknown, name: string) {
 const storePart = (id: string, type: string, text: string, x: number, y: number, extra: Record<string, unknown> = {}) => ({ id, type, text, x, y, width: 180, height: 84, z: 0, ...extra });
 const storeLine = (id: string, source: string, target: string, semantic: string) => ({ id, source, target, semantic, semanticsOrigin: 'explicit', directed: true, routing: 'orthogonal' });
 
+/** The picture **Save an image** gives, for a guide that shows shapes and not the editor round them. */
+async function exported(page: Page, name: string) {
+  await page.keyboard.press('Control+Shift+e');
+  const dialog = page.getByRole('dialog');
+  await dialog.locator('[data-mode="image"]').click();
+  await dialog.locator('[data-value="png"]').click();
+  const download = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Export PNG' }).click();
+  await (await download).saveAs(join(OUT, `${name}.png`));
+  log(`  ${name}.png`);
+}
+
+/** Shapes on their own and in use (`shapes-and-connectors.md`), as an exported picture shows them. */
+async function shapesScreenshots(page: Page) {
+  const file = (id: string, nodes: unknown[], edges: unknown[] = []) => ({
+    format: 'draft-canvas',
+    version: 43,
+    metadata: { id, title: 'Shapes', createdAt: 1, updatedAt: 1 },
+    nodes,
+    edges,
+    viewport: { x: 0, y: 0, zoom: 1 },
+    settings: {},
+  });
+  const glyph = (id: string, type: string, text: string, x: number, y: number, extra: Record<string, unknown>) =>
+    storePart(id, type, text, x, y, { width: 120, height: 114, ...extra });
+  /** A line into or out of the Internet, which says nothing of its own. */
+  const onTheWay = (id: string, source: string, target: string) => ({ id, source, target, directed: true, routing: 'orthogonal' });
+  const row = (type: string, field: string, kinds: [kind: string, name: string][], height: number) =>
+    kinds.map(([kind, name], at) => glyph(kind, type, name, at * 156, 0, { [field]: kind, height }));
+
+  await openDocument(page, file('docs-service-kinds', row('service', 'serviceKind', [
+    ['internet', 'Internet'], ['web-app', 'Storefront'], ['mobile-app', 'Store app'], ['firewall', 'Edge firewall'],
+    ['gateway', 'API gateway'], ['load-balancer', 'Load balancer'], ['server', 'Files host'], ['function', 'Resize image'],
+  ], 114)), 'service-kinds.draftcanvas');
+  await exported(page, 'service-kinds');
+
+  await openDocument(page, file('docs-artifact-kinds', row('artifact', 'artifactKind', [
+    ['file', 'orders.csv'], ['config', 'app.yaml'], ['secret', 'Stripe API key'], ['certificate', 'TLS certificate'],
+    ['package', 'orders-sdk'], ['schema', 'OrderPlaced'], ['policy', 'payments-role'], ['model', 'recommender'],
+  ], 104)), 'artifact-kinds.draftcanvas');
+  await exported(page, 'artifact-kinds');
+
+  await openDocument(page, file('docs-shapes-by-name', [
+    glyph('shopper', 'actor', 'Shopper', 0, 254, { height: 92, actorKind: 'human', actorFrame: 'borderless' }),
+    glyph('storefront', 'service', 'Storefront', 220, 261, { serviceKind: 'web-app', technology: 'React' }),
+    glyph('app', 'service', 'Store app', 220, 501, { serviceKind: 'mobile-app' }),
+    glyph('internet', 'service', 'Internet', 420, 261, { serviceKind: 'internet' }),
+    glyph('firewall', 'service', 'Edge firewall', 620, 261, { serviceKind: 'firewall' }),
+    glyph('balancer', 'service', 'Load balancer', 850, 261, { serviceKind: 'load-balancer', technology: 'NGINX' }),
+    glyph('api', 'service', 'Orders API', 1070, 261, { serviceKind: 'api', technology: 'Spring Boot', replicas: 3 }),
+    glyph('orders', 'database', 'Orders', 1300, 261, { databaseKind: 'sql', technology: 'PostgreSQL' }),
+    glyph('certificate', 'artifact', 'TLS certificate', 850, 55, { height: 104, artifactKind: 'certificate' }),
+    glyph('config', 'artifact', 'app.yaml', 1070, 55, { height: 104, artifactKind: 'config' }),
+    glyph('receipts', 'database', 'Receipts', 1070, 501, { databaseKind: 'object-storage' }),
+    glyph('email', 'service', 'Email receipt', 1300, 501, { serviceKind: 'function' }),
+  ], [
+    storeLine('shopper-storefront', 'shopper', 'storefront', 'uses'),
+    storeLine('shopper-app', 'shopper', 'app', 'uses'),
+    onTheWay('storefront-internet', 'storefront', 'internet'),
+    onTheWay('app-internet', 'app', 'internet'),
+    onTheWay('internet-firewall', 'internet', 'firewall'),
+    storeLine('firewall-balancer', 'firewall', 'balancer', 'routes'),
+    storeLine('balancer-api', 'balancer', 'api', 'routes'),
+    storeLine('api-orders', 'api', 'orders', 'readsWrites'),
+    storeLine('balancer-certificate', 'balancer', 'certificate', 'reads'),
+    storeLine('api-config', 'api', 'config', 'reads'),
+    storeLine('api-receipts', 'api', 'receipts', 'writes'),
+    storeLine('receipts-email', 'receipts', 'email', 'triggers'),
+  ]), 'shapes-by-name.draftcanvas');
+  await exported(page, 'shapes-by-name');
+}
+
 /**
  * The Checks list on its own (`checking-a-diagram.md`): an online store whose drawing has three
  * things to say, and nothing proposed in it.
@@ -1730,6 +1802,11 @@ async function main() {
 
     if (process.argv.includes('--connector-only')) {
       await connectorScreenshots(page);
+      return;
+    }
+
+    if (process.argv.includes('--shapes-only')) {
+      await shapesScreenshots(page);
       return;
     }
 

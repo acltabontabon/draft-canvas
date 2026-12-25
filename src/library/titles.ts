@@ -82,6 +82,15 @@ export function suggestTitle(file: DraftDocument): string | undefined {
   return namedParts(file);
 }
 
+/**
+ * The name a library entry was given: its own, or the one kept for it here (**Use this name**) while
+ * its own is still the app's. A name written on the diagram since stands: kept over it, the old one
+ * made renaming look as if it had done nothing.
+ */
+export function givenName(entry: { name: string; meta: { manualTitle?: string } }): string {
+  return isDefaultTitle(entry.name) ? entry.meta.manualTitle ?? entry.name : entry.name;
+}
+
 export type TitleKind = 'authored' | 'derived' | 'fallback';
 
 /** How a library entry is called, and whether someone chose that name. */
@@ -89,8 +98,7 @@ export function displayTitle(
   entry: { name: string; meta: { manualTitle?: string; dismissed?: readonly string[] }; facts?: { suggestion?: string }; createdAt?: number; updatedAt: number },
   day: (ms: number) => string,
 ): { text: string; kind: TitleKind; suggestion?: string } {
-  if (entry.meta.manualTitle) return { text: entry.meta.manualTitle, kind: 'authored' };
-  if (!isDefaultTitle(entry.name)) return { text: entry.name, kind: 'authored' };
+  if (entry.meta.manualTitle || !isDefaultTitle(entry.name)) return { text: givenName(entry), kind: 'authored' };
   const suggestion = entry.facts?.suggestion;
   if (suggestion && !isTitleDismissed(entry.meta.dismissed, suggestion)) return { text: suggestion, kind: 'derived', suggestion };
   return { text: `Untitled draft · ${day(entry.createdAt ?? entry.updatedAt)}`, kind: 'fallback' };

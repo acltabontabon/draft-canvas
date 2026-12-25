@@ -113,7 +113,7 @@ describe('a style from anywhere', () => {
       shapes: { service: { weight: 'fine' } },
       connectors: { colour: 'plain' },
     });
-    expect(repairs).toEqual(['Ignored the look of 2 shape kind(s) this version does not know.']);
+    expect(repairs).toEqual(['Ignored the look of 2 shape kinds this version doesn’t know.']);
   });
 
   it('keeps a scheme colour only as six lowercase hex digits, and an accent only whole', () => {
@@ -182,7 +182,7 @@ describe('a drawing in a style', () => {
     const { style, repairs } = normalizeStyle({ v: 1, hand: { base: 'clean' }, shapes: { service: { art: cover.id } }, assets: [cover] });
     expect(style?.assets).toEqual([pulledIn]);
     expect(style?.shapes).toEqual({ service: { art: cover.id } });
-    expect(repairs).toEqual(['Pulled in 1 custom drawing(s) that reached far outside their own box.']);
+    expect(repairs).toEqual(['Pulled in 1 custom drawing drawn far outside the box.']);
     // Read again, it is already the stored form: nothing more to pull in, and nothing to say.
     expect(normalizeStyle(style)).toEqual({ style, repairs: [] });
     // One of its own widths and heights past each side is still its own: a tile that joins itself,
@@ -210,7 +210,7 @@ describe('a drawing in a style', () => {
     const { style, repairs } = normalizeStyle({ v: 1, hand: { base: 'clean' }, shapes: { service: { art: stray.id } }, assets: [stray] });
     expect(style?.shapes).toEqual({ service: { art: stray.id } });
     expect(style?.assets).toEqual([{ ...stray, paths: [stray.paths[0], { d: 'M480 0L480 0L480 40Z', fill: 'line' }] }]);
-    expect(repairs).toEqual(['Pulled in 1 custom drawing(s) that reached far outside their own box.']);
+    expect(repairs).toEqual(['Pulled in 1 custom drawing drawn far outside the box.']);
   });
 
   it('still refuses a drawing that is no drawing, wherever its points are', () => {

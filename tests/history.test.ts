@@ -481,8 +481,12 @@ describe('undo and redo', () => {
     expect(third!.x).toBe(92);
 
     store.getState().copySelection();
+    store.getState().paste({ x: 760, y: 114 });
+    expect(store.getState().document.nodes.at(-1)!.x).toBe(660);
+    // Where the earlier copies stand, it goes on past the last of them rather than hide behind one.
+    store.getState().copySelection();
     store.getState().paste({ x: 160, y: 114 });
-    expect(store.getState().document.nodes.at(-1)!.x).toBe(60);
+    expect(store.getState().document.nodes.at(-1)!.x).toBe(108);
   });
 
   it('cuts a selection into the clipboard, removing it in one undo step', () => {

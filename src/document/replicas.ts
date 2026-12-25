@@ -5,6 +5,19 @@
  */
 
 import { LIMITS } from './limits';
+import type { ServiceKind } from './types';
+
+/**
+ * Kinds nobody runs a number of: a network, an app on other people's phones, and code whose copies
+ * its platform makes as they are needed.
+ */
+const UNCOUNTED: ReadonlySet<ServiceKind> = new Set<ServiceKind>(['internet', 'mobile-app', 'function']);
+
+/** Whether "how many of these run?" is a question about a Service of this kind. One that already
+ *  carries a count is asked still, or there would be no taking it off. */
+export function countsInstances(node: { serviceKind?: ServiceKind; replicas?: number }): boolean {
+  return (node.replicas ?? 1) > 1 || !UNCOUNTED.has(node.serviceKind ?? 'generic');
+}
 
 /** "Fulfilment ×3" → name "Fulfilment", count 3. The × may sit against the name; a plain x must
  *  stand apart from it, so a name like "Redux3" or "Box 2" is left alone. `null` when the name

@@ -1422,11 +1422,11 @@ def unit_role(unit: dict, routes: int, has_docker: bool, entries: list[str]) -> 
     if unit['workspace_root']:
         return 'workspace root (not drawn)', found
     if roles['mobile']:
-        return 'service (mobile app)', found
+        return 'mobile-app', found
     if roles['desktop']:
         return 'service (desktop app)', found
     if roles['web'] and not roles['api']:
-        return 'service (web app)', found
+        return 'web-app', found
     if roles['api'] or roles['rpc'] or routes:
         return 'api' + (' (also consumes messages)' if worker else ''), found
     if worker:

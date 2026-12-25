@@ -72,12 +72,18 @@ function nodeResult(id: string, graph: GraphResult): TrafficNode {
 /** A work queue hands each message to one of its consumers; a topic or stream gives every one of
  *  them every message. Only the first is a split whose share the diagram doesn't hold. A gateway
  *  is the request-side counterpart of a work queue: it routes each request to one of the services
- *  behind it, so its routes are a split too. */
+ *  behind it, so its routes are a split too. So are the lines out of the Internet: what is sent over
+ *  it is addressed to one place. */
 function applyMessagingCertainty(graph: GraphResult, outgoing: Map<string, TrafficInteraction[]>): void {
   const drawn = new Map(graph.edgeList.map((edge) => [edge.id, edge]));
   for (const [sourceId, list] of outgoing) {
-    if (baseCategory(categoryOf(graph.nodes.get(sourceId)!)) === 'gateway') {
-      const routed = list.filter((interaction) => interaction.class === 'request' && interaction.edgeIds.some((id) => routesFrom(drawn.get(id), sourceId)));
+    const from = categoryOf(graph.nodes.get(sourceId)!);
+    if (from === 'internet' || baseCategory(from) === 'gateway') {
+      const routed = list.filter((interaction) =>
+        from === 'internet'
+          ? isBaselineClass(interaction.class)
+          : interaction.class === 'request' && interaction.edgeIds.some((id) => routesFrom(drawn.get(id), sourceId)),
+      );
       if (new Set(routed.map((interaction) => interaction.to)).size >= 2) {
         for (const interaction of routed) {
           if (interaction.certainty === 'possible') continue;
@@ -90,8 +96,7 @@ function applyMessagingCertainty(graph: GraphResult, outgoing: Map<string, Traff
     if (graph.roles.get(sourceId) !== 'messaging') continue;
     const deliveries = list.filter((interaction) => interaction.class === 'deliver');
     if (new Set(deliveries.map((interaction) => interaction.to)).size < 2) continue;
-    const category = categoryOf(graph.nodes.get(sourceId)!);
-    if (category === 'topic' || category === 'stream') continue;
+    if (from === 'topic' || from === 'stream') continue;
     for (const interaction of deliveries) {
       interaction.certainty = 'possible';
       interaction.uncertainty = 'competing-consumers';

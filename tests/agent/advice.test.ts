@@ -47,7 +47,12 @@ describe('technology advice', () => {
  */
 describe('the words an agent uses for a type', () => {
   it('reads a type from the noun a word ends in', () => {
-    expect(typeNameOf('mobile-app')).toBe('service');
+    expect(typeNameOf('courier-app')).toBe('service');
+    expect(typeNameOf('mobile-app')).toBe('mobile-app');
+    expect(typeNameOf('checkout-frontend')).toBe('web-app');
+    expect(typeNameOf('resize-lambda')).toBe('function');
+    expect(typeNameOf('waf')).toBe('firewall');
+    expect(typeNameOf('cloud')).toBe('internet');
     expect(typeNameOf('payments-api')).toBe('api');
     expect(typeNameOf('Orders DB')).toBe('database');
     expect(typeNameOf('notification_worker')).toBe('worker');
@@ -56,6 +61,11 @@ describe('the words an agent uses for a type', () => {
     // The longest ending that is a type: an API gateway is a gateway, not an API named "gateway".
     expect(typeNameOf('edge-api-gateway')).toBe('gateway');
     expect(typeNameOf('orders-dead-letter-queue')).toBe('dead-letter-queue');
+    // The machine is a server; what somebody named one is the program it runs.
+    expect(typeNameOf('virtual-machine')).toBe('server');
+    expect(typeNameOf('auth-server')).toBe('service');
+    // Somebody's cloud is where things run, not the network between them: said to be no type.
+    for (const word of ['aws-cloud', 'private cloud', 'Google Cloud']) expect(typeNameOf(word)).toBeUndefined();
     // Somebody else's, whatever it ends in.
     expect(typeNameOf('external-api')).toBe('external-system');
     expect(typeNameOf('third-party-crm')).toBe('external-system');
@@ -63,7 +73,7 @@ describe('the words an agent uses for a type', () => {
     // Not a type by any reading: still refused, with the nearest real ones.
     expect(typeNameOf('message-broker')).toBeUndefined();
     expect(typeNameOf('constructor')).toBeUndefined();
-    expect(resolveType('mobile-app')).toEqual({ type: 'service', serviceKind: 'generic' });
+    expect(resolveType('mobile-app')).toEqual({ type: 'service', serviceKind: 'mobile-app' });
   });
 
   it('draws a request written in those words, where it was refused', () => {

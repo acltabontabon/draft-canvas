@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { compose } from '../../src/agent/compile';
 import { AgentError } from '../../src/agent/errors';
 import { walkGraphs } from '../../src/depth/tree';
+import { wordsPlan } from '../../src/edges/wordsPlan';
 import { deserializeDocument } from '../../src/export/project';
 import type { DraftDocument } from '../../src/document/types';
 import { TRIAL_REQUESTS } from '../fixtures/agent/trial-online-store';
@@ -66,10 +67,11 @@ describe('the online-store creates real agents sent', () => {
   it('refuses a view whose lines cross past reading, and says which boundary to draw a level down', { timeout: SLOW }, () => {
     const error = refusal(() => create(TRIAL_REQUESTS.claude));
     expect(error.code).toBe('LAYOUT_FAILED');
+    // Among whatever else is wrong with a view this tangled: two of its lines also run side by side.
     const problems = error.details?.problems as { kind: string; class: string; extent?: number }[];
-    expect(problems.map((p) => p.kind)).toEqual(['dense-crossings']);
-    expect(problems[0]).toMatchObject({ class: 'structural' });
-    expect(problems[0]!.extent).toBeGreaterThan(40);
+    const dense = problems.find((p) => p.kind === 'dense-crossings');
+    expect(dense).toMatchObject({ class: 'structural' });
+    expect(dense!.extent).toBeGreaterThan(40);
     const recovery = error.details?.recovery as { action: string; boundary?: string; targets: string[]; note: string }[];
     expect(recovery[0]).toMatchObject({ action: 'move-inside', boundary: 'services' });
     expect(recovery[0]!.targets).toHaveLength(11);
@@ -94,10 +96,10 @@ describe('the online-store creates real agents sent', () => {
     expectEverythingKept(TRIAL_REQUESTS.codex as RequestedRoom, doc);
   });
 
-  // Not an agent's request: the smallest online-store view whose words need moving on a create, held
-  // here since no real request above does any more. A quote asked for and sent back runs as a pair of
-  // lines whose words land side by side; the reply's are moved along its own line, and nothing is left.
-  it('moves crowded words along their own line when a view is created', { timeout: SLOW }, () => {
+  // Not an agent's request: the smallest online-store view whose words needed moving on a create. A
+  // quote asked for and sent back runs as a pair of lines whose words land side by side; one of them is
+  // drawn further along its own line, so there is nothing left to repair and no place saved for it.
+  it('draws crowded words clear when a view is created', { timeout: SLOW }, () => {
     const request = {
       title: 'Online store',
       nodes: [
@@ -119,10 +121,10 @@ describe('the online-store creates real agents sent', () => {
     const quality = receipt.quality as { errors: number; warnings: number };
     expect(quality).toMatchObject({ errors: 0, warnings: 0 });
     expect(receipt.degraded).toBeUndefined();
-    expect(receipt.captionsMoved).toBeGreaterThan(0);
-    const placed = doc.edges.filter((e) => e.captionAt !== undefined);
-    expect(placed.map((e) => e.id)).toEqual(['pricing-gateway']);
-    expect(placed.length).toBeLessThanOrEqual(receipt.captionsMoved as number);
+    expect(receipt.captionsMoved).toBeUndefined();
+    expect(doc.edges.filter((e) => e.captionAt !== undefined)).toEqual([]);
+    const words = wordsPlan(doc.nodes, doc.edges, 'transient');
+    expect(doc.edges.filter((e) => words.spotFor(e.id)).map((e) => e.id)).toEqual(['pricing-gateway']);
     expectEverythingKept(request as RequestedRoom, doc);
   });
 

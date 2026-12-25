@@ -332,8 +332,9 @@ async function receive(host: ReceiverHost, options: ReceiveOptions & { appOrigin
     }
   }
   if (outcome.kind === 'received') {
-    const { restored, renamed, skipped } = outcome.result;
-    answer({ restored, renamed, skipped: skipped.length });
+    const { restored, renamed, already = 0, skipped, unsaved } = outcome.result;
+    // Asked there is what of theirs is here now, not when it came.
+    answer({ restored: restored + already, renamed, skipped: skipped.length + (unsaved?.count ?? 0) });
   } else if (outcome.kind === 'failed') {
     answer({ restored: 0, renamed: 0, skipped: 0, error: outcome.message });
   }

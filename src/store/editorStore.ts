@@ -83,6 +83,7 @@ import {
   moveNodes,
   pasteDocument,
   pasteFragment,
+  onItsLevel,
   placeNear,
   enclosingParentId,
   fitsGroupDepth,
@@ -96,6 +97,7 @@ import {
   settleMove,
   alignConflict,
   distributeBlocked,
+  homeNewBoundary,
   reconcileAfterResize,
   reorderEdgeAttachment as reorderEdgeAttachmentOp,
   replaceLabels,
@@ -173,7 +175,7 @@ import {
 } from '../document/openPoints';
 import { defaultResponseFor, relationshipCaptionLabel } from '../document/edgeSemantics';
 import { DEFAULTS, LIMITS } from '../document/limits';
-import { cleanDescription, cleanEdgeLabel, cleanTechnology, cleanTextFields, DEFAULT_TITLE } from '../document/sanitize';
+import { cleanDescription, cleanEdgeLabel, cleanTechnology, cleanText, cleanTextFields, DEFAULT_TITLE } from '../document/sanitize';
 import {
   capabilityFor,
   categoryOf,
@@ -192,7 +194,8 @@ import { keepHeldEverywhere } from '../depth/held';
 import { withProposed } from '../document/proposed';
 import { replicasField, splitReplicaCount } from '../document/replicas';
 import { CONVERTIBLE_TYPE_NAMES, convertNodeType, isConvertibleType, type ConvertibleType } from '../document/convert';
-import { bridgeThrough, canSpliceInto, removeAndBridge, spliceNodeIntoEdge } from '../document/splice';
+import { retargetCompensations } from '../document/compensation';
+import { bridgeThrough, canSpliceInto, legOf, removeAndBridge, spliceNodeIntoEdge } from '../document/splice';
 import type {
   Accent,
   AttachableType,
@@ -233,6 +236,8 @@ import { flowFromWalk, tellNext } from '../presentation/walk';
 import { routingPlan } from '../edges/bundles';
 import { anchorOnSide, anchorPoint, rectOf, trunkCoordinate } from '../edges/routing';
 import { connectorRoutes } from '../edges/connectorRoutes';
+import { withBendsThatServe } from '../edges/bends';
+import { seatOnLine } from '../edges/seat';
 import { straightenConnectors } from '../edges/straighten';
 import { recoveryBranchAnchor } from '../edges/compensationMarker';
 import { centerOf, clamp } from '../lib/math';
@@ -445,12 +450,13 @@ export type CompanionSpec =
  * Which Service kinds own data of their own — the ones "Add Data Store" makes sense for. An
  * external system's storage is not ours to draw; a scheduler fires jobs and a gateway routes —
  * neither should be shown writing to a store of its own (`service>database`'s own `gateway` row
- * calls that unusual). One list, so the popover and the store can't disagree.
+ * calls that unusual) — and an app on a phone reaches its data through somebody's API. One list, so
+ * the popover and the store can't disagree.
  */
+const OWNS_DATA: ReadonlySet<ServiceKind> = new Set<ServiceKind>(['generic', 'api', 'worker', 'function', 'server', 'web-app']);
+
 export function ownsData(node: Pick<DraftNode, 'type' | 'serviceKind'>): boolean {
-  if (node.type !== 'service') return false;
-  const kind = node.serviceKind ?? 'generic';
-  return kind === 'generic' || kind === 'api' || kind === 'worker';
+  return node.type === 'service' && OWNS_DATA.has(node.serviceKind ?? 'generic');
 }
 
 export type { ArrangePreset };
@@ -634,6 +640,7 @@ export interface EditorStore {
     newNodeId: string,
     newSide: Side | undefined,
     newOffset?: number,
+    participantId?: string,
   ) => void;
   /** Swaps a connector's source and target (and their anchors) — nothing else. See `reverseEdge`. */
   reverseEdge: (id: string) => void;
@@ -865,19 +872,11 @@ export interface EditorStore {
    *  should never drift because an earlier, unrelated paste happened first. */
   paste: (targetCenter?: { x: number; y: number }, options?: { exact?: boolean }) => void;
   /** Decodes clipboard text obtained some other way (a native `paste` event's
-   *  `clipboardData`, or `syncClipboardFromSystem`'s own OS read) and, if it's
+   *  `clipboardData`, or a menu's own read of it) and, if it's
    *  a Draft Canvas fragment, adopts it as the in-memory clipboard. Returns
    *  whether it actually was Draft Canvas content — foreign text is a silent
    *  no-op, not an error. */
   applyExternalClipboardText: (text: string) => boolean;
-  /** Best-effort pull from the OS clipboard into the in-memory one via the
-   *  async Clipboard API — never throws. Resolves `true` iff the read itself
-   *  succeeded (permission granted), regardless of whether the clipboard
-   *  happened to hold Draft Canvas content; `false` means denied,
-   *  unavailable, or otherwise blocked. Call before `paste()` for the
-   *  freshest cross-tab content; `paste()` itself stays synchronous and never
-   *  calls this on its own. */
-  syncClipboardFromSystem: () => Promise<boolean>;
   align: (edge: AlignEdge) => void;
   distribute: (axis: 'x' | 'y') => void;
   /** Gives the selected shapes the largest width (or height) among them — one undo step. */
@@ -1108,6 +1107,8 @@ export interface ApplyOptions {
  *  inferred relationship stale, so `updateNodeById` re-runs `reinferIfEligible` on every edge
  *  touching the node whenever a patch touches one of these. */
 const KIND_FIELDS = ['serviceKind', 'databaseKind', 'queueKind', 'actorKind', 'componentKind', 'artifactKind'] as const;
+/** Where a shape is and how big: a change that names one of these is the person's own word on it. */
+const BOX_FIELDS = ['x', 'y', 'width', 'height'] as const;
 
 /**
  * Re-evaluates every edge incident to a node after a patch changes one of `KIND_FIELDS` — the same
@@ -1206,12 +1207,29 @@ const documentLoads = { all: 0, openings: 0 };
 /** The last system-clipboard text `syncClipboardFromSystem` has already
  *  applied, so an unchanged clipboard doesn't keep resetting `pasteRepeat`. */
 let lastSystemClipboardText: string | null = null;
-/**
- * How long (ms) "Arrange" may keep the page busy laying out and repairing connectors. Unbounded, a
- * 100-shape room took tens of seconds on the main thread; past this the best layout so far is kept.
- */
-
 const PASTE_STAGGER_STEP = 16;
+
+const stepped = (offset: { x: number; y: number }, by: number) => ({ x: offset.x + by, y: offset.y + by });
+
+/**
+ * Where a copy goes so that none of it is right on top of a shape its own size: two of the same in
+ * one place look like one, and the person who copied it saw nothing happen and pasted again. It
+ * steps down and to the right until it can be told from what is there.
+ */
+function besideTwins(doc: DraftDocument, copies: readonly DraftNode[], offset: { x: number; y: number }, step: number): { x: number; y: number } {
+  const bySize = new Map<string, DraftNode[]>();
+  for (const node of doc.nodes) {
+    const size = `${node.width}x${node.height}`;
+    bySize.set(size, [...(bySize.get(size) ?? []), node]);
+  }
+  const twins = copies.map((copy) => ({ copy, there: bySize.get(`${copy.width}x${copy.height}`) ?? [] })).filter((pair) => pair.there.length > 0);
+  const covers = (at: { x: number; y: number }) =>
+    twins.some(({ copy, there }) => there.some((node) => Math.abs(copy.x + at.x - node.x) < step / 2 && Math.abs(copy.y + at.y - node.y) < step / 2));
+  let at = offset;
+  // As many steps as there are shapes to step past, at the most.
+  for (let tries = 0; tries < doc.nodes.length && covers(at); tries += 1) at = stepped(at, step);
+  return at;
+}
 /** Where the last paste was aimed — see `paste`. */
 let lastPasteTarget: { x: number; y: number } | null = null;
 const CONNECTORS_NEED_SHAPES = 'Connectors are copied with the shapes they join — select those too.';
@@ -1689,6 +1707,11 @@ function putDownIfGone(file: DraftDocument): void {
   useUiStore.getState().setJunctionPlacing(null);
 }
 
+/** An outage walk starts with nothing in hand: its clicks take things down, and went to the tool instead. */
+function emptyHandsForWalk(state: EditorStore): void {
+  if (state.mode !== 'present' && !state.outage.active) useUiStore.getState().emptyHands();
+}
+
 /** Says what went with a room's last shape (`emptiedRoom`); strokes chosen there are let go of. */
 function sayRoomEmptied(edited: DraftDocument): void {
   const ui = useUiStore.getState();
@@ -1849,14 +1872,20 @@ function withLevel(doc: DraftDocument, level: ViewLevel | undefined): DraftDocum
   return next;
 }
 
+export const CUT_SHORT = 'That was longer than this field holds, so the end was cut off.';
+
 /**
  * Tells the person when what they typed was longer than the field holds. The operation itself cuts
  * it (`cleanTextFields`), the same way a load would — this only makes that visible, where before the
  * text came back shorter on the next open with nothing having said so.
  */
 function noticeTruncation(patch: object): void {
-  if (!cleanTextFields(patch).truncated) return;
-  useUiStore.getState().notify('That was longer than this field holds, so the end was cut off.', 'info');
+  if (cleanTextFields(patch).truncated) useUiStore.getState().notify(CUT_SHORT, 'info');
+}
+
+/** The same, for words kept in a field `cleanTextFields` doesn't know: a flow's name, a title. */
+function noticeCut(value: string, max: number): void {
+  if (value.trim().length > max) useUiStore.getState().notify(CUT_SHORT, 'info');
 }
 
 /** An undo or redo that lands on one connector selects it without opening its panel — see `quietEdgeId`. */
@@ -2464,10 +2493,13 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   addNode(input) {
     const node = createNode(input);
     // Made inside a boundary (a key pressed over it, a tool clicked on it), it belongs to it, by the
-    // rule a moved shape follows; left out, the boundary's next drag left it behind. A caller that
-    // chose the parent itself keeps its choice.
-    const homed = input.parentId === undefined ? [node.id] : [];
-    get().apply(`Add ${input.type}`, (doc) => reconcileMembershipOp(addNodes(doc, [node]), homed), {
+    // rule a moved shape follows; left out, the boundary's next drag left it behind. A boundary holds
+    // what it is put down round as well. A caller that chose the parent itself keeps its choice.
+    const home = (doc: DraftDocument) => {
+      if (input.parentId !== undefined) return doc;
+      return node.type === 'group' ? homeNewBoundary(doc, node.id) : reconcileMembershipOp(doc, [node.id]);
+    };
+    get().apply(`Add ${input.type}`, (doc) => home(addNodes(doc, [node])), {
       selection: { nodes: [node.id], edges: [] },
     });
     return node;
@@ -2732,6 +2764,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       const changesKind = KIND_FIELDS.some((field) => field in patch);
       // A replica stack takes a little of the box, so it can need room too.
       if (changesKind || 'text' in patch || 'replicas' in patch) next = growArchitectureToFit(next, id);
+      if (!BOX_FIELDS.some((field) => field in patch)) next = onItsLevel(next, before);
       return changesKind ? reinferIncidentEdges(next, id, doc) : next;
     });
   },
@@ -2760,7 +2793,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
           // named as Debezium tails the database drawn into it (`refinementBetween`).
           next = reinferIncidentEdges(next, id, doc);
         }
-        return growArchitectureToFit(next, id);
+        return onItsLevel(growArchitectureToFit(next, id), before);
       },
       { coalesceKey: `node-c4:${id}` },
     );
@@ -2768,7 +2801,8 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
 
   updateNodeText(id, rawText, options) {
     // Held to what a load keeps (`parseDocument`), so a save never holds text the next open trims.
-    const text = rawText.slice(0, LIMITS.maxTextLength);
+    noticeTruncation({ text: rawText });
+    const text = cleanText(rawText, LIMITS.maxTextLength);
     // A linked Junction's label is its group's: typed on one, it is the same words on every one,
     // in every room, as one undo step (`junctions/groups.ts`).
     const junction = get().document.nodes.find((n) => n.id === id);
@@ -2801,7 +2835,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
           if (named && node.height < DEFAULTS.queueNamedHeight) patch.height = DEFAULTS.queueNamedHeight;
           else if (!named && node.height === DEFAULTS.queueNamedHeight) patch.height = DEFAULTS.queueHeight;
         }
-        return growArchitectureToFit(updateNode(doc, id, patch), id);
+        return onItsLevel(growArchitectureToFit(updateNode(doc, id, patch), id), node);
       },
       { coalesceKey: `text:${id}` },
     );
@@ -2869,10 +2903,17 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   // `service→database` "writes" edge would leave it *still* labeled "writes" pointing the other
   // way — stale relative to what the matrix itself would infer for the reversed pairing.
   reverseEdge(id) {
-    get().apply('Reverse direction', (doc) => reinferIfEligible(reverseEdgeOp(doc, id), id, doc));
+    const { document, apply } = get();
+    // Turned round it would lie on top of the one already going that way. It used to stay as it was
+    // without a word, and still take an undo step.
+    if (reverseEdgeOp(document, id) === document) {
+      if (document.edges.some((edge) => edge.id === id)) useUiStore.getState().notify('These two are already connected in that direction.');
+      return;
+    }
+    apply('Reverse direction', (doc) => reinferIfEligible(reverseEdgeOp(doc, id), id, doc));
   },
 
-  reconnectEdge(id, endpoint, newNodeId, newSide, newOffset = 0.5) {
+  reconnectEdge(id, endpoint, newNodeId, newSide, newOffset = 0.5, participantId) {
     const state = get();
     const edge = state.document.edges.find((item) => item.id === id);
     if (edge && reconnectProblem(state.document, edge, endpoint, newNodeId) === 'duplicate') {
@@ -2880,10 +2921,14 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       return;
     }
     get().apply('Reconnect', (doc) => {
-      const reconnected = reconnectEdgeOp(doc, id, endpoint, newNodeId, newSide, newOffset);
+      const reconnected = reconnectEdgeOp(doc, id, endpoint, newNodeId, newSide, newOffset, participantId);
       // A refused reconnect (onto the other endpoint, or a vanished node) must stay a no-op:
       // re-inference always rebuilds the edges array, which would record a dead undo step.
-      return reconnected === doc ? doc : reinferIfEligible(reconnected, id, doc);
+      if (reconnected === doc) return doc;
+      const was = doc.edges.find((item) => item.id === id)!;
+      // The same shape on another side is the person's own choice for the line they bent.
+      const moved = (endpoint === 'source' ? was.source : was.target) !== newNodeId;
+      return reinferIfEligible(moved ? withBendsThatServe(doc, reconnected, was, [id]) : reconnected, id, doc);
     });
   },
 
@@ -2936,9 +2981,18 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     if (!canSpliceInto(state.document, edgeId, nodeId)) return false;
     // One connector becomes two.
     if (!roomFor(0, 1)) return false;
-    state.apply('Insert into connector', (doc) => spliceNodeIntoEdge(doc, edgeId, nodeId).doc, {
-      selection: { nodes: [nodeId], edges: [] },
-    });
+    const shape = nodeIndex(state.document.nodes).get(nodeId)!;
+    const seat = seatOnLine(state.document, edgeId, shape);
+    state.apply(
+      'Insert into connector',
+      (doc) => {
+        const was = doc.edges.find((edge) => edge.id === edgeId)!;
+        const { doc: next, legs } = spliceNodeIntoEdge(moveNodes(doc, new Map([[nodeId, seat]])), edgeId, nodeId, seat.bends);
+        // Being put on the line can carry it over a boundary's edge, out of the one it was let go in.
+        return withBendsThatServe(doc, settleMove(doc, next, [nodeId]), was, legs ?? []);
+      },
+      { selection: { nodes: [nodeId], edges: [] } },
+    );
     return true;
   },
 
@@ -2983,6 +3037,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     state.apply('Add DLQ', (doc) => addEdges(addNodes(doc, [dlq]), [edge]), {
       selection: { nodes: [dlq.id], edges: [] },
     });
+    useUiStore.getState().setSettleNodeIds([dlq.id]);
   },
 
   addReplayRoute(deadLetterId, queueId) {
@@ -3172,6 +3227,8 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     state.apply(label, (doc) => addEdges(addNodes(doc, [node]), [edge]), {
       selection: { nodes: [node.id], edges: [] },
     });
+    // Arrives as a suggestion taken does, and is brought into view like one (`useNamedInView`).
+    useUiStore.getState().setSettleNodeIds([node.id]);
   },
 
   addConsumer(sourceId) {
@@ -3227,6 +3284,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   },
 
   setEdgeCadence(id, cadence) {
+    noticeTruncation({ cadence });
     const value = cadence?.slice(0, LIMITS.maxCadenceLength).trim() || undefined;
     get().apply('Set cadence', (doc) => updateEdge(doc, id, { cadence: value }), { coalesceKey: `edge-cadence:${id}` });
   },
@@ -3262,6 +3320,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   },
 
   setEdgeCondition(id, condition) {
+    noticeTruncation({ condition });
     const value = condition.slice(0, LIMITS.maxConditionLength).trim() || undefined;
     get().apply('Set condition', (doc) => updateEdge(doc, id, { condition: value }), {
       coalesceKey: `edge-condition:${id}`,
@@ -3269,6 +3328,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   },
 
   setEdgeResponse(id, response) {
+    noticeTruncation({ response });
     const value = response.slice(0, LIMITS.maxResponseLength).trim() || undefined;
     get().apply('Set response', (doc) => updateEdge(doc, id, { response: value }), {
       coalesceKey: `edge-response:${id}`,
@@ -3527,49 +3587,37 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     // member agrees on all of these, so the shared leg can carry them without
     // having to reconcile anything.
     const template = members[0]!;
-    const shared = createEdge({
-      source: spine.hub === 'source' ? hubId : junction.id,
-      target: spine.hub === 'source' ? junction.id : hubId,
-      semantic: template.semantic,
-      kind: template.kind,
-      directed: template.directed,
-      async: template.async,
-      hasResponse: template.hasResponse,
-      accent: template.accent,
-      semanticsOrigin: template.semanticsOrigin,
-      // The hub end keeps exactly the anchor the members already used; the
-      // Junction end gets none — it only has four handles, all at a side's
-      // midpoint, so a 0.25/0.75 offset would be meaningless there.
-      sourceAnchor: spine.hub === 'source' ? template.sourceAnchor : undefined,
-      targetAnchor: spine.hub === 'source' ? undefined : template.targetAnchor,
-    });
+    /** What every member says alike, which the leg they share may say too. */
+    const agreed = <K extends 'delivery' | 'replicationMode' | 'proposed'>(field: K): Partial<Pick<DraftEdge, K>> => {
+      const value = template[field];
+      return value !== undefined && members.every((edge: DraftEdge) => edge[field] === value) ? ({ [field]: value } as Partial<Pick<DraftEdge, K>>) : {};
+    };
+    const shared: DraftEdge = {
+      ...createEdge({
+        source: spine.hub === 'source' ? hubId : junction.id,
+        target: spine.hub === 'source' ? junction.id : hubId,
+        semantic: template.semantic,
+        kind: template.kind,
+        directed: template.directed,
+        async: template.async,
+        hasResponse: template.hasResponse,
+        accent: template.accent,
+        semanticsOrigin: template.semanticsOrigin,
+        // The hub end keeps exactly the anchor the members already used; the
+        // Junction end gets none — it only has four handles, all at a side's
+        // midpoint, so a 0.25/0.75 offset would be meaningless there.
+        sourceAnchor: spine.hub === 'source' ? template.sourceAnchor : undefined,
+        targetAnchor: spine.hub === 'source' ? undefined : template.targetAnchor,
+      }),
+      // A queue's guarantee is read on the connector that leaves the queue, which is now this one.
+      ...agreed('delivery'),
+      ...agreed('replicationMode'),
+      ...agreed('proposed'),
+    };
 
-    // Everything that belongs to one specific relationship — its label, its
-    // condition, its attachments, details and evidence — moves onto that
-    // member's own leg, never onto the shared one.
-    const legs = members.map((edge: DraftEdge) => {
-      const leg = createEdge({
-        source: spine.hub === 'source' ? junction.id : edge.source,
-        target: spine.hub === 'source' ? edge.target : junction.id,
-        label: edge.label,
-        semantic: edge.semantic,
-        kind: edge.kind,
-        directed: edge.directed,
-        async: edge.async,
-        hasResponse: edge.hasResponse,
-        accent: edge.accent,
-        semanticsOrigin: edge.semanticsOrigin,
-        deliveryAttempts: edge.deliveryAttempts,
-        sourceAnchor: spine.hub === 'source' ? undefined : edge.sourceAnchor,
-        targetAnchor: spine.hub === 'source' ? edge.targetAnchor : undefined,
-      });
-      if (edge.condition) leg.condition = edge.condition;
-      if (edge.response) leg.response = edge.response;
-      if (edge.attachments) leg.attachments = edge.attachments;
-      if (edge.details) leg.details = edge.details;
-      if (edge.evidence) leg.evidence = edge.evidence;
-      return leg;
-    });
+    // Everything that belongs to one specific relationship — its label, its condition, how often it
+    // runs, its attachments and evidence — stays with that member's own leg, never the shared one.
+    const legs = members.map((edge: DraftEdge) => legOf(edge, spine.hub === 'source' ? { source: junction.id } : { target: junction.id }));
 
     // One entry, exactly like `insertWorkerOnEdge` — undo restores the bundle
     // in a single step rather than unpicking six separate edits.
@@ -3586,6 +3634,8 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
           // A point about one relationship follows it onto its own leg, the one that keeps its
           // label and attachments; `removeElements` alone would prune it with the member.
           next = retargetOpenPoints(next, { kind: 'edge', id: member.id }, { kind: 'edge', id: leg });
+          // And so does what undoes it, which would otherwise go with the member.
+          next = retargetCompensations(next, member.id, leg);
         });
         return removeElements(next, [], memberIds);
       },
@@ -3791,8 +3841,11 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
 
   fitSelectedLabels() {
     const ids = get().selection.nodes;
-    if (ids.length === 0 || refusedForLock(ids)) return;
+    if (ids.length === 0 || editingLocked() || refusedForLock(ids)) return;
+    const before = get().document;
     get().apply('Fit shapes to text', (doc) => ids.reduce((next, id) => growArchitectureToFit(next, id), doc));
+    // Asked for by name, it says so when there was nothing to do: silence reads as a command that is broken.
+    if (get().document === before) useUiStore.getState().notify(ids.length === 1 ? 'This shape already shows all its words.' : 'These shapes already show all their words.');
   },
 
   nudgeSelection(dx, dy, ids) {
@@ -3837,7 +3890,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     if (ids.length === 0) return;
     apply(`Turn into ${CONVERTIBLE_TYPE_NAMES[type]}`, (doc) =>
       ids.reduce((next, id) => {
-        const converted = growArchitectureToFit(convertNodeType(next, id, type), id);
+        const converted = onItsLevel(growArchitectureToFit(convertNodeType(next, id, type), id), next.nodes.find((n) => n.id === id));
         // The shape's category changed, so every connector whose meaning was inferred is inferred
         // again — exactly what a kind change does. A relationship the person chose stays.
         return reinferIncidentEdges(converted, id, next);
@@ -3880,7 +3933,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       return;
     }
     const fragment = withChosenInk(extractFragment(state.document, state.selection.nodes), strokes);
-    const result = pasteFragment(state.document, fragment, { x: 24, y: 24 }, { ...totals(fileOf(state)), depth: state.path.length });
+    const result = pasteFragment(state.document, fragment, besideTwins(state.document, fragment.nodes, { x: 24, y: 24 }, 24), { ...totals(fileOf(state)), depth: state.path.length });
     if (result.nodeIds.length === 0) {
       notifyNothingAdded(result.tooDeep);
       return;
@@ -3979,11 +4032,8 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     const samePlace = lastPasteTarget !== null && Math.hypot(target.x - lastPasteTarget.x, target.y - lastPasteTarget.y) < PASTE_STAGGER_STEP / 2;
     const repeat = samePlace ? state.pasteRepeat : 0;
     lastPasteTarget = target;
-    const stagger = options?.exact ? 0 : repeat * PASTE_STAGGER_STEP;
-    const offset = {
-      x: target.x - fragmentCenter.x + stagger,
-      y: target.y - fragmentCenter.y + stagger,
-    };
+    const aimed = { x: target.x - fragmentCenter.x, y: target.y - fragmentCenter.y };
+    const offset = options?.exact ? aimed : besideTwins(state.document, fragment.nodes, stepped(aimed, repeat * PASTE_STAGGER_STEP), PASTE_STAGGER_STEP);
     // A part that was cut is the same part where it is put down; one that was copied is a new one.
     const moved = movedThings(state, fragment);
     const sets = movedSets(state, fragment);
@@ -4035,18 +4085,6 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       set({ clipboard: fragment, pasteRepeat: 0 });
     }
     return true;
-  },
-
-  async syncClipboardFromSystem() {
-    try {
-      const text = await navigator.clipboard?.readText?.();
-      if (text === undefined) return false; // no Clipboard API, or a stub that returns nothing
-      get().applyExternalClipboardText(text);
-      return true; // the read itself succeeded — permission is granted, independent of payload
-    } catch {
-      // Permission denied, insecure context, or a rejecting stub.
-      return false;
-    }
   },
 
   align(edge) {
@@ -4450,6 +4488,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   },
 
   renameFlow(flowId, title) {
+    noticeCut(title, LIMITS.maxFlowTitleLength);
     get().apply('Rename flow', (doc) => renameFlow(doc, flowId, title), {
       coalesceKey: `flow-title:${flowId}`,
     });
@@ -4630,6 +4669,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   },
 
   rename(title) {
+    noticeCut(title, LIMITS.maxTitleLength);
     get().apply('Rename', (doc) => setTitle(doc, title), { coalesceKey: 'title' });
   },
 
@@ -4768,11 +4808,9 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     // A card left open from editing carries edit actions (Delete, Detach) that presentation must
     // never offer — while presenting, attachments speak through the callout instead.
     if (mode === 'present') useUiStore.getState().setOpenAttachmentDetail(null);
-    // Make room is an edit in hand: left armed, a drag while presenting would move shapes.
-    if (mode === 'present' && useUiStore.getState().makeRoom) useUiStore.getState().setMakeRoom(null);
-    // So is a linked Junction, or a part being drawn in another view: nothing is placed while
-    // presenting, and it must not be waiting in hand when the presentation ends.
-    if (mode === 'present' && useUiStore.getState().junctionPlacing) useUiStore.getState().setJunctionPlacing(null);
+    // What is in hand is an edit about to be made: a drag with room being made would move shapes
+    // while presenting. Nothing is placed there, and nothing may be waiting in hand when it ends.
+    if (mode === 'present') useUiStore.getState().emptyHands();
     // The pointer, a manual camera, a receded strip: all of it was about the walkthrough that is
     // ending, and none of it may greet the next one.
     if (mode === 'edit') useUiStore.getState().resetPresentation();
@@ -4866,6 +4904,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   },
 
   startOutage() {
+    emptyHandsForWalk(get());
     set((s) => {
       if (s.mode === 'present' || s.outage.active) return s;
       return {
@@ -4876,6 +4915,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   },
 
   takeDown(nodeId, whole = false) {
+    emptyHandsForWalk(get());
     set((s) => {
       // While presenting, a walk carried in may be steered; none is started, and never under a flow.
       if (s.mode === 'present' && (!s.outage.active || s.flowPlayback.active)) return s;
@@ -4889,6 +4929,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   },
 
   cutConnector(edgeId) {
+    emptyHandsForWalk(get());
     set((s) => {
       if ((s.mode === 'present' && (!s.outage.active || s.flowPlayback.active)) || s.outage.cut === edgeId) return s;
       if (!s.document.edges.some((edge) => edge.id === edgeId)) return s;
@@ -5309,7 +5350,7 @@ function growArchitectureToFit(doc: DraftDocument, id: string): DraftDocument {
   // to a giant empty box merely to reach the search ceiling.
   if (!needed.fits) return doc;
   if (needed.width <= node.width && needed.height <= node.height) return doc;
-  return updateNode(doc, id, { width: Math.max(node.width, needed.width), height: Math.max(node.height, needed.height) });
+  return onItsLevel(updateNode(doc, id, { width: Math.max(node.width, needed.width), height: Math.max(node.height, needed.height) }), node);
 }
 
 /** The Text fields that change how its words are set, and so how much room they need. */

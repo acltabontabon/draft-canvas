@@ -25,6 +25,12 @@ const NON_TEXT_INPUT_TYPES: ReadonlySet<string> = new Set([
   'image',
 ]);
 
+/** Whether words are typed into it. A slider, a choice and a list keep their keys (`isEditableTarget`)
+ *  and take no words. */
+export function takesWords(target: EventTarget | null): boolean {
+  return isEditableTarget(target) && !(target instanceof HTMLSelectElement) && !(target instanceof HTMLInputElement && ['range', 'radio'].includes(target.type));
+}
+
 const CONTROL_SELECTOR =
   'button, a[href], summary, input[type="checkbox"], [role="button"], [role="link"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"], [role="tab"], [role="radio"], [role="checkbox"], [role="switch"], [role="slider"]';
 
@@ -56,6 +62,13 @@ export function isInOwnKeyboardRegion(target: EventTarget | null): boolean {
  */
 export function overlayAboveCanvasIsOpen(): boolean {
   return document.querySelector('[aria-modal="true"], [role="menu"]') !== null;
+}
+
+/** Whether `pasted` put in at the caret would not fit the length this field stops at. */
+export function runsOver(target: EventTarget | null, pasted: string): boolean {
+  if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) || target.maxLength < 0) return false;
+  const replaced = (target.selectionEnd ?? 0) - (target.selectionStart ?? 0);
+  return target.value.length - replaced + pasted.length > target.maxLength;
 }
 
 /** An Enter/Escape that is part of an IME composition (confirming or cancelling a conversion). */

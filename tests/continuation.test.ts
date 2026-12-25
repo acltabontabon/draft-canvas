@@ -58,6 +58,7 @@ const stream = (id: string): Spec => ({ id, type: 'queue', queueKind: 'stream' }
 const dlq = (id: string): Spec => ({ id, type: 'queue', queueKind: 'queue', deliveryRole: 'dead-letter' });
 const worker = (id: string): Spec => ({ id, type: 'service', serviceKind: 'worker' });
 const gateway = (id: string): Spec => ({ id, type: 'service', serviceKind: 'gateway' });
+const webApp = (id: string): Spec => ({ id, type: 'service', serviceKind: 'web-app' });
 const scheduler = (id: string): Spec => ({ id, type: 'service', serviceKind: 'scheduler' });
 const database = (id: string): Spec => ({ id, type: 'database' });
 const objectStorage = (id: string): Spec => ({ id, type: 'database', databaseKind: 'object-storage' });
@@ -314,14 +315,14 @@ const CASES: Case[] = [
     doc: graph([service('p'), objectStorage('t')], [['p', 't']]),
     anchor: 't',
     select: ['object-storage-fan-out-queue'],
-    drop: ['object-storage-fan-out-queue', 'object-storage-fan-out-topic'],
+    drop: ['object-storage-fan-out-queue', 'object-storage-fan-out-topic', 'object-storage-function'],
   },
   {
     name: 'Object Storage with no inbound evidence — silent on select, still offered on an explicit drop',
     doc: graph([objectStorage('t')], []),
     anchor: 't',
     select: [],
-    drop: ['object-storage-fan-out-queue', 'object-storage-fan-out-topic'],
+    drop: ['object-storage-fan-out-queue', 'object-storage-fan-out-topic', 'object-storage-function'],
   },
   {
     name: 'Port depended on and not implemented by anything',
@@ -504,6 +505,10 @@ const RULE_ANCHORS: Record<string, DraftDocument> = {
   'scheduler-trigger-worker': graph([scheduler('t')], []),
   'object-storage-fan-out-queue': graph([service('p'), objectStorage('t')], [['p', 't']]),
   'object-storage-fan-out-topic': graph([service('p'), objectStorage('t')], [['p', 't']]),
+  'object-storage-function': graph([service('p'), objectStorage('t')], [['p', 't']]),
+  'app-api': graph([actor('p'), webApp('t')], [['p', 't']]),
+  'app-gateway': graph([actor('p'), webApp('t')], [['p', 't']]),
+  'web-app-data-store': graph([webApp('t')], []),
   'port-implementation-component': graph([service('p'), port('t')], [['p', 't']]),
   'port-implementation-service': graph([service('p'), port('t')], [['p', 't']]),
   'adapter-port': graph([{ id: 't', type: 'component', componentKind: 'adapter' }], []),
@@ -710,6 +715,9 @@ describe('ambiguity — never silently empty when asked', () => {
     worker: worker('t'),
     gateway: gateway('t'),
     scheduler: scheduler('t'),
+    ...Object.fromEntries(
+      (['api', 'load-balancer', 'proxy', 'firewall', 'function', 'server', 'web-app', 'mobile-app', 'internet'] as const).map((serviceKind) => [serviceKind, { id: 't', type: 'service', serviceKind } as Spec]),
+    ),
     actor: actor('t'),
     component: component('t'),
     adapter: { id: 't', type: 'component', componentKind: 'adapter' },
@@ -1505,17 +1513,33 @@ describe('ranking — asked-for alternatives', () => {
     expect(ids(doc, 'u', 'invoke')).toEqual(['actor-gateway', 'actor-api', 'actor-web-app']);
   });
 
-  it('a Web App is a plain Service with a name, not a new kind of shape — and only where infrastructure is in view', () => {
+  it('a person uses a Web App rather than calling it — and only where infrastructure is in view', () => {
     const doc = graph([actor('u')], []);
     const offer = continuationsFor(doc, 'u', 'invoke').find((c) => c.ruleId === 'actor-web-app')!;
     expect(offer.label).toBe('Web App');
     const node = materialize(doc, offer)!.nodes[0]!;
-    expect(node).toMatchObject({ type: 'service', serviceKind: 'generic', text: 'Web App' });
-    expect(materialize(doc, offer)!.edges[0]).toMatchObject({ source: 'u', semantic: 'calls' });
+    expect(node).toMatchObject({ type: 'service', serviceKind: 'web-app', text: 'Web App' });
+    expect(materialize(doc, offer)!.edges[0]).toMatchObject({ source: 'u', semantic: 'uses' });
     // Not unprompted, and not in a System Context view, whose people reach a system and not an app.
     expect(ids(doc, 'u', 'select')).toEqual([]);
     expect(ids(doc, 'u', 'drop')).toEqual([]);
     expect(continuationsFor(doc, 'u', 'invoke', { level: 'context' }).map((c) => c.ruleId)).not.toContain('actor-web-app');
+  });
+
+  it('an app somebody uses gets the API it calls, and one on a phone no store of its own', () => {
+    const web = graph([actor('p'), webApp('w')], [['p', 'w']]);
+    expect(ids(web, 'w', 'select')).toEqual([]);
+    expect(ids(web, 'w', 'drop')).toEqual(['app-api', 'app-gateway']);
+    expect(ids(web, 'w', 'invoke')).toEqual(['app-api', 'app-gateway', 'web-app-data-store']);
+    const phone = graph([actor('p'), { ...webApp('m'), serviceKind: 'mobile-app' as const }], [['p', 'm']]);
+    expect(ids(phone, 'm', 'invoke')).toEqual(['app-api', 'app-gateway']);
+  });
+
+  it('a firewall passes traffic on like a gateway, and the Internet leads anywhere', () => {
+    const doc = graph([{ ...gateway('i'), serviceKind: 'internet' as const }, { ...gateway('f'), serviceKind: 'firewall' as const }], [['i', 'f']]);
+    expect(ids(doc, 'f', 'select')).toEqual(['gateway-route']);
+    expect(ids(doc, 'i', 'invoke')).toEqual([]);
+    expect(ambiguityFor(neighborhoodOf(doc, 'i')!)?.id).toBe('internet');
   });
 
   it('a gateway’s route is called what it draws: an API', () => {

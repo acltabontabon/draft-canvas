@@ -21,7 +21,12 @@ export function setLaunchChoice(choice: LaunchChoice): void {
 
 /** The browser diagram open last, by id; the desktop finds its own from Recent and drafts. */
 export function lastOpened(): string | null {
-  return readPreference(LAST);
+  return readPreference(LAST) || null;
+}
+
+/** `id` is no more: it is not what to open next time, nor something to say is missing. */
+export function forgetOpened(id: string): void {
+  if (lastOpened() === id) writePreference(LAST, '');
 }
 
 export function rememberOpened(id: string): void {

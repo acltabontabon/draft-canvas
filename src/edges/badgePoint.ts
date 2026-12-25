@@ -45,10 +45,8 @@ export function badgePoint(route: RoutedEdge, routing: EdgeRouting): { x: number
     return { x: route.source.x + dx * t, y: route.source.y + dy * t };
   }
   const normal = OUTWARD[route.source.side];
-  return {
-    x: route.source.x + normal.x * BADGE_OFFSET,
-    y: route.source.y + normal.y * BADGE_OFFSET,
-  };
+  const along = route.source.inward ? -BADGE_OFFSET : BADGE_OFFSET;
+  return { x: route.source.x + normal.x * along, y: route.source.y + normal.y * along };
 }
 
 /**

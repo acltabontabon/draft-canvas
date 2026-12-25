@@ -73,16 +73,17 @@ export function remoteLine(remote: RemoteState): string | null {
 
 /**
  * The journal's lines. `when` is how long ago the newest revision was added ("3 minutes ago"), when
- * there is one; `revisions` how many this session added; `kept` whether history holds anything yet.
+ * there is one; `revisions` how many this session added; `earlier` whether history holds a version
+ * from before the one on screen.
  */
 export function journalOf(input: {
   capture: CaptureState;
   remote: RemoteState;
   when: string | null;
   revisions: number;
-  kept: boolean;
+  earlier: boolean;
 }): JournalEntry[] {
-  const { capture, remote, when, revisions, kept } = input;
+  const { capture, remote, when, revisions, earlier } = input;
   const { label, tone, describe } = summary(capture);
   const now = ((): JournalEntry => {
     switch (capture.kind) {
@@ -102,7 +103,7 @@ export function journalOf(input: {
         return { at: 'now', title: label ?? 'History', detail: describe, tone };
     }
   })();
-  if (!kept) return [now];
+  if (!earlier) return [now];
   const remoteText = remoteLine(remote);
   const local = revisions > 0 ? `${revisions} new this session · on this device` : 'On this device';
   return [now, { at: 'earlier', title: 'Earlier versions', detail: remoteText ? `${local} · ${remoteText}` : local, tone: 'quiet' }];

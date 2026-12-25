@@ -3,14 +3,19 @@ import { starterById, starterDocument } from './fixtures/starters-v1';
 import { act, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDocument, createNode } from '../src/document/factory';
+import { updateNode } from '../src/document/operations';
 import type { DraftDocument } from '../src/document/types';
 import { useEditorStore } from '../src/store/editorStore';
 import { useUiStore, viewingIn } from '../src/store/uiStore';
 import { veilOnScreen } from '../src/store/openingCover';
 import { useDocumentSession, type DocumentSession } from '../src/store/useDocumentSession';
+import { onSettle } from '../src/store/settle';
+import { holdWords, letGoOfWords } from '../src/store/wordsInHand';
 import { __setRepository, QuotaExceededError, type DraftRepository } from '../src/storage';
 import { setFileSaver } from '../src/export/download';
 import { deserializeDocument } from '../src/export/project';
+import { claimDeleted, forgetEntries, patchLibrary, readDeletedIds } from '../src/storage/libraryStore';
+import { MemoryRepository } from '../src/storage/MemoryRepository';
 import { stashForReload } from '../src/storage/reloadStash';
 import { encodeShareLink } from '../src/share/link';
 import { docIdFromLocation } from '../src/lib/documentUrl';
@@ -752,6 +757,86 @@ describe('useDocumentSession — overlapping opens', () => {
     expect(last.nodes[0]!.inside?.nodes[0]?.text).toBe('Lending API');
   });
 
+  it('saves words while they are typed, and takes them out again when they are taken back', async () => {
+    const saved: DraftDocument[] = [];
+    const repository = stubRepository({
+      save: async (document) => {
+        saved.push(structuredClone(document));
+      },
+    });
+    const session = renderSession(repository);
+    await waitFor(() => expect(session().ready).toBe(true));
+    await act(async () => {
+      await session().newDocument('Shop');
+    });
+    const shop = useEditorStore.getState().addNode({ type: 'service', x: 0, y: 0, text: 'Shop' });
+    useEditorStore.getState().enterInside(shop.id);
+    const orders = useEditorStore.getState().addNode({ type: 'service', x: 0, y: 0, text: 'Orders' });
+    await waitFor(() => expect(saved.at(-1)?.nodes[0]?.inside?.nodes[0]?.text).toBe('Orders'));
+    const { revision, history } = useEditorStore.getState();
+
+    // A field that has the words, and has not been left.
+    holdWords((room) => updateNode(room, orders.id, { text: 'Orders desk' }), useEditorStore.getState());
+    await waitFor(() => expect(saved.at(-1)?.nodes[0]?.inside?.nodes[0]?.text).toBe('Orders desk'), { timeout: 3000 });
+    // Nothing on screen, and nothing to undo.
+    expect(useEditorStore.getState().document.nodes[0]!.text).toBe('Orders');
+    expect(useEditorStore.getState().revision).toBe(revision);
+    expect(useEditorStore.getState().history).toBe(history);
+
+    letGoOfWords();
+    await waitFor(() => expect(saved.at(-1)?.nodes[0]?.inside?.nodes[0]?.text).toBe('Orders'), { timeout: 3000 });
+
+    // Saved with something else before the typing rested, and then taken back.
+    holdWords((room) => updateNode(room, orders.id, { text: 'Orders hall' }), useEditorStore.getState());
+    useEditorStore.getState().addNode({ type: 'service', x: 400, y: 0, text: 'Stock' });
+    window.dispatchEvent(new Event('pagehide'));
+    window.sessionStorage.clear();
+    letGoOfWords();
+    await waitFor(() => expect(saved.at(-1)?.nodes[0]?.inside?.nodes.map((node) => node.text)).toEqual(['Orders', 'Stock']), { timeout: 3000 });
+  }, 15_000);
+
+  describe('a canvas left while something is still being typed on it', () => {
+    /** A field that keeps its words to itself until it is left, and work a component holds back, on a canvas of two shapes. */
+    const typing = async () => {
+      const saved: DraftDocument[] = [];
+      const session = renderSession(stubRepository({ save: async (document) => void saved.push(structuredClone(document)) }));
+      await waitFor(() => expect(session().ready).toBe(true));
+      await act(async () => {
+        await session().newDocument('Shop');
+      });
+      const orders = useEditorStore.getState().addNode({ type: 'service', x: 0, y: 0, text: 'Orders' });
+      const stock = useEditorStore.getState().addNode({ type: 'service', x: 400, y: 0, text: 'Stock' });
+      await waitFor(() => expect(saved.at(-1)?.nodes).toHaveLength(2));
+      const field = window.document.createElement('textarea');
+      field.addEventListener('blur', () => useEditorStore.getState().updateNodeText(orders.id, field.value));
+      window.document.body.append(field);
+      field.focus();
+      field.value = 'Orders desk';
+      const stop = onSettle(() => useEditorStore.getState().updateNodeText(stock.id, 'Stock room'));
+      return { session, saved, done: () => (stop(), field.remove()) };
+    };
+    const words = (document: DraftDocument | undefined) => document?.nodes.map((node) => node.text);
+
+    it('takes it along when the page goes', async () => {
+      const { saved, done } = await typing();
+      const id = saved.at(-1)!.metadata.id;
+      window.dispatchEvent(new Event('pagehide'));
+      done();
+      const stash = window.sessionStorage.getItem(`draft-canvas:reload:${id}`);
+      window.sessionStorage.clear();
+      expect(words(JSON.parse(stash!) as DraftDocument)).toEqual(['Orders desk', 'Stock room']);
+    });
+
+    it('takes it along when it is closed for Home', async () => {
+      const { session, saved, done } = await typing();
+      await act(async () => {
+        await session().closeDocument();
+      });
+      done();
+      expect(words(saved.at(-1))).toEqual(['Orders desk', 'Stock room']);
+    });
+  });
+
   /**
    * An undo of something done in another room both writes and moves you. Telling navigation from
    * an edit by watching which room you are in answered "navigation" for this, so the undo showed
@@ -810,6 +895,44 @@ describe('useDocumentSession — overlapping opens', () => {
 });
 
 describe('useDocumentSession — repository failures surface a toast, not an unhandled rejection', () => {
+  it('leaves nothing behind of a blank canvas nobody put anything on', async () => {
+    const stored = new Map<string, DraftDocument>();
+    const session = renderSession(stubRepository({
+      load: async (id) => stored.get(id) ?? null,
+      has: async (id) => stored.has(id),
+      save: async (document) => void stored.set(document.metadata.id, document),
+      remove: async (id) => void stored.delete(id),
+      listProjects: async () => [{ id: 'p_shop', name: 'Shop', createdAt: 1, updatedAt: 1 }],
+    }));
+    await waitFor(() => expect(session().ready).toBe(true));
+    const makeAndLeave = async (change?: () => void, projectId?: string) => {
+      await act(async () => session().newDocument(undefined, undefined, projectId));
+      const id = session().openId!;
+      if (change) await act(async () => change());
+      await act(async () => void (await session().closeDocument()));
+      return stored.has(id);
+    };
+
+    expect(await makeAndLeave()).toBe(false);
+    // Drawn on, even if it was all taken back; filed in a project; changed in another tab: kept.
+    expect(await makeAndLeave(() => {
+      useEditorStore.getState().addNode({ type: 'service', x: 0, y: 0 });
+      useEditorStore.getState().undo();
+    })).toBe(true);
+    expect(await makeAndLeave(undefined, 'p_shop')).toBe(true);
+    expect(await makeAndLeave(() => {
+      const [id, document] = [...stored].at(-1)!;
+      stored.set(id, { ...document, metadata: { ...document.metadata, title: 'Checkout' } });
+    })).toBe(true);
+
+    // Left for another new canvas: the one on screen stays.
+    await act(async () => session().newDocument());
+    const first = session().openId!;
+    await act(async () => session().newDocument());
+    await waitFor(() => expect(stored.has(first)).toBe(false));
+    expect(stored.has(session().openId!)).toBe(true);
+  });
+
   it('adoptDocument says local storage failed, whatever the repository threw', async () => {
     const repository = stubRepository({
       save: async () => {
@@ -1251,6 +1374,74 @@ describe('useDocumentSession — a diagram that cannot be opened says why', () =
       await session().openDocument('from-the-future');
     });
     expect(useUiStore.getState().toasts.filter((toast) => toast.message === message)).toHaveLength(1);
+  });
+
+  it('still asks about the one on screen, deleted in another tab, when the next does not open', async () => {
+    const repository = new MemoryRepository();
+    const [doc, other] = ['Orders', 'Billing'].map((title) => ({ ...createDocument(title), nodes: [createNode({ type: 'service', x: 0, y: 0, text: title })] }));
+    for (const each of [doc!, other!]) await repository.save(each);
+    const id = doc!.metadata.id;
+    const session = renderSession(repository);
+    await waitFor(() => expect(session().ready).toBe(true));
+    await act(async () => session().openDocument(id));
+    await act(async () => patchLibrary([{ op: 'delete', ids: [id] }]));
+    const asked = () => useEditorStore.getState().save.conflict;
+    await waitFor(() => expect(asked()).toBe('deleted'));
+
+    // Was: let go as the other was asked for. An edit then went into Recently deleted, "saved".
+    await act(async () => session().openDocument('not-there'));
+    expect(session().openId).toBe(id);
+    expect(asked()).toBe('deleted');
+    await act(async () => useEditorStore.getState().updateNodeText(doc!.nodes[0]!.id, 'Edited since'));
+    await act(async () => void (await session().closeDocument()));
+    expect(session().openId, 'an edit is owed an answer first').toBe(id);
+    expect((await repository.load(id))!.nodes[0]!.text).toBe('Orders');
+
+    // Kept, it comes out of there. Deleted once more with nothing owed, another opens and is asked nothing.
+    await act(async () => session().resolveConflict('keep'));
+    expect(asked()).toBeUndefined();
+    expect((await readDeletedIds()).has(id)).toBe(false);
+    await act(async () => patchLibrary([{ op: 'delete', ids: [id] }]));
+    await waitFor(() => expect(asked()).toBe('deleted'));
+    await act(async () => session().openDocument(other!.metadata.id));
+    expect(session().openId).toBe(other!.metadata.id);
+    expect(asked()).toBeUndefined();
+    await act(async () => patchLibrary([{ op: 'undelete', ids: [id] }]));
+  });
+
+  it('stores it again when it is kept while the other tab is deleting it for good', async () => {
+    const repository = Object.assign(new MemoryRepository(), { knownContentStamp: () => 'stored' });
+    const doc = { ...createDocument('Orders'), nodes: [createNode({ type: 'service', x: 0, y: 0, text: 'Orders' })] };
+    const id = doc.metadata.id;
+    await repository.save(doc);
+    const session = renderSession(repository);
+    await waitFor(() => expect(session().ready).toBe(true));
+    await act(async () => session().openDocument(id));
+    const asked = () => useEditorStore.getState().save.conflict;
+    const binned = async () => {
+      await act(async () => patchLibrary([{ op: 'delete', ids: [id] }]));
+      await waitFor(() => expect(asked()).toBe('deleted'));
+    };
+
+    // Gone already, which this tab has not been told. Was: "Saved locally", and nothing stored.
+    await binned();
+    await claimDeleted([id]);
+    await repository.remove(id);
+    await act(async () => session().resolveConflict('keep'));
+    expect(asked()).toBeUndefined();
+    expect(await repository.has(id)).toBe(true);
+
+    // Taken out of Recently deleted and not gone yet: asked again once it is.
+    await binned();
+    await claimDeleted([id]);
+    await act(async () => session().resolveConflict('keep'));
+    expect(asked()).toBeUndefined();
+    await repository.remove(id);
+    await act(async () => forgetEntries([id]));
+    await waitFor(() => expect(asked()).toBe('deleted'));
+    await act(async () => session().resolveConflict('keep'));
+    expect(asked()).toBeUndefined();
+    expect(await repository.has(id)).toBe(true);
   });
 
   it('keeps the plain message for a diagram that is simply damaged', async () => {

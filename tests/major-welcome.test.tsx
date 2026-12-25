@@ -98,6 +98,26 @@ describe('the welcome', () => {
     await waitFor(() => expect(screen.queryByRole('region', { name: 'A new chapter.' })).toBeNull());
   });
 
+  it('stays away from someone new who has drawn something since', async () => {
+    const drawn: { createdAt: number }[] = [];
+    const repo = { durable: true, list: async () => drawn, listProjects: async () => [] } as unknown as Repo;
+    const { unmount } = render(<WebMajorWelcome repository={repo} />);
+    await act(async () => {});
+    unmount();
+    drawn.push({ createdAt: Date.now() });
+    render(<WebMajorWelcome repository={repo} />).unmount();
+    // The same when Home is first seen only after drawing (a link opened the editor).
+    seen.__resetSeenForTests();
+    render(<WebMajorWelcome repository={repo} />);
+    await act(async () => {});
+    expect(screen.queryByRole('region', { name: 'A new chapter.' })).toBeNull();
+    // And someone who was here before is still welcomed back.
+    seen.__resetSeenForTests();
+    drawn.push({ createdAt: Date.now() - 90 * 86_400_000 });
+    render(<WebMajorWelcome repository={repo} />);
+    expect(await screen.findByRole('region', { name: 'A new chapter.' })).toBeTruthy();
+  });
+
   it('says nothing celebratory when storage did not open', () => {
     render(<MajorWelcome evidence={{ storageOpened: false, diagrams: null, originals: null, styles: null }} dismiss={() => {}} />);
     expect(screen.queryByText('A new chapter.')).toBeNull();

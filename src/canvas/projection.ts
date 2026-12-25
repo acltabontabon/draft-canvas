@@ -36,6 +36,27 @@ function zIndexOf(node: DraftNode, selected: boolean): number {
   return node.z - 1000 - (selected ? SELECTED_LIFT : 0);
 }
 
+/**
+ * A connector never lies in front of a shape it ends at. Its last stretch covers the outer half of the
+ * dot it meets there, so the dot went as the pointer reached it, and the press meant to draw another
+ * arrow took the connector. That is what happened at the far end of every connector of a selected
+ * shape while React Flow lifted them along with it (`elevateEdgesOnSelect`, off in `Canvas.tsx`).
+ *
+ *  - Selected itself, it comes up: it is what is being worked on, and its ends have grips of their own.
+ *  - One drawn to a participant lands inside the sequence, so it is in front of that one shape.
+ */
+function edgeZIndexOf(edge: DraftEdge, selected: boolean, lookup: ReturnType<typeof nodeLookupOf>, selectedNodes: ReadonlySet<string>): number {
+  let z = 0;
+  let over = -Infinity;
+  for (const [id, anchor] of [[edge.source, edge.sourceAnchor], [edge.target, edge.targetAnchor]] as const) {
+    const node = lookup(id);
+    if (!node || node.type === 'group') continue;
+    if (anchor?.participantId) over = Math.max(over, node.z + (selectedNodes.has(id) ? SELECTED_LIFT : 0) + 1);
+    else z = Math.min(z, node.z);
+  }
+  return Math.max(z, over) + (selected ? SELECTED_LIFT : 0);
+}
+
 function isSameGeometry(a: DraftRfNode, node: DraftNode, selected: boolean): boolean {
   return (
     a.position.x === node.x &&
@@ -136,9 +157,7 @@ export function projectEdges(
     const existing = before.get(edge.id);
     const sourceHandle = handleIdForAnchor(edge.sourceAnchor, lookup(edge.source)?.type);
     const targetHandle = handleIdForAnchor(edge.targetAnchor, lookup(edge.target)?.type);
-    const zIndex = edge.sourceAnchor?.participantId || edge.targetAnchor?.participantId
-      ? Math.max(lookup(edge.source)?.z ?? 0, lookup(edge.target)?.z ?? 0) + 1
-      : undefined;
+    const zIndex = edgeZIndexOf(edge, selected, lookup, options.selectedNodes);
     // What a screen reader says for the connector. React Flow's wrapper is `role="img"` named
     // "Edge from <id> to <id>" by default, and an `img` makes everything inside it presentational —
     // so the sentence has to be given to the wrapper here, not drawn in `DraftEdgeView`. Computed

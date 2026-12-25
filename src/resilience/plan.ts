@@ -100,8 +100,9 @@ function boundsOf(boxes: readonly Box[]): Box {
 /** What can have a stand-in composed for it, and as what. */
 export function canStandIn(node: Pick<DraftNode, 'type' | 'serviceKind'>, as: StandInAs): boolean {
   if (node.type === 'database' || node.type === 'queue') return true;
-  // A copy is of something that keeps what it is given; a service has a standby or a peer.
-  if (node.type === 'service') return as !== 'replica' && node.serviceKind !== 'external';
+  // A copy is of something that keeps what it is given; a service has a standby or a peer. Somebody
+  // else's system has neither that is ours to draw, nor has the network, nor an app on a phone.
+  if (node.type === 'service') return as !== 'replica' && node.serviceKind !== 'external' && node.serviceKind !== 'internet' && node.serviceKind !== 'mobile-app';
   return false;
 }
 

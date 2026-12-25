@@ -9,7 +9,7 @@ import {
   createNote,
   createReply,
   dropParticipantLinks,
-  duplicateItem,
+  duplicateItems,
   editMessageAttachments,
   groupParticipants,
   insertItem,
@@ -221,15 +221,26 @@ describe('messages', () => {
   });
 
   it('a copied reply still answers the original; copied with its call, the copy', () => {
-    const alone = duplicateItem(shop(), 'r2');
-    expect((findItem(alone.sequence, alone.id!)!.item as SeqMessage).replyTo).toBe('m2');
+    const alone = duplicateItems(shop(), ['r2']);
+    expect((findItem(alone.sequence, alone.ids[0]!)!.item as SeqMessage).replyTo).toBe('m2');
 
     const wrapped = wrapItems(shop(), ['m2', 'r2'], { id: 'f1', operator: 'opt' });
-    const copied = duplicateItem(wrapped, 'f1');
-    const copy = findItem(copied.sequence, copied.id!)!.item as SeqFragment;
+    const copied = duplicateItems(wrapped, ['f1']);
+    const copy = findItem(copied.sequence, copied.ids[0]!)!.item as SeqFragment;
     const [copiedCall, copiedReply] = copy.operands[0]!.items as SeqMessage[];
     expect(copiedCall!.id).not.toBe('m2');
     expect(copiedReply!.replyTo).toBe(copiedCall!.id);
+  });
+
+  it('several copied together land below the last of them, in order, and answer each other', () => {
+    const { sequence, ids } = duplicateItems(shop(), ['r2', 'm2']);
+    expect(labels(sequence)).toEqual(['m1', 'm2', 'r2', ...ids, 'r1']);
+    const [call, reply] = ids.map((id) => findItem(sequence, id)!.item as SeqMessage);
+    expect(reply!.replyTo).toBe(call!.id);
+    // A message named along with the fragment it is in is copied once, with the fragment.
+    const wrapped = wrapItems(shop(), ['m2', 'r2'], { id: 'f1', operator: 'opt' });
+    expect(duplicateItems(wrapped, ['f1', 'm2']).ids).toHaveLength(1);
+    expect(duplicateItems(shop(), ['nobody'])).toEqual({ sequence: shop(), ids: [] });
   });
 });
 

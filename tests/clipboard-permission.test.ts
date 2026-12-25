@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { EditorStore } from '../src/store/editorStore';
 import type { UiStore } from '../src/store/uiStore';
 
 // Node's own experimental `globalThis.localStorage` shadows jsdom's implementation in this
@@ -14,8 +13,17 @@ vi.mock('../src/lib/preferences', () => ({
 
 const { requestClipboardRead } = await import('../src/lib/clipboardPermission');
 
-function fakeEditor(syncResult: boolean) {
-  return { syncClipboardFromSystem: vi.fn().mockResolvedValue(syncResult) } as unknown as EditorStore;
+/**
+ * A clipboard holding `text`, or one the browser refuses to read (`null`). `readText` is there and
+ * must be left alone: in Firefox and Safari a second read is a second Paste button to press.
+ */
+function fakeClipboard(text: string | null, others: { types: string[] }[] = []) {
+  const read = vi.fn(async () => {
+    if (text === null) throw new Error('denied');
+    return [...(text === '' ? [] : [{ types: ['text/html', 'text/plain'], getType: async () => ({ text: async () => text }) }]), ...others];
+  });
+  vi.stubGlobal('navigator', { ...navigator, clipboard: { read, readText: vi.fn(() => Promise.reject(new Error('asked twice'))) } });
+  return read;
 }
 
 function fakeUi(allow: boolean) {
@@ -36,72 +44,65 @@ describe('requestClipboardRead', () => {
 
   it('does nothing when the Clipboard API is unavailable — no dialog, no read, no notify', async () => {
     vi.stubGlobal('navigator', { ...navigator, clipboard: undefined });
-    const editor = fakeEditor(true);
     const ui = fakeUi(true);
 
-    await requestClipboardRead(editor, ui);
+    await requestClipboardRead(ui);
 
     expect(ui.requestClipboardPermission).not.toHaveBeenCalled();
-    expect(editor.syncClipboardFromSystem).not.toHaveBeenCalled();
     expect(ui.notify).not.toHaveBeenCalled();
   });
 
   it('never asked + Allow + success: shows the dialog, reads, and persists "granted"', async () => {
-    vi.stubGlobal('navigator', { ...navigator, clipboard: { readText: vi.fn() } });
-    const editor = fakeEditor(true);
+    const read = fakeClipboard('shapes');
     const ui = fakeUi(true);
 
-    await requestClipboardRead(editor, ui);
+    await requestClipboardRead(ui);
 
     expect(ui.requestClipboardPermission).toHaveBeenCalledOnce();
-    expect(editor.syncClipboardFromSystem).toHaveBeenCalledOnce();
+    expect(read).toHaveBeenCalledOnce();
     expect(prefs.get('clipboard-permission')).toBe('granted');
     expect(ui.notify).not.toHaveBeenCalled();
   });
 
   it('never asked + Allow + failure: persists "denied" and shows the graceful message', async () => {
-    vi.stubGlobal('navigator', { ...navigator, clipboard: { readText: vi.fn() } });
-    const editor = fakeEditor(false);
+    fakeClipboard(null);
     const ui = fakeUi(true);
 
-    await requestClipboardRead(editor, ui);
+    await requestClipboardRead(ui);
 
     expect(prefs.get('clipboard-permission')).toBe('denied');
     expect(ui.notify).toHaveBeenCalledWith('Clipboard access is blocked by your browser.');
   });
 
   it('never asked + Not now: reads nothing, persists nothing, notifies nothing', async () => {
-    vi.stubGlobal('navigator', { ...navigator, clipboard: { readText: vi.fn() } });
-    const editor = fakeEditor(true);
+    const read = fakeClipboard('shapes');
     const ui = fakeUi(false);
 
-    await requestClipboardRead(editor, ui);
+    await requestClipboardRead(ui);
 
-    expect(editor.syncClipboardFromSystem).not.toHaveBeenCalled();
+    expect(read).not.toHaveBeenCalled();
     expect(prefs.has('clipboard-permission')).toBe(false);
     expect(ui.notify).not.toHaveBeenCalled();
   });
 
   it('already granted: skips the dialog and reads directly', async () => {
     prefs.set('clipboard-permission', 'granted');
-    vi.stubGlobal('navigator', { ...navigator, clipboard: { readText: vi.fn() } });
-    const editor = fakeEditor(true);
+    const read = fakeClipboard('shapes');
     const ui = fakeUi(true);
 
-    await requestClipboardRead(editor, ui);
+    await requestClipboardRead(ui);
 
     expect(ui.requestClipboardPermission).not.toHaveBeenCalled();
-    expect(editor.syncClipboardFromSystem).toHaveBeenCalledOnce();
+    expect(read).toHaveBeenCalledOnce();
     expect(ui.notify).not.toHaveBeenCalled();
   });
 
   it('already granted but the read now fails: flips the preference to "denied" and notifies', async () => {
     prefs.set('clipboard-permission', 'granted');
-    vi.stubGlobal('navigator', { ...navigator, clipboard: { readText: vi.fn() } });
-    const editor = fakeEditor(false);
+    fakeClipboard(null);
     const ui = fakeUi(true);
 
-    await requestClipboardRead(editor, ui);
+    await requestClipboardRead(ui);
 
     expect(prefs.get('clipboard-permission')).toBe('denied');
     expect(ui.notify).toHaveBeenCalledWith('Clipboard access is blocked by your browser.');
@@ -109,28 +110,36 @@ describe('requestClipboardRead', () => {
 
   it('previously denied: skips the dialog but still tries the read, and notifies if it fails again', async () => {
     prefs.set('clipboard-permission', 'denied');
-    vi.stubGlobal('navigator', { ...navigator, clipboard: { readText: vi.fn() } });
-    const editor = fakeEditor(false);
+    const read = fakeClipboard(null);
     const ui = fakeUi(true);
 
-    await requestClipboardRead(editor, ui);
+    await requestClipboardRead(ui);
 
     expect(ui.requestClipboardPermission).not.toHaveBeenCalled();
-    expect(editor.syncClipboardFromSystem).toHaveBeenCalledOnce();
+    expect(read).toHaveBeenCalledOnce();
     expect(prefs.get('clipboard-permission')).toBe('denied');
     expect(ui.notify).toHaveBeenCalledWith('Clipboard access is blocked by your browser.');
   });
 
   it('previously denied but the read now succeeds: recovers to "granted" without a notice', async () => {
     prefs.set('clipboard-permission', 'denied');
-    vi.stubGlobal('navigator', { ...navigator, clipboard: { readText: vi.fn() } });
-    const editor = fakeEditor(true);
+    fakeClipboard('shapes');
     const ui = fakeUi(true);
 
-    await requestClipboardRead(editor, ui);
+    await requestClipboardRead(ui);
 
     expect(prefs.get('clipboard-permission')).toBe('granted');
     expect(ui.notify).not.toHaveBeenCalled();
+  });
+
+  it('answers with what was there, a picture told from an empty clipboard', async () => {
+    prefs.set('clipboard-permission', 'granted');
+    fakeClipboard('graph TD');
+    expect(await requestClipboardRead(fakeUi(true))).toEqual({ text: 'graph TD', picture: false });
+    fakeClipboard('', [{ types: ['image/png'] }]);
+    expect(await requestClipboardRead(fakeUi(true))).toEqual({ text: '', picture: true });
+    fakeClipboard(null);
+    expect(await requestClipboardRead(fakeUi(true))).toEqual({});
   });
 });
 

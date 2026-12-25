@@ -330,7 +330,8 @@ export async function readDeletedIds(): Promise<Set<string>> {
  * Takes these diagrams out of Recently deleted to be deleted for good: in one transaction, only
  * those still marked deleted, and their records go with the mark. A restore that got there first
  * cleared the mark, so its diagram is not claimed; one that comes after finds nothing to restore.
- * Returns the ids claimed; only those may be deleted.
+ * Returns the ids claimed; only those may be deleted. Whoever deletes them says so once it is done
+ * (`forgetEntries`): told between the two, a tab with one of them open took it for restored.
  */
 export async function claimDeleted(ids: readonly string[]): Promise<string[]> {
   const db = await metaDb();
@@ -344,7 +345,6 @@ export async function claimDeleted(ids: readonly string[]): Promise<string[]> {
       claimed.push(id);
     }
     await tx.done;
-    if (claimed.length > 0) announce();
     return claimed;
   } catch {
     return [];
@@ -501,6 +501,8 @@ export interface LibraryBackup {
   v: 1;
   entries: Record<string, UserMeta>;
   collections: Collection[];
+  /** Each project's folio (where it starts, its cover, its pin), by project id. Absent when there is none. */
+  folios?: Record<string, Folio>;
 }
 
 export async function exportLibrary(ids: ReadonlySet<string>): Promise<LibraryBackup | null> {
@@ -508,7 +510,19 @@ export async function exportLibrary(ids: ReadonlySet<string>): Promise<LibraryBa
   if (!state) return null;
   const entries: Record<string, UserMeta> = Object.create(null) as Record<string, UserMeta>;
   for (const [id, meta] of state.meta) if (ids.has(id)) entries[id] = meta;
-  return { v: 1, entries, collections: state.collections };
+  const folios = foliosOf(state.folios, (id) => (ids.has(id) ? id : undefined));
+  return { v: 1, entries, collections: state.collections, ...(folios ? { folios } : {}) };
+}
+
+/** Folios with each diagram they name put through `to`, one that has gone left out; none at all is `undefined`. */
+function foliosOf(folios: ReadonlyMap<string, Folio>, to: (id: string) => string | undefined): Record<string, Folio> | undefined {
+  const out: Record<string, Folio> = Object.create(null) as Record<string, Folio>;
+  for (const [project, folio] of folios) {
+    const entry = folio.entry && to(folio.entry);
+    const cover = folio.cover && to(folio.cover);
+    if (entry || cover || folio.pinned) out[project] = { pinned: folio.pinned, ...(entry ? { entry } : {}), ...(cover ? { cover } : {}) };
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 export function readLibraryBackup(raw: unknown): LibraryBackup | null {
@@ -522,7 +536,8 @@ export function readLibraryBackup(raw: unknown): LibraryBackup | null {
     .map(readCollection)
     .filter((c): c is Collection => c !== null)
     .slice(0, META_LIMITS.collections);
-  return { v: 1, entries, collections };
+  const folios = Object.fromEntries(readFolios(raw.folios));
+  return { v: 1, entries, collections, ...(Object.keys(folios).length > 0 ? { folios } : {}) };
 }
 
 /**
@@ -530,12 +545,15 @@ export function readLibraryBackup(raw: unknown): LibraryBackup | null {
  * to the id it now has here. What is here wins wherever both say something. A collection with the
  * backup's id but another name here is kept, and the backup's arrives beside it as "… (restored)",
  * once: restoring the same backup again joins that one. Never past `META_LIMITS.collections`.
+ * `projects` are the ones that exist here: a project restored without its folio had lost where it
+ * starts, its cover and its pin. `stayed` are the diagrams that were here all along: one that was
+ * archived or deleted when the backup was made, and has been taken out since, is not put away again.
  */
-export async function importLibrary(backup: LibraryBackup, ids: ReadonlyMap<string, string>): Promise<boolean> {
+export async function importLibrary(backup: LibraryBackup, ids: ReadonlyMap<string, string>, projects: ReadonlySet<string> = new Set(), stayed: ReadonlySet<string> = new Set()): Promise<boolean> {
   const db = await metaDb();
   if (!db) return false;
   try {
-    const tx = db.transaction(['entries', 'collections'], 'readwrite');
+    const tx = db.transaction(['entries', 'collections', 'state'], 'readwrite');
     const collections = tx.objectStore('collections');
     const known = ((await collections.getAll()) as unknown[]).map(readCollection).filter((c): c is Collection => c !== null);
     const renamed = new Map<string, string>();
@@ -561,9 +579,11 @@ export async function importLibrary(backup: LibraryBackup, ids: ReadonlyMap<stri
       known.push(made);
     }
     const entries = tx.objectStore('entries');
-    for (const [from, meta] of Object.entries(backup.entries)) {
+    for (const [from, all] of Object.entries(backup.entries)) {
       const to = ids.get(from);
       if (!to) continue;
+      const { archived: _archived, deleted: _deleted, deletedAt: _deletedAt, ...shown } = all;
+      const meta: UserMeta = stayed.has(to) ? shown : all;
       const incoming: UserMeta = meta.collections
         ? (() => {
             const kept = Object.entries(meta.collections).filter(([id]) => !left.has(id));
@@ -575,7 +595,17 @@ export async function importLibrary(backup: LibraryBackup, ids: ReadonlyMap<stri
       // days starting now. With the day it was deleted, a backup restored a month on reported the
       // diagram restored and the next start deleted it for good.
       const arriving = incoming.deletedAt === undefined ? incoming : { ...incoming, deletedAt: Date.now() };
-      await entries.put(mergeMeta(readMeta(await entries.get(to)), arriving), to);
+      const joined = mergeMeta(readMeta(await entries.get(to)), arriving);
+      if (!isEmptyMeta(joined)) await entries.put(joined, to);
+    }
+    const arrived = foliosOf(readFolios(backup.folios), (id) => ids.get(id));
+    if (arrived) {
+      const folios = readFolios(await tx.objectStore('state').get('folios'));
+      for (const [project, folio] of Object.entries(arrived)) {
+        const here = folios.get(project);
+        if (projects.has(project)) folios.set(project, { ...folio, ...here, pinned: here?.pinned || folio.pinned });
+      }
+      await tx.objectStore('state').put(Object.fromEntries(folios), 'folios');
     }
     await tx.done;
     announce();

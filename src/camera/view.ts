@@ -68,6 +68,18 @@ export function inside(inner: Bounds, outer: Bounds, margin: number): boolean {
   );
 }
 
+/** How far what is at `inner` on screen has to move to sit within `outer`, at least `margin` in from
+ *  every edge: the least it takes, one axis at a time, so something just off the right edge moves left
+ *  and nothing else. Something larger than the room there is shown from its top and its left. */
+export function leastSlide(inner: Bounds, outer: Bounds, margin: number): { dx: number; dy: number } {
+  const along = (start: number, size: number, from: number, room: number): number => {
+    if (start < from + margin) return from + margin - start;
+    const over = start + size - (from + room - margin);
+    return over <= 0 ? 0 : Math.max(-over, from + margin - start);
+  };
+  return { dx: along(inner.x, inner.width, outer.x, outer.width), dy: along(inner.y, inner.height, outer.y, outer.height) };
+}
+
 /** The camera that centres `box` in `area` at `zoom`. */
 export function centredIn(box: Bounds, area: Bounds, zoom: number): DraftViewport {
   return {
@@ -75,6 +87,11 @@ export function centredIn(box: Bounds, area: Bounds, zoom: number): DraftViewpor
     y: area.y + area.height / 2 - (box.y + box.height / 2) * zoom,
     zoom,
   };
+}
+
+/** The same view, to anyone looking at it. */
+export function sameView(a: DraftViewport, b: DraftViewport): boolean {
+  return Math.abs(a.x - b.x) < 1 && Math.abs(a.y - b.y) < 1 && Math.abs(a.zoom - b.zoom) < 0.001;
 }
 
 /** Whether any part of `box` is in the view under `camera`: on screen at all, however little. */

@@ -31,6 +31,7 @@
  * (`MAX_TRIALS`, `MAX_SEARCH`) it stops early, in the same place every time.
  */
 
+import { sameBand } from '../document/queueGeometry';
 import type { DraftEdge, DraftNode, EdgeAnchor, Side } from '../document/types';
 import { routingPlan } from './bundles';
 import { labelLook } from './labelLook';
@@ -88,6 +89,22 @@ interface Line {
   searched: boolean;
   /** Lines drawn as one on purpose (a trunk's members) cross another line once, not once each. */
   group?: string;
+  /** Its own number in the grid's cells (`nextStamp`). */
+  stamp: number;
+  /** The cells its segments are filed in, once they have been (`filingOf`). */
+  filing?: readonly number[];
+  /** What it met of the others when it was last looked at, in each round of settling. */
+  met?: Met[];
+}
+
+/** What a line meets of the others, and what that was read from: the same while that is the same. */
+interface Met {
+  /** How many places it crosses them in, and how many of them it runs along. */
+  crossings: number;
+  shared: number;
+  /** The grid's cells it runs through, and what each held (`stampAt`). */
+  cells: readonly number[];
+  stamps: readonly number[];
 }
 
 /** What one connector is drawn between, and everything worked out from that alone. */
@@ -105,13 +122,16 @@ interface Memo {
   searched?: { line: Line; work: number };
   /** The line from other sides, by `source|target`: `null` where that line is not clear. */
   trials: Map<string, Line | null>;
+  /** The lines of the memo this one replaced: most run where they did. */
+  before?: Pick<Memo, 'quick' | 'searched' | 'trials'>;
 }
 
 /**
  * A connector's lines depend on its own two shapes and the shapes near it, not on the rest of the
  * diagram — so they are kept per connector and drawn again only when one of those moves. Without it
  * every move of one shape redrew every line of a large diagram, and tried their other sides, to
- * settle the handful that could have changed.
+ * settle the handful that could have changed. What a line meets of the others is kept with it too,
+ * while the same ones run past it (`Met`).
  */
 const memos = new WeakMap<DraftEdge, Memo>();
 
@@ -160,7 +180,7 @@ export function chooseEdgeSides(
       searchSpent += found.work;
       base = found.line;
     }
-    lines.push(spine ? { ...base, group: spine.id } : base);
+    lines.push(spine ? { ...base, filing: (base.filing ??= filingOf(base)), group: spine.id } : base);
     memoOf.push(memo);
     free.push(isFree(edge));
   }
@@ -174,11 +194,10 @@ export function chooseEdgeSides(
       if (!free[i]) continue;
       const line = lines[i]!;
       const memo = memoOf[i]!;
-      const near = nearby(grid, line, lines);
-      const crossings = crossingsOf(line, lines, near);
+      const { crossings, shared } = metBy(line, lines, grid, pass);
       // Nothing wrong with it: left exactly as drawn.
       if (!line.blocked && !line.searched && crossings === 0) continue;
-      const current = line.cost + crossings * CROSS_COST + sharedRunsOf(line, lines, near) * SHARED_COST + (line.blocked ? BLOCKED_COST : 0);
+      const current = line.cost + crossings * CROSS_COST + shared * SHARED_COST + (line.blocked ? BLOCKED_COST : 0);
       let best: Line | null = null;
       let bestScore = current - MARGIN;
       // A pinned end has its one side; an automatic end may take any. One turned away from the other
@@ -193,10 +212,8 @@ export function chooseEdgeSides(
           const candidate = trial(memo, line.edge, sourceSide, targetSide);
           // A candidate is only ever a clear, quick line: never one that needs a search of its own.
           if (!candidate || candidate.cost >= bestScore) continue;
-          const around = nearby(grid, candidate, lines);
-          const shared = sharedRunsOf(candidate, lines, around) * SHARED_COST;
-          if (candidate.cost + shared >= bestScore) continue;
-          const score = candidate.cost + shared + crossingsOf(candidate, lines, around) * CROSS_COST;
+          const met = metBy(candidate, lines, grid, pass);
+          const score = candidate.cost + met.shared * SHARED_COST + met.crossings * CROSS_COST;
           if (score < bestScore) {
             best = candidate;
             bestScore = score;
@@ -205,7 +222,7 @@ export function chooseEdgeSides(
       }
       if (best) {
         lines[i] = best;
-        place(grid, i, best);
+        place(grid, i, line, best);
         moved = true;
       }
     }
@@ -257,7 +274,7 @@ function memoFor(edge: DraftEdge, sourceRect: Rect, targetRect: Rect, obstacles:
     return known;
   }
   const anchors = { source: edge.sourceAnchor, target: edge.targetAnchor };
-  const route = routeBetween(sourceRect, targetRect, edge.routing, { anchors, waypoints: edge.waypoints, lane, obstacles, spine, spread, fallback: false });
+  const route = routeBetween(sourceRect, targetRect, edge.routing, { anchors, waypoints: edge.waypoints, lane, obstacles, spine, spread, fallback: false, answered: edge.hasResponse, wordless: true });
   const memo: Memo = {
     sourceRect,
     targetRect,
@@ -268,6 +285,11 @@ function memoFor(edge: DraftEdge, sourceRect: Rect, targetRect: Rect, obstacles:
     quick: lineOf(edge, route),
     trials: new Map(),
   };
+  // A trunk's line is counted with the trunk's others: only as itself while it is of the same one.
+  if (known && known.spine?.id === spine?.id) {
+    memo.before = { quick: known.quick, searched: known.searched, trials: known.trials };
+    memo.quick = unlessSame(known.quick, memo.quick);
+  }
   memos.set(edge, memo);
   return memo;
 }
@@ -282,14 +304,25 @@ function searchedLine(memo: Memo, edge: DraftEdge): { line: Line; work: number }
     obstacles: memo.obstacles,
     spine: memo.spine,
     spread: memo.spread,
+    answered: edge.hasResponse,
+    wordless: true,
   });
-  memo.searched = { line: lineOf(edge, route), work: Math.max(route.work, 1) };
+  memo.searched = { line: unlessSame(memo.before?.searched?.line, lineOf(edge, route)), work: Math.max(route.work, 1) };
   return memo.searched;
 }
 
+/** `line`, or `before` where it runs exactly as that did: what `before` meets, and what others meet
+ *  of it, is known already. */
+function unlessSame(before: Line | null | undefined, line: Line): Line {
+  const same = before
+    && before.sourceSide === line.sourceSide && before.targetSide === line.targetSide
+    && before.cost === line.cost && before.blocked === line.blocked && before.searched === line.searched
+    && before.points.length === line.points.length
+    && before.points.every((p, i) => p.x === line.points[i]!.x && p.y === line.points[i]!.y);
+  return same ? before : line;
+}
+
 const sameAnchor = (a: EdgeAnchor | undefined, b: EdgeAnchor | undefined) => a === b || (a !== undefined && b !== undefined && a.side === b.side && a.offset === b.offset);
-const sameBand = (a: Rect['anchorBand'], b: Rect['anchorBand']) =>
-  a === b || (a !== undefined && b !== undefined && a.top === b.top && a.bottom === b.bottom && a.left === b.left && a.right === b.right && a.glyphTop === b.glyphTop);
 export const sameRect = (a: Rect, b: Rect) => a === b || (a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height && sameBand(a.anchorBand, b.anchorBand));
 export const sameRects = (a: readonly Rect[], b: readonly Rect[]) => a === b || (a.length === b.length && a.every((rect, i) => sameRect(rect, b[i]!)));
 const sameSpine = (a: EdgeSpine | undefined, b: EdgeSpine | undefined) =>
@@ -324,6 +357,7 @@ function lineOf(edge: DraftEdge, route: RoutedEdge): Line {
     cost,
     blocked: route.status === 'blocked' || route.status === 'budget',
     searched: route.work > 0 && route.status === 'clear',
+    stamp: nextStamp(),
   };
 }
 
@@ -355,8 +389,9 @@ function trial(memo: Memo, edge: DraftEdge, sourceSide: Side, targetSide: Side):
     anchors: { source: trialAnchor(sourceSide, edge.sourceAnchor, memo.spread?.source), target: trialAnchor(targetSide, edge.targetAnchor, memo.spread?.target) },
     obstacles: memo.obstacles,
     fallback: false,
+    wordless: true,
   });
-  const line = route.status === 'clear' ? lineOf(edge, route) : null;
+  const line = route.status === 'clear' ? unlessSame(memo.before?.trials.get(key), lineOf(edge, route)) : null;
   memo.trials.set(key, line);
   return line;
 }
@@ -382,13 +417,35 @@ const CELL_PAD = SAME_LINE + 2;
  * A line the plan moves is filed again under a new version, and its old entries are passed over.
  */
 interface LineGrid {
-  /** Per cell, in threes: a line's number, the number of one of its segments, and the line's version. */
-  cells: Map<number, number[]>;
+  cells: Map<number, LineCell>;
   version: number[];
   /** Which query last named each line, so a line met in several cells is named once. */
   seen: number[];
   query: number;
 }
+
+interface LineCell {
+  /** In threes: a line's number, the number of one of its segments, and the line's version. */
+  entries: number[];
+  /** The stamps of the lines filed here now, added up, one for each segment. */
+  stamp: number;
+}
+
+let scattered = 0;
+/** The next of a fixed run of numbers with nothing in common, 32 bits each (Mulberry32). */
+function scatter(): number {
+  scattered = (scattered + 0x6d2b79f5) | 0;
+  let t = Math.imul(scattered ^ (scattered >>> 15), scattered | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return (t ^ (t >>> 14)) >>> 0;
+}
+
+/** A number for a line to go by, 40 bits of it: two sets of lines whose numbers add up alike are the
+ *  same set, and thousands of them add up exactly. */
+const nextStamp = (): number => scatter() * 0x100 + (scatter() >>> 24);
+
+/** What cell `key` holds, as one number: the same again while it holds the same lines. */
+const stampAt = (grid: LineGrid, key: number) => grid.cells.get(key)?.stamp ?? 0;
 
 /** Grid cells as one number, so a lookup allocates no string. Cells are far inside ±32768. */
 const cellKey = (cx: number, cy: number) => (cx + 32768) * 65536 + (cy + 32768);
@@ -425,15 +482,16 @@ function piecesOf(p: Point, q: Point): number {
   return dx > CELL && dy > CELL ? Math.ceil(Math.max(dx, dy) / CELL) : 1;
 }
 
-/** Files each segment of line `index` in every cell its box, or each of its pieces' boxes (`piecesOf`),
- *  grown by `CELL_PAD`, covers. */
-function enter(grid: LineGrid, index: number, line: Line): void {
-  const version = grid.version[index]!;
-  const { points } = line;
+/** Where a line's segments are filed: in every cell its box, or each of its pieces' boxes (`piecesOf`),
+ *  grown by `CELL_PAD`, covers. In twos: the cell, and the segment's number. */
+function filingOf({ points }: Line): number[] {
+  const filing: number[] = [];
   for (let i = 1; i < points.length; i += 1) {
     const p = points[i - 1]!;
     const q = points[i]!;
     const pieces = piecesOf(p, q);
+    // Neighbouring pieces' boxes overlap, and the segment is filed in a cell once.
+    const filed = pieces > 1 ? new Set<number>() : null;
     for (let piece = 0; piece < pieces; piece += 1) {
       // The first piece starts and the last ends exactly where the segment does.
       const ax = piece === 0 ? p.x : p.x + ((q.x - p.x) * piece) / pieces;
@@ -447,21 +505,33 @@ function enter(grid: LineGrid, index: number, line: Line): void {
       for (let cx = x0; cx <= x1; cx += 1) {
         for (let cy = y0; cy <= y1; cy += 1) {
           const key = cellKey(cx, cy);
-          const cell = grid.cells.get(key);
-          if (!cell) grid.cells.set(key, [index, i, version]);
-          // Neighbouring pieces' boxes overlap, and the pieces that reach a cell come one after
-          // another: the segment is filed in it once.
-          else if (cell[cell.length - 3] === index && cell[cell.length - 2] === i && cell[cell.length - 1] === version) continue;
-          else cell.push(index, i, version);
-          sidePlanWork.filed += 1;
+          if (filed?.has(key)) continue;
+          filed?.add(key);
+          filing.push(key, i);
         }
       }
     }
   }
+  return filing;
 }
 
-/** Line `index` is now `line`: its old entries go stale, and it is filed where it runs now. */
-function place(grid: LineGrid, index: number, line: Line): void {
+function enter(grid: LineGrid, index: number, line: Line): void {
+  const version = grid.version[index]!;
+  const filing = (line.filing ??= filingOf(line));
+  for (let k = 0; k < filing.length; k += 2) {
+    const cell = grid.cells.get(filing[k]!);
+    if (cell) {
+      cell.entries.push(index, filing[k + 1]!, version);
+      cell.stamp += line.stamp;
+    } else grid.cells.set(filing[k]!, { entries: [index, filing[k + 1]!, version], stamp: line.stamp });
+  }
+  sidePlanWork.filed += filing.length / 2;
+}
+
+/** Line `index` was `before` and is now `line`: its old entries go stale, and it is filed where it runs now. */
+function place(grid: LineGrid, index: number, before: Line, line: Line): void {
+  const filing = before.filing ?? [];
+  for (let k = 0; k < filing.length; k += 2) grid.cells.get(filing[k]!)!.stamp -= before.stamp;
   grid.version[index] = grid.version[index]! + 1;
   enter(grid, index, line);
 }
@@ -469,8 +539,8 @@ function place(grid: LineGrid, index: number, line: Line): void {
 /** The lines `line` could cross or be drawn along: those with a segment that comes within `CELL_PAD`
  *  of one of its own — its own line too, which every count leaves out. Only a stepped line is ever
  *  asked (`isFree`, `trial`): its segments are level or upright, so each one's box is the cells it
- *  passes through. */
-function nearby(grid: LineGrid, line: Line, lines: readonly Line[]): number[] {
+ *  passes through. `cells` gathers those. */
+function nearby(grid: LineGrid, line: Line, lines: readonly Line[], cells: Set<number>): number[] {
   const query = (grid.query += 1);
   const found: number[] = [];
   const { points } = line;
@@ -483,7 +553,9 @@ function nearby(grid: LineGrid, line: Line, lines: readonly Line[]): number[] {
     const bottom = Math.max(p.y, q.y);
     for (let cx = Math.floor(left / CELL); cx <= Math.floor(right / CELL); cx += 1) {
       for (let cy = Math.floor(top / CELL); cy <= Math.floor(bottom / CELL); cy += 1) {
-        const cell = grid.cells.get(cellKey(cx, cy));
+        const key = cellKey(cx, cy);
+        cells.add(key);
+        const cell = grid.cells.get(key)?.entries;
         if (!cell) continue;
         for (let k = 0; k < cell.length; k += 3) {
           const index = cell[k]!;
@@ -502,6 +574,17 @@ function nearby(grid: LineGrid, line: Line, lines: readonly Line[]): number[] {
   sidePlanWork.queries += 1;
   sidePlanWork.compared += found.length;
   return found;
+}
+
+/** What `line` meets of the others as they stand now, in round `pass`. */
+function metBy(line: Line, lines: readonly Line[], grid: LineGrid, pass: number): Met {
+  const kept = (line.met ??= []);
+  // As the round before had it, unless a line that runs past it has moved since.
+  for (const met of [kept[pass], kept[0]]) if (met?.cells.every((key, i) => stampAt(grid, key) === met.stamps[i])) return met;
+  const read = new Set<number>();
+  const near = nearby(grid, line, lines, read);
+  const cells = [...read];
+  return (kept[pass] = { crossings: crossingsOf(line, lines, near), shared: sharedRunsOf(line, lines, near), cells, stamps: cells.map((key) => stampAt(grid, key)) });
 }
 
 /** How many places `line` crosses the other connectors' lines — of `near`, the ones it could. */

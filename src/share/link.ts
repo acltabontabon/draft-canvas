@@ -82,9 +82,19 @@ function fromBase64Url(text: string): Uint8Array | null {
   return bytes;
 }
 
-/** The `d` value in a fragment, or null when the address carries none. */
+/**
+ * The `d` value in a fragment, or null when the address carries none. What a sentence puts after a
+ * link ("…see https://… .", "(https://…)") is taken off its end: a mail or chat app that kept the
+ * full stop made a whole link read as a damaged one, and nothing a payload is written in is lost.
+ */
 export function sharePayloadFromHash(hash: string): string | null {
-  return new URLSearchParams(hash.replace(/^#/, '')).get(SHARE_PARAM);
+  const payload = new URLSearchParams(hash.replace(/^#/, '')).get(SHARE_PARAM);
+  if (payload === null) return null;
+  // Counted back from its end: a pattern for the same starts over at every full stop of a link made
+  // of them, and held the page for seconds.
+  let end = payload.length;
+  while (end > 0 && !/[A-Za-z0-9_-]/.test(payload[end - 1]!)) end -= 1;
+  return payload.slice(0, end);
 }
 
 export function shareLinkIsProtected(hash: string): boolean {
@@ -197,7 +207,9 @@ export async function decodeShareLink(hash: string, passphrase?: string): Promis
   }
   const result = parseDocument(json);
   if (!result.ok) return result;
-  const rawStart = protectedLink ? undefined : new URLSearchParams(hash.replace(/^#/, '')).get(SHARE_START_PARAM);
+  const startParam = protectedLink ? undefined : new URLSearchParams(hash.replace(/^#/, '')).get(SHARE_START_PARAM);
+  // The start comes last in the link, so what a sentence puts after one is on its end instead.
+  const rawStart = startParam?.slice(0, startParam.lastIndexOf('}') + 1);
   let start: ShareStart | null = null;
   if (protectedLink && protectedStart !== undefined) start = validatedShareStart(result.document, protectedStart);
   else if (rawStart != null) {

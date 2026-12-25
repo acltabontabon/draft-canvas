@@ -47,6 +47,8 @@ export function looksLikeSystemOverview(view: DraftDocument): boolean {
     // A config or a certificate beside a system says nothing about the altitude it is drawn at.
     if (node.type === 'artifact') continue;
     if (node.type !== 'service') return false;
+    // Nor does the network between them.
+    if (node.serviceKind === 'internet') continue;
     if (node.serviceKind === 'external') theirs += 1;
     else ours += 1;
   }

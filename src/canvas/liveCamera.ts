@@ -19,6 +19,7 @@ export interface Standing {
 }
 
 let reader: (() => Standing) | null = null;
+let placer: ((camera: DraftViewport) => void) | null = null;
 
 /**
  * The camera a move in flight is going to, and until when it is still on its way. React Flow
@@ -52,12 +53,27 @@ export function settled(camera: DraftViewport): DraftViewport {
   return camera;
 }
 
-/** The canvas on screen says how to read its camera. Returns how to take that back. */
-export function provideCamera(read: () => Standing): () => void {
+/** The canvas on screen says how to read its camera, and how to set it. Returns how to take that back. */
+export function provideCamera(read: () => Standing, place: (camera: DraftViewport) => void = () => {}): () => void {
   reader = read;
+  placer = place;
   return () => {
-    if (reader === read) reader = null;
+    if (reader === read) reader = placer = null;
   };
+}
+
+/**
+ * Stops a move of the app's own where it has got to, for a gesture that measures on the canvas. The view
+ * slides to keep new words in the window; a corner pulled before it had arrived changed the shape by
+ * the slide as well, and cut off a paragraph's last line. A slide's zoom dips a hair on its way, which
+ * would leave every line a little soft: it is held at the zoom the move was going to.
+ */
+export function holdStill(): void {
+  const going = heading && now() < heading.until ? heading.camera.zoom : undefined;
+  heading = null;
+  if (!reader || !placer) return;
+  const { camera } = reader();
+  placer(going !== undefined && Math.abs(going - camera.zoom) < 0.01 ? { ...camera, zoom: going } : camera);
 }
 
 /**

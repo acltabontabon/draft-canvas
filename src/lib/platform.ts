@@ -12,6 +12,11 @@ export const MOD_SYMBOL = isMac ? '⌘' : 'Ctrl';
  *  binds to this key alone, never alongside `MOD_SYMBOL`. */
 export const ALT_SYMBOL = isMac ? '⌥' : 'Alt';
 
+/** Whether a press asks for the context menu: the second button, or on a Mac the only one with Control held. */
+export function asksForMenu(event: { button: number; ctrlKey: boolean }, mac = isMac): boolean {
+  return event.button === 2 || (mac && event.button === 0 && event.ctrlKey);
+}
+
 const MAC_KEY_SYMBOLS: Record<string, string> = { Shift: '⇧', Backspace: '⌫', Enter: '↵', Alt: '⌥' };
 
 /** A menu's quiet shortcut hint, read past rather than parsed as key caps. A Mac menu prints the

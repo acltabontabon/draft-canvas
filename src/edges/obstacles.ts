@@ -3,6 +3,7 @@
  * and the exporter (`render/svg/document.ts`), so both route each connector against the same small
  * set of nearby nodes instead of every node on the canvas.
  */
+import { bandKey } from '../document/queueGeometry';
 import type { DraftNode } from '../document/types';
 import { OBSTACLE_REACH, rectOf, type Rect } from './routing';
 import { sameNodeGeometry, type PlanScope } from './sameGeometry';
@@ -153,8 +154,7 @@ function rectKey(rect: Rect): string {
   const own = obstacleNodeIds.has(rect);
   const known = own ? rectKeys.get(rect) : undefined;
   if (known !== undefined) return known;
-  const band = rect.anchorBand;
-  const key = `${rect.x},${rect.y},${rect.width},${rect.height}${band ? `,${band.top},${band.bottom},${band.left ?? ''},${band.right ?? ''},${band.glyphTop ?? ''}` : ''}`;
+  const key = `${rect.x},${rect.y},${rect.width},${rect.height}${rect.anchorBand ? `,${bandKey(rect.anchorBand)}` : ''}`;
   if (own) rectKeys.set(rect, key);
   return key;
 }

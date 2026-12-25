@@ -47,9 +47,10 @@ beforeEach(() => {
   useGalleryStore.setState({ enabled: true, snapshot: { starters: GALLERY, styles: [], fetchedAt: Date.now() }, failure: null, status: 'idle', dialog: { open: false } });
 });
 
-const renderEmpty = (onAddStarter = vi.fn()) => ({
+const renderEmpty = (onAddStarter = vi.fn(), onPlace = vi.fn()) => ({
   onAddStarter,
-  ...render(<EmptyState onAddStarter={onAddStarter} />),
+  onPlace,
+  ...render(<EmptyState onAddStarter={onAddStarter} onPlace={onPlace} />),
 });
 
 const firstFeatured = PRIMARY_STARTERS[0]!;
@@ -93,7 +94,7 @@ describe('EmptyState', () => {
       act(() => {
         useEditorStore.getState().addNode({ type: 'note', x: 0, y: 0, text: 'x' });
       });
-      rerender(<EmptyState onAddStarter={vi.fn()} />);
+      rerender(<EmptyState onAddStarter={vi.fn()} onPlace={vi.fn()} />);
       // It lingers for one fade — but stops taking clicks on the very render content appeared.
       expect(document.querySelector('.dc-empty')).toHaveAttribute('data-leaving', 'true');
       act(() => void vi.runAllTimers());
@@ -151,6 +152,14 @@ describe('EmptyState', () => {
     }
   });
 
+  it('stays away while an earlier version is on the canvas', () => {
+    useUiStore.setState({ historyLens: true });
+    const { container } = render(<EmptyState onAddStarter={() => {}} onPlace={() => {}} />);
+    expect(container).toBeEmptyDOMElement();
+    act(() => useUiStore.setState({ historyLens: false }));
+    expect(container).not.toBeEmptyDOMElement();
+  });
+
   it('reads the blank-canvas keys out as a polite status, naming the keys that really exist', () => {
     const { container } = renderEmpty();
     const hint = container.querySelector('.dc-empty-start')!;
@@ -163,6 +172,15 @@ describe('EmptyState', () => {
     const keys = [...hint.querySelectorAll('kbd')].map((key) => key.textContent);
     expect(keys).toEqual(['S', 'D', 'Q']);
     for (const letter of keys) expect(ALL_PRESETS.some((preset) => preset.shortcut === letter)).toBe(true);
+  });
+
+  it('puts the shape down when its key is pressed on the page as well as typed', async () => {
+    // They look like the links under them, and did nothing.
+    const { onPlace } = renderEmpty();
+    for (const [name, id] of [['S service', 'service'], ['D data store', 'database'], ['Q queue', 'queue']] as const) {
+      await userEvent.click(screen.getByRole('button', { name }));
+      expect(onPlace).toHaveBeenLastCalledWith(expect.objectContaining({ id }));
+    }
   });
 
   it('puts the hint away (and out of the accessibility tree) while the first-shape chooser is open', () => {

@@ -116,3 +116,59 @@ const nodeXOf = (page: Page): Promise<number | undefined> =>
 
 const storedNodeXOf = async (page: Page): Promise<number | undefined> =>
   (await storedDocumentOf(page))?.nodes.find((node) => node.id === 'a')?.x;
+
+/**
+ * Recently deleted leaves the diagram's row where it is, so the tab still holding it went on editing
+ * and saying "Saved locally", into a diagram that nobody sees and that is gone in a month.
+ */
+test('a diagram deleted in one tab is asked about in the other, before another edit goes into it', async ({ context }) => {
+  const one = await context.newPage();
+  await one.goto('/');
+  await one.setInputFiles('input[type="file"]', { name: 'two-tabs.draftcanvas', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(diagram)) });
+  await one.waitForSelector('.dc-editor');
+  await expect(one.locator('.dc-save')).toContainText('Saved locally');
+  const address = one.url();
+
+  const two = await context.newPage();
+  await two.goto('/');
+  const card = two.getByRole('button', { name: /^Two tabs\b/ });
+  const remove = async () => {
+    await two.bringToFront();
+    await card.hover();
+    await two.getByRole('button', { name: 'Delete Two tabs' }).click();
+    await expect(card).toHaveCount(0);
+  };
+  const choice = one.getByRole('group', { name: 'Choose which copy to keep' });
+
+  await remove();
+  await one.bringToFront();
+  await choice.getByRole('button', { name: 'Keep this diagram' }).click();
+  await expect(choice).toHaveCount(0);
+  // Back in the library, where it was.
+  await expect(card).toHaveCount(1);
+
+  // Deleted for good is not taken out of there: it is still asked about, and kept is stored again.
+  await remove();
+  await two.getByRole('button', { name: /^Recently deleted/ }).click();
+  await two.getByRole('button', { name: /^Delete .* now$/ }).click();
+  await two.getByRole('dialog', { name: 'Delete for good?' }).getByRole('button', { name: 'Delete for good' }).click();
+  await expect(two.getByRole('dialog', { name: 'Delete for good?' })).toHaveCount(0);
+  await expect(two.getByRole('button', { name: /^Delete .* now$/ })).toHaveCount(0);
+  await one.bringToFront();
+  await expect(choice).toBeVisible();
+  await choice.getByRole('button', { name: 'Keep this diagram' }).click();
+  await expect(choice).toHaveCount(0);
+  await expect(one.locator('.dc-save')).toContainText('Saved locally');
+  await two.goto('/');
+  await expect(card).toHaveCount(1);
+
+  // Nothing was changed here since, so leaving asks nothing, and it stays deleted.
+  await remove();
+  await one.bringToFront();
+  await expect(choice).toBeVisible();
+  await one.getByRole('button', { name: 'Back to your diagrams' }).click();
+  await expect(one.locator('.dc-editor')).toHaveCount(0);
+  await expect(one.getByRole('button', { name: /^Two tabs\b/ })).toHaveCount(0);
+  await one.goto(address);
+  await expect(one.locator('.dc-editor')).toHaveCount(0);
+});

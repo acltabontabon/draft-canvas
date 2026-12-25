@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { artSlotOf, type DocumentStyle, type ShapeStyle, type StyleFit } from '../../document/style';
+import { artSlotOf, isOldApiCard, type DocumentStyle, type ShapeStyle, type StyleFit } from '../../document/style';
 import type { DraftNodeType } from '../../document/types';
 import { importSvgArt, MAX_SVG_BYTES, type SvgArtMode } from '../../import/svgArt';
 import { Button } from '../common/Button';
@@ -67,7 +67,8 @@ export function ShapeArtwork({ style, shapeKey: key, type, kind, what, family, e
 
   const own = style.shapes?.[key];
   const fromFamily = kind !== undefined && !own?.art && !own?.builtin ? style.shapes?.[type]?.art : undefined;
-  const has = own?.art !== undefined;
+  const kept = own?.art === undefined ? undefined : style.assets?.find((asset) => asset.id === own.art);
+  const has = kept !== undefined && !isOldApiCard(type, kind, kept);
 
   const adopt = (text: string, as: SvgArtMode) => {
     const result = importSvgArt(text, as);

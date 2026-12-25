@@ -16,6 +16,7 @@ import { createDocument, createEdge, createNode, type CreateNodeInput } from '..
 import { addEdges, addNodes } from '../src/document/operations';
 import { deserializeDocument, serializeDocument } from '../src/export/project';
 import { __resetInteraction, useEditorStore } from '../src/store/editorStore';
+import { useUiStore } from '../src/store/uiStore';
 
 describe('categoryOf', () => {
   it('reads actor and queue straight from the node type', () => {
@@ -1420,6 +1421,19 @@ describe('reverseEdge() — reclassifying an eligible connector after a directio
     expect(stored.semantic).toBeUndefined();
     expect(stored.kind).toBeUndefined();
     expect(stored.semanticsOrigin).toBeUndefined();
+  });
+
+  // It did nothing at all, and said nothing about why.
+  it('says the two are already connected that way, and keeps no undo step, where reversing would stack two arrows', () => {
+    const service = store.getState().addNode({ type: 'service', x: 0, y: 0 });
+    const other = store.getState().addNode({ type: 'service', x: 300, y: 0 });
+    const there = store.getState().connect(service.id, other.id)!;
+    store.getState().connect(other.id, service.id);
+    const before = store.getState();
+    store.getState().reverseEdge(there.id);
+    expect(store.getState().document).toBe(before.document);
+    expect(store.getState().history).toBe(before.history);
+    expect(useUiStore.getState().toasts.at(-1)?.message).toBe('These two are already connected in that direction.');
   });
 
   it('never touches an explicitly-chosen semantic on reverse — deliberate intent survives a direction swap', () => {

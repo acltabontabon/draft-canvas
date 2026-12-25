@@ -70,6 +70,15 @@ describe('commandsFor — edit mode', () => {
     expect(state.selection.nodes).toEqual([state.document.nodes[0]!.id]);
   });
 
+  it('offers the Arrow once there is a shape to draw it from', () => {
+    const offered = () => ids(stubContext()).includes('draw-arrow');
+    expect(offered()).toBe(false);
+    useEditorStore.getState().addNode({ type: 'group', x: 0, y: 0 });
+    expect(offered()).toBe(false);
+    useEditorStore.getState().addNode({ type: 'service', x: 0, y: 0 });
+    expect(offered()).toBe(true);
+  });
+
   it('hides Undo/Redo until there is something to undo or redo', () => {
     expect(ids(stubContext())).not.toContain('undo');
     useEditorStore.getState().addNode({ type: 'note', x: 0, y: 0, text: 'x' });
@@ -77,6 +86,37 @@ describe('commandsFor — edit mode', () => {
     expect(ids(stubContext())).not.toContain('redo');
     useEditorStore.getState().undo();
     expect(ids(stubContext())).toContain('redo');
+  });
+
+  // Was: the colour button is on the popover, and typing "colour" found only the diagram's own style.
+  it('answers "colour" with the colours, for everything selected at once and as one step', () => {
+    expect(ids(stubContext())).not.toContain('recolour');
+    const state = useEditorStore.getState();
+    const [api, queue] = [state.addNode({ type: 'service', x: 0, y: 0, text: 'API' }), state.addNode({ type: 'queue', x: 300, y: 0, text: 'Jobs' })];
+    const edge = state.connect(api.id, queue.id)!;
+    state.setSelection({ nodes: [api.id, queue.id], edges: [edge.id] });
+    const ctx = stubContext();
+    for (const word of ['colour', 'color', 'paint']) expect(rank(word, commandsFor(ctx))[0]!.entry.id).toBe('recolour');
+
+    const choose = (name: string) => {
+      const inner = stubContext();
+      const stage = commandsFor(inner).find((command) => command.id === 'recolour')!.run(inner);
+      if (!isStage(stage)) throw new Error('no colours to choose from');
+      stage.options.find((option) => option.title === name)!.run(inner);
+    };
+    const accents = () => [...useEditorStore.getState().document.nodes, ...useEditorStore.getState().document.edges].map((element) => element.accent);
+    const steps = () => useEditorStore.getState().history.past.length;
+    const before = steps();
+    choose('Teal');
+    expect([accents(), steps()]).toEqual([['teal', 'teal', 'teal'], before + 1]);
+    // A shape's default is no colour of its own, as its palette has it.
+    choose('Default');
+    expect(useEditorStore.getState().document.nodes.map((node) => node.accent)).toEqual([undefined, undefined]);
+
+    // A connector on its own can go back to the colour of the shape it leaves.
+    state.setSelection({ nodes: [], edges: [edge.id] });
+    choose('Automatic');
+    expect(accents()).toEqual([undefined, undefined, undefined]);
   });
 
   it('only offers "Exit spotlight" while Focus Mode is on', () => {
@@ -288,7 +328,7 @@ describe('commandsFor — a shared (read-only) diagram offers nothing that edits
 
   const shared = () => stubContext({ ui: { ...useUiStore.getState(), readOnly: { sharedTitle: 'Shared' } } });
   // Every family of edit the editable lists hold, so a command slipping past the allowlist shows.
-  const MUTATING = /^(add-|attach-|starter-|try-example|delete|duplicate|cut|paste|undo|redo|group|ungroup|align|distribute|connect|edit-text|text-|bring-|send-|edge-|flow-(new|trace|start)|open-point-add|view-level|arrange|tidy|find-replace|fit-shapes|accept-continuation|remove-dead)/;
+  const MUTATING = /^(add-|attach-|recolour|starter-|try-example|delete|duplicate|cut|paste|undo|redo|group|ungroup|align|distribute|connect|edit-text|text-|bring-|send-|edge-|flow-(new|trace|start)|open-point-add|view-level|arrange|tidy|find-replace|fit-shapes|accept-continuation|remove-dead)/;
 
   function seed() {
     const state = useEditorStore.getState();

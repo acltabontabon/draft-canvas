@@ -5,6 +5,7 @@ import { useLivingStore } from '../store/livingStore';
 import { startReview } from '../store/living/review';
 import { livingOff } from '../store/living/watching';
 import { closeEvidenceLens, openEvidenceLens } from '../store/living/lens';
+import { takeArrow } from './arrowTool';
 import { startOutage } from './outage';
 import { beginStandIn, canComposeFor } from './standIn';
 import { isArchitecture } from '../document/architectureShapes';
@@ -12,7 +13,7 @@ import type { StandInAs } from '../resilience/plan';
 import { PREVIEW, PRODUCT } from '../product';
 import { openLink } from '../host/openLink';
 import { fitPadding } from '../lib/fitPadding';
-import { ALL_PRESETS, basePresetFor, DEV_PRESETS, PRESET_KEYWORDS, type Preset } from '../lib/presets';
+import { ALL_PRESETS, ARROW_TOOL, basePresetFor, DEV_PRESETS, PRESET_KEYWORDS, type Preset } from '../lib/presets';
 import { CONCEPT_PRESETS, conceptKeywords } from '../lib/conceptPresets';
 import { sequenceCommands, sequenceFromSelectionCommands, sequenceQuickCommands } from './sequence';
 import { checksOf } from '../store/checks';
@@ -27,7 +28,7 @@ import { createAttachment, defaultSizeFor, displayNameFor } from '../document/fa
 import { stepIndexOf } from '../document/flow';
 import { LIMITS } from '../document/limits';
 import { routingPlan } from '../edges/bundles';
-import { boundsOf, descendantsOf, placeNear, sizeMatchTargets } from '../document/operations';
+import { boundsOf, descendantsOf, NEW_NEIGHBOUR_GAP, placeNear, sizeMatchTargets } from '../document/operations';
 import {
   CONNECTOR_KINDS,
   EDGE_SEMANTICS,
@@ -52,6 +53,10 @@ import { historyCommands } from './evolution';
 import { fileOf, fileWithLiveViewport, outermostSelected, ownsData, useEditorStore, viewLevel } from '../store/editorStore';
 import { pointer, pointerFlow, type UiStore } from '../store/uiStore';
 import { authoringIn } from '../store/authoring';
+import { deleteSelected } from './deleting';
+import { groupSelected } from './grouping';
+import { pasteHeld } from './pasting';
+import { colourStage } from './recolour';
 import { setViewOnly } from './experience';
 import { hostKind } from '../host/hostInfo';
 import { setFollowing, useCollabStore } from '../store/collabStore';
@@ -173,7 +178,7 @@ export function createCommandAt(preset: Preset, position: { x: number; y: number
  *  pastes. Always offered: `ctx.editor.clipboard` only reflects a prior in-app copy/cut, not
  *  content the OS clipboard actually holds — that's only known after `requestClipboardRead`
  *  resolves, inside `run` — so gating the row on it here would hide Paste after a copy made
- *  outside the app. `paste()` itself already no-ops harmlessly if nothing comes back. */
+ *  outside the app. */
 export function pasteAtCommand(position: { x: number; y: number }): Command {
   return {
     id: 'paste',
@@ -183,8 +188,7 @@ export function pasteAtCommand(position: { x: number; y: number }): Command {
     shortcut: `${MOD_SYMBOL} V`,
     run: (inner) => {
       void (async () => {
-        await requestClipboardRead(inner.editor, inner.ui);
-        inner.editor.paste(position, { exact: true });
+        pasteHeld(await requestClipboardRead(inner.ui), position, { exact: true });
       })();
     },
   };
@@ -1025,6 +1029,16 @@ export function canvasCommands(ctx: CommandContext): Command[] {
       run: (inner) => inner.editor.fitSelectedLabels(),
     });
   }
+  // The colour button is on the popover beside the shape, where nobody who types "colour" is looking.
+  if (!ctx.ui.readOnly && ctx.editor.selection.nodes.length + ctx.editor.selection.edges.length > 0) {
+    commands.push({
+      id: 'recolour',
+      title: 'Colour…',
+      group: 'selection',
+      keywords: ['color', 'change colour', 'recolour', 'recolor', 'accent', 'paint', 'fill', 'tint'],
+      run: colourStage,
+    });
+  }
   if (!ctx.ui.readOnly) commands.push({
     id: 'find-replace',
     title: 'Find and replace…',
@@ -1063,9 +1077,8 @@ export function canvasCommands(ctx: CommandContext): Command[] {
     shortcut: `${MOD_SYMBOL} V`,
     run: (inner) => {
       void (async () => {
-        await requestClipboardRead(inner.editor, inner.ui);
-        const target = pointer.known ? pointerFlow() : undefined;
-        inner.editor.paste(target);
+        const held = await requestClipboardRead(inner.ui);
+        pasteHeld(held, pointer.known ? pointerFlow() : undefined);
       })();
     },
   });
@@ -1272,9 +1285,6 @@ function nodeOptions(nodes: DraftNode[], prefix: string, run: (node: DraftNode, 
     run: (ctx) => run(node, ctx),
   }));
 }
-
-/** How far from its source a "Connect to → New …" node lands, given the room. A UX choice, not a rule. */
-const NEW_NEIGHBOUR_GAP = 120;
 
 function connectToStage(ctx: CommandContext, source: DraftNode): CommandStage {
   const existing = nodeOptions(endpointCandidates(ctx, [source.id]), 'connect', (target, inner) => {
@@ -2088,7 +2098,7 @@ function groupCommand(members: number): Command {
     keywords: ['boundary', 'system', 'domain', 'container', 'wrap'],
     shortcut: `${MOD_SYMBOL} G`,
     hint: count(members, 'shape'),
-    run: (inner) => inner.editor.groupSelection(),
+    run: groupSelected,
   };
 }
 
@@ -2099,17 +2109,17 @@ function deleteCommand(title: string): Command {
     group: 'selection',
     keywords: ['remove', 'trash'],
     shortcut: 'Backspace',
-    run: (inner) => inner.editor.deleteSelection(),
+    run: () => deleteSelected(),
   };
 }
 
 /**
  * "Turn into Queue" and the rest: one flat command per shape the selection could become, each with
- * its ⇧ + shape-letter key, so the palette finds each by name ("queue") and shows its key. Kept out
- * of the context menu: four more rows on every shape's menu cost more than they save. Offered for
- * the types some selected architecture shape isn't already.
+ * its ⇧ + shape-letter key, so the palette finds each by name ("queue") and shows its key. The
+ * context menu has one row for them all (`contextMenu.ts`'s `turnIntoRow`), which opens on these.
+ * Offered for the types some selected architecture shape isn't already.
  */
-function turnIntoCommands(ctx: CommandContext): Command[] {
+export function turnIntoCommands(ctx: CommandContext): Command[] {
   const { document, selection } = ctx.editor;
   const types = new Set(
     selection.nodes.flatMap((id) => {
@@ -2891,6 +2901,7 @@ function editCommands(ctx: CommandContext): Command[] {
     ...ALL_PRESETS.map(createCommand),
     // The same shapes by the names people call them: "Add Load Balancer", "Add TLS Certificate".
     ...CONCEPT_PRESETS.map((preset) => ({ ...createCommand(preset), handicap: CONCEPT_HANDICAP })),
+    ...arrowCommand(ctx),
     ...pencilCommands(ctx),
     { id: 'try-example', title: 'Try an example', group: 'canvas', keywords: ['order', 'processing', 'learn'], run: (inner) => inner.ui.requestExample() },
     { id: 'browse-starters', title: 'Browse starters…', group: 'canvas', keywords: ['starter', 'gallery', 'template', 'example', 'architecture', 'pattern'], hint: 'Ready-made architectures from the starters gallery', run: () => useGalleryStore.getState().openDialog() },
@@ -2939,6 +2950,22 @@ export function inkCommands(ctx: CommandContext): Command[] {
   return commands;
 }
 
+
+/** The Arrow, by the names people look for it under. */
+function arrowCommand(ctx: CommandContext): Command[] {
+  if (ctx.ui.readOnly || !ctx.editor.document.nodes.some((node) => node.type !== 'group')) return [];
+  return [
+    {
+      id: 'draw-arrow',
+      title: 'Draw an arrow',
+      group: 'create',
+      glyph: ARROW_TOOL.id,
+      keywords: [...ARROW_TOOL.keywords],
+      hint: ARROW_TOOL.hint,
+      run: () => takeArrow(),
+    },
+  ];
+}
 
 /** Picking up each of the Pencil's tools — the toolbar's Pencil and tray, by name. */
 export function pencilCommands(ctx: CommandContext): Command[] {

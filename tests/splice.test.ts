@@ -5,6 +5,8 @@ import { LIMITS } from '../src/document/limits';
 import { addEdges, addNodes } from '../src/document/operations';
 import { bridgeProblems, bridgeThrough, canSpliceInto, removeAndBridge, spliceNodeIntoEdge } from '../src/document/splice';
 import type { Attachment, DraftDocument, DraftEdge, DraftNode } from '../src/document/types';
+import { connectorRoutes } from '../src/edges/connectorRoutes';
+import { flattenPath } from '../src/edges/routing';
 import { parseDocument } from '../src/document/validate';
 import { serializeDocument } from '../src/export/project';
 import { __resetInteraction, useEditorStore } from '../src/store/editorStore';
@@ -65,6 +67,50 @@ describe('spliceNodeIntoEdge', () => {
 
     expect(next.flows[0]!.steps.map((s) => s.edgeId)).toEqual(legs);
     expect(next.flows[0]!.steps[0]!.caption).toBe('pay');
+  });
+
+  it('keeps everything that was said about the connector, and what undoes it', () => {
+    // A queue put into a payment used to delete its refund: a compensation goes with the connector it
+    // undoes, and the splice removed that connector.
+    const pays: DraftEdge = {
+      ...createEdge({ source: api.id, target: billing.id, label: 'takes payment', condition: 'if in stock' }),
+      cadence: 'every hour',
+      proposed: true,
+      kept: ['meaning'],
+      evidence: [{ path: 'src/orders.ts', basis: 'observed' }],
+    };
+    const refund: DraftEdge = { ...createEdge({ source: api.id, target: billing.id, semantic: 'compensates' }), compensationFor: pays.id, compensationName: 'Refund' };
+    const { doc: next, legs } = spliceNodeIntoEdge(graph([api, billing, queue], [pays, refund]), pays.id, queue.id);
+    const into = next.edges.find((edge) => edge.id === legs![0])!;
+    const out = next.edges.find((edge) => edge.id === legs![1])!;
+    expect(into).toMatchObject({ label: 'takes payment', condition: 'if in stock', cadence: 'every hour', proposed: true, kept: ['meaning'], evidence: pays.evidence });
+    // One line of a proposal is a proposal either side of what stands in it.
+    expect(out.proposed).toBe(true);
+    expect(out.cadence).toBeUndefined();
+    expect(next.edges.find((edge) => edge.id === refund.id)).toMatchObject({ compensationFor: into.id, compensationName: 'Refund' });
+    expect(reopened(next).document.edges.find((edge) => edge.id === refund.id)?.compensationFor).toBe(into.id);
+  });
+
+  it('leaves a compensation spliced into undoing what it undid', () => {
+    const pays = createEdge({ source: api.id, target: billing.id });
+    const refund: DraftEdge = { ...createEdge({ source: api.id, target: billing.id, semantic: 'compensates' }), semanticsOrigin: 'inferred', compensationFor: pays.id, compensationName: 'Refund' };
+    const { doc: next, legs } = spliceNodeIntoEdge(graph([api, billing, queue], [pays, refund]), refund.id, queue.id);
+    expect(next.edges.find((edge) => edge.id === legs![0])).toMatchObject({ semantic: 'compensates', compensationFor: pays.id, compensationName: 'Refund' });
+    expect(next.edges.find((edge) => edge.id === legs![1])).not.toHaveProperty('compensationFor');
+  });
+
+  it('puts a delivery guarantee on the leg that still hands messages on, and drops one nothing can hold', () => {
+    const worker = node({ type: 'service', serviceKind: 'worker', text: 'Worker', x: 900, y: 0 });
+    const hands: DraftEdge = { ...createEdge({ source: queue.id, target: billing.id, semantic: 'consumes' }), delivery: 'at-least-once' };
+    const between = spliceNodeIntoEdge(graph([queue, billing, worker], [hands]), hands.id, worker.id);
+    expect(between.doc.edges.map((edge) => edge.delivery)).toEqual(['at-least-once', undefined]);
+
+    const primary = node({ type: 'database', text: 'Orders', x: 0, y: 0 });
+    const replica = node({ type: 'database', text: 'Orders copy', x: 600, y: 0 });
+    const copies: DraftEdge = { ...createEdge({ source: primary.id, target: replica.id, semantic: 'replicates' }), replicationMode: 'sync' };
+    const through = spliceNodeIntoEdge(graph([primary, replica, worker], [copies]), copies.id, worker.id);
+    // Neither leg copies one store to another now, so there is no copy for a write to wait for.
+    expect(through.doc.edges.map((edge) => edge.replicationMode)).toEqual([undefined, undefined]);
   });
 
   it('refuses shapes that never stand in a line, and either end of the connector', () => {
@@ -129,6 +175,45 @@ describe('removeAndBridge', () => {
     expect(result.joined).toBe(2);
     expect(edgeBetween(result.doc, client.id, api.id)).toBeDefined();
     expect(edgeBetween(result.doc, client.id, other.id)).toBeDefined();
+  });
+
+  it('keeps how often it runs, that it is proposed, and what undoes either leg', () => {
+    const into: DraftEdge = { ...createEdge({ source: client.id, target: gateway.id }), cadence: 'nightly' };
+    const out: DraftEdge = { ...createEdge({ source: gateway.id, target: api.id }), proposed: true };
+    const saga = node({ type: 'service', text: 'Saga', x: 300, y: 300 });
+    const undo: DraftEdge = { ...createEdge({ source: saga.id, target: api.id, semantic: 'compensates' }), compensationFor: out.id };
+    const next = removeAndBridge(graph([client, gateway, api, saga], [into, out, undo]), [gateway.id])!.doc;
+    const joined = edgeBetween(next, client.id, api.id)!;
+    expect(joined).toMatchObject({ cadence: 'nightly', proposed: true });
+    expect(edgeBetween(next, saga.id, api.id)?.compensationFor).toBe(joined.id);
+  });
+
+  it('is still an undoing only of something that is still there, and never of itself', () => {
+    const undoing = (source: DraftNode, target: DraftNode, undone: DraftEdge, over: Partial<DraftEdge> = {}): DraftEdge => ({ ...createEdge({ source: source.id, target: target.id, semantic: 'compensates' }), compensationFor: undone.id, compensationName: 'Refund', ...over });
+    const charge = { ...createEdge({ source: client.id, target: gateway.id, label: 'charge' }) };
+
+    // The second half undoes the first, folded away or not: what is left is the call.
+    for (const compensationVisible of [true, false]) {
+      const next = removeAndBridge(graph([client, gateway, api], [charge, undoing(gateway, api, charge, { compensationVisible })]), [gateway.id])!.doc;
+      expect(next.edges).toHaveLength(1);
+      expect(next.edges[0]).toMatchObject({ source: client.id, target: api.id, label: 'charge' });
+      expect(next.edges[0]!.compensationFor).toBeUndefined();
+      expect(next.edges[0]!.semantic).not.toBe('compensates');
+    }
+
+    // What it undid went with the shape: the joined connector is still drawn.
+    const ask = createEdge({ source: gateway.id, target: client.id, label: 'ask' });
+    const left = removeAndBridge(graph([client, gateway, api], [ask, undoing(client, gateway, ask), createEdge({ source: gateway.id, target: api.id, label: 'record' })]), [gateway.id])!;
+    expect(left.doc.edges.map((edge) => [edge.source, edge.target])).toEqual([[client.id, api.id]]);
+
+    // What it undoes is elsewhere: kept, unless something undoes the other half, which stays drawn.
+    const elsewhere = createEdge({ source: client.id, target: other.id, label: 'reserve' });
+    const kept = removeAndBridge(graph([client, gateway, api, other], [elsewhere, charge, undoing(gateway, api, elsewhere)]), [gateway.id])!.doc;
+    expect(edgeBetween(kept, client.id, api.id)).toMatchObject({ semantic: 'compensates', compensationFor: elsewhere.id, compensationName: 'Refund' });
+    const both = removeAndBridge(graph([client, gateway, api, other], [elsewhere, charge, undoing(gateway, api, elsewhere), undoing(api, other, charge)]), [gateway.id])!.doc;
+    const joined = edgeBetween(both, client.id, api.id)!;
+    expect(joined.compensationFor).toBeUndefined();
+    expect(edgeBetween(both, api.id, other.id)?.compensationFor).toBe(joined.id);
   });
 
   it('refuses a shape with several ways in and several out', () => {
@@ -262,6 +347,84 @@ describe('store: splice and delete-keeping-lines', () => {
     expect(store.getState().document.edges).toHaveLength(2);
     store.getState().undo();
     expect(store.getState().document.edges.map((e) => e.id)).toEqual([edge.id]);
+  });
+
+  it('seats the shape on the line, so what ran straight between two runs straight through the third', () => {
+    // How far a connector's drawn line strays from level, or from upright.
+    const stray = (id: string, axis: 'x' | 'y') => {
+      const { document } = store.getState();
+      const route = connectorRoutes(document.edges.find((e) => e.id === id)!, document, 'transient')!.request.d;
+      const at = flattenPath(route).map((point) => point[axis]);
+      return Math.max(...at) - Math.min(...at);
+    };
+    for (const [axis, types] of [['y', ['queue', 'database', 'service']], ['x', ['queue', 'database', 'component']]] as const) {
+      for (const type of types) {
+        store.setState({ document: createDocument('Store'), history: { past: [], future: [] } });
+        const { addNode, connect, spliceIntoEdge } = store.getState();
+        const a = addNode({ type: 'service', x: 0, y: 0 });
+        const b = addNode(axis === 'y' ? { type: 'service', x: 800, y: 0 } : { type: 'service', x: 0, y: 700 });
+        const edge = connect(a.id, b.id)!;
+        expect(stray(edge.id, axis)).toBeLessThan(1);
+        // Let go with its middle a few pixels off the line, as a hand does; or held near its side,
+        // which on a line that runs down through a wide shape is a good way off its middle.
+        const shape = createNode({ type, text: 'Between', x: 0, y: 0 });
+        const at = axis === 'y' ? { x: 380 - shape.width / 2, y: 34 - shape.height / 2 + 5 } : { x: 88 - shape.width * 0.2, y: 380 - shape.height / 2 };
+        const between = addNode({ type, text: 'Between', ...at });
+        expect(spliceIntoEdge(between.id, edge.id)).toBe(true);
+        const { document } = store.getState();
+        for (const leg of document.edges) expect(stray(leg.id, axis), `${type} on a line along ${axis === 'y' ? 'x' : 'y'}`).toBeLessThan(1);
+        // Across the line only: where along it the shape was put is the person's.
+        const along = axis === 'y' ? 'x' : 'y';
+        expect(document.nodes.find((n) => n.id === between.id)![along]).toBe(between[along]);
+      }
+    }
+  });
+
+  // Was: both ends were let go of, and every bend dropped, so a line somebody had pinned and led
+  // round the row jumped to another path the moment a shape was put into it.
+  it('keeps the way a connector was led, and where its ends were pinned, on either side of the shape', () => {
+    const { addNode, connect, spliceIntoEdge, setEdgeWaypoints } = store.getState();
+    const a = addNode({ type: 'service', x: 0, y: 200 });
+    addNode({ type: 'service', x: 280, y: 200 });
+    const b = addNode({ type: 'service', x: 560, y: 200 });
+    const edge = connect(a.id, b.id)!;
+    store.getState().reconnectEdge(edge.id, 'source', a.id, 'top', 0.25);
+    store.getState().reconnectEdge(edge.id, 'target', b.id, 'top', 0.75);
+    const bends = [{ x: 44, y: 60 }, { x: 692, y: 60 }];
+    setEdgeWaypoints(edge.id, bends);
+    const between = addNode({ type: 'service', text: 'Between', x: 300, y: 60 - 34 + 6 });
+    expect(spliceIntoEdge(between.id, edge.id)).toBe(true);
+    const { document } = store.getState();
+    expect(document.nodes.find((n) => n.id === between.id)).toMatchObject({ x: 300, y: 26 });
+    expect(edgeBetween(document, a.id, between.id)).toMatchObject({ sourceAnchor: { side: 'top', offset: 0.25 }, waypoints: [bends[0]] });
+    expect(edgeBetween(document, between.id, b.id)).toMatchObject({ targetAnchor: { side: 'top', offset: 0.75 }, waypoints: [bends[1]] });
+    expect(edgeBetween(document, a.id, between.id)!.targetAnchor).toBeUndefined();
+    expect(edgeBetween(document, between.id, b.id)!.sourceAnchor).toBeUndefined();
+  });
+
+  it('belongs to the boundary it stands in once it is on the line, not the one it was let go in', () => {
+    const { addNode, connect, spliceIntoEdge } = store.getState();
+    const a = addNode({ type: 'service', x: 0, y: 0 });
+    const b = addNode({ type: 'service', x: 800, y: 0 });
+    const edge = connect(a.id, b.id)!;
+    // The line runs level just under this one; the shape is let go with its middle still inside it.
+    const above = addNode({ type: 'group', x: 260, y: -180, width: 260, height: 200 });
+    const between = addNode({ type: 'service', text: 'Between', x: 300, y: -20, parentId: above.id });
+    expect(spliceIntoEdge(between.id, edge.id)).toBe(true);
+    const settled = store.getState().document.nodes.find((n) => n.id === between.id)!;
+    expect(settled.y).toBe(0);
+    expect(settled.parentId).toBeUndefined();
+  });
+
+  it('leaves a locked shape exactly where it is when a line is put through it', () => {
+    const { addNode, connect, spliceIntoEdge } = store.getState();
+    const a = addNode({ type: 'service', x: 0, y: 0 });
+    const b = addNode({ type: 'service', x: 800, y: 0 });
+    const q = addNode({ type: 'queue', x: 300, y: 4 });
+    const edge = connect(a.id, b.id)!;
+    store.getState().holdNodes([q.id], true);
+    expect(spliceIntoEdge(q.id, edge.id)).toBe(true);
+    expect(store.getState().document.nodes.find((n) => n.id === q.id)).toMatchObject({ x: q.x, y: q.y });
   });
 
   it('⌥⌫ joins the line, and refuses a many-to-many shape without deleting it', () => {

@@ -10,6 +10,7 @@
  * The editor's own handler asks this first and stops when it answers true — which is what keeps
  * Delete from removing the whole sequence when one message was meant.
  */
+import { namedKey } from '../../commands/chords';
 import { findItem, findOperand, itemsAt, messagesOf, walkItems, type SeqSlot } from '../../document/sequenceModel';
 import type { DraftSequence, SeqItem } from '../../document/types';
 import { isActivatableTarget, isInOwnKeyboardRegion } from '../../lib/isEditableTarget';
@@ -174,6 +175,7 @@ export function handleSequenceKey(event: KeyboardEvent): boolean {
   const ui = useUiStore.getState();
   const editor = useEditorStore.getState();
   const meta = event.metaKey || event.ctrlKey;
+  const letter = namedKey(event).toLowerCase();
 
   // Stepping in: with a sequence selected and nothing inside it, ⌘↓ goes inside — the same key that
   // looks inside a shape.
@@ -201,17 +203,17 @@ export function handleSequenceKey(event: KeyboardEvent): boolean {
   };
 
   if (meta) {
-    const key = event.key.toLowerCase();
-    if (key === 'd' && focus.kind === 'item' && focus.ids.length === 1) {
-      sequenceActions.duplicate(nodeId, focus.ids[0]!);
+    if (letter === 'd') {
+      // A participant or a branch has no copy of its own to make, and the whole sequence was not meant.
+      if (focus.kind === 'item') sequenceActions.duplicate(nodeId, focus.ids);
       return done();
     }
-    if (key === 'g' && !event.shiftKey) {
+    if (letter === 'g' && !event.shiftKey) {
       if (focus.kind === 'participant') sequenceActions.groupParticipants(nodeId, focus.ids);
       else if (focus.kind === 'item') sequenceActions.wrap(nodeId, focus.ids, 'opt');
       return done();
     }
-    if (key === 'g' && event.shiftKey) {
+    if (letter === 'g' && event.shiftKey) {
       const item = focus.kind === 'item' ? findItem(sequence, focus.ids[0]!)?.item : undefined;
       if (focus.kind === 'group') sequenceActions.ungroup(nodeId, focus.ids[0]!);
       else if (item?.t === 'fragment') sequenceActions.unwrap(nodeId, item.id);
@@ -224,7 +226,7 @@ export function handleSequenceKey(event: KeyboardEvent): boolean {
     return false;
   }
 
-  switch (event.key) {
+  switch (/^[a-z]$/.test(letter) ? letter : event.key) {
     case 'Escape':
       ui.setSequenceFocus(null);
       return done();
@@ -249,16 +251,14 @@ export function handleSequenceKey(event: KeyboardEvent): boolean {
       ui.setSequenceGhost((ui.sequenceGhost + (event.key === ']' ? 1 : offers.length - 1)) % offers.length);
       return done();
     }
-    case 'r':
-    case 'R': {
+    case 'r': {
       // The reply to the selected call, placed under whatever the call set going.
       const item = focus.kind === 'item' && focus.ids.length === 1 ? findItem(sequence, focus.ids[0]!)?.item : undefined;
       if (item?.t !== 'message' || item.kind === 'reply' || item.from === item.to) return false;
       sequenceActions.addReply(nodeId, item.id);
       return done();
     }
-    case 'p':
-    case 'P': {
+    case 'p': {
       const at = focus.kind === 'participant' ? sequence.participants.findIndex((participant) => participant.id === focus.ids[focus.ids.length - 1]) + 1 : sequence.participants.length;
       sequenceActions.addDefaultParticipant(nodeId, at);
       return done();

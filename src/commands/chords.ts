@@ -69,6 +69,15 @@ function keyOf(event: KeyLike): string | null {
   return null;
 }
 
+/**
+ * The key a press names, spelled as `event.key` is. Where the layout types another script (Cyrillic,
+ * Greek), or ⌥ turns a letter into a symbol, it is the key's own Latin letter: undo is still ⌘ and
+ * the key that sits where Z does, rather than a shortcut that never answers.
+ */
+export function namedKey(event: KeyLike): string {
+  return event.key.length === 1 && event.key > '\x7f' ? (keyOf(event) ?? event.key) : event.key;
+}
+
 /** The chord of a key event, or `null` while only modifiers are down. */
 export function chordOf(event: KeyLike): Chord | null {
   const key = keyOf(event);

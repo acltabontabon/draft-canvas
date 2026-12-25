@@ -10,14 +10,16 @@
  *
  * - Only a stepped line's **inner** runs move, never its first or last (where it leaves and meets a
  *   shape — `endpoints.ts` decides those), and only runs long enough to round both corners.
+ * - A first or last run that lies along another line is cleared by moving the run it turns into: two
+ *   lines that come at each other along one row turn off it before they meet (`partEnds`).
  * - Lines drawn as one on purpose stay together: a trunk's members and connectors sharing a label.
  *   A request and its reply need distinct rails. Bent, straight and curved lines, and trunks, never
  *   move; another line may move clear of them.
  * - Runs in one corridor are ordered by which way each turns at its two ends, so lines that leave on
  *   the same side stay on that side and the shift adds no crossing it can avoid.
  * - Every shifted line is checked whole before it is kept: its neighbouring runs still turn the same
- *   way with room for their corners, it touches no shape, it lands on no other line, and crossings
- *   among it and the lines it passes do not go up. A corridor that fails is tried once more at
+ *   way with room for their corners, it touches no shape, it lies along other lines no further in all
+ *   than it did, and crossings among it and the lines it passes do not go up. A corridor that fails is tried once more at
  *   `NARROW_SPACING`, then left as it was and recorded in `skipped`.
  *
  * Presentation only, like trunks and line jumps: nothing is saved. Built once per document change from
@@ -58,6 +60,10 @@ const MIN_OVERLAP = 8;
 const MIN_RUN = 24;
 /** The runs either side of a moved one must keep this much: their corners still round. */
 const MIN_LEG = 20;
+/** How far apart two lines coming at each other along one row turn off it: the wider, then the least. */
+const HEAD_ON = [20, 10] as const;
+/** A reply's run follows its request's when it runs this near beside it. */
+const REPLY_BESIDE = 40;
 const MAX_RUNS = 20_000;
 const MAX_MEMBERS = 24;
 const MAX_WORK = 200_000;
@@ -73,6 +79,16 @@ interface Line {
   spine?: string;
   label?: string;
   bounds: Box;
+  /** What it has to do with the lines it was measured against, as both run now (`pairOf`). */
+  pairs?: Map<Line, Pair>;
+}
+
+/** How far two lines run along each other, and how often they cross, under a shared stretch too. */
+interface Pair {
+  of: readonly Point[];
+  and: readonly Point[];
+  shared: number;
+  crossings: number;
 }
 
 interface Run {
@@ -208,6 +224,18 @@ function compute(nodes: readonly DraftNode[], edges: readonly DraftEdge[], scope
   }
 
   const shifts = new Map<Line, Map<number, number>>();
+  const keep = (best: { proposal: ReadonlyMap<Run, number>; result: ReturnType<typeof check> }) => {
+    for (const [line, corners] of best.result.shifted) {
+      line.corners = corners;
+      line.bounds = boundsOf(corners);
+    }
+    for (const [run, delta] of best.proposal) {
+      if (!delta) continue;
+      const map = shifts.get(run.line) ?? new Map<number, number>();
+      map.set(run.index, (map.get(run.index) ?? 0) + delta);
+      shifts.set(run.line, map);
+    }
+  };
   let work = 0;
   let skipped = 0;
   for (const component of components) {
@@ -218,7 +246,7 @@ function compute(nodes: readonly DraftNode[], edges: readonly DraftEdge[], scope
     // Include nearby rails in the constraint group: separating one return rail can otherwise
     // cross the next call's short elbow. Already distinct, non-crossing rails stay untouched.
     const dirty = component.some((a, i) => component.slice(i + 1).some((b) =>
-      !together(a.line, b.line) && (sharedLength(a.line.corners, b.line.corners) >= MIN_OVERLAP || crossingsOf(a.line.corners, b.line.corners) > 0),
+      !together(a.line, b.line) && (pairOf(a.line, b.line).shared >= MIN_OVERLAP || pairOf(a.line, b.line).crossings > 0),
     ));
     if (!dirty) continue;
     // Every order at the wider spacing first; of those that pass, the one leaving the fewest
@@ -239,17 +267,9 @@ function compute(nodes: readonly DraftNode[], edges: readonly DraftEdge[], scope
       skipped += 1;
       continue;
     }
-    for (const [line, corners] of best.result.shifted) {
-      line.corners = corners;
-      line.bounds = boundsOf(corners);
-    }
-    for (const [run, delta] of best.proposal) {
-      if (!delta) continue;
-      const map = shifts.get(run.line) ?? new Map<number, number>();
-      map.set(run.index, (map.get(run.index) ?? 0) + delta);
-      shifts.set(run.line, map);
-    }
+    keep(best);
   }
+  skipped += partEnds(lines, together, keep, MAX_WORK - work);
 
   // Through `planOf` even with no tracks: an arrow built here shares `compute`'s scope, and a plan
   // that only counted skipped corridors kept every one of their runs and lines alive with it.
@@ -277,6 +297,124 @@ function intern(edgeId: string, tracks: EdgeTracks): EdgeTracks {
   if (interned.size >= MAX_INTERNED) interned.clear();
   interned.set(edgeId, tracks);
   return tracks;
+}
+
+/** Run `index` of a line as it is now, or `null` when it runs neither along nor down. */
+function runOf(line: Line, index: number): Run | null {
+  const [a, b] = [line.corners[index]!, line.corners[index + 1]!];
+  const horizontal = Math.abs(a.y - b.y) < 0.5;
+  if (!horizontal && Math.abs(a.x - b.x) >= 0.5) return null;
+  const from = horizontal ? Math.min(a.x, b.x) : Math.min(a.y, b.y);
+  const to = horizontal ? Math.max(a.x, b.x) : Math.max(a.y, b.y);
+  const inner = index > 0 && index < line.corners.length - 2;
+  return { line, index, horizontal, coord: horizontal ? a.y : a.x, from, to, movable: line.movable && inner && to - from >= MIN_RUN };
+}
+
+/** For a first or last run: where it starts (the shape), where it turns, and the run it turns into. */
+function endOf(run: Run): { start: number; turn: number; into: Run | null } | null {
+  const c = run.line.corners;
+  const first = run.index === 0;
+  if (!first && run.index !== c.length - 2) return null;
+  const along = (p: Point) => (run.horizontal ? p.x : p.y);
+  const [start, turn, next] = first ? [c[0]!, c[1]!, 1] : [c[c.length - 1]!, c[c.length - 2]!, c.length - 3];
+  const into = c.length >= 4 ? runOf(run.line, next) : null;
+  return { start: along(start), turn: along(turn), into: into?.movable ? into : null };
+}
+
+/**
+ * The first and last runs drawn along another line, cleared where they can be.
+ *
+ * Two connectors whose shapes stand on one row, one leaving it and one arriving, came at each other
+ * along that row and drew one line between them: it read as a connector joining two shapes nothing
+ * joins. Each now turns off before it meets the other. A run in the middle of a line that lies along
+ * another's first or last is moved aside.
+ *
+ * Every move passes the same checks as a corridor's. Returns how many stretches stayed shared.
+ */
+function partEnds(lines: readonly Line[], together: (a: Line, b: Line) => boolean, keep: (best: { proposal: ReadonlyMap<Run, number>; result: ReturnType<typeof check> }) => void, budget: number): number {
+  const all: Run[] = [];
+  for (const line of lines) {
+    for (let i = 0; i + 1 < line.corners.length; i += 1) {
+      const run = runOf(line, i);
+      if (run && run.to - run.from >= MIN_OVERLAP) all.push(run);
+    }
+  }
+  const byEdge = new Map<DraftEdge, Line[]>();
+  for (const line of lines) if (line.edge.hasResponse) byEdge.set(line.edge, [...(byEdge.get(line.edge) ?? []), line]);
+  let left = 0;
+  let work = 0;
+  for (const horizontal of [true, false]) {
+    const ordered = all.filter((run) => run.horizontal === horizontal).sort((a, b) => a.coord - b.coord || a.from - b.from || (a.line.key < b.line.key ? -1 : 1));
+    for (let i = 0; i < ordered.length; i += 1) {
+      for (let j = i + 1; j < ordered.length && ordered[j]!.coord - ordered[i]!.coord < SAME_LINE; j += 1) {
+        if (work > budget) return left + 1;
+        // As they are now: an earlier move may have taken either somewhere else.
+        const a = runOf(ordered[i]!.line, ordered[i]!.index);
+        const b = runOf(ordered[j]!.line, ordered[j]!.index);
+        if (!a || !b || a.line === b.line || a.line.edge === b.line.edge || together(a.line, b.line)) continue;
+        if (Math.abs(a.coord - b.coord) >= SAME_LINE || Math.min(a.to, b.to) - Math.max(a.from, b.from) < MIN_OVERLAP) continue;
+        const [endA, endB] = [endOf(a), endOf(b)];
+        // Two runs in the middle of their lines were the corridors' to part.
+        if (!endA && !endB) continue;
+        const { shared } = pairOf(a.line, b.line);
+        let best: { proposal: Map<Run, number>; result: ReturnType<typeof check>; group: number; far: number } | undefined;
+        for (const moves of partings(a, endA, b, endB)) {
+          if (best && moves.group !== best.group) break;
+          const proposal = withReplies(moves.moves, byEdge);
+          const result = check(proposal, lines, together);
+          work += result.work;
+          if (!result.ok) continue;
+          const after = pair(result.shifted.get(a.line) ?? a.line.corners, result.shifted.get(b.line) ?? b.line.corners);
+          if (after.shared > shared - MIN_OVERLAP) continue;
+          const far = Math.max(...[...proposal.values()].map(Math.abs));
+          if (!best || result.crossings < best.result.crossings || (result.crossings === best.result.crossings && far < best.far)) best = { proposal, result, group: moves.group, far };
+        }
+        if (best) keep(best);
+        else left += 1;
+      }
+    }
+  }
+  return left;
+}
+
+/** The moves worth trying for two runs drawn along one line, in groups: the first group with one that
+ *  passes is taken, the move in it that crosses least and goes the shortest way. */
+function partings(a: Run, endA: ReturnType<typeof endOf>, b: Run, endB: ReturnType<typeof endOf>): { group: number; moves: [Run, number][] }[] {
+  const out: { group: number; moves: [Run, number][] }[] = [];
+  HEAD_ON.forEach((gap, group) => {
+    // Coming at each other: each turns off before the other does.
+    if (endA && endB && Math.sign(endA.turn - endA.start) === -Math.sign(endB.turn - endB.start)) {
+      const way = Math.sign(endA.turn - endA.start);
+      const middle = (endA.turn + endB.turn) / 2;
+      if (endA.into && endB.into) out.push({ group, moves: [[endA.into, middle - (way * gap) / 2 - endA.turn], [endB.into, middle + (way * gap) / 2 - endB.turn]] });
+      if (endA.into) out.push({ group, moves: [[endA.into, endB.turn - way * gap - endA.turn]] });
+      if (endB.into) out.push({ group, moves: [[endB.into, endA.turn + way * gap - endB.turn]] });
+    }
+  });
+  // A run between two bends, along another's first or last: moved to one side of it.
+  const aside = (run: Run, group: number, by: number) => {
+    const [low, high] = rangeOf(run);
+    for (const delta of [by, -by]) if (delta >= low && delta <= high) out.push({ group, moves: [[run, delta]] });
+  };
+  for (const [index, by] of [SPACING, NARROW_SPACING].entries()) {
+    if (a.movable) aside(a, HEAD_ON.length + index, by);
+    if (b.movable) aside(b, HEAD_ON.length + index, by);
+  }
+  return out;
+}
+
+/** `moves`, with a reply's run going along with its request's (and the other way round), so the two
+ *  still turn together. */
+function withReplies(moves: readonly [Run, number][], byEdge: ReadonlyMap<DraftEdge, readonly Line[]>): Map<Run, number> {
+  const out = new Map(moves);
+  for (const [run, delta] of moves) {
+    const mate = byEdge.get(run.line.edge)?.find((line) => line !== run.line);
+    if (!mate?.movable) continue;
+    const index = mate.corners.length - 2 - (run.line.corners.length === mate.corners.length ? run.index : -1);
+    const beside = index > 0 && index < mate.corners.length - 2 ? runOf(mate, index) : null;
+    if (beside && beside.horizontal === run.horizontal && Math.abs(beside.coord - run.coord) <= REPLY_BESIDE) out.set(beside, delta);
+  }
+  return out;
 }
 
 /** The groups of a corridor's runs that share a stretch with a run of another line, joined through each other. */
@@ -393,6 +531,55 @@ function orders(component: readonly Run[]): Run[][] {
   return hasReplyPair(component) ? [base(1), base(-1), nested(1), nested(-1)] : [base(1), base(-1)];
 }
 
+/** How far two polylines run along each other, and where they properly cross, away from each segment's ends. */
+function pair(of: readonly Point[], and: readonly Point[]): Pair {
+  let shared = 0;
+  let crossings = 0;
+  for (let i = 1; i < of.length; i += 1) {
+    const p = of[i - 1]!;
+    const p2 = of[i]!;
+    const rx = p2.x - p.x;
+    const ry = p2.y - p.y;
+    const left = Math.min(p.x, p2.x) - SAME_LINE;
+    const right = Math.max(p.x, p2.x) + SAME_LINE;
+    const top = Math.min(p.y, p2.y) - SAME_LINE;
+    const bottom = Math.max(p.y, p2.y) + SAME_LINE;
+    const level = Math.abs(ry) < 0.5;
+    const upright = Math.abs(rx) < 0.5;
+    let q2 = and[0]!;
+    for (let j = 1; j < and.length; j += 1) {
+      const q = q2;
+      q2 = and[j]!;
+      // Most runs are nowhere near each other, and this is asked of every pair of them.
+      if (Math.max(q.x, q2.x) < left || Math.min(q.x, q2.x) > right || Math.max(q.y, q2.y) < top || Math.min(q.y, q2.y) > bottom) continue;
+      // One that starts nowhere along this one shares nothing with it.
+      if ((level && Math.abs(p.y - q.y) < SAME_LINE) || (upright && Math.abs(p.x - q.x) < SAME_LINE)) shared += overlapOf(p, p2, q, q2);
+      const sx = q2.x - q.x;
+      const sy = q2.y - q.y;
+      const denom = rx * sy - ry * sx;
+      if (Math.abs(denom) < 1e-9) continue;
+      const t = ((q.x - p.x) * sy - (q.y - p.y) * sx) / denom;
+      const u = ((q.x - p.x) * ry - (q.y - p.y) * rx) / denom;
+      if (t > 1e-6 && t < 1 - 1e-6 && u > 1e-6 && u < 1 - 1e-6) crossings += 1;
+    }
+  }
+  return { of, and, shared, crossings: shared < MIN_OVERLAP ? crossings : crossings + hiddenCrossings(of, and) };
+}
+
+/** `pair` of two lines as they run now, measured once: a corridor asks it again for every order it tries. */
+function pairOf(line: Line, other: Line): Pair {
+  const known = line.pairs?.get(other);
+  if (known && known.of === line.corners && known.and === other.corners) return known;
+  const now = pair(line.corners, other.corners);
+  (line.pairs ??= new Map()).set(other, now);
+  return now;
+}
+
+/** Where a line's moved runs were and where they are now, with the runs either side of each. */
+function movedAreas(line: Line, corners: readonly Point[], tracks: readonly Track[]): Box[] {
+  return tracks.map(({ run }) => boundsOf([...line.corners.slice(Math.max(0, run - 1), run + 3), ...corners.slice(Math.max(0, run - 1), run + 3)]));
+}
+
 /** A proposal's lines, shifted, if every one passes the checks in this module's comment. */
 function check(proposal: ReadonlyMap<Run, number>, lines: readonly Line[], together: (a: Line, b: Line) => boolean): { ok: boolean; shifted: Map<Line, Point[]>; work: number; crossings: number } {
   const byLine = new Map<Line, Track[]>();
@@ -422,60 +609,99 @@ function check(proposal: ReadonlyMap<Run, number>, lines: readonly Line[], toget
     if (!polylineClear(drawn, line.blockers)) return { ok: false, shifted, work, crossings: Infinity };
     shifted.set(line, corners);
   }
-  // Against every line nearby: no new crossing, and no new stretch drawn on top of another line.
+  // Against every line nearby: no more crossings, and no more of them drawn along another line than
+  // before. Taken one pair at a time, a line kept to the whole length of one because moved off it, it
+  // would lie along another for a little.
   const now = (line: Line) => shifted.get(line) ?? line.corners;
   let crossingsBefore = 0;
   let crossingsAfter = 0;
-  const counted = new Set<string>();
-  for (const line of shifted.keys()) {
-    const box = boundsOf(now(line));
+  let alongBefore = 0;
+  let alongAfter = 0;
+  /** The lines gone through already, with the box each takes once moved: a pair counts once. */
+  const counted = new Map<Line, Box>();
+  for (const [line, corners] of shifted) {
+    const box = boundsOf(corners);
+    const areas = movedAreas(line, corners, byLine.get(line)!);
     for (const other of lines) {
       if (other === line) continue;
       if (!meets(other.bounds, line.bounds, SAME_LINE) && !meets(other.bounds, box, SAME_LINE)) continue;
-      const pair = line.key < other.key ? `${line.key}|${other.key}` : `${other.key}|${line.key}`;
-      if (counted.has(pair)) continue;
-      counted.add(pair);
+      const theirs = counted.get(other);
+      if (theirs && (meets(line.bounds, other.bounds, SAME_LINE) || meets(line.bounds, theirs, SAME_LINE))) continue;
       work += line.corners.length * other.corners.length;
-      crossingsBefore += crossingsOf(line.corners, other.corners);
-      crossingsAfter += crossingsOf(now(line), now(other));
-      if (together(line, other) && line.edge !== other.edge) continue;
-      if (sharedLength(now(line), now(other)) > sharedLength(line.corners, other.corners) + 0.5) return { ok: false, shifted, work, crossings: Infinity };
+      const before = pairOf(line, other);
+      // A line nowhere near what moved has the same to do with this one as it had.
+      const touched = shifted.has(other) || areas.some((area) => meets(other.bounds, area, SAME_LINE));
+      const after = touched ? pair(corners, now(other)) : before;
+      if (!together(line, other) || line.edge === other.edge) {
+        alongBefore += before.shared;
+        alongAfter += after.shared;
+      }
+      crossingsBefore += before.crossings;
+      crossingsAfter += after.crossings;
     }
+    counted.set(line, box);
   }
-  return { ok: crossingsAfter <= crossingsBefore, shifted, work, crossings: crossingsAfter };
+  return { ok: crossingsAfter <= crossingsBefore && alongAfter <= alongBefore + 0.5, shifted, work, crossings: crossingsAfter };
 }
 
-/** Where two polylines properly cross, away from each segment's ends. */
-function crossingsOf(a: readonly Point[], b: readonly Point[]): number {
+/**
+ * Where two polylines cross under a stretch they share: they come to it from opposite sides and leave
+ * on the other's. Drawn on top of each other they cross nowhere to be seen, and parted they cross once
+ * — which is no reason to leave them as one line that reads two ways.
+ */
+function hiddenCrossings(a: readonly Point[], b: readonly Point[]): number {
+  return hiddenGoing(a, b) + hiddenGoing(a, [...b].reverse());
+}
+
+/** `hiddenCrossings`, where both go the same way along what they share. */
+function hiddenGoing(a: readonly Point[], b: readonly Point[]): number {
+  const near = (p: Point, q: Point) => Math.abs(p.x - q.x) < SAME_LINE && Math.abs(p.y - q.y) < SAME_LINE;
+  const wayOf = (line: readonly Point[], run: number) => {
+    const [p, q] = [line[run - 1]!, line[run]!];
+    const flat = Math.abs(p.y - q.y) < 0.5;
+    return flat === Math.abs(p.x - q.x) < 0.5 ? null : { x: flat ? Math.sign(q.x - p.x) : 0, y: flat ? 0 : Math.sign(q.y - p.y) };
+  };
+  const alike = (i: number, j: number) => {
+    const [way, other] = [wayOf(a, i), wayOf(b, j)];
+    return !!way && !!other && way.x === other.x && way.y === other.y && Math.abs(way.x ? a[i]!.y - b[j]!.y : a[i]!.x - b[j]!.x) < SAME_LINE;
+  };
+  // Which side of `b` the line `a` is on where the stretch starts (`ahead` −1) or stops (1): the line
+  // that turns off first says, by where it goes, or both do where they turn at one place.
+  const side = (i: number, j: number, ahead: 1 | -1) => {
+    const way = ahead > 0 ? wayOf(a, i)! : wayOf(a, i + 1)!;
+    const off = (at: Point, to: Point | undefined) => {
+      const across = to ? way.x * (to.y - at.y) - way.y * (to.x - at.x) : 0;
+      return Math.abs(across) < 0.5 ? 0 : Math.sign(across);
+    };
+    const [p, q] = [a[i]!, b[j]!];
+    const [ofA, ofB] = [off(p, a[i + ahead]), off(q, b[j + ahead])];
+    if (near(p, q)) return Math.sign(ofA - ofB);
+    return ((p.x - q.x) * way.x + (p.y - q.y) * way.y) * ahead < 0 ? ofA : -ofB;
+  };
+  const seen = new Set<number>();
   let count = 0;
   for (let i = 1; i < a.length; i += 1) {
     for (let j = 1; j < b.length; j += 1) {
-      const [p, p2, q, q2] = [a[i - 1]!, a[i]!, b[j - 1]!, b[j]!];
-      const r = { x: p2.x - p.x, y: p2.y - p.y };
-      const s = { x: q2.x - q.x, y: q2.y - q.y };
-      const denom = r.x * s.y - r.y * s.x;
-      if (Math.abs(denom) < 1e-9) continue;
-      const t = ((q.x - p.x) * s.y - (q.y - p.y) * s.x) / denom;
-      const u = ((q.x - p.x) * r.y - (q.y - p.y) * r.x) / denom;
-      if (t > 1e-6 && t < 1 - 1e-6 && u > 1e-6 && u < 1 - 1e-6) count += 1;
+      if (overlapOf(a[i - 1]!, a[i]!, b[j - 1]!, b[j]!) < MIN_OVERLAP || seen.has(i * b.length + j) || !alike(i, j)) continue;
+      // Followed round its corners, back to where they come together and on to where they part: judged
+      // one run at a time, a crossing that came in before a turn and went out after it was missed.
+      let [back, on] = [0, 0];
+      while (i - back > 1 && j - back > 1 && near(a[i - back - 1]!, b[j - back - 1]!) && alike(i - back - 1, j - back - 1)) back += 1;
+      while (i + on < a.length - 1 && j + on < b.length - 1 && near(a[i + on]!, b[j + on]!) && alike(i + on + 1, j + on + 1)) on += 1;
+      for (let k = -back; k <= on; k += 1) seen.add((i + k) * b.length + j + k);
+      if (side(i - back - 1, j - back - 1, -1) * side(i + on, j + on, 1) < 0) count += 1;
     }
   }
   return count;
 }
 
-/** How far two polylines run along the same horizontal or vertical line, within `SAME_LINE`. */
-function sharedLength(a: readonly Point[], b: readonly Point[]): number {
-  let total = 0;
-  for (let i = 1; i < a.length; i += 1) {
-    const [a0, a1] = [a[i - 1]!, a[i]!];
-    for (let j = 1; j < b.length; j += 1) {
-      const [b0, b1] = [b[j - 1]!, b[j]!];
-      if (Math.abs(a0.y - a1.y) < 0.5 && Math.abs(b0.y - b1.y) < 0.5 && Math.abs(a0.y - b0.y) < SAME_LINE) {
-        total += Math.max(0, Math.min(Math.max(a0.x, a1.x), Math.max(b0.x, b1.x)) - Math.max(Math.min(a0.x, a1.x), Math.min(b0.x, b1.x)));
-      } else if (Math.abs(a0.x - a1.x) < 0.5 && Math.abs(b0.x - b1.x) < 0.5 && Math.abs(a0.x - b0.x) < SAME_LINE) {
-        total += Math.max(0, Math.min(Math.max(a0.y, a1.y), Math.max(b0.y, b1.y)) - Math.max(Math.min(a0.y, a1.y), Math.min(b0.y, b1.y)));
-      }
-    }
+/** How far two runs lie along the same horizontal or vertical line, within `SAME_LINE`. */
+function overlapOf(a0: Point, a1: Point, b0: Point, b1: Point): number {
+  if (Math.abs(a0.y - a1.y) < 0.5 && Math.abs(b0.y - b1.y) < 0.5 && Math.abs(a0.y - b0.y) < SAME_LINE) {
+    return Math.max(0, Math.min(Math.max(a0.x, a1.x), Math.max(b0.x, b1.x)) - Math.max(Math.min(a0.x, a1.x), Math.min(b0.x, b1.x)));
   }
-  return total;
+  if (Math.abs(a0.x - a1.x) < 0.5 && Math.abs(b0.x - b1.x) < 0.5 && Math.abs(a0.x - b0.x) < SAME_LINE) {
+    return Math.max(0, Math.min(Math.max(a0.y, a1.y), Math.max(b0.y, b1.y)) - Math.max(Math.min(a0.y, a1.y), Math.min(b0.y, b1.y)));
+  }
+  return 0;
 }

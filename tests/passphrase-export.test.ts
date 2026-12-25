@@ -67,6 +67,16 @@ describe('encryptForExport / decryptFromExport', () => {
     expect(result.error).toMatch(/passphrase|corrupted/i);
   });
 
+  it('opens with the same words however an accent was typed', async () => {
+    const composed = 'caf\u00e9 cr\u00e8me';
+    const apart = composed.normalize('NFD');
+    expect(apart).not.toBe(composed);
+    for (const [wrote, opens] of [[composed, apart], [apart, composed]] as const) {
+      expect((await decryptFromExport(await encryptForExport(fixture(), wrote), opens)).ok).toBe(true);
+    }
+    expect((await decryptFromExport(await encryptForExport(fixture(), composed), 'cafe creme')).ok).toBe(false);
+  });
+
   it('rejects a file that is not valid JSON', async () => {
     const result = await decryptFromExport('not json at all', 'anything');
     expect(result.ok).toBe(false);
@@ -76,7 +86,7 @@ describe('encryptForExport / decryptFromExport', () => {
     const result = await decryptFromExport(JSON.stringify({ hello: 'world' }), 'anything');
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.error).toMatch(/not a Draft Canvas/i);
+    expect(result.error).toMatch(/isn’t an encrypted Draft Canvas diagram/);
   });
 
   it('rejects an unsupported cryptoVersion with a clear message, mirroring UnsupportedVersionError', async () => {

@@ -86,22 +86,25 @@ export function fileNameFor(title: string, extension = FILE_EXTENSION): string {
   return `${base}${extension}`;
 }
 
+/** Why a file is past what an import reads, or null when it isn't. */
+export function tooLarge(file: File, limit = LIMITS.maxFileBytes): { ok: false; error: string } | null {
+  if (file.size <= limit) return null;
+  return {
+    ok: false,
+    error: `That file is ${(file.size / 1024 / 1024).toFixed(1)} MB. Draft Canvas opens files up to ${limit / 1024 / 1024} MB.`,
+  };
+}
+
 /** An imported file's text, or why it can't be opened — the size cap and read failure every import
  *  shares, before any format-specific parsing. */
-export async function readImportText(file: File): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
-  if (file.size > LIMITS.maxFileBytes) {
-    return {
-      ok: false,
-      error: `That file is ${(file.size / 1024 / 1024).toFixed(1)} MB. Draft Canvas opens files up to ${LIMITS.maxFileBytes / 1024 / 1024} MB.`,
-    };
-  }
+export async function readImportText(file: File, limit = LIMITS.maxFileBytes): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
+  const large = tooLarge(file, limit);
+  if (large) return large;
   try {
     return { ok: true, text: await file.text() };
-  } catch (error) {
-    return {
-      ok: false,
-      error: error instanceof Error ? error.message : 'That file couldn’t be read.',
-    };
+  } catch {
+    // Moved, deleted or not the browser's to read; what it says of that is no help to anybody.
+    return { ok: false, error: 'That file couldn’t be read.' };
   }
 }
 

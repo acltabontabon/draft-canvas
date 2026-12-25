@@ -103,6 +103,7 @@ export const SECTIONS: Section[] = [
     title: 'Diagramming',
     rows: [
       { gesture: 'Double-click', label: 'Create here, or edit text — a new shape opens ready to name' },
+      { gesture: 'Drag with a tool', label: 'Draw its shape at the size you want — or drag the tool itself onto the canvas' },
       { keys: ['Enter'], label: 'Finish a name — Esc puts the old one back' },
       { keys: [mod, 'Enter'], label: 'Finish a note, text or code — Esc keeps what you typed' },
       { keys: [mod, 'K'], label: 'Create and place a shape without the mouse' },

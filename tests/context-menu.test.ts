@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { ariaShortcut, plainShortcut } from '../src/lib/platform';
-import { contextMenuCommandsFor, menuItemsOf, MORE_COMMANDS, type ContextMenuEntry } from '../src/commands/contextMenu';
+import { ariaShortcut, asksForMenu, plainShortcut } from '../src/lib/platform';
+import { contextMenuCommandsFor, menuItemsOf, MORE_COMMANDS, TURN_INTO, type ContextMenuEntry } from '../src/commands/contextMenu';
 import type { CommandContext } from '../src/commands/types';
 import { createDocument } from '../src/document/factory';
 import { inkOf } from '../src/document/ink';
@@ -250,6 +250,24 @@ describe('contextMenuCommandsFor — a regular node', () => {
     expect(ids).toContain('edit-text');
   });
 
+  it('turns a shape into another through one row, which opens the palette on what it can become', () => {
+    const state = useEditorStore.getState();
+    const service = state.addNode({ type: 'service', x: 0, y: 0, text: 'Orders' });
+    state.setSelection({ nodes: [service.id], edges: [] });
+    itemFor(nodeMenu(service.id), TURN_INTO).command.run(stubContext());
+
+    const stage = useUiStore.getState().commandPaletteStage!;
+    expect(stage.prompt).toBe('Orders');
+    expect(stage.options.map((option) => option.title)).toEqual(['Turn into Data Store', 'Turn into Queue', 'Turn into Actor', 'Turn into Component']);
+    void stage.options[0]!.run(stubContext());
+    expect(useEditorStore.getState().document.nodes[0]).toMatchObject({ id: service.id, type: 'database', text: 'Orders' });
+    useUiStore.getState().setCommandPaletteOpen(false);
+
+    const note = state.addNode({ type: 'note', x: 300, y: 0 });
+    state.setSelection({ nodes: [note.id], edges: [] });
+    expect(idsOf(nodeMenu(note.id))).not.toContain(TURN_INTO);
+  });
+
   it('a plain Queue gets Add consumer and Add DLQ right after Edit text, before the attachments', () => {
     const queue = useEditorStore.getState().addNode({ type: 'queue', x: 0, y: 0 });
     const entries = nodeMenu(queue.id);
@@ -257,6 +275,7 @@ describe('contextMenuCommandsFor — a regular node', () => {
     expect(types).toEqual([
       'header',
       'edit-text',
+      TURN_INTO,
       'sep',
       'add-consumer',
       'add-dead-letter-queue',
@@ -612,6 +631,16 @@ describe('plainShortcut', () => {
   it('spells keys out with + elsewhere', () => {
     expect(plainShortcut('Ctrl Shift Z', false)).toBe('Ctrl+Shift+Z');
     expect(plainShortcut('Backspace', false)).toBe('Backspace');
+  });
+});
+
+describe('asksForMenu', () => {
+  it('is the second button, and Control with the first on a Mac alone', () => {
+    const press = (button: number, ctrlKey: boolean) => [asksForMenu({ button, ctrlKey }, true), asksForMenu({ button, ctrlKey }, false)];
+    expect(press(2, false)).toEqual([true, true]);
+    expect(press(0, true)).toEqual([true, false]);
+    expect(press(0, false)).toEqual([false, false]);
+    expect(press(1, true)).toEqual([false, false]);
   });
 });
 

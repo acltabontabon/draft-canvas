@@ -3,6 +3,7 @@ import type { DraftSummary } from '../../document/types';
 import { isImeKeyEvent } from '../../lib/isEditableTarget';
 import { Button } from '../common/Button';
 import { Modal } from '../common/LazyModal';
+import { useNameInHand } from './useNameInHand';
 
 /** The rename and delete dialogs for one diagram, shared by Home's shelf and the gallery. */
 export function RenameDialog({
@@ -15,10 +16,15 @@ export function RenameDialog({
   onSubmit: (title: string) => void;
 }) {
   const [value, setValue] = useState(entry.title);
+  const field = useNameInHand();
   // An empty title is simply not submittable (the button says so by being disabled) — not a silent close.
+  // One left as it was is nothing to do: the name on an untitled diagram's tile is worked out from
+  // its drawing or its day, and confirming the dialog must not freeze it.
   const submit = () => {
     const title = value.trim();
-    if (title) onSubmit(title);
+    if (!title) return;
+    if (title === entry.title) onClose();
+    else onSubmit(title);
   };
 
   return (
@@ -39,7 +45,7 @@ export function RenameDialog({
       <label className="dc-field">
         <span>Title</span>
         <input
-          autoFocus
+          ref={field}
           value={value}
           maxLength={200}
           onChange={(event) => setValue(event.target.value)}

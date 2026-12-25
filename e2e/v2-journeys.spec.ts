@@ -93,7 +93,7 @@ test.describe('journeys', () => {
     await importDocument(page, twoViewStore(), 'store.draftcanvas');
     await expect(shape(page, 'orders')).toBeVisible();
     await expect(marked(page)).toHaveCount(0);
-    await expect(checksChip(page)).toHaveText('1 note');
+    await expect(checksChip(page)).toHaveText('1 finding');
 
     // Pick Orders up, and take it to the view where it should also appear.
     await shape(page, 'orders').locator('.dc-node').click();
@@ -120,7 +120,7 @@ test.describe('journeys', () => {
     // repeats it, and Checks has nothing new to say about a part for being drawn again.
     await expect(popover(page).locator('.dc-element-same')).toHaveText('Also drawn at the top level');
     await expect(page.getByText(/is now in \d+ views/)).toHaveCount(0);
-    await expect(checksChip(page)).toHaveText('1 note');
+    await expect(checksChip(page)).toHaveText('1 finding');
 
     // The mark is on the first drawing too.
     await page.keyboard.press('Escape');
@@ -163,7 +163,7 @@ test.describe('journeys', () => {
     // Checks still counts what the drawing says. The second note is the deletion's own: Orders'
     // connectors went with it, which leaves the Payment provider joined to nothing at the top
     // level. Neither note is about a part having been drawn twice.
-    await expect(checksChip(page)).toHaveText('2 notes');
+    await expect(checksChip(page)).toHaveText('2 findings');
     await checksChip(page).click();
     const rows = page.getByRole('complementary', { name: 'Checks' }).locator('.dc-checks-row');
     await expect(rows).toHaveCount(2);
@@ -665,7 +665,7 @@ test.describe('journeys', () => {
       settings: {},
     }, 'store.draftcanvas');
     // As drawn: a queue nothing consumes, and Orders, Stock and Pricing calling each other in a loop.
-    await expect(checksChip(page)).toHaveText('2 notes');
+    await expect(checksChip(page)).toHaveText('2 findings');
 
     // Pricing, from its Details: one undo step, and the drawing keeps its size and place.
     const pricing = shape(page, 'pricing');
@@ -704,7 +704,7 @@ test.describe('journeys', () => {
     await page.keyboard.press('Escape');
 
     // Checks read what exists: the loop runs through what is only proposed, so it is not there.
-    await expect(checksChip(page)).toHaveText('1 note');
+    await expect(checksChip(page)).toHaveText('1 finding');
     await checksChip(page).click();
     const checks = page.getByRole('complementary', { name: 'Checks' });
     await expect(checks.locator('.dc-checks-row')).toHaveCount(1);

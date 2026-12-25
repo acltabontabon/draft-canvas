@@ -6,6 +6,7 @@
 
 import type { SearchReply } from '../../../library/client';
 import type { SearchHit } from '../../../library/searchIndex';
+import { givenName } from '../../../library/titles';
 import { fold, tokensOf, wantedOf } from '../../../library/tokens';
 import type { LibraryEntry, LibrarySnapshot } from '../../../library/types';
 import { relativeTime } from '../../../lib/relativeTime';
@@ -34,7 +35,7 @@ const LIMITS = { diagrams: 6, inside: 8, projects: 4, commands: 4, recent: 6 } a
 
 /** What an entry is called in the library: the name someone gave it here, else its own. */
 export function titleOf(entry: LibraryEntry): string {
-  return entry.meta.manualTitle ?? entry.name;
+  return givenName(entry);
 }
 
 function placeOf(entry: LibraryEntry, snapshot: LibrarySnapshot): string {

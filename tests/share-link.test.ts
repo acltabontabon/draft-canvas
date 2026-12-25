@@ -32,6 +32,15 @@ describe('encodeShareLink', () => {
     expect(link.url.startsWith(`${BASE}#d=1.`)).toBe(true);
     // base64url only: nothing a chat app or URL encoder would rewrite.
     expect(sharePayloadFromHash(new URL(link.url).hash)).toMatch(/^1\.[A-Za-z0-9_-]+$/);
+    // At the end of a sentence, or in brackets: a mail app keeps what follows as part of the link.
+    const from = await encodeShareLink(source, BASE, { path: [] });
+    if (!('url' in from)) throw new Error('expected a link');
+    for (const after of ['', '.', ')', ').', '>', '%22', '…']) {
+      expect(await decodeShareLink(`${new URL(link.url).hash}${after}`), after).toMatchObject({ ok: true });
+      const opened = await decodeShareLink(`${new URL(from.url).hash}${after}`);
+      expect(opened, after).toMatchObject({ ok: true, start: { path: [] } });
+      expect(opened, after).not.toHaveProperty('startWarning');
+    }
 
     const result = await decodeShareLink(new URL(link.url).hash);
     expect(result?.ok).toBe(true);
@@ -42,6 +51,14 @@ describe('encodeShareLink', () => {
     expect(result.document.edges[0]?.source).toBe(result.document.nodes[0]?.id);
     expect(result.document.edges[0]?.target).toBe(result.document.nodes[1]?.id);
     expect(result.repairs).toEqual([]);
+  });
+
+  it('reads a link somebody made to be slow at once', async () => {
+    const started = performance.now();
+    expect(sharePayloadFromHash(`#d=1.${'.'.repeat(400_000)}a${'.'.repeat(400_000)}`)).toHaveLength(400_003);
+    expect(await decodeShareLink(`#d=1.${'.'.repeat(400_000)}a`)).toMatchObject({ ok: false });
+    // As a pattern this was minutes.
+    expect(performance.now() - started).toBeLessThan(2000);
   });
 
   it('gives the decoded document a fresh id, so it can never collide with the reader\'s own', async () => {
@@ -138,7 +155,7 @@ describe('decodeShareLink', () => {
     const result = await decodeShareLink(`#d=1.${payload}`);
     expect(result?.ok).toBe(false);
     if (result?.ok !== false) return;
-    expect(result.error).toMatch(/not a Draft Canvas document/);
+    expect(result.error).toMatch(/isn’t a Draft Canvas diagram/);
   });
 });
 

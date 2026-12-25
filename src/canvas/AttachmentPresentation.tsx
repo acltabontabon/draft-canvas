@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useId, useRef, useState, type CSSProperties } from 'react';
-import { onSettle } from '../commands/experience';
-import { CODE_LANGUAGES, type Attachment, type CodeLanguage } from '../document/types';
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { CODE_LANGUAGES, type Attachment, type CodeLanguage, type DraftDocument } from '../document/types';
 import { LANGUAGE_LABELS, tokenizeCode } from '../render/code/highlight';
 import { CODE_THEMES, colorForScope } from '../render/code/theme';
 import { useEditorStore } from '../store/editorStore';
+import { onSettle } from '../store/settle';
 import { useUiStore } from '../store/uiStore';
+import { useWordsInHand } from '../store/useWordsInHand';
 import { useTheme, useThemeValue } from '../theme/useTheme';
 import { Icon } from '../ui/common/Icon';
 import { isImeKeyEvent, overlayAboveCanvasIsOpen } from '../lib/isEditableTarget';
@@ -91,6 +92,8 @@ export interface AttachmentActions {
   remove: (attachmentId: string) => void;
   detach?: (attachmentId: string) => void;
   reorder?: (attachmentId: string, direction: -1 | 1) => void;
+  /** What `update` would leave in the room, for what is being typed to be saved meanwhile. */
+  put?: (room: DraftDocument, attachmentId: string, patch: Partial<Omit<Attachment, 'id'>>) => DraftDocument;
 }
 
 /**
@@ -252,6 +255,12 @@ function AttachmentChip({
   // the transition from pinned to not-pinned, regardless of *what* caused it — decoupled entirely
   // from focus/blur timing.
   const pendingValueRef = useRef<string | null>(null);
+  const words = useWordsInHand();
+  const type = (value: string) => {
+    pendingValueRef.current = value;
+    const { put } = actions;
+    if (put) words((room) => put(room, attachment.id, { [attachment.type === 'code' ? 'code' : 'text']: value }));
+  };
   const wasPinned = useRef(pinned);
   const commitPending = useCallback(
     (discard: boolean) => {
@@ -262,8 +271,9 @@ function AttachmentChip({
         if (pending !== current) actions.update(attachment.id, { [field]: pending });
       }
       pendingValueRef.current = null;
+      words(null);
     },
-    [attachment, actions],
+    [attachment, actions, words],
   );
   useEffect(() => {
     // Consumed (and cleared) here regardless of outcome — see `wasLastKeydownEscape`'s own doc
@@ -325,6 +335,18 @@ function AttachmentChip({
       window.clearTimeout(id);
     };
   }, [pinned, setOpenAttachmentDetail]);
+
+  const onFieldKeyDown = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
+    // Without this, a keystroke here bubbles all the way up to React Flow's own per-edge/per-node
+    // keydown handling — Enter/Space there can mean "select this host", popping the host's own
+    // selection popover open behind the card the user is mid-edit on.
+    event.stopPropagation();
+    // ⌘Enter finishes, as it does in a Note or a code card on the canvas: here it did nothing.
+    if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || isImeKeyEvent(event)) return;
+    event.preventDefault();
+    setOpenAttachmentDetail(null);
+    chipRef.current?.querySelector('button')?.focus();
+  };
 
   const visible = pinned;
   const kind = attachment.type === 'code' ? 'code' : 'note';
@@ -549,14 +571,8 @@ function AttachmentChip({
                   className="dc-attachment-editor dc-attachment-editor-code"
                   spellCheck={false}
                   defaultValue={attachment.code ?? ''}
-                  onChange={(event) => {
-                    pendingValueRef.current = event.currentTarget.value;
-                  }}
-                  // Without this, a keystroke here bubbles all the way up to React Flow's own
-                  // per-edge/per-node keydown handling — Enter/Space there can mean "select this
-                  // host", popping the host's own selection popover open behind the card the user
-                  // is mid-edit on.
-                  onKeyDown={(event) => event.stopPropagation()}
+                  onChange={(event) => type(event.currentTarget.value)}
+                  onKeyDown={onFieldKeyDown}
                 />
               ) : (
                 <textarea
@@ -565,10 +581,8 @@ function AttachmentChip({
                   aria-label="Attached note"
                   className="dc-attachment-editor"
                   defaultValue={attachment.text ?? ''}
-                  onChange={(event) => {
-                    pendingValueRef.current = event.currentTarget.value;
-                  }}
-                  onKeyDown={(event) => event.stopPropagation()}
+                  onChange={(event) => type(event.currentTarget.value)}
+                  onKeyDown={onFieldKeyDown}
                 />
               )
             ) : attachment.type === 'code' ? (

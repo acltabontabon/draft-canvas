@@ -1,4 +1,5 @@
 import type { Command, CommandGroup, CommandOption } from '../../commands/types';
+import { useThemeValue } from '../../theme/useTheme';
 import { Icon, type IconName } from '../common/Icon';
 import { ToolGlyph } from './toolbar/ToolGlyph';
 
@@ -32,6 +33,7 @@ const BY_ID: Record<string, IconName> = {
   settings: 'sliders',
   'history-settings': 'timeline',
   appearance: 'palette',
+  recolour: 'palette',
   'style-apply': 'palette',
   collaborate: 'people',
   'collaboration-settings': 'people',
@@ -141,7 +143,15 @@ function shapeFor(entry: CommandOption | Command): string | undefined {
 }
 
 export function PaletteGlyph({ entry }: { entry: CommandOption | Command }) {
+  const theme = useThemeValue();
   const shape = shapeFor(entry);
+  if (entry.swatch) {
+    return (
+      <span className="dc-palette-glyph" aria-hidden="true">
+        <span className="dc-palette-swatch" style={{ background: theme.accents[entry.swatch].chip }} />
+      </span>
+    );
+  }
   return (
     <span className="dc-palette-glyph" aria-hidden="true">
       {shape ? <ToolGlyph id={shape} /> : <Icon name={iconFor(entry)} size={16} />}

@@ -73,3 +73,18 @@ describe('AttachmentChip detach', () => {
     expect(actions.update.mock.invocationCallOrder[0]!).toBeLessThan(actions.detach.mock.invocationCallOrder[0]!);
   });
 });
+
+describe('AttachmentChip editing', () => {
+  it('finishes on ⌘Enter: keeps what was typed, closes the card and gives the chip the keyboard', () => {
+    actions.update.mockClear();
+    renderRow('edge', [note('a')]);
+    fireEvent.click(screen.getByRole('button', { name: 'View attached note' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit attached detail' }));
+    const field = screen.getByRole('textbox', { name: 'Attached note' });
+    fireEvent.change(field, { target: { value: 'typed just now' } });
+    fireEvent.keyDown(field, { key: 'Enter', metaKey: true });
+    expect(actions.update).toHaveBeenCalledExactlyOnceWith('a', { text: 'typed just now' });
+    expect(screen.queryByRole('textbox', { name: 'Attached note' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'View attached note' })).toHaveFocus();
+  });
+});

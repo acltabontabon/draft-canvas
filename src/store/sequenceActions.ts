@@ -27,7 +27,7 @@ import {
   createMessage,
   createNote,
   createReply,
-  duplicateItem,
+  duplicateItems,
   groupParticipants,
   insertItem,
   leaveGroup,
@@ -587,14 +587,17 @@ export const sequenceActions = {
     if (run(nodeId, 'Delete', (sequence) => removeItems(sequence, ids))) select(nodeId, 'item', []);
   },
 
-  duplicate(nodeId: string, id: string): void {
-    let copy: string | null = null;
+  /** Copies the items below the last of them and selects the copies. */
+  duplicate(nodeId: string, ids: readonly string[]): void {
+    let copies: string[] = [];
     const done = run(nodeId, 'Duplicate', (sequence) => {
-      const result = duplicateItem(sequence, id);
-      copy = result.id;
+      const result = duplicateItems(sequence, ids);
+      copies = result.ids;
       return result.sequence;
     });
-    if (done && copy) selectMade(nodeId, 'item', copy);
+    if (!done || copies.length === 0) return;
+    if (copies.length === 1) selectMade(nodeId, 'item', copies[0]!);
+    else sequenceActions.select(nodeId, 'item', copies);
   },
 
   /** Applies the fix a finding offers. */

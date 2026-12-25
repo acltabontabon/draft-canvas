@@ -33,11 +33,11 @@ import type { DescribeContext } from '../nodes/describe';
 import type { Problems } from './errors';
 import type { LayoutSpec, Reader } from './input';
 import { BOUNDARY_HEADER, BOUNDARY_HEADER_TITLE_ONLY, BOUNDARY_PAD } from './compose';
-import { anchorRectOf, arrangedSize, arrangeParts, captionSizer, placeBlock, titlesOf } from './place';
+import { anchorRectOf, arrangedSize, arrangeParts, captionSizer, isNoteLike, placeBlock, titlesOf } from './place';
 import { clearlyBetterDirection, fitsClearlyBetter, hasLabelledTrunk, hasSharedSideTrunk, JOG_COST, type Proportioned } from './compile';
 import { legibilityCost, legibilityOf } from './legibility';
 import { checkFit, checkQuality, isBetterCandidate, isCleanCandidate, renderedBoundsOf, smallestFontPresent, type FitReport, type QualityReport } from './quality';
-import { drawnRoute, overlaps, pastDeadline, relaxLayoutAnchors, repairAnchors, segmentHitsBox, withinWork, workLeft } from './route';
+import { comparingArrangements, drawnRoute, overlaps, pastDeadline, relaxLayoutAnchors, repairAnchors, segmentHitsBox, withinWork, workLeft } from './route';
 
 type Json = Record<string, unknown>;
 
@@ -64,9 +64,6 @@ export interface ArrangeRequest {
 }
 
 const SPACINGS: LayoutSpec['spacing'][] = ['comfortable', 'spacious'];
-// A sequence is laid out by its own rules and is not part of the graph being arranged: like a note,
-// it keeps its size and is set down beside the shapes.
-const isNoteLike = (n: DraftNode) => n.type === 'note' || n.type === 'text' || n.type === 'code' || n.type === 'sequence';
 
 /** Reads `{op:"arrange", scope?, direction?, spacing?, connectors?, move?, primaryFlow?}` against the view. */
 export function readArrange(r: Reader, op: Json, at: string, view: DraftDocument, base: LayoutSpec): ArrangeRequest | undefined {
@@ -197,7 +194,11 @@ const cost = (c: Judged) => legibilityCost(legibilityOf(c.arranged.view.nodes, c
  * problem (and returns `undefined`) when the scope can't be put back without overlapping its
  * surroundings.
  */
-export function arrangeView(view: DraftDocument, request: ArrangeRequest, ctx: DescribeContext, problems: Problems, at: string): Arranged | undefined {
+export function arrangeView(...asked: Parameters<typeof bestArrangement>): Arranged | undefined {
+  return comparingArrangements(() => bestArrangement(...asked));
+}
+
+function bestArrangement(view: DraftDocument, request: ArrangeRequest, ctx: DescribeContext, problems: Problems, at: string): Arranged | undefined {
   const inScope = scopeOf(view, request.scope);
   // Free notes keep their deliberate place even when a box selection also caught them.
   if (request.keepOutsideFixed) for (const node of view.nodes) {

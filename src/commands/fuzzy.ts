@@ -37,8 +37,17 @@ const SEPARATORS = new Set([' ', '-', '_', '/', '.', '…', ' ']);
  */
 const APOSTROPHES = new Set(["'", '’', 'ʼ']);
 
+const isCapital = (char: string) => char !== char.toLowerCase();
+
+/** Whether a word starts here: after a separator, or at a capital inside a name written as one word
+ *  ("OrderService", "PaymentsAPI", "HTTPServer"). Asked of the text as it is written, before `fold`. */
 function isWordStart(text: string, index: number): boolean {
-  return index === 0 || SEPARATORS.has(text[index - 1]!);
+  if (index === 0) return true;
+  const before = text[index - 1]!;
+  if (SEPARATORS.has(before)) return true;
+  if (!isCapital(text[index]!)) return false;
+  const after = text[index + 1];
+  return !isCapital(before) || (after !== undefined && after !== after.toUpperCase());
 }
 
 const MARKS = /\p{M}+/gu;
@@ -90,9 +99,34 @@ export function fuzzyMatch(query: string, text: string): FuzzyMatch | null {
   const q = foldQuery(query);
   if (!q) return { score: 0, indices: [] };
   const t = fold(text);
+  let best = matchFrom(q, t, text, 0);
+  if (!best) return null;
+  // A walk takes the first place each letter could stand: from the start, "app" is the A of "Add" and
+  // the pp of "Web App". Every later word that begins with the same letter is tried as well.
+  for (let i = (best.indices[0] ?? t.length) + 1; i < t.length; i += 1) {
+    if (t[i] !== t[best.indices[0]!] || !isWordStart(text, i)) continue;
+    const match = matchFrom(q, t, text, i);
+    if (!match) break;
+    if (match.score > best.score) best = match;
+  }
+  // All of it together inside a word is what was meant, over the same letters spread about:
+  // "service" in "salesservice" is not the s of "sales".
+  const together = t.indexOf(q);
+  if (together > 0) {
+    const match = matchFrom(q, t, text, together, true);
+    if (match && (match.score > best.score || isScattered(text, best.indices))) best = match;
+  }
+  return best;
+}
+
+/**
+ * One walk through `t` (both already folded; `text` is `t` as it is written), taking no letter from
+ * before `from`. `held` takes the first letter from exactly there.
+ */
+function matchFrom(q: string, t: string, text: string, from: number, held = false): FuzzyMatch | null {
   const indices: number[] = [];
   let score = 0;
-  let cursor = 0;
+  let cursor = from;
   let prev = -1;
 
   for (const char of q) {
@@ -113,11 +147,14 @@ export function fuzzyMatch(query: string, text: string): FuzzyMatch | null {
     let at = -1;
     if (prev >= 0 && t[prev + 1] === char) {
       at = prev + 1;
-      score += CONSECUTIVE + (isWordStart(t, at) ? WORD_START : 0);
+      score += CONSECUTIVE + (isWordStart(text, at) ? WORD_START : 0);
+    } else if (held && prev < 0) {
+      at = from;
+      score += isWordStart(text, at) ? WORD_START : PLAIN;
     } else {
       let wordStart = -1;
       for (let i = cursor; i < t.length; i += 1) {
-        if (t[i] === char && isWordStart(t, i)) {
+        if (t[i] === char && isWordStart(text, i)) {
           wordStart = i;
           break;
         }
@@ -138,7 +175,8 @@ export function fuzzyMatch(query: string, text: string): FuzzyMatch | null {
   }
 
   if (indices.length === 0) return { score: 0, indices };
-  if (indices[0] === 0) score += PREFIX_BONUS;
+  // One letter and then a jump ("app" as Add Payment Provider) is initials, not the start of a name.
+  if (indices[0] === 0 && (indices.length === 1 || indices[1] === 1)) score += PREFIX_BONUS;
   // A shorter candidate wins a tie: "Add Note" over "Add Note to connector".
   score -= t.length * 0.01;
   return { score, indices };
@@ -154,21 +192,47 @@ export interface RankedEntry<T extends CommandOption> {
    * shows so a result whose name has none of the typed letters still says why it is there.
    */
   via?: string;
+  /** A guess at what was meant: the letters are only scattered through the title, or one slip was forgiven. */
+  guess?: true;
 }
 
 /** A keyword hit is a good hit, but a title hit should win a tie. */
 const KEYWORD_PENALTY = 2;
 
-function scoreEntry<T extends CommandOption>(query: string, entry: T): RankedEntry<T> | null {
+/** Fewer letters than this together inside a word say nothing: "go" is in Category and in Hexagonal. */
+const TELLING_RUN = 3;
+
+/**
+ * Whether a match is letters picked out of the middle of words: "redis" out of c-RED-ent-I-al-S. All of
+ * them together is no guess wherever they stand ("base" in Database), and neither are several runs
+ * that each start a word ("ds" for Data Store). In a name a person gave (`named`) even two together
+ * say something: "db" is the end of "ordersdb".
+ */
+function isScattered(text: string, indices: number[], named = false): boolean {
+  let runs = 0;
+  let inside = false;
+  indices.forEach((at, i) => {
+    if (indices[i - 1] === at - 1) return;
+    runs += 1;
+    if (!isWordStart(text, at)) inside = true;
+  });
+  return inside && (runs > 1 || (!named && indices.length < TELLING_RUN));
+}
+
+function scoreEntry<T extends CommandOption>(query: string, entry: T, named: boolean): RankedEntry<T> | null {
   const title = fuzzyMatch(query, entry.title);
-  let best: RankedEntry<T> | null = title ? { entry, score: title.score, indices: title.indices } : null;
+  const scattered = title !== null && isScattered(entry.title, title.indices, named);
+  let best: RankedEntry<T> | null = title ? { entry, score: title.score, indices: title.indices, ...(scattered ? { guess: true as const } : {}) } : null;
   for (const keyword of entry.keywords ?? []) {
     const match = fuzzyMatch(query, keyword);
-    if (!match) continue;
+    // Letters scattered through a title are at least shown, marked, where they stand. A keyword is only
+    // ever read as the reason ("matches credentials"), and "redis" is no reason to add a Secret.
+    if (!match || isScattered(keyword, match.indices, named)) continue;
     const score = match.score - KEYWORD_PENALTY;
-    // `via` only where the title has none of what was typed: "Add Data Store" needs no telling why
-    // it answers "data", though its keyword "database" is what scored.
-    if (!best || score > best.score) best = { entry, score, indices: [], ...(title ? {} : { via: keyword }) };
+    // `via` only where the title does not show what was typed: "Add Data Store" needs no telling why
+    // it answers "data", though its keyword "database" is what scored. And a word outdoes letters
+    // picked out of the title, however well those did: "color" is a word for Colour, not a guess at it.
+    if (!best || best.guess || score > best.score) best = { entry, score, indices: [], ...(title && !scattered ? {} : { via: keyword }) };
   }
   return best;
 }
@@ -176,20 +240,24 @@ function scoreEntry<T extends CommandOption>(query: string, entry: T): RankedEnt
 /**
  * Orders `entries` for a query. An empty query keeps the caller's order (the registry's grouped
  * order) and matches everything; otherwise entries that don't match are dropped and the rest are
- * sorted by score, stable, so registry order still breaks ties.
+ * sorted by score, stable, so registry order still breaks ties. What only has the letters scattered
+ * through it is a guess, and a real match is never joined by one: "dns" is DNS, and not also Event
+ * Schema for its d, n and s. `named` says which entries go by a name a person gave.
  */
 export function rank<T extends CommandOption>(
   query: string,
   entries: T[],
   bonus: (entry: T) => number = () => 0,
+  named: (entry: T) => boolean = () => false,
 ): RankedEntry<T>[] {
   if (!query.trim()) return entries.map((entry) => ({ entry, score: 0, indices: [] }));
   const ranked: RankedEntry<T>[] = [];
   for (const entry of entries) {
-    const scored = scoreEntry(query, entry);
+    const scored = scoreEntry(query, entry, named(entry));
     if (scored) ranked.push({ ...scored, score: scored.score + bonus(entry) - (entry.handicap ?? 0) });
   }
-  return ranked.sort((a, b) => b.score - a.score);
+  const real = ranked.filter((row) => !row.guess);
+  return (real.length > 0 ? real : ranked).sort((a, b) => b.score - a.score);
 }
 
 /**
@@ -252,11 +320,11 @@ export function rankLoose<T extends CommandOption>(
   for (const entry of entries) {
     const base = TYPO_SCORE + bonus(entry) - (entry.handicap ?? 0);
     if (nearText(typed, entry.title)) {
-      ranked.push({ entry, score: base, indices: [] });
+      ranked.push({ entry, score: base, indices: [], guess: true });
       continue;
     }
     const via = entry.keywords?.find((keyword) => nearText(typed, keyword));
-    if (via !== undefined) ranked.push({ entry, score: base - KEYWORD_PENALTY, indices: [], via });
+    if (via !== undefined) ranked.push({ entry, score: base - KEYWORD_PENALTY, indices: [], via, guess: true });
   }
   return ranked.sort((a, b) => b.score - a.score);
 }

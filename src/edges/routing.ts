@@ -10,11 +10,12 @@ import {
   type Side,
 } from '../document/types';
 import { compensationDisplayLabel } from '../document/compensation';
-import { anchorBandOf, anchorOnShape, bandReach, bandSpan, middlePointsOnly, type AnchorBand } from '../document/queueGeometry';
+import { BOUNDARY_HEADER_BAND } from '../document/boundaryHeader';
+import { anchorOnShape, bandOf, bandPoint, bandReach, bandSpan, figureParts, middlePointsOnly, type AnchorBand } from '../document/queueGeometry';
 import { centerOf, clamp } from '../lib/math';
 import { longestRunMidpoint, orthogonalThrough, pointAtFraction, polylineMidpoint, polylinePath, responseWaypoints, smoothPath, stepPolyline } from './waypoints';
 import { edgeLabelSize, LABEL_PADDING_X, LABEL_PADDING_Y } from './labelLayout';
-import { MAX_POPS, orthogonalRoute, polylineClear, type RouteStatus } from './pathfinder';
+import { MAX_POPS, orthogonalRoute, polylineClear, runsAlongBorder, segmentEnters, stubBetween, type RouteStatus } from './pathfinder';
 
 /**
  * Edge geometry.
@@ -50,44 +51,36 @@ export interface Rect {
    * always use the full box.
    */
   anchorBand?: AnchorBand;
+  /** A boundary: what is drawn in it is seen through it, so a line to something it holds runs inside. */
+  open?: true;
 }
 
 export interface Anchor {
   x: number;
   y: number;
   side: Side;
+  /** The line meets this side from within: it joins a boundary to something in it. */
+  inward?: true;
 }
 
 export function rectOf(node: DraftNode): Rect {
-  const band = anchorBandOf(node);
+  const band = bandOf(node);
   // The key is only present when there is a band, so rects of ordinary nodes stay byte-identical
   // to `{ x, y, width, height }` for equality-based tests and fixtures.
   return band
     ? { x: node.x, y: node.y, width: node.width, height: node.height, anchorBand: band }
-    : { x: node.x, y: node.y, width: node.width, height: node.height };
-}
-
-/** The vertical run a left/right anchor is distributed over — the band when the rect has one. */
-function verticalSpan(rect: Rect): { start: number; length: number } {
-  return bandSpan(rect, rect.anchorBand, 'left');
-}
-
-/** The horizontal run a top/bottom anchor is distributed over — a glyph's own width when it has one. */
-function horizontalSpan(rect: Rect): { start: number; length: number } {
-  return bandSpan(rect, rect.anchorBand, 'top');
-}
-
-/** Where along a top or bottom side `offset` falls: on its span, and never off what is drawn. */
-function acrossAt(rect: Rect, offset: number): number {
-  const span = horizontalSpan(rect);
-  const reach = bandReach(rect, rect.anchorBand);
-  return clamp(span.start + span.length * offset, reach.min, reach.max);
+    : { x: node.x, y: node.y, width: node.width, height: node.height, ...(node.type === 'group' ? { open: true as const } : {}) };
 }
 
 /** The stretch of a side its anchors are spread along: where it starts and how long it is, on the
  *  axis the side runs along (a tube's or a Data Store's band for its left and right). */
 export function sideSpan(rect: Rect, side: Side): { start: number; length: number } {
   return bandSpan(rect, rect.anchorBand, side);
+}
+
+/** How far along a side an end may sit at all: the part of it something is drawn on (`bandReach`). */
+export function sideReach(rect: Rect, side: Side): { min: number; max: number } {
+  return bandReach(rect, rect.anchorBand, side);
 }
 
 /**
@@ -98,20 +91,16 @@ export function sideSpan(rect: Rect, side: Side): { start: number; length: numbe
  * no persisted anchor (or a caller that doesn't care) sees no change.
  */
 export function anchorPoint(rect: Rect, side: Side, offset = 0.5): { x: number; y: number } {
-  const t = clamp(offset, 0, 1);
+  const along = bandPoint(rect, rect.anchorBand, side, clamp(offset, 0, 1));
   switch (side) {
     case 'top':
-      return { x: acrossAt(rect, t), y: rect.anchorBand?.glyphTop ?? rect.y };
+      return { x: along, y: rect.anchorBand?.glyphTop ?? rect.y };
     case 'bottom':
-      return { x: acrossAt(rect, t), y: rect.y + rect.height };
-    case 'left': {
-      const span = verticalSpan(rect);
-      return { x: rect.anchorBand?.left ?? rect.x, y: span.start + span.length * t };
-    }
-    case 'right': {
-      const span = verticalSpan(rect);
-      return { x: rect.anchorBand?.right ?? rect.x + rect.width, y: span.start + span.length * t };
-    }
+      return { x: along, y: rect.y + rect.height };
+    case 'left':
+      return { x: rect.anchorBand?.left ?? rect.x, y: along };
+    case 'right':
+      return { x: rect.anchorBand?.right ?? rect.x + rect.width, y: along };
   }
 }
 
@@ -194,7 +183,7 @@ export function anchorForDrop(rect: Rect, point: { x: number; y: number }): Edge
   // "Dead centre" of a glyph is the middle of the glyph, not of the box its name hangs in.
   const band = rect.anchorBand;
   const body = band?.left !== undefined && band.right !== undefined
-    ? { x: band.left, y: band.glyphTop ?? band.top, width: band.right - band.left, height: band.bottom - (band.glyphTop ?? band.top) }
+    ? { x: band.left, y: band.glyphTop ?? band.top, width: band.right - band.left, height: (band.foot ?? band.bottom) - (band.glyphTop ?? band.top) }
     : rect;
   const center = centerOf(body);
   const dx = Math.abs(point.x - center.x) / (body.width / 2);
@@ -234,12 +223,9 @@ export function snappedAnchorForDrop(rect: Rect, point: { x: number; y: number }
 /** The anchor that puts an end exactly at `point` on `side` — `anchorPoint`'s inverse, for pinning an
  *  end where it is drawn. */
 export function anchorOnSide(rect: Rect, side: Side, point: { x: number; y: number }): EdgeAnchor {
-  if (isHorizontalSide(side)) {
-    const span = verticalSpan(rect);
-    return { side, offset: clamp(span.length ? (point.y - span.start) / span.length : 0.5, 0, 1) };
-  }
-  const across = horizontalSpan(rect);
-  return { side, offset: clamp(across.length ? (point.x - across.start) / across.length : 0.5, 0, 1) };
+  const span = sideSpan(rect, side);
+  const at = isHorizontalSide(side) ? point.y : point.x;
+  return { side, offset: clamp(span.length ? (at - span.start) / span.length : 0.5, 0, 1) };
 }
 
 export interface RoutedEdge {
@@ -254,6 +240,10 @@ export interface RoutedEdge {
    * renderers lay their text out to it (`edges/labelLayout.ts`), and truncate past it.
    */
   labelRoom?: number;
+  /** The side of its line a caption was moved to, over the one its lane gives it
+   *  (`captionAwayForLane`): `1` is above or to the left, `-1` below or to the right. Set only by
+   *  `wordsPlan.ts`. */
+  captionAway?: 1 | -1;
   source: Anchor;
   target: Anchor;
   /**
@@ -401,23 +391,84 @@ export const NEAR_LEVEL = 2 * 10 + 4;
 /** How much of a shape's side to keep clear of at each end when straightening a connector onto it,
  *  so the line never slides out to a corner it would look detached from. */
 const NEAR_LEVEL_INSET = 14;
+/** The same for a side that is a stretch of a drawing and not the edge of a box: it has no corner to
+ *  round, only room to keep for the arrowhead. */
+const DRAWN_LEVEL_INSET = 4;
 
-/** `target`, moved along `side` to line up with `coordinate` — or unchanged if that is further than
+interface Range {
+  low: number;
+  high: number;
+}
+
+/** What two ranges share. Nothing, when `low` comes out above `high`. */
+const shared = (a: Range, b: Range): Range => ({ low: Math.max(a.low, b.low), high: Math.min(a.high, b.high) });
+
+/** Whether a side is a stretch of a drawing: a tube's end, a glyph, a figure, a Junction's round. */
+function drawnSide(rect: Rect, side: Side): boolean {
+  const band = rect.anchorBand;
+  return band !== undefined && (isHorizontalSide(side) || band.left !== undefined || band.reach?.[side] !== undefined);
+}
+
+/**
+ * The stretch of a side an end may be moved along to straighten its line: what is drawn there, less
+ * the inset at each end. Held to a box's inset, the end of a queue (32 high) could be moved four
+ * pixels in all and a glyph's side thirteen either way, so a shape beside one a few pixels out of
+ * line kept a connector with a kink in it that nothing would straighten.
+ */
+function levelRange(rect: Rect, side: Side): Range {
+  const { min, max } = sideReach(rect, side);
+  const inset = drawnSide(rect, side) ? DRAWN_LEVEL_INSET : NEAR_LEVEL_INSET;
+  return { low: min + inset, high: max - inset };
+}
+
+/** Where on a side an automatic end that has it to itself is brought to meet an end that is placed. */
+export function meetingRange(rect: Rect, side: Side): Range {
+  const { low, high } = levelRange(rect, side);
+  return { low, high: slideRange(rect, side).beside ?? high };
+}
+
+/** `current`, moved along `side` to line up with `coordinate` — or unchanged if that is further than
  *  `NEAR_LEVEL`, or would push the endpoint out toward a corner of the shape. */
 function levelOnto(rect: Rect, side: Side, coordinate: number, current: number): number {
   if (Math.abs(coordinate - current) > NEAR_LEVEL) return current;
-  // Along a top or bottom side an end may slide as far as what is drawn there reaches, and no further.
-  const reach = bandReach(rect, rect.anchorBand);
-  const span = isHorizontalSide(side) ? verticalSpan(rect) : { start: reach.min, length: reach.max - reach.min };
-  const low = span.start + NEAR_LEVEL_INSET;
-  const high = span.start + span.length - NEAR_LEVEL_INSET;
-  if (low > high || coordinate < low || coordinate > high) return current;
-  return coordinate;
+  const { low, high } = levelRange(rect, side);
+  return coordinate < low || coordinate > high ? current : coordinate;
+}
+
+/**
+ * Two ends a little out of line, brought level by moving whichever is automatic and has the room: the
+ * target, except that the plain edge of a box gives before a drawing does. A glyph is best met at its
+ * middle, and a line into a Data Store used to come in there one way round and near its foot the other.
+ */
+function levelEnds(from: { x: number; y: number }, to: { x: number; y: number }, source: HeldEnd, target: HeldEnd): void {
+  const axis = isHorizontalSide(source.side) ? 'y' : 'x';
+  const onto = (end: { x: number; y: number }, { rect, side, pin, placed }: HeldEnd, other: { x: number; y: number }) => {
+    if (pin === undefined && !placed && end[axis] !== other[axis]) end[axis] = levelOnto(rect, side, other[axis], end[axis]);
+  };
+  const sourceFirst = drawnSide(target.rect, target.side) && !drawnSide(source.rect, source.side);
+  if (sourceFirst) onto(from, source, to);
+  onto(to, target, from);
+  if (!sourceFirst) onto(from, source, to);
+}
+
+/** Whether two sides face each other across a gap generously: a good share of the shorter one. */
+function facesGenerously(a: Range, b: Range): boolean {
+  const { low, high } = shared(a, b);
+  return high - low >= Math.min(a.high - a.low, b.high - b.low) * 0.35;
+}
+
+/** A side's whole span less a box's inset: what a shape takes up across a line, words and all. */
+function spanRange(rect: Rect, side: Side): Range {
+  const { start, length } = sideSpan(rect, side);
+  return { low: start + NEAR_LEVEL_INSET, high: start + length - NEAR_LEVEL_INSET };
 }
 
 /** Facing sides can share a straight run even when their centres are more than NEAR_LEVEL
  * apart. Use a generous shared band, rather than threading a line through two near corners.
- * Planned attachment slots and explicit pins are fixed; only an unoccupied automatic end moves. */
+ * Planned attachment slots and explicit pins are fixed; only an unoccupied automatic end moves.
+ *
+ * `answered` is a connector with a reply drawn beside it. Where two shapes share only a short
+ * stretch, the request keeps to one end of it, so that its reply has a lane's width on the other. */
 function alignFacingEnds(
   from: { x: number; y: number },
   to: { x: number; y: number },
@@ -427,27 +478,191 @@ function alignFacingEnds(
   targetSide: Side,
   sourceFixed: boolean,
   targetFixed: boolean,
+  answered: boolean,
+  obstacles: readonly Rect[],
 ): void {
   if (sourceFixed && targetFixed) return;
-  const horizontal = isHorizontalSide(sourceSide);
-  const axis = horizontal ? 'y' : 'x';
-  if (from[axis] === to[axis]) return;
-  const forward = sourceSide === 'right' || sourceSide === 'bottom' ? 1 : -1;
-  if (forward * ((horizontal ? to.x - from.x : to.y - from.y)) <= 0) return;
-  const a = sideSpan(source, sourceSide);
-  const b = sideSpan(target, targetSide);
-  const aLow = a.start + NEAR_LEVEL_INSET, aHigh = a.start + a.length - NEAR_LEVEL_INSET;
-  const bLow = b.start + NEAR_LEVEL_INSET, bHigh = b.start + b.length - NEAR_LEVEL_INSET;
-  if (aLow > aHigh || bLow > bHigh) return;
-  if (sourceFixed) {
-    if (from[axis] >= bLow && from[axis] <= bHigh) to[axis] = from[axis];
-  } else if (targetFixed) {
-    if (to[axis] >= aLow && to[axis] <= aHigh) from[axis] = to[axis];
+  const axis = isHorizontalSide(sourceSide) ? 'y' : 'x';
+  if (from[axis] === to[axis] || !facing(from, to, sourceSide)) return;
+  const a = slideRange(source, sourceSide), b = slideRange(target, targetSide);
+  const inA = levelRange(source, sourceSide), inB = levelRange(target, targetSide);
+  if (inA.low > inA.high || inB.low > inB.high) return;
+  if (sourceFixed || targetFixed) {
+    const [end, held, range] = sourceFixed ? [to, from, meetingRange(target, targetSide)] : [from, to, meetingRange(source, sourceSide)];
+    if (held[axis] >= range.low && held[axis] <= range.high) end[axis] = held[axis];
   } else {
-    const low = Math.max(aLow, bLow), high = Math.min(aHigh, bHigh);
-    if (high - low < Math.min(aHigh - aLow, bHigh - bLow) * 0.35) return;
-    from[axis] = to[axis] = clamp((from[axis] + to[axis]) / 2, low, high);
+    // Well inside what is drawn on both sides, else anywhere on it, else beside a person's words.
+    const [c, d] = ([[inA, inB], [a, b], [withWords(a), withWords(b)]] as const).find(([p, q]) => Math.max(p.low, q.low) <= Math.min(p.high, q.high)) ?? [];
+    // A glyph is narrow and the shape it stands in is not: two shapes one over the other that face
+    // each other well enough share a line as long as there is a place on both drawings for it.
+    if (!c || !d || !(facesGenerously(c, d) || facesGenerously(spanRange(source, sourceSide), spanRange(target, targetSide)))) return;
+    const { low, high } = shared(c, d);
+    const middle = clamp((from[axis] + to[axis]) / 2, low, high);
+    const level = answered ? leavingRoom(middle, low, high, sideReach(source, sourceSide), sideReach(target, targetSide)) : middle;
+    // With something standing in it that run is no straight line, only two ends moved off their middles.
+    if (blockedAt(level, from, to, axis, obstacles)) return;
+    from[axis] = to[axis] = level;
   }
+}
+
+/** Whether another shape stands in a straight run between two facing ends at `level`. */
+function blockedAt(level: number, from: { x: number; y: number }, to: { x: number; y: number }, axis: 'x' | 'y', obstacles: readonly Rect[]): boolean {
+  const across = axis === 'y' ? 'x' : 'y';
+  const start = Math.min(from[across], to[across]), end = Math.max(from[across], to[across]);
+  const spans = (at: number, size: number, low: number, high: number) => at < high && at + size > low;
+  return obstacles.some((rect) => (axis === 'y'
+    ? spans(rect.x, rect.width, start, end) && spans(rect.y, rect.height, level, level)
+    : spans(rect.y, rect.height, start, end) && spans(rect.x, rect.width, level, level)));
+}
+
+/** Whether the line from `from` runs out of its side towards `to` rather than back over its shape. */
+function facing(from: { x: number; y: number }, to: { x: number; y: number }, side: Side): boolean {
+  const forward = side === 'right' || side === 'bottom' ? 1 : -1;
+  return forward * (isHorizontalSide(side) ? to.x - from.x : to.y - from.y) > 0;
+}
+
+/** How far a pinned end may slide along its side to take a step out of its line, where it may at all
+ *  (`slideRange`), and how near a corner that may bring it. */
+const PIN_SLIDE = 7;
+const PIN_CORNER = 8;
+
+/** Whether only a little is drawn on a side (a person's shoulders, a Load Balancer's ring, a Junction),
+ *  so that its points are a few pixels apart and mean the same place. */
+export function slightSide(rect: Rect, side: Side): boolean {
+  return rect.anchorBand?.reach?.[side] !== undefined;
+}
+
+/** Where along a side an end may be drawn so that its line runs straight. */
+export interface Slide extends Range {
+  /** How much further down than `high` it may go when nowhere on the drawing will do: beside the
+   *  words under a person. */
+  beside?: number;
+}
+
+/** The whole of a slide, words and all. */
+const withWords = ({ low, high, beside }: Slide): Range => ({ low, high: beside ?? high });
+
+/**
+ * Where on `side` an end may be drawn so that its line is not left with a step in it. An automatic end:
+ * anywhere it could be straightened to. A pin on the edge of a box: where it was put, and a step between
+ * two of them is drawn as it is. A pin on a glyph or a tube: within a few pixels, because the drawing
+ * itself grows and moves with the words under it.
+ *
+ * On a side with little drawn on it (`slightSide`) either kind of end may be anywhere on what there is,
+ * and the pin at that line's other end is `loose` by a few pixels too, whatever it is on: the two were
+ * lined up with a box, and the drawing in it is smaller.
+ *
+ * A person with a description stands at the head of a tall box, and a line that ran straight into the
+ * middle of that box ran beside their name. It still may, when that is what keeps it straight: a pin
+ * no further down than the point of the box it was put on.
+ */
+export function slideRange(rect: Rect, side: Side, pin?: { at: number; offset: number; loose: boolean }): Slide {
+  const { min, max } = sideReach(rect, side);
+  if (slightSide(rect, side)) {
+    const words = isHorizontalSide(side) ? rect.anchorBand?.words : undefined;
+    const beside = words ? Math.min(words.max - DRAWN_LEVEL_INSET, pin ? rect.y + rect.height * pin.offset : Infinity) : max;
+    return beside > max ? { low: min, high: max, beside } : { low: min, high: max };
+  }
+  if (!pin) return levelRange(rect, side);
+  if (!pin.loose && !drawnSide(rect, side)) return { low: pin.at, high: pin.at };
+  // As near a corner as its rounding begins, or as near as the pin already is.
+  return { low: Math.max(pin.at - PIN_SLIDE, Math.min(pin.at, min + PIN_CORNER)), high: Math.min(pin.at + PIN_SLIDE, Math.max(pin.at, max - PIN_CORNER)) };
+}
+
+/** One end of a line as straightening sees it: where it is along its side, and where it could be. */
+export interface LevelEnd {
+  at: number;
+  range: Slide;
+  /** Pinned: it keeps its point as far as the other end can come to it. */
+  pinned: boolean;
+}
+
+/**
+ * The level both ends of a line between two facing sides can be drawn at, as near as can be to where
+ * they are. On what is drawn at each, while they are only a few pixels out (`NEAR_LEVEL`); where a
+ * person's figure does not come down far enough for that, beside the words under it, at whatever
+ * level the other end already has. `undefined` when there is none: the line takes its step.
+ */
+export function sharedLevel(a: LevelEnd, b: LevelEnd): number | undefined {
+  const drawn = shared(a.range, b.range);
+  if (drawn.low <= drawn.high) {
+    if (Math.abs(a.at - b.at) > NEAR_LEVEL) return undefined;
+    // The pin on the plain edge of a box holds; one on a figure, whose points are all one place, gives.
+    const holds = (end: LevelEnd) => end.pinned && end.range.beside === undefined;
+    return clamp(holds(a) === holds(b) ? (a.at + b.at) / 2 : holds(a) ? a.at : b.at, drawn.low, drawn.high);
+  }
+  if (a.range.beside === undefined && b.range.beside === undefined) return undefined;
+  const beside = shared(withWords(a.range), withWords(b.range));
+  if (beside.low > beside.high) return undefined;
+  return clamp(a.range.beside === undefined ? a.at : b.range.beside === undefined ? b.at : beside.low, beside.low, beside.high);
+}
+
+/** One end of a connector as straightening sees it. */
+interface HeldEnd {
+  rect: Rect;
+  side: Side;
+  /** Where on its side it is pinned; such an end slides only while the shapes are being moved (`takeOutStep`). */
+  pin: number | undefined;
+  /** Placed by the plan: it stays. */
+  placed: boolean;
+}
+
+/**
+ * Takes the last small step out of a line between two facing ends: both go to a level they can each
+ * be drawn at (`sharedLevel`).
+ *
+ * Two shapes somebody lined up are level where their connectors meet them only while those points
+ * are where they were. Give a drawing better ones (a person's are on the figure now, not on the edge
+ * of the box round it) and a line that had always been straight took a step of six pixels, too short
+ * even to round its own corners.
+ *
+ * What this moves is automatic ends. A pinned one is moved by the plan (`endpoints.ts`), which knows
+ * what else is on its side; only in the middle of a gesture, when there is no plan of the picture on
+ * screen, is it done here (`live`), so a line does not take a step while its shape is dragged and
+ * lose it again when the shape is let go.
+ */
+function takeOutStep(from: { x: number; y: number }, to: { x: number; y: number }, source: HeldEnd, target: HeldEnd, live: boolean): void {
+  const axis = isHorizontalSide(source.side) ? 'y' : 'x';
+  if (from[axis] === to[axis] || !facing(from, to, source.side)) return;
+  const loose = slightSide(source.rect, source.side) || slightSide(target.rect, target.side);
+  const endOf = ({ rect, side, pin, placed }: HeldEnd, at: number): LevelEnd => ({
+    at,
+    pinned: pin !== undefined,
+    range: placed || (pin !== undefined && !live) ? { low: at, high: at } : slideRange(rect, side, pin === undefined ? undefined : { at, offset: pin, loose }),
+  });
+  const level = sharedLevel(endOf(source, from[axis]), endOf(target, to[axis]));
+  if (level !== undefined) from[axis] = to[axis] = level;
+}
+
+/**
+ * `end`, moved along its side to the level of the bend its line comes from, when it is a few pixels
+ * off it: a leg somebody drew straight into a shape stays straight, on whatever of the shape is
+ * there. The bend is where they put it, so the end is what gives.
+ */
+function levelWithBend(end: { x: number; y: number }, { rect, side, pin }: HeldEnd, bend: { x: number; y: number } | undefined): void {
+  if (!bend) return;
+  const axis = isHorizontalSide(side) ? 'y' : 'x';
+  if (end[axis] === bend[axis] || !facing(end, bend, side)) return;
+  // What is drawn on a glyph moves when its words change, and a pin on it with it: anywhere on it
+  // will do. The edge of a box does not, and a pin there keeps its point.
+  const range = slideRange(rect, side, pin !== undefined && !drawnSide(rect, side) ? { at: end[axis], offset: pin, loose: false } : undefined);
+  const level = sharedLevel({ at: end[axis], range, pinned: false }, { at: bend[axis], range: { low: bend[axis], high: bend[axis] }, pinned: true });
+  if (level !== undefined) end[axis] = level;
+}
+
+/** An end beside the words under a person starts from the edge of their box: the figure is not at that height. */
+function besideWords(end: { x: number; y: number }, rect: Rect, side: Side): void {
+  if (!rect.anchorBand?.words || !isHorizontalSide(side) || end.y <= sideReach(rect, side).max + 0.01) return;
+  end.x = side === 'left' ? rect.x : rect.x + rect.width;
+}
+
+/** `level`, or the nearest place between `low` and `high` with a reply's step free beside it on both sides' drawings. */
+function leavingRoom(level: number, low: number, high: number, a: { min: number; max: number }, b: { min: number; max: number }): number {
+  const step = RESPONSE_LANE_DELTA * LANE_SPACING;
+  const above = Math.max(a.min, b.min) + step, below = Math.min(a.max, b.max) - step;
+  if (level >= above || level <= below) return level;
+  const down = clamp(above, low, high), up = clamp(below, low, high);
+  return Math.abs(down - level) <= Math.abs(up - level) ? down : up;
 }
 
 export interface LaneAssignment {
@@ -575,6 +790,12 @@ export interface RouteAnchors {
   target?: EdgeAnchor;
 }
 
+/** An end the plan placed. `levelled`: moved to keep its line straight, a pin off its point or any
+ *  end off what is drawn on its side (`placedPoint`). */
+export interface SpreadEnd extends EdgeAnchor {
+  levelled?: true;
+}
+
 /**
  * Which pair of sides a connector actually leaves and arrives on: a persisted
  * anchor wins for whichever end has one, `chooseSides` fills in whichever
@@ -693,13 +914,15 @@ export interface RouteOptions {
    * apart from `lane` because a pinned end takes the whole step but only a bounded share of a lane.
    */
   replyStep?: number;
+  /** The connector has a reply, drawn beside this line (`alignFacingEnds` leaves it room). */
+  answered?: boolean;
   /**
    * Where `endpoints.ts` spread this connector's automatic ends among others on the same sides: a
    * position for each end it placed, not a pin. A spread end is drawn there (plus its reply step) and
    * never straightened here — the plan already straightened it with its neighbours in view. In a
    * gesture, an end keeps its planned side while the shapes still face that way (`SIDE_HYSTERESIS`).
    */
-  spread?: RouteAnchors;
+  spread?: { source?: SpreadEnd; target?: SpreadEnd };
   /** Inner runs moved onto their own tracks, clear of other connectors' (`separation.ts`). */
   tracks?: readonly Track[];
   /**
@@ -708,6 +931,8 @@ export interface RouteOptions {
    * run, off shapes, bends and the arrowhead — so a spot that has become blocked is moved like any.
    */
   captionAt?: number;
+  /** Only the line is wanted: nobody asks where its words would go. */
+  wordless?: boolean;
 }
 
 /**
@@ -898,13 +1123,10 @@ function clampToBoundary(
   point: { x: number; y: number },
   rect: Rect,
   side: Side,
+  levelled = false,
 ): { x: number; y: number } {
-  if (isHorizontalSide(side)) {
-    const span = verticalSpan(rect);
-    return { x: point.x, y: clamp(point.y, span.start, span.start + span.length) };
-  }
-  const reach = bandReach(rect, rect.anchorBand);
-  return { x: clamp(point.x, reach.min, reach.max), y: point.y };
+  const { min, max } = levelled ? { min: sideReach(rect, side).min, max: Math.max(sideReach(rect, side).max, rect.anchorBand?.words?.max ?? -Infinity) } : sideReach(rect, side);
+  return isHorizontalSide(side) ? { x: point.x, y: clamp(point.y, min, max) } : { x: clamp(point.x, min, max), y: point.y };
 }
 
 /**
@@ -930,9 +1152,10 @@ export function labelLaneOffset(sourceSide: Side, targetSide: Side, lane: number
 }
 
 /** Captions of parallel connectors face away from the neighbouring lane. A
- * response line takes precedence and already has its own clearance rule. */
-export function captionAwayForLane(lane: number, responseAway: number): number {
-  return responseAway || (lane < 0 ? 1 : lane > 0 ? -1 : 0);
+ * response line takes precedence and already has its own clearance rule. `own` is the side its
+ * words were moved to (`RoutedEdge.captionAway`), when they were. */
+export function captionAwayForLane(lane: number, responseAway: number, own?: 1 | -1): number {
+  return own ?? (responseAway || (lane < 0 ? 1 : lane > 0 ? -1 : 0));
 }
 
 const OBSTACLE_MARGIN = 16;
@@ -992,19 +1215,22 @@ export function detourAround(
   candidates.sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle) || a - b);
   const clearOf = (coordinate: number) => {
     const detour = horizontal ? { detourY: coordinate } : { detourX: coordinate };
-    const points = flattenPath(buildDetourPath(from, to, sourceSide, targetSide, detour, undefined, ends).d);
-    return obstacles.every((o) => !points.some((point, i) => i > 0 && segmentEntersRect(points[i - 1]!, point, o))) ? detour : null;
+    const corners = detourPoints(from, to, sourceSide, targetSide, detour, ends);
+    // Most of the ones tried run straight through a shape, which needs no drawing out to see.
+    if (runsThrough(corners, obstacles)) return null;
+    const points = flattenPath(roundedStepPath(corners, CORNER));
+    return polylineClear(points, obstacles) && !runsAlongBorder(points, obstacles) ? detour : null;
   };
   for (const coordinate of candidates) {
     const clear = clearOf(coordinate);
     if (!clear) continue;
-    // A detour a small step from the target's own level would leave that step as a jog right
-    // before the arrowhead: a bent arrow. Running at that level instead drops the jog altogether,
-    // where the line is clear there too.
+    // A detour a small step from an end's own level would leave that step as a jog, right before the
+    // arrowhead (a bent arrow) or right out of the shape. Running at that level instead drops the jog
+    // altogether, where the line is clear there too. The arrowhead's level first.
     // Level connectors only: an upright one's ends are spread across a shared side, and moving its
     // run onto the target's line slid a neighbour's end along with it.
-    const level = to.y;
-    if (horizontal && Math.abs(coordinate - level) > 0.5 && Math.abs(coordinate - level) < DETOUR_LEVEL_SNAP) {
+    for (const level of [to.y, from.y]) {
+      if (!horizontal || Math.abs(coordinate - level) <= 0.5 || Math.abs(coordinate - level) >= DETOUR_LEVEL_SNAP) continue;
       const levelled = clearOf(level);
       if (levelled) return levelled;
     }
@@ -1012,6 +1238,30 @@ export function detourAround(
   }
 
   return null;
+}
+
+/** How far a stepped line's corners are rounded, where its runs are long enough. */
+const CORNER = 10;
+/** Past what a line may graze a shape by (`segmentEnters`). */
+const WELL_IN = 5;
+
+/** Whether a stepped line with these corners runs well into a shape, short of where they are rounded:
+ *  never true of a line `polylineClear` lets by as it is drawn. */
+function runsThrough(corners: readonly { x: number; y: number }[], shapes: readonly Rect[]): boolean {
+  for (let i = 1; i < corners.length; i += 1) {
+    const a = corners[i - 1]!;
+    const b = corners[i]!;
+    const left = Math.min(a.x, b.x);
+    const right = Math.max(a.x, b.x);
+    const top = Math.min(a.y, b.y);
+    const bottom = Math.max(a.y, b.y);
+    const [alongX, alongY] = top === bottom ? [CORNER, 0] : [0, CORNER];
+    if (right - left < alongX * 2 || bottom - top < alongY * 2) continue;
+    for (const { x, y, width, height } of shapes) {
+      if (left + alongX < x + width - WELL_IN && right - alongX > x + WELL_IN && top + alongY < y + height - WELL_IN && bottom - alongY > y + WELL_IN) return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -1085,6 +1335,14 @@ function detourLeg(rect: Rect | undefined, side: Side, at: { x: number; y: numbe
   return Math.max(DETOUR_LEG, Math.abs(edge - at.x) + DETOUR_LEG);
 }
 
+/** Where the legs of a detour out of and back into one side turn: both at the outer one's level when
+ *  they are nearly level already, which used to leave a step of a unit or two in the middle of it. */
+function oneTurn(source: number, target: number, sourceSide: Side, targetSide: Side): [number, number] {
+  if (sourceSide !== targetSide || Math.abs(source - target) >= DETOUR_LEG) return [source, target];
+  const outer = sourceSide === 'bottom' || sourceSide === 'right' ? Math.max(source, target) : Math.min(source, target);
+  return [outer, outer];
+}
+
 function detourPoints(
   from: { x: number; y: number },
   to: { x: number; y: number },
@@ -1102,10 +1360,10 @@ function detourPoints(
     const plain1 = from.x + DETOUR_LEG * sideDirX(sourceSide);
     const plain2 = to.x + DETOUR_LEG * sideDirX(targetSide);
     if (Math.sign(x2 - x1) !== Math.sign(plain2 - plain1)) [x1, x2] = [plain1, plain2];
+    [x1, x2] = oneTurn(x1, x2, sourceSide, targetSide);
     return [from, { x: x1, y: from.y }, { x: x1, y }, { x: x2, y }, { x: x2, y: to.y }, to];
   }
-  const y1 = from.y + DETOUR_LEG * sideDirY(sourceSide);
-  const y2 = to.y + DETOUR_LEG * sideDirY(targetSide);
+  const [y1, y2] = oneTurn(from.y + DETOUR_LEG * sideDirY(sourceSide), to.y + DETOUR_LEG * sideDirY(targetSide), sourceSide, targetSide);
   const x = detour.detourX!;
   return [from, { x: from.x, y: y1 }, { x, y: y1 }, { x, y: y2 }, { x: to.x, y: y2 }, to];
 }
@@ -1126,7 +1384,7 @@ function buildDetourPath(
   const relaxed = blockers ? relaxEndJogs(points, blockers) : points;
   const a = relaxed[2]!;
   const b = relaxed[3]!;
-  return { d: roundedStepPath(relaxed, 10), labelX: (a.x + b.x) / 2, labelY: (a.y + b.y) / 2 };
+  return { d: roundedStepPath(relaxed, CORNER), labelX: (a.x + b.x) / 2, labelY: (a.y + b.y) / 2 };
 }
 
 /**
@@ -1260,8 +1518,8 @@ export function labelSideFor(
   const horizontal = isHorizontalSide(sourceSide) && isHorizontalSide(targetSide);
   const preferVertical = vertical || (!horizontal && Math.abs(targetRect.x - sourceRect.x) < Math.abs(targetRect.y - sourceRect.y));
 
-  const insideRect = (rect: Rect, x: number, y: number) =>
-    x > rect.x && x < rect.x + rect.width && y > rect.y && y < rect.y + rect.height;
+  const insideRect = (shape: Rect, x: number, y: number) =>
+    bodiesOf(shape).some((rect) => x > rect.x && x < rect.x + rect.width && y > rect.y && y < rect.y + rect.height);
 
   if (preferVertical) {
     const rightPoint = { x: point.x + LABEL_LINE_GAP, y: point.y };
@@ -1271,6 +1529,16 @@ export function labelSideFor(
   const topPoint = { x: point.x, y: point.y - LABEL_LINE_GAP };
   const collides = insideRect(sourceRect, topPoint.x, topPoint.y) || insideRect(targetRect, topPoint.x, topPoint.y);
   return collides ? 'bottom' : 'top';
+}
+
+/** What of one of its own two shapes a connector's words could lie over: the box from where its
+ *  drawing starts (a glyph stands a little below its box's top), or as much of it as is drawn for a
+ *  person, whose connectors begin inside it (`figureParts`). */
+export function bodiesOf(rect: Rect): readonly Rect[] {
+  const parts = figureParts(rect, rect.anchorBand);
+  if (parts) return parts;
+  const top = rect.anchorBand?.glyphTop;
+  return top === undefined || top <= rect.y ? [rect] : [{ x: rect.x, y: top, width: rect.width, height: rect.y + rect.height - top }];
 }
 
 /** How close to a bend (or to the arrowhead at either end) a label point may sit before it is
@@ -1299,13 +1567,13 @@ export const LABEL_CORNER_GAP = 4;
 
 /** A maximal straight stretch of a flattened path: consecutive corner-to-corner segments running the
  *  same way. `from`/`to` are vertex indices. */
-interface StraightRun {
+export interface StraightRun {
   from: number;
   to: number;
   length: number;
 }
 
-function straightRuns(vertices: readonly PathVertex[]): StraightRun[] {
+export function straightRuns(vertices: readonly PathVertex[]): StraightRun[] {
   const runs: StraightRun[] = [];
   for (let i = 0; i < vertices.length - 1; i += 1) {
     const a = vertices[i]!;
@@ -1330,7 +1598,7 @@ function straightRuns(vertices: readonly PathVertex[]): StraightRun[] {
   return runs;
 }
 
-interface PathVertex {
+export interface PathVertex {
   x: number;
   y: number;
   /** A real vertex of the path (`M`/`L` endpoints) rather than a sample taken along a curve. */
@@ -1448,8 +1716,9 @@ export function placeLabel(
   sourceRect: Rect,
   targetRect: Rect,
   fallback: Side,
-  chip = false,
+  words?: RouteOptions['label'],
 ): { x: number; y: number; side: Side; room?: number } {
+  const chip = words !== undefined && !words.caption;
   const vertices = flattenPath(d);
   if (vertices.length < 2) return { ...point, side: fallback };
 
@@ -1490,6 +1759,18 @@ export function placeLabel(
   const kinked = !own || own.length < LABEL_MIN_RUN;
   const moveTo = kinked ? longestOf(runs.filter(level)) ?? (own ? undefined : longestOf(runs)) : undefined;
 
+  /** How much is clear on one side of a point beside an upright run, before the line's own two shapes. */
+  const clearBeside = (at: { x: number; y: number }, direction: 1 | -1): number => {
+    const from = at.x + direction * LABEL_LINE_GAP;
+    let clear = Infinity;
+    for (const rect of [...bodiesOf(sourceRect), ...bodiesOf(targetRect)]) {
+      if (rect.y >= at.y + LABEL_SIDE_BAND - 1 || rect.y + rect.height <= at.y - LABEL_SIDE_BAND + 1) continue;
+      if (direction > 0 ? rect.x + rect.width <= from : rect.x >= from) continue;
+      clear = Math.min(clear, Math.max(0, direction > 0 ? rect.x - from : from - (rect.x + rect.width)));
+    }
+    return clear;
+  };
+
   // A short hop between two shapes a little off level: out, a small jog, in. Neither level half is
   // long enough to carry words, so they used to stay beside the jog, where the next shape is one
   // short half away and everything past the first letters ran under it. This is what a Queue and
@@ -1502,7 +1783,9 @@ export function placeLabel(
     const out = runs.find((candidate) => candidate.from === 0);
     const back = runs.find((candidate) => candidate.to === last);
     const span = Math.abs(end.x - start.x) - LABEL_ARROW_CLEARANCE;
-    if (out && back && out !== back && level(out) && level(back) && span >= LABEL_MIN_RUN && Math.abs(end.y - start.y) <= LABEL_HOP_JOG) {
+    // A taller step has room beside it for short words, and only for those.
+    const fits = (step: number) => step <= LABEL_HOP_JOG || (words !== undefined && words.width > Math.max(clearBeside(point, 1), clearBeside(point, -1)));
+    if (out && back && out !== back && level(out) && level(back) && span >= LABEL_MIN_RUN && fits(Math.abs(end.y - start.y))) {
       return {
         x: start.x + (Math.sign(end.x - start.x) * span) / 2,
         y: chip ? Math.min(start.y, end.y) : Math.max(start.y, end.y),
@@ -1514,17 +1797,21 @@ export function placeLabel(
 
   // The stretch the label sits on: the one it moves to, else its own segment (sliding within the
   // segment, not the whole stretch, is what keeps neighbouring captions where they were planned).
-  const run = moveTo ?? own;
-  const a = moveTo ? vertices[moveTo.from]! : vertices[best]!;
-  const b = moveTo ? vertices[moveTo.to]! : vertices[best + 1]!;
-  const endsInHead = moveTo ? moveTo.to === last : best + 1 === last;
+  // A straight line is drawn in two halves, and its words stand in the first: that is above where its
+  // neighbours in a fan turn off. Beside an upright line, a half too short to hold them has them lie
+  // on the shape at its end, so there they take the middle of the line.
+  const whole = moveTo ?? (own && own.from === 0 && own.to === last && !level(own) && own.length < 4 * LABEL_SIDE_BAND - 4 ? own : undefined);
+  const run = whole ?? own;
+  const a = whole ? vertices[whole.from]! : vertices[best]!;
+  const b = whole ? vertices[whole.to]! : vertices[best + 1]!;
+  const endsInHead = whole ? whole.to === last : best + 1 === last;
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const length = Math.hypot(dx, dy);
   if (length === 0) return { ...point, side: fallback };
 
   let along: number;
-  if (moveTo) {
+  if (whole) {
     const high = length - LABEL_BEND_CLEARANCE - (endsInHead ? LABEL_ARROW_CLEARANCE : 0);
     along = high >= LABEL_BEND_CLEARANCE ? (LABEL_BEND_CLEARANCE + high) / 2 : length / 2;
   } else {
@@ -1536,16 +1823,18 @@ export function placeLabel(
       along = high >= LABEL_BEND_CLEARANCE ? clamp(along, LABEL_BEND_CLEARANCE, high) : length / 2;
     }
   }
-  const x = a.x + (dx / length) * along;
+  const besides = run && clearOfWords(vertices, run, sourceRect, targetRect, chip);
+  const x = besides ? besides.x : a.x + (dx / length) * along;
   const y = a.y + (dy / length) * along;
-  const room = run ? captionRoom(vertices, run, { x, y }) : undefined;
+  const room = besides ? besides.room : run ? captionRoom(vertices, run, { x, y }) : undefined;
 
   const nearDiagonal = Math.abs(Math.abs(dx) - Math.abs(dy)) < 0.3 * length;
   const horizontalRun = nearDiagonal ? isVerticalSide(fallback) : Math.abs(dx) > Math.abs(dy);
 
-  const insideRect = (rect: Rect, px: number, py: number) =>
-    px > rect.x && px < rect.x + rect.width && py > rect.y && py < rect.y + rect.height;
+  const insideRect = (shape: Rect, px: number, py: number) =>
+    bodiesOf(shape).some((rect) => px > rect.x && px < rect.x + rect.width && py > rect.y && py < rect.y + rect.height);
 
+  if (besides) return { x, y, side: 'top', room: besides.room };
   if (horizontalRun) {
     const above = { x, y: y - LABEL_LINE_GAP };
     const collides = insideRect(sourceRect, above.x, above.y) || insideRect(targetRect, above.x, above.y);
@@ -1557,43 +1846,71 @@ export function placeLabel(
   // side is measured for the clear width it offers. The right is kept when it has room, the left
   // taken when only it does, and when neither has, the roomier side is used and the width it
   // leaves is reported as `room`, which lays the text out to fit or leaves a caption out.
-  const clearBeside = (direction: 1 | -1): number => {
-    const from = x + direction * LABEL_LINE_GAP;
-    let clear = Infinity;
-    for (const rect of [sourceRect, targetRect]) {
-      if (rect.y >= y + LABEL_SIDE_BAND || rect.y + rect.height <= y - LABEL_SIDE_BAND) continue;
-      if (direction > 0 ? rect.x + rect.width <= from : rect.x >= from) continue;
-      clear = Math.min(clear, Math.max(0, direction > 0 ? rect.x - from : from - (rect.x + rect.width)));
-    }
-    return clear;
-  };
-  const right = clearBeside(1);
+  const right = clearBeside({ x, y }, 1);
   if (right >= LABEL_SIDE_REACH) return { x, y, side: 'right' };
-  const left = clearBeside(-1);
+  const left = clearBeside({ x, y }, -1);
   if (left >= LABEL_SIDE_REACH) return { x, y, side: 'left' };
   return { x, y, side: right >= left ? 'right' : 'left', room: Math.max(right, left) };
+}
+
+/** What a one-line label or caption takes above or below its line, its gap to it included. */
+const LABEL_LINE_DEPTH = 26;
+
+/**
+ * The middle of what a level stretch offers a connector's own words, and how much that is, when it
+ * starts or ends beside the words under a person (`AnchorBand.words`). A person is met at the figure,
+ * so the line begins over one end of their name and a caption set at its middle was set on that name.
+ * `undefined` when it does not, or has nothing left beyond them.
+ *
+ * A caption hangs below its line and a label stands above it, so for most people only a caption is
+ * level with the words at all.
+ */
+function clearOfWords(vertices: readonly PathVertex[], run: StraightRun, sourceRect: Rect, targetRect: Rect, above: boolean): { x: number; room: number } | undefined {
+  const a = vertices[run.from]!;
+  const b = vertices[run.to]!;
+  if (Math.abs(b.y - a.y) > 0.5) return undefined;
+  const right = b.x > a.x;
+  const top = above ? a.y - LABEL_LINE_DEPTH : a.y, bottom = above ? a.y : a.y + LABEL_LINE_DEPTH;
+  /** Where the words of the shape at one end stop, on the side the line is on. */
+  const edgeOf = (rect: Rect, onRight: boolean): number | undefined => {
+    const words = rect.anchorBand?.words;
+    if (!words || words.max <= top || words.min >= bottom) return undefined;
+    return rect.x + rect.width / 2 + (onRight ? 1 : -1) * (words.half + LABEL_CORNER_GAP);
+  };
+  const last = run.to === vertices.length - 1;
+  const head = last ? LABEL_ARROW_CLEARANCE : 0;
+  let from = Math.min(a.x, b.x) + (right ? 0 : head), to = Math.max(a.x, b.x) - (right ? head : 0);
+  const was = to - from;
+  if (run.from === 0) {
+    const edge = edgeOf(sourceRect, right);
+    if (edge !== undefined) { if (right) from = Math.max(from, edge); else to = Math.min(to, edge); }
+  }
+  if (last) {
+    const edge = edgeOf(targetRect, !right);
+    if (edge !== undefined) { if (right) to = Math.min(to, edge); else from = Math.max(from, edge); }
+  }
+  return to - from < was - 0.01 && to > from ? { x: (from + to) / 2, room: to - from } : undefined;
 }
 
 /** How wide a caption centred at `at` on a level stretch may be before it reaches the line's own
  *  ends — the shapes it joins, and the arrowhead. Undefined for a stretch that is not level or does
  *  not reach either end (a caption beside an interior run may overhang its bends). */
-function captionRoom(vertices: readonly PathVertex[], run: StraightRun, at: { x: number; y: number }): number | undefined {
+export function captionRoom(vertices: readonly PathVertex[], run: StraightRun, at: { x: number; y: number }): number | undefined {
   const a = vertices[run.from]!;
   const b = vertices[run.to]!;
   if (Math.abs(b.y - a.y) > 0.5) return undefined;
-  const limits: number[] = [];
-  if (run.from === 0) limits.push(Math.abs(at.x - a.x));
-  if (run.to === vertices.length - 1) limits.push(Math.abs(b.x - at.x) - LABEL_ARROW_CLEARANCE);
-  if (limits.length === 0) return undefined;
-  return Math.max(0, 2 * Math.min(...limits));
+  let half = Infinity;
+  if (run.from === 0) half = Math.abs(at.x - a.x);
+  if (run.to === vertices.length - 1) half = Math.min(half, Math.abs(b.x - at.x) - LABEL_ARROW_CLEARANCE);
+  return half === Infinity ? undefined : Math.max(0, 2 * half);
 }
 
 const OPPOSITE_LABEL_SIDE: Record<Side, Side> = { top: 'bottom', bottom: 'top', left: 'right', right: 'left' };
 
 /** Project onto a straight run parallel to the request's label run. Ignore short endpoint stubs
  *  and sampled corners: choosing the nearest bend can switch legs while the path barely moves. */
-function pairedResponsePoint(request: RoutedEdge, response: RoutedEdge): { x: number; y: number } | undefined {
-  const vertices = flattenPath(response.d);
+function pairedResponsePoint(request: Pick<RoutedEdge, 'labelX' | 'labelY' | 'labelSide'>, response: RoutedEdge): { x: number; y: number } | undefined {
+  const vertices = flattenedRoute(response.d);
   const horizontal = isVerticalSide(request.labelSide);
   let best: { x: number; y: number } | undefined;
   let bestDistance = Infinity;
@@ -1623,7 +1940,7 @@ function pairedResponsePoint(request: RoutedEdge, response: RoutedEdge): { x: nu
 }
 
 /** Which side of the request's label run the actual reply occupies, after routing and separation. */
-export function responseAwayAt(request: RoutedEdge, response: RoutedEdge | null | undefined, lane = 0): number {
+export function responseAwayAt(request: Pick<RoutedEdge, 'labelX' | 'labelY' | 'labelSide'>, response: RoutedEdge | null | undefined, lane = 0): number {
   if (!response) return 0;
   const at = pairedResponsePoint(request, response);
   if (!at) return responseAwayFor(true, lane);
@@ -1705,7 +2022,7 @@ export function arrowheadBox(vertices: readonly { x: number; y: number }[]): Rec
 }
 
 /** Does segment `a`→`b` pass through the inside of `box`? (Liang–Barsky.) */
-function segmentCrossesBox(a: { x: number; y: number }, b: { x: number; y: number }, box: Rect): boolean {
+export function segmentCrossesBox(a: { x: number; y: number }, b: { x: number; y: number }, box: Rect): boolean {
   if (box.width <= 0 || box.height <= 0) return false;
   let t0 = 0;
   let t1 = 1;
@@ -1731,7 +2048,7 @@ function segmentCrossesBox(a: { x: number; y: number }, b: { x: number; y: numbe
  * its arrowhead, and not reached by the line anywhere but the stretch they sit beside — a corner that
  * turns toward them, or the run after it, would strike through the text.
  */
-function wordsClearOfLine(box: Rect, vertices: readonly PathVertex[], own: number, head: Rect | null): boolean {
+export function wordsClearOfLine(box: Rect, vertices: readonly PathVertex[], own: number, head: Rect | null): boolean {
   if (head && box.x < head.x + head.width && head.x < box.x + box.width && box.y < head.y + head.height && head.y < box.y + box.height) return false;
   const near = { x: box.x - LABEL_CORNER_GAP, y: box.y - LABEL_CORNER_GAP, width: box.width + LABEL_CORNER_GAP * 2, height: box.height + LABEL_CORNER_GAP * 2 };
   // The stretch the words sit beside, however many vertices it was drawn with.
@@ -1751,7 +2068,7 @@ function wordsClearOfLine(box: Rect, vertices: readonly PathVertex[], own: numbe
 }
 
 /** The segment of `vertices` nearest `point`. */
-function segmentAt(vertices: readonly PathVertex[], point: { x: number; y: number }): number {
+export function segmentAt(vertices: readonly PathVertex[], point: { x: number; y: number }): number {
   let best = 0;
   let bestDistance = Infinity;
   for (let i = 0; i < vertices.length - 1; i += 1) {
@@ -1790,7 +2107,7 @@ const flattened = new Map<string, readonly PathVertex[]>();
  * the same `d` each time made a crowded layout a tenth slower. Strings in, plain points out: nothing
  * of the routing that made the path is held. Readers must not change what they get.
  */
-function flattenedRoute(d: string): readonly PathVertex[] {
+export function flattenedRoute(d: string): readonly PathVertex[] {
   let vertices = flattened.get(d);
   if (!vertices) {
     if (flattened.size >= FLATTENED_LIMIT) flattened.clear();
@@ -1812,17 +2129,18 @@ function clearLabel(
   targetSide: Side,
   room: number | undefined,
   others: readonly (readonly PathVertex[])[] = [],
-): { x: number; y: number; side: Side } {
+): { x: number; y: number; side: Side; room?: number } {
   const nudge = labelLaneOffset(sourceSide, targetSide, lane);
-  const occupied = [sourceRect, targetRect, ...obstacles];
+  const ends = [...bodiesOf(sourceRect), ...bodiesOf(targetRect)];
+  const occupied = [...ends, ...obstacles];
   const vertices = flattenedRoute(d);
   const head = arrowheadBox(vertices);
   const away = size.away ?? 0;
   const caption = size.caption === true;
   const boxAt = (point: { x: number; y: number; side: Side }, width = size.width) =>
     wordsBox({ x: point.x + nudge.x, y: point.y + nudge.y, side: point.side }, width, size.height, away, caption);
-  const clearOfShapes = (box: Rect, nodes: readonly Rect[]) =>
-    nodes.every((o) => box.x + box.width + 2 <= o.x || box.x - 2 >= o.x + o.width || box.y + box.height + 2 <= o.y || box.y - 2 >= o.y + o.height);
+  const clearOfShapes = (box: Rect, nodes: readonly Rect[], gap = 2) =>
+    nodes.every((o) => box.x + box.width + gap <= o.x || box.x - gap >= o.x + o.width || box.y + box.height + gap <= o.y || box.y - gap >= o.y + o.height);
   // Off its own line too: the line's bends and arrowhead are measured from the point the words sit
   // at, on the segment they sit beside — not the lane-nudged one, which moves the words, not the line.
   const clearOfLine = (point: { x: number; y: number; side: Side }, box: Rect) =>
@@ -1840,7 +2158,9 @@ function clearLabel(
   // branch lie across the corner of the shape the branch turns into. Its own line is judged at the
   // width it is laid out to for the same reason.
   const fittedWidth = room === undefined ? size.width : Math.min(size.width, Math.max(room, 0) + (caption ? 0 : LABEL_PADDING_X * 2));
-  const initialClearOfShapes = clearOfShapes(boxAt(initial), room === undefined ? occupied : obstacles);
+  // Its own two shapes it may touch: on a short upright hop the words stand right under the shape it
+  // leaves, above where that shape's other lines turn off, and a hair's breadth is no reason to move.
+  const initialClearOfShapes = clearOfShapes(boxAt(initial), obstacles) && (room !== undefined || clearOfShapes(boxAt(initial), ends, -1));
   if (initialClearOfShapes && clearOfLine(initial, boxAt(initial, fittedWidth))) return initial;
   const opposite: Record<Side, Side> = { top: 'bottom', bottom: 'top', left: 'right', right: 'left' };
   const flipped = { ...initial, side: opposite[initial.side] };
@@ -1882,7 +2202,26 @@ function clearLabel(
   // anything: stay put, as a label over its own shape always has.
   if (initialClearOfShapes) return initial;
   if (clearOfShapes(boxAt(flipped), occupied)) return flipped;
-  return candidates.find((point) => clearOfShapes(boxAt(point), occupied)) ?? initial;
+  const offLine = candidates.find((point) => clearOfShapes(boxAt(point), occupied));
+  if (offLine) return offLine;
+  // Nowhere at all, on one line. Beside an upright run it can take more than one: laid out to what is
+  // clear there, a long label stands next to a name it used to be drawn across.
+  if (room === undefined && isHorizontalSide(initial.side)) {
+    const clearTo = (side: Side) => {
+      const { x, y } = { x: initial.x + nudge.x, y: initial.y + nudge.y };
+      const from = side === 'right' ? x + LABEL_LINE_GAP : x - LABEL_LINE_GAP;
+      let width = Infinity;
+      for (const o of occupied) {
+        if (o.y >= y + size.height || o.y + o.height <= y - size.height) continue;
+        if (side === 'right' ? o.x + o.width <= from : o.x >= from) continue;
+        width = Math.min(width, side === 'right' ? o.x - from : from - (o.x + o.width));
+      }
+      return width;
+    };
+    const wide = [initial.side, opposite[initial.side]].map((side) => ({ side, room: clearTo(side) })).sort((a, b) => b.room - a.room)[0]!;
+    if (wide.room >= LABEL_SIDE_REACH && wide.room < Infinity) return { ...initial, side: wide.side, room: wide.room };
+  }
+  return initial;
 }
 
 /**
@@ -1899,9 +2238,74 @@ export function routeBetween(
   routing: EdgeRouting,
   options?: RouteOptions,
 ): RoutedEdge {
+  const inside = routeInside(sourceRect, targetRect, routing, options);
+  if (inside) return inside;
   const initial = withTracks(drawBetween(sourceRect, targetRect, routing, resolveEnds(sourceRect, targetRect, routing, options), options), routing, options);
   const route = clearAutomaticEntry(initial, sourceRect, targetRect, routing, options);
   return placedClear(atPreferredCaption(route, sourceRect, targetRect, options), sourceRect, targetRect, options);
+}
+
+const OPPOSITE: Record<Side, Side> = { top: 'bottom', bottom: 'top', left: 'right', right: 'left' };
+
+/** Whether boundary `outer` holds `inner`: its middle is in it, as for what a boundary takes in. */
+function isWithin(outer: Rect, inner: Rect): boolean {
+  if (!outer.open || inner.width > outer.width || inner.height > outer.height) return false;
+  const { x, y } = centerOf(inner);
+  return x > outer.x && x < outer.x + outer.width && y > outer.y && y < outer.y + outer.height;
+}
+
+/** Less room than this before a boundary's edge, and there is none for an arrow. */
+const ARROW_ROOM = 12;
+
+/** The edge of a boundary nearest something in it, of those with room for an arrow before them. Its
+ *  top is as far again as its title row is deep: a line there would run through the title. */
+function nearestEdge(outer: Rect, inner: Rect): Side {
+  const away: [Side, number][] = [
+    ['right', outer.x + outer.width - inner.x - inner.width],
+    ['left', inner.x - outer.x],
+    ['bottom', outer.y + outer.height - inner.y - inner.height],
+    ['top', inner.y - outer.y + BOUNDARY_HEADER_BAND],
+  ];
+  const clear = away.filter(([, distance]) => distance >= ARROW_ROOM);
+  return (clear.length ? clear : away).reduce((best, next) => (next[1] < best[1] ? next : best))[0];
+}
+
+/** One edge of a boundary, as a shape of no depth. */
+function edgeOf(rect: Rect, side: Side): Rect {
+  return isHorizontalSide(side)
+    ? { x: side === 'left' ? rect.x : rect.x + rect.width, y: rect.y, width: 0, height: rect.height }
+    : { x: rect.x, y: side === 'top' ? rect.y : rect.y + rect.height, width: rect.width, height: 0 };
+}
+
+/**
+ * A connector between a boundary and something it holds, or `undefined` for any other. It runs from
+ * the shape straight to the boundary's nearest edge and meets it from inside. Routed as two shapes side
+ * by side are, it left by whichever side faced the boundary's middle, ran through the shape, out of the
+ * boundary and back to it from outside.
+ *
+ * The router is given the edge it meets instead of the boundary, facing the shape.
+ */
+function routeInside(sourceRect: Rect, targetRect: Rect, routing: EdgeRouting, options: RouteOptions | undefined): RoutedEdge | undefined {
+  const outer = isWithin(targetRect, sourceRect) ? 'target' : isWithin(sourceRect, targetRect) ? 'source' : undefined;
+  if (!outer) return undefined;
+  const [boundary, inner, end] = outer === 'target' ? [targetRect, sourceRect, 'source' as const] : [sourceRect, targetRect, 'target' as const];
+  const pin = options?.anchors?.[outer];
+  const own = options?.anchors?.[end];
+  const bends = options?.waypoints;
+  const bend = bends?.length ? bends[outer === 'target' ? bends.length - 1 : 0] : undefined;
+  const side = pin?.side ?? (bend ? nearestEdge(boundary, { ...bend, width: 0, height: 0 }) : own?.side ?? nearestEdge(boundary, inner));
+  const edge = edgeOf(boundary, side);
+  // Level with where the line leaves the shape, so it is one straight line whichever way it goes.
+  const leaves = own?.side ?? side;
+  const step = laneNudge(inner, leaves, own ? 0 : options?.lane ?? 0);
+  const at = anchorPoint(inner, leaves, own?.offset);
+  const span = sideSpan(edge, OPPOSITE[side]);
+  const level = bend ?? { x: at.x + step.x, y: at.y + step.y };
+  const offset = pin?.offset ?? (span.length ? clamp(((isHorizontalSide(side) ? level.y : level.x) - span.start) / span.length, 0, 1) : 0.5);
+  const anchors = { ...options?.anchors, [outer]: { side: OPPOSITE[side], offset } };
+  const given = { ...options, anchors, spine: undefined };
+  const route = outer === 'target' ? routeBetween(sourceRect, edge, routing, given) : routeBetween(edge, targetRect, routing, given);
+  return { ...route, [outer]: { ...route[outer], side, inward: true } };
 }
 
 /** `route` with its label point started where `captionAt` asks, when it asks — placed by the same
@@ -1911,7 +2315,7 @@ function atPreferredCaption(route: RoutedEdge, sourceRect: Rect, targetRect: Rec
   const t = options?.captionAt;
   if (t === undefined || options?.mode === 'gesture') return route;
   const point = pointAtFraction(flattenPath(route.d), t);
-  const label = placeLabel(route.d, point, sourceRect, targetRect, labelSideFor(sourceRect, targetRect, route.source.side, route.target.side, point), Boolean(options?.label));
+  const label = placeLabel(route.d, point, sourceRect, targetRect, labelSideFor(sourceRect, targetRect, route.source.side, route.target.side, point), options?.label);
   const { labelRoom: _measuredElsewhere, ...rest } = route;
   return { ...rest, labelX: label.x, labelY: label.y, labelSide: label.side, ...(label.room !== undefined ? { labelRoom: label.room } : {}) };
 }
@@ -1923,7 +2327,7 @@ function placedClear(route: RoutedEdge, sourceRect: Rect, targetRect: Rect, opti
   const label = clearLabel(route.d, { x: route.labelX, y: route.labelY, side: route.labelSide }, options.label,
     sourceRect, targetRect, options.obstacles ?? [], options.lane ?? 0, route.source.side, route.target.side, route.labelRoom,
     others.map(flattenedRoute));
-  if (label.x === route.labelX && label.y === route.labelY) return { ...route, labelSide: label.side };
+  if (label.x === route.labelX && label.y === route.labelY) return { ...route, labelSide: label.side, ...(label.room !== undefined ? { labelRoom: label.room } : {}) };
   // Moved clear of a shape: the room measured at the old point no longer applies.
   const { labelRoom: _stale, ...moved } = route;
   return { ...moved, labelX: label.x, labelY: label.y, labelSide: label.side };
@@ -1962,8 +2366,8 @@ function clearAutomaticEntry(route: RoutedEdge, source: Rect, target: Rect, rout
     const side = original.side;
     const axis = isHorizontalSide(side) ? 'y' : 'x';
     const span = sideSpan(rect, side);
-    const low = span.start + NEAR_LEVEL_INSET, high = span.start + span.length - NEAR_LEVEL_INSET;
-    if (low >= high) continue;
+    const { low, high } = levelRange(rect, side);
+    if (low >= high || !span.length) continue;
     const coordinates = [...new Set([low, high, ...obstacles.flatMap(o => [o[axis] - OBSTACLE_MARGIN, o[axis] + (axis === 'x' ? o.width : o.height) + OBSTACLE_MARGIN])])]
       .filter(at => at >= low && at <= high && Math.abs(at - original[axis]) > 0.5)
       .sort((a, b) => Math.abs(a - original[axis]) - Math.abs(b - original[axis]) || a - b)
@@ -2045,36 +2449,9 @@ function faces(rect: Rect, side: Side | undefined, point: { x: number; y: number
 export function runsThroughEnds(d: string, a: Rect, b: Rect): boolean {
   const points = flattenPath(d);
   for (let i = 1; i < points.length; i += 1) {
-    if (segmentEntersRect(points[i - 1]!, points[i]!, a) || segmentEntersRect(points[i - 1]!, points[i]!, b)) return true;
+    if (segmentEnters(points[i - 1]!, points[i]!, a) || segmentEnters(points[i - 1]!, points[i]!, b)) return true;
   }
   return false;
-}
-
-function segmentEntersRect(from: { x: number; y: number }, to: { x: number; y: number }, rect: Rect): boolean {
-  const inset = 3;
-  const left = rect.x + inset;
-  const right = rect.x + rect.width - inset;
-  const top = rect.y + inset;
-  const bottom = rect.y + rect.height - inset;
-  if (left >= right || top >= bottom) return false;
-  // Liang–Barsky: clip the segment to the inset rect; anything left of it is inside.
-  let t0 = 0;
-  let t1 = 1;
-  const dx = to.x - from.x;
-  const dy = to.y - from.y;
-  const clip = (p: number, q: number): boolean => {
-    if (p === 0) return q >= 0;
-    const t = q / p;
-    if (p < 0) {
-      if (t > t1) return false;
-      if (t > t0) t0 = t;
-    } else {
-      if (t < t0) return false;
-      if (t < t1) t1 = t;
-    }
-    return true;
-  };
-  return clip(-dx, from.x - left) && clip(dx, right - from.x) && clip(-dy, from.y - top) && clip(dy, bottom - from.y) && t1 - t0 > 1e-6;
 }
 
 /**
@@ -2093,16 +2470,19 @@ export interface ConnectorEnds {
  *
  * **The pin contract.** A stored anchor is a pin: the person (or the agent) chose that side and that
  * point. A pinned end keeps its side whatever happens to the shapes, and is drawn at its anchor
- * point — moved only by its own reply line's fixed step, or spread a little (never past ⅜ of the gap
- * to the next handle) when several connectors pin the very same point. Nothing else moves it: not
- * straightening, not lanes, not repair. An end with no anchor is automatic: it faces the other
- * shape, takes its lane and straightens onto the line it obviously meant.
+ * point — moved only by its own reply line's fixed step, a little (never past ⅜ of the gap to the
+ * next handle) when several connectors pin the very same point, or to take a step of a few pixels
+ * out of a line that would otherwise be straight: not at all on the edge of a box, by up to
+ * `PIN_SLIDE` on a glyph or a tube, and along what there is where only a little is drawn on that
+ * side (`slideRange`). Nothing else moves it: not lanes, not repair. An end with no anchor is
+ * automatic: it faces the other shape, takes its lane and straightens onto the line it obviously
+ * meant.
  */
 export function resolveEnds(
   sourceRect: Rect,
   targetRect: Rect,
   _routing: EdgeRouting,
-  options?: Pick<RouteOptions, 'anchors' | 'waypoints' | 'lane' | 'replyStep' | 'spread' | 'mode'>,
+  options?: Pick<RouteOptions, 'anchors' | 'waypoints' | 'lane' | 'replyStep' | 'answered' | 'spread' | 'mode' | 'obstacles'>,
 ): ConnectorEnds {
   return endsFor(sourceRect, targetRect, options);
 }
@@ -2113,7 +2493,7 @@ const SIDE_HYSTERESIS = 12;
 
 /** The spread positions a frame may still use: in a gesture, a planned side is kept only while it
  *  faces the other shape and the side the shapes now favour isn't clearer by `SIDE_HYSTERESIS`. */
-function usableSpread(sourceRect: Rect, targetRect: Rect, options: Pick<RouteOptions, 'spread' | 'mode' | 'anchors'> | undefined): RouteAnchors | undefined {
+function usableSpread(sourceRect: Rect, targetRect: Rect, options: Pick<RouteOptions, 'spread' | 'mode' | 'anchors'> | undefined): RouteOptions['spread'] {
   const spread = options?.spread;
   if (!spread?.source && !spread?.target) return undefined;
   const live = chooseSides(sourceRect, targetRect);
@@ -2121,15 +2501,17 @@ function usableSpread(sourceRect: Rect, targetRect: Rect, options: Pick<RouteOpt
   const b = centerOf(targetRect);
   const gapX = Math.abs(b.x - a.x) - (sourceRect.width + targetRect.width) / 2;
   const gapY = Math.abs(b.y - a.y) - (sourceRect.height + targetRect.height) / 2;
-  const keeps = (planned: EdgeAnchor | undefined, side: Side, rect: Rect, other: Rect) => {
+  const keeps = (planned: SpreadEnd | undefined, side: Side, rect: Rect, other: Rect) => {
     if (!planned) return undefined;
     if (planned.side === side) return planned;
     if (options?.mode !== 'gesture') return planned;
     return faces(rect, planned.side, centreOf(other)) && Math.abs(gapX - gapY) <= SIDE_HYSTERESIS ? planned : undefined;
   };
-  // A pinned end takes a spread position only on its own side, within its share of a shared point.
-  const sharing = (pin: EdgeAnchor, planned: EdgeAnchor | undefined) =>
-    planned && planned.side === pin.side && Math.abs(planned.offset - pin.offset) <= PIN_SPREAD + 1e-9 ? planned : undefined;
+  // A pinned end takes a spread position only on its own side, within its share of a shared point —
+  // or as far as its line had to come to be straight, until its shape is being moved: that was for
+  // where the two of them stood.
+  const sharing = (pin: EdgeAnchor, planned: SpreadEnd | undefined) =>
+    planned && planned.side === pin.side && (planned.levelled ? options?.mode !== 'gesture' : Math.abs(planned.offset - pin.offset) <= PIN_SPREAD + 1e-9) ? planned : undefined;
   const source = options?.anchors?.source ? sharing(options.anchors.source, spread.source) : keeps(spread.source, live.source, sourceRect, targetRect);
   const target = options?.anchors?.target ? sharing(options.anchors.target, spread.target) : keeps(spread.target, live.target, targetRect, sourceRect);
   return source || target ? { source, target } : undefined;
@@ -2139,25 +2521,16 @@ function usableSpread(sourceRect: Rect, targetRect: Rect, options: Pick<RouteOpt
  *  handles (a quarter of the side), so a pinned end never drifts towards a neighbouring handle. */
 const PIN_SPREAD = 0.375 * 0.25;
 
-/** A pinned end's nudge: its share of a shared point, kept within `PIN_SPREAD`, plus its reply step. */
-function pinNudge(rect: Rect, side: Side, lane: number, replyStep: number): { x: number; y: number } {
-  const sideLength = sideSpan(rect, side).length;
-  const limit = sideLength * PIN_SPREAD;
-  const spread = laneNudge(rect, side, lane);
-  const reply = laneNudge(rect, side, replyStep);
-  const clampAlong = (v: number) => clamp(v, -limit, limit);
-  return { x: clampAlong(spread.x) + reply.x, y: clampAlong(spread.y) + reply.y };
-}
-
 function endsFor(
   sourceRect: Rect,
   targetRect: Rect,
-  options: Pick<RouteOptions, 'anchors' | 'waypoints' | 'lane' | 'replyStep' | 'spread' | 'mode' | 'avoid' | 'spine'> | undefined,
+  options: Pick<RouteOptions, 'anchors' | 'waypoints' | 'lane' | 'replyStep' | 'answered' | 'spread' | 'mode' | 'avoid' | 'spine' | 'obstacles'> | undefined,
 ): ConnectorEnds {
   const anchors = options?.anchors;
   const waypoints = options?.waypoints?.length ? options.waypoints : undefined;
   const lane = options?.lane ?? 0;
   const replyStep = options?.replyStep ?? 0;
+  const answered = options?.answered === true;
   const spread = waypoints ? undefined : usableSpread(sourceRect, targetRect, options);
   const { source: sourceSide, target: targetSide } = waypoints
     ? bentSides(sourceRect, targetRect, waypoints, anchors)
@@ -2169,43 +2542,66 @@ function endsFor(
   const sourcePlaced = spread?.source !== undefined;
   const targetPlaced = spread?.target !== undefined;
 
-  const sourcePoint = anchorPoint(sourceRect, sourceSide, (spread?.source ?? anchors?.source)?.offset);
-  const targetPoint = anchorPoint(targetRect, targetSide, (spread?.target ?? anchors?.target)?.offset);
-  const sourceNudge = sourcePinned && !sourcePlaced ? pinNudge(sourceRect, sourceSide, lane, replyStep) : laneNudge(sourceRect, sourceSide, (sourcePlaced ? 0 : lane) + replyStep);
-  const targetNudge = targetPinned && !targetPlaced ? pinNudge(targetRect, targetSide, lane, replyStep) : laneNudge(targetRect, targetSide, (targetPlaced ? 0 : lane) + replyStep);
+  const sourcePoint = spread?.source ? placedPoint(sourceRect, sourceSide, spread.source) : anchorPoint(sourceRect, sourceSide, anchors?.source?.offset);
+  const targetPoint = spread?.target ? placedPoint(targetRect, targetSide, spread.target) : anchorPoint(targetRect, targetSide, anchors?.target?.offset);
+  // Nor has a pin: it is where it was put, however many connectors run between the same two shapes.
+  // Those pinned to one point are spread by the plan (`sharePins`), and only those.
+  const sourceNudge = laneNudge(sourceRect, sourceSide, (sourcePlaced || sourcePinned ? 0 : lane) + replyStep);
+  const targetNudge = laneNudge(targetRect, targetSide, (targetPlaced || targetPinned ? 0 : lane) + replyStep);
   const from = clampToBoundary(
     { x: sourcePoint.x + sourceNudge.x, y: sourcePoint.y + sourceNudge.y },
     sourceRect,
     sourceSide,
+    spread?.source?.levelled,
   );
   const to = clampToBoundary(
     { x: targetPoint.x + targetNudge.x, y: targetPoint.y + targetNudge.y },
     targetRect,
     targetSide,
+    spread?.target?.levelled,
   );
   // Two endpoints meant to be level (or plumb) but a sub-pixel apart — a tube band's centre at
   // `.75` against a box centre on the integer grid — would otherwise get a stepped path with an
   // invisible 0.25px jog and two hairline bends near the target. Snapping the target along its own
   // side keeps it on the boundary and draws the one straight line the composition intended.
-  // Shapes only roughly in line get the same treatment, within `NEAR_LEVEL` — but only an automatic
-  // end is ever moved to do it: the target when it is automatic, else the source. Two pinned ends
-  // are drawn exactly where they were pinned, jog and all.
-  if (!waypoints) {
+  // Shapes only roughly in line get the same treatment, within `NEAR_LEVEL` (`levelEnds`). Two pinned
+  // ends keep their points here; a step of a few pixels between them is taken out where their
+  // neighbours are known (`takeOutSteps` in `endpoints.ts`).
+  const sourceEnd: HeldEnd = { rect: sourceRect, side: sourceSide, pin: anchors?.source?.offset, placed: sourcePlaced };
+  const targetEnd: HeldEnd = { rect: targetRect, side: targetSide, pin: anchors?.target?.offset, placed: targetPlaced };
+  const live = options?.mode === 'gesture';
+  if (waypoints) {
+    levelWithBend(from, sourceEnd, waypoints[0]);
+    levelWithBend(to, targetEnd, waypoints[waypoints.length - 1]);
+  } else {
     if (isHorizontalSide(sourceSide) && isHorizontalSide(targetSide) && sourceSide !== targetSide) {
       if (Math.abs(from.y - to.y) < LEVEL_SNAP) to.y = from.y;
-      else if (!targetPinned && !targetPlaced) to.y = levelOnto(targetRect, targetSide, from.y, to.y);
-      // A narrow glyph may have no room to move its end; the ordinary box at the other end may.
-      if (from.y !== to.y && !sourcePinned && !sourcePlaced) from.y = levelOnto(sourceRect, sourceSide, to.y, from.y);
-      alignFacingEnds(from, to, sourceRect, targetRect, sourceSide, targetSide, sourcePinned || sourcePlaced, targetPinned || targetPlaced);
+      else levelEnds(from, to, sourceEnd, targetEnd);
+      alignFacingEnds(from, to, sourceRect, targetRect, sourceSide, targetSide, sourcePinned || sourcePlaced, targetPinned || targetPlaced, answered, options?.mode === 'gesture' ? [] : options?.obstacles ?? []);
+      if (!options?.spine) takeOutStep(from, to, sourceEnd, targetEnd, live);
     } else if (isVerticalSide(sourceSide) && isVerticalSide(targetSide) && sourceSide !== targetSide) {
       if (Math.abs(from.x - to.x) < LEVEL_SNAP) to.x = from.x;
-      else if (!targetPinned && !targetPlaced) to.x = levelOnto(targetRect, targetSide, from.x, to.x);
-      if (from.x !== to.x && !sourcePinned && !sourcePlaced) from.x = levelOnto(sourceRect, sourceSide, to.x, from.x);
-      alignFacingEnds(from, to, sourceRect, targetRect, sourceSide, targetSide, sourcePinned || sourcePlaced, targetPinned || targetPlaced);
+      else levelEnds(from, to, sourceEnd, targetEnd);
+      alignFacingEnds(from, to, sourceRect, targetRect, sourceSide, targetSide, sourcePinned || sourcePlaced, targetPinned || targetPlaced, answered, options?.mode === 'gesture' ? [] : options?.obstacles ?? []);
+      if (!options?.spine) takeOutStep(from, to, sourceEnd, targetEnd, live);
     }
-    if (replyStep && options?.avoid && !options.spine) keepReplyApart(from, to, sourceRect, targetRect, sourceSide, targetSide, options.avoid, replyStep);
+    if (replyStep && options?.avoid && !options.spine) {
+      keepReplyApart(from, to, sourceRect, targetRect, sourceSide, targetSide, options.avoid, replyStep);
+      if (sourceSide === OPPOSITE[targetSide]) levelReply(from, to, sourceSide, options.avoid);
+    }
   }
+  besideWords(from, sourceRect, sourceSide);
+  besideWords(to, targetRect, targetSide);
   return { from, to, sourceSide, targetSide };
+}
+
+/** Where an end the plan placed is drawn. One it moved to keep its line straight may be past the last
+ *  of what is drawn on its side, beside the words under a person. */
+function placedPoint(rect: Rect, side: Side, end: SpreadEnd): { x: number; y: number } {
+  const point = anchorPoint(rect, side, end.offset);
+  if (!end.levelled) return point;
+  const { start, length } = sideSpan(rect, side);
+  return isHorizontalSide(side) ? { x: point.x, y: start + length * end.offset } : { x: start + length * end.offset, y: point.y };
 }
 
 /** Closer than this along a side, a reply's end reads as its request's: one line, both arrowheads. */
@@ -2240,10 +2636,9 @@ function keepReplyApart(
   ].map((end) => {
     const axis = isHorizontalSide(end.side) ? ('y' as const) : ('x' as const);
     const cross = axis === 'y' ? ('x' as const) : ('y' as const);
-    const reach = bandReach(end.rect, end.rect.anchorBand);
-    const span = axis === 'y' ? verticalSpan(end.rect) : { start: reach.min, length: reach.max - reach.min };
+    const { min, max } = sideReach(end.rect, end.side);
     const same = Math.abs(end.point[cross] - end.held[cross]) < REPLY_APART;
-    return { ...end, axis, low: span.start, high: span.start + span.length, same, hidden: same && Math.abs(end.point[axis] - end.held[axis]) < REPLY_APART };
+    return { ...end, axis, low: min, high: max, same, hidden: same && Math.abs(end.point[axis] - end.held[axis]) < REPLY_APART };
   });
   if (!ends.some((end) => end.hidden) || !ends.every((end) => end.same)) return;
   const step = Math.abs(replyStep) * LANE_SPACING;
@@ -2252,19 +2647,39 @@ function keepReplyApart(
   const [a, b] = ends as [(typeof ends)[number], (typeof ends)[number]];
   const turn = a.axis === b.axis ? 1 : a.axis === 'x' ? Math.sign((b.held.x - a.held.x) * (a.held.y - b.held.y)) || 1 : Math.sign((a.held.x - b.held.x) * (b.held.y - a.held.y)) || 1;
   const sense = (end: (typeof ends)[number]) => (end === b ? turn : 1);
-  const fits = (sign: number) => ends.every((end) => end.held[end.axis] + sign * sense(end) * step >= end.low - 0.5 && end.held[end.axis] + sign * sense(end) * step <= end.high + 0.5);
+  // How far the reply can step to one side of the request and still be on both drawings.
+  const roomTo = (sign: number) => Math.min(...ends.map((end) => (sign * sense(end) > 0 ? end.high - end.held[end.axis] : end.held[end.axis] - end.low)));
   const out = Math.sign(replyStep) || 1;
-  const sign = fits(out) ? out : fits(-out) ? -out : 0;
-  if (sign) {
-    for (const end of ends) end.point[end.axis] = clamp(end.held[end.axis] + sign * sense(end) * step, end.low, end.high);
+  // The whole step on the reply's own side, else on the other. Failing both, as much of one as there
+  // is, where that still reads as a line of its own: the two stay level with each other.
+  const sign = roomTo(out) >= step - 0.5 ? out : roomTo(-out) >= step - 0.5 ? -out : roomTo(out) >= roomTo(-out) ? out : -out;
+  const taken = Math.min(step, roomTo(sign));
+  if (taken >= REPLY_APART) {
+    for (const end of ends) end.point[end.axis] = clamp(end.held[end.axis] + sign * sense(end) * taken, end.low, end.high);
     return;
   }
-  // No room for a whole step on either side at both ends: each hidden end goes as far from the
-  // request as its own side lets it.
+  // No room beside the request at both ends: each hidden end goes as far from it as its own side
+  // lets it.
   for (const end of ends) {
     if (!end.hidden) continue;
     const at = end.held[end.axis];
     end.point[end.axis] = at - end.low > end.high - at ? Math.max(end.low, at - step) : Math.min(end.high, at + step);
+  }
+}
+
+/**
+ * Takes the small step out of a reply between two facing sides. Its step out from the request is cut
+ * short where less is drawn on one side than on the other, so a reply to a straight request ran beside
+ * it at one distance and then, a few pixels over, at another. Both ends go where the nearer one is,
+ * which is on both drawings, as long as the two lines stay apart there.
+ */
+function levelReply(from: { x: number; y: number }, to: { x: number; y: number }, side: Side, request: readonly { x: number; y: number }[]): void {
+  const axis = isHorizontalSide(side) ? 'y' : 'x';
+  if (!request.length || from[axis] === to[axis] || Math.abs(from[axis] - to[axis]) > NEAR_LEVEL || !facing(from, to, side)) return;
+  const beside = [request[0]![axis], request[request.length - 1]![axis]];
+  for (const sign of [1, -1]) {
+    const level = sign * Math.min(sign * from[axis], sign * to[axis]);
+    if (beside.every((at) => sign * (level - at) >= REPLY_APART)) from[axis] = to[axis] = level;
   }
 }
 
@@ -2275,6 +2690,41 @@ function keepReplyApart(
  */
 export function withoutRepeatedPoints(d: string): string {
   return d.replace(/(L\s?-?[\d.]+[ ,]-?[\d.]+)(?=\1(?![\d.]))/g, '');
+}
+
+/** How often a stepped path turns: every corner of one is drawn as a curve. */
+const turnsOf = (d: string) => d.split('Q').length - 1;
+
+/** The step between two resolved ends that goes round nothing, and where its middle is. */
+function plainStep(from: RoutedEdge['source'], to: RoutedEdge['target'], replyStep: number): [path: string, labelX: number, labelY: number] {
+  // Endpoint lanes alone leave the two Z-shaped lines on the same middle run. Nest the
+  // reply's run outside the request's turns, with at least one stub left beside each shape.
+  const centre: { centerX?: number; centerY?: number } = {};
+  const stub = stubBetween(from, from.side, to, to.side);
+  if (replyStep && from.side !== to.side && isHorizontalSide(from.side) === isHorizontalSide(to.side)) {
+    const horizontal = isHorizontalSide(from.side);
+    const axis = horizontal ? 'x' : 'y';
+    const cross = horizontal ? 'y' : 'x';
+    const normal = from.side === 'right' || from.side === 'bottom' ? 1 : -1;
+    const start = from[axis] + normal * stub;
+    const end = to[axis] - normal * stub;
+    const shift = -normal * Math.sign(to[cross] - from[cross]) * replyStep * LANE_SPACING;
+    const at = clamp((start + end) / 2 + shift, Math.min(start, end), Math.max(start, end));
+    if (horizontal) centre.centerX = at;
+    else centre.centerY = at;
+  }
+  const [d, labelX, labelY] = getSmoothStepPath({
+    sourceX: from.x,
+    sourceY: from.y,
+    sourcePosition: SIDE_TO_POSITION[from.side],
+    targetX: to.x,
+    targetY: to.y,
+    targetPosition: SIDE_TO_POSITION[to.side],
+    ...centre,
+    borderRadius: 10,
+    offset: stub,
+  });
+  return [withoutRepeatedPoints(d), labelX, labelY];
 }
 
 function routeWith(
@@ -2364,6 +2814,7 @@ function drawBetween(
       // straight or bezier line has no "bend" to route around anything with.
       const obstacles = options?.obstacles ?? [];
       const own = [...ownBlockers(sourceRect), ...ownBlockers(targetRect)];
+      [path, labelX, labelY] = plainStep({ ...from, side: sourceSide }, { ...to, side: targetSide }, options?.replyStep ?? 0);
       let detour = detourAround(from, to, sourceSide, targetSide, obstacles);
       // A detour whose first or last leg turns into its own shape's words runs that leg on past the
       // shape instead (`detourLeg`), where that is clear. Only then: anywhere else the detour, or the
@@ -2376,37 +2827,26 @@ function drawBetween(
       }
       if (detour) {
         const built = buildDetourPath(from, to, sourceSide, targetSide, detour, [...obstacles, ...own], ends);
-        path = built.d;
-        labelX = built.labelX;
-        labelY = built.labelY;
-      } else {
-        // Endpoint lanes alone leave the two Z-shaped lines on the same middle run. Nest the
-        // reply's run outside the request's turns, with at least one stub left beside each shape.
-        const centre: { centerX?: number; centerY?: number } = {};
-        const replyStep = options?.replyStep ?? 0;
-        if (replyStep && sourceSide !== targetSide && isHorizontalSide(sourceSide) === isHorizontalSide(targetSide)) {
-          const horizontal = isHorizontalSide(sourceSide);
-          const axis = horizontal ? 'x' : 'y';
-          const cross = horizontal ? 'y' : 'x';
-          const normal = sourceSide === 'right' || sourceSide === 'bottom' ? 1 : -1;
-          const start = from[axis] + normal * 20;
-          const end = to[axis] - normal * 20;
-          const shift = -normal * Math.sign(to[cross] - from[cross]) * replyStep * LANE_SPACING;
-          const at = clamp((start + end) / 2 + shift, Math.min(start, end), Math.max(start, end));
-          if (horizontal) centre.centerX = at;
-          else centre.centerY = at;
+        // `detourAround` looks level with the middle of the two ends, where an elbow between two that are
+        // far from level only turns: a shape well off to one side of it had the line go round in four
+        // bends. One that takes fewer and passes everything by is the better line.
+        const line = turnsOf(path) < turnsOf(built.d) ? flattenPath(path) : null;
+        if (!line || !polylineClear(line, [...obstacles, ...own]) || runsAlongBorder(line, obstacles)) {
+          path = built.d;
+          labelX = built.labelX;
+          labelY = built.labelY;
         }
-        const [d, lx, ly] = getSmoothStepPath({ ...params, ...centre, borderRadius: 10 });
-        path = withoutRepeatedPoints(d);
-        labelX = lx;
-        labelY = ly;
       }
       if (options?.mode === 'gesture') break;
       // The quick line, checked against every shape it passes — the detour above only ever looked
       // straight between two level ends, and an elbow was never checked at all. Only when it is
       // blocked does the pathfinder search for one that isn't.
       const blockers = [...obstacles, ...ownBlockers(sourceRect), ...ownBlockers(targetRect)];
-      if (polylineClear(flattenPath(path), blockers)) {
+      const quick = flattenPath(path);
+      const clear = polylineClear(quick, blockers);
+      // A line on another shape's border is clear of it and still has somewhere better to be; where
+      // the search finds nowhere, it stays.
+      if (clear && !runsAlongBorder(quick, obstacles)) {
         status = 'clear';
         break;
       }
@@ -2429,18 +2869,15 @@ function drawBetween(
           status = 'blocked';
         }
       }
+      if (clear) status = 'clear';
       break;
     }
   }
 
-  const label = placeLabel(
-    path,
-    { x: labelX, y: labelY },
-    sourceRect,
-    targetRect,
-    labelSideFor(sourceRect, targetRect, sourceSide, targetSide, { x: labelX, y: labelY }),
-    Boolean(options?.label),
-  );
+  const middle = { x: labelX, y: labelY };
+  const label: ReturnType<typeof placeLabel> = options?.wordless
+    ? { ...middle, side: sourceSide }
+    : placeLabel(path, middle, sourceRect, targetRect, labelSideFor(sourceRect, targetRect, sourceSide, targetSide, middle), options?.label);
 
   return {
     d: path,
@@ -2526,7 +2963,8 @@ function glyphOf(rect: Rect): Rect {
 
 /**
  * Where a shape drawn as a glyph narrower than its box keeps its words: the box under the glyph, its
- * whole width — the name, the kind line and a description, which the box is made wider to hold.
+ * whole width — the name, the kind line and a description, which the box is made wider to hold. A
+ * person's are as wide as they are written: the box round them is empty beside a short name.
  * `undefined` for a shape whose drawing fills its box (its words are in the box `glyphOf` returns).
  *
  * A connector's own two shapes are left out of its obstacles, and its anchors sit on the glyph, so
@@ -2537,8 +2975,10 @@ export function wordsOf(rect: Rect): Rect | undefined {
   const band = rect.anchorBand;
   if (band?.left === undefined || band.right === undefined) return undefined;
   const bottom = rect.y + rect.height;
-  if (bottom - band.bottom < 1) return undefined;
-  return { x: rect.x, y: band.bottom, width: rect.width, height: bottom - band.bottom };
+  const foot = band.foot ?? band.bottom;
+  if (bottom - foot < 1) return undefined;
+  const half = Math.min(rect.width / 2, band.foot === undefined ? Infinity : band.words?.half ?? 0);
+  return half > 0 ? { x: rect.x + rect.width / 2 - half, y: foot, width: half * 2, height: bottom - foot } : undefined;
 }
 
 /** What a connector may not cross of one of its own two shapes: the glyph it lands on, and the words
@@ -2659,6 +3099,7 @@ export function routeEdge(
   // The words its chip shows, as every renderer places them (`routedLabel` in `edgeRoutes.ts`).
   const words = compensationDisplayLabel(edge);
   return routeBetween(rectOf(source), rectOf(target), edge.routing, {
+    ...(edge.hasResponse ? { answered: true } : {}),
     ...options,
     label: words ? { ...edgeLabelSize(words), away: responseAwayFor(edge.hasResponse, options?.lane ?? 0), ...options?.label } : options?.label,
     anchors: { source: edge.sourceAnchor, target: edge.targetAnchor },

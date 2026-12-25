@@ -63,6 +63,20 @@ describe('element details shortcut', () => {
     expect(screen.getByRole('combobox', { name: 'Technology' })).toHaveFocus();
   });
 
+  it('offers the other shapes at the foot of its kind menu, and turns into the one chosen', () => {
+    mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Service type: Generic' }));
+    const offered = screen.getAllByRole('option').map((option) => option.getAttribute('aria-label') ?? option.textContent);
+    expect(offered.slice(-4)).toEqual(['Turn into Data Store', 'Turn into Queue', 'Turn into Actor', 'Turn into Component']);
+    fireEvent.click(screen.getByRole('option', { name: 'Turn into Queue' }));
+    expect(useEditorStore.getState().document.nodes[0]).toMatchObject({ id: 'element', type: 'queue', text: 'Orders' });
+
+    cleanup();
+    mount('', 'artifact');
+    fireEvent.click(screen.getByRole('button', { name: /^Artifact type/ }));
+    expect(screen.queryByText('Turn into')).toBeNull();
+  });
+
   it('uses the shared rich tooltip for the technology control', () => {
     mount();
     const chip = screen.getByRole('button', { name: 'Details' });
@@ -116,6 +130,8 @@ describe('element details shortcut', () => {
     const field = screen.getByRole('combobox', { name: 'Technology' });
     fireEvent.change(field, { target: { value: 'sql' } });
     const options = screen.getAllByRole('option');
+    // Nothing in the list is what was typed, so none is marked until an arrow asks for one.
+    fireEvent.keyDown(field, { key: 'ArrowDown' });
     fireEvent.keyDown(field, { key: 'ArrowDown' });
     const selected = options[1]!.textContent;
     fireEvent.keyDown(field, { key: 'Enter' });

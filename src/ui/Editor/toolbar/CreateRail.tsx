@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { useUiStore } from '../../../store/uiStore';
-import { basePresetFor, DEV_PRESETS, PRESETS, SELECT_TOOLTIP, tooltipContentFor, type Preset, type PrimitiveTooltipContent } from '../../../lib/presets';
+import { ARROW_TOOL, basePresetFor, DEV_PRESETS, PRESETS, SELECT_TOOLTIP, tooltipContentFor, type Preset, type PrimitiveTooltipContent } from '../../../lib/presets';
 import { prefersReducedMotion } from '../../../lib/motion';
 import { Button } from '../../common/Button';
 import { Tooltip } from '../../common/Tooltip';
 import { ShapePicker } from './ShapePicker';
 import { PENCIL_TOOLTIP } from '../ink/pencilCopy';
 import { PencilRail } from '../ink/PencilRail';
+import { dragOut } from './dragOut';
 import { ToolGlyph } from './ToolGlyph';
+import { takeArrow } from '../../../commands/arrowTool';
 import { shownShortcut, useKeymap } from '../../../commands/keymap';
 import { plainShortcut } from '../../../lib/platform';
 
@@ -66,17 +68,18 @@ export function CreateRail({ onPlace }: {
   // The keys in the tools' corners follow the ones the person chose.
   useKeymap();
   const armed = useUiStore((state) => state.armed);
+  const arrow = useUiStore((state) => state.arrow !== null);
   const arm = useUiStore((state) => state.arm);
   const pencil = useUiStore((state) => state.pencil);
   const setPencil = useUiStore((state) => state.setPencil);
-  const selecting = armed === null && pencil === null;
+  const selecting = armed === null && pencil === null && !arrow;
   const railRef = useRef<HTMLDivElement>(null);
   const shapesRef = useRef<HTMLButtonElement>(null);
   const [more, setMore] = useState({ start: false, end: false });
   // `viaKeyboard`: opened with Enter or Space (a click with no pointer behind it, `detail` 0).
   const [picker, setPicker] = useState<{ rect: DOMRect; trigger: HTMLElement; viaKeyboard: boolean } | null>(null);
   // In hand, but with no button of its own on the rail: the Shapes slot shows it.
-  const tucked = armed && !ON_RAIL.has(armed.id) ? armed : null;
+  const tucked = arrow ? ARROW_TOOL : armed && !ON_RAIL.has(armed.id) ? armed : null;
   const closePicker = () => {
     setPicker(null);
     shapesRef.current?.focus();
@@ -139,7 +142,7 @@ export function CreateRail({ onPlace }: {
     const active = items.findIndex((button) => button.getAttribute('aria-pressed') === 'true');
     const home = active === -1 ? 0 : active;
     for (const [index, button] of items.entries()) button.tabIndex = index === home ? 0 : -1;
-  }, [armed, pencil]);
+  }, [armed, arrow, pencil]);
 
   // A rail scrolled sideways would leave the picker hanging off a button that is no longer there.
   useEffect(() => {
@@ -182,8 +185,18 @@ export function CreateRail({ onPlace }: {
           active={armed?.id === preset.id}
           aria-pressed={armed?.id === preset.id}
           aria-label={preset.label}
-          onClick={() => arm(armed?.id === preset.id ? null : preset)}
           {...tip}
+          onPointerDown={(event) => {
+            tip.onPointerDown();
+            dragOut(event, preset);
+          }}
+          onClick={(event) => {
+            // A double-click puts one down now, as its key does. Its second click used to put away the
+            // tool its first had picked, which looks like a button that does nothing.
+            if (event.detail > 1 && onPlace) {
+              if (event.detail === 2) onPlace(preset);
+            } else arm(armed?.id === preset.id ? null : preset);
+          }}
         >
           <ToolContent id={preset.id} label={preset.label} shortcut={toolKey(`add-${preset.id}`, preset.shortcut)} />
         </Button>
@@ -266,7 +279,7 @@ export function CreateRail({ onPlace }: {
                   >
                     {tucked ? (
                       // A shape picked as a technology draws as the shape it is, under the technology's name.
-                      <ToolContent id={tucked.glyph ?? basePresetFor(tucked).id} label={tucked.label} />
+                      <ToolContent id={'keywords' in tucked ? tucked.id : tucked.glyph ?? basePresetFor(tucked).id} label={tucked.label} />
                     ) : (
                       <span className="dc-tool-shapes-word">Shapes</span>
                     )}
@@ -294,7 +307,12 @@ export function CreateRail({ onPlace }: {
         <ShapePicker
           anchorRect={picker.rect}
           trigger={picker.trigger}
-          armedId={armed?.id ?? null}
+          armedId={tucked?.id ?? armed?.id ?? null}
+          onArrow={(by) => {
+            closePicker();
+            // Chosen by key, focus is back on the button and its tooltip says how an arrow is drawn.
+            takeArrow({ quietly: by === 'keyboard' });
+          }}
           onPick={(preset, by) => {
             closePicker();
             // Opened and chosen from the keyboard, the shape is put down now. Anything else arms it
@@ -302,6 +320,7 @@ export function CreateRail({ onPlace }: {
             if (by === 'keyboard' && picker.viaKeyboard && onPlace) onPlace(preset);
             else arm(preset);
           }}
+          onDragOut={() => setPicker(null)}
           onDismiss={closePicker}
         />
       )}

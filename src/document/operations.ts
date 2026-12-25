@@ -14,7 +14,7 @@ import { OPEN_POINT_ID_PREFIX, pruneOpenPoints } from './openPoints';
 import { citingKnownSources } from './sources';
 import { defaultSizeFor, maxSizeFor } from './factory';
 import { anchorBandOf, bandWords } from './queueGeometry';
-import { cleanStepFrame, pruneFlowSteps, stepShowsSomething } from './flow';
+import { cleanStepFrame, pruneFlowSteps, stepIsOnlyWords, stepShowsSomething } from './flow';
 import { LIMITS } from './limits';
 import { cleanDescription, cleanEdgeLabel, cleanText, cleanTextFields, cleanTitle, cleanTechnology } from './sanitize';
 import { replicasField } from './replicas';
@@ -23,6 +23,7 @@ import { finite, oneOf } from './validationValues';
 import { dropParticipantLinks, mapSequenceText, repointParticipantLinks } from './sequenceOps';
 import { centerOf, clamp, pointInBox } from '../lib/math';
 import { boundsOf, clampCoord, type Bounds } from './geometry';
+import { BOUNDARY_HEADER_BAND } from './boundaryHeader';
 import { isHeld } from './held';
 import { isArchitecture } from './architectureShapes';
 import { GRID_MODES } from './types';
@@ -300,7 +301,8 @@ export function setEdgeWaypoints(doc: DraftDocument, id: string, waypoints: read
  * are untouched. `newSide` absent (a body-hit, not a handle) clears that
  * endpoint's anchor instead of leaving it stale, so routing falls back to
  * `chooseSides` for it going forward — the same as a freshly drawn edge
- * whose drop wasn't aimed at a specific side.
+ * whose drop wasn't aimed at a specific side. `participantId` is the lifeline
+ * of a sequence it was dropped on, and `newOffset` how far down it.
  *
  * A separate function from `updateEdge`, not a cast around it: that patch
  * type deliberately excludes `source`/`target` so nothing else can rewire an
@@ -313,11 +315,12 @@ export function reconnectEdge(
   newNodeId: string,
   newSide: Side | undefined,
   newOffset = 0.5,
+  participantId?: string,
 ): DraftDocument {
   // A stale target or a refused duplicate must leave the original document by identity.
   const current = doc.edges.find((edge) => edge.id === id);
   if (!current || reconnectProblem(doc, current, endpoint, newNodeId)) return doc;
-  const anchor = newSide ? { side: newSide, offset: newOffset } : undefined;
+  const anchor: EdgeAnchor | undefined = newSide ? { side: newSide, offset: newOffset, ...(participantId ? { participantId } : {}) } : undefined;
   let changed = false;
   const edges = doc.edges.map((edge) => {
     if (edge.id !== id) return edge;
@@ -325,7 +328,7 @@ export function reconnectEdge(
     // Dropped back on the handle it came from: nothing moved, so no undo step.
     const previousAnchor = edge[anchorKey];
     const sameNode = (endpoint === 'source' ? edge.source : edge.target) === newNodeId;
-    if (sameNode && !previousAnchor?.participantId && previousAnchor?.side === anchor?.side && previousAnchor?.offset === anchor?.offset) return edge;
+    if (sameNode && previousAnchor?.participantId === anchor?.participantId && previousAnchor?.side === anchor?.side && previousAnchor?.offset === anchor?.offset) return edge;
     changed = true;
     // Re-pointed, it joins something else than the person confirmed it joins.
     const next: DraftEdge = withoutJoin(endpoint === 'source' ? { ...edge, source: newNodeId } : { ...edge, target: newNodeId });
@@ -422,10 +425,12 @@ export function reverseEdge(doc: DraftDocument, id: string): DraftDocument {
 export function moveNodes(
   doc: DraftDocument,
   positions: Map<string, { x: number; y: number }>,
+  /** What the same move has already taken along, and how far (`carryDescendants`). */
+  already: ReadonlyMap<string, Moved> = NOTHING_MOVED,
 ): DraftDocument {
   if (positions.size === 0) return doc;
   let changed = false;
-  const moved = new Map<string, { dx: number; dy: number }>();
+  const moved = new Map<string, Moved>();
   const nodes = doc.nodes.map((node) => {
     const pos = positions.get(node.id);
     if (!pos || isHeld(node)) return node;
@@ -437,21 +442,28 @@ export function moveNodes(
     return { ...node, x, y };
   });
   if (!changed) return doc;
-  return carryWaypoints(withNodes(doc, nodes), moved);
+  return carryWaypoints(withNodes(doc, nodes), moved, already);
 }
+
+interface Moved {
+  dx: number;
+  dy: number;
+}
+const NOTHING_MOVED: ReadonlyMap<string, Moved> = new Map();
 
 /**
  * A bent connector whose two shapes both moved by the same amount moves its bends with them — a
  * selection dragged across the canvas keeps its hand-routed lines. One shape moving on its own, or
  * two moving apart (align, distribute), leaves the bends where the user put them; the line's ends
- * still follow their shapes.
+ * still follow their shapes. `already` is for a move made in two passes: a connector with an end in
+ * each goes now, and one wholly in the first went then.
  */
-function carryWaypoints(doc: DraftDocument, moved: ReadonlyMap<string, { dx: number; dy: number }>): DraftDocument {
+function carryWaypoints(doc: DraftDocument, moved: ReadonlyMap<string, Moved>, already: ReadonlyMap<string, Moved>): DraftDocument {
   let changed = false;
   const edges = doc.edges.map((edge) => {
-    if (!edge.waypoints) return edge;
-    const source = moved.get(edge.source);
-    const target = moved.get(edge.target);
+    if (!edge.waypoints || (!moved.has(edge.source) && !moved.has(edge.target))) return edge;
+    const source = moved.get(edge.source) ?? already.get(edge.source);
+    const target = moved.get(edge.target) ?? already.get(edge.target);
     if (!source || !target || source.dx !== target.dx || source.dy !== target.dy) return edge;
     changed = true;
     return { ...edge, waypoints: translatePoints(edge.waypoints, source.dx, source.dy) };
@@ -1105,7 +1117,7 @@ export function pasteDocument(
         if (frame) next.frame = frame;
         else delete next.frame;
       }
-      if (!stepShowsSomething(next)) continue;
+      if (!stepShowsSomething(next) && !stepIsOnlyWords(step)) continue;
       // A step's camera looks at the same shapes, now `offset` away, and stays within the coordinate
       // limit as a load keeps it (unclamped, one beside the edge was moved by the next open).
       if (step.viewport) {
@@ -1735,12 +1747,37 @@ export interface PlaceAlignment {
 
 /**
  * How far down a shape a left/right connector meets it: the middle of its anchor band — a Queue's
- * tube, a Data Store's glyph (`anchorBandOf`) — or of its height when the whole side is the anchor.
+ * tube, a Data Store's glyph, a person (`anchorBandOf`) — or of its height when the whole side is the anchor.
  * What `edges/routing.ts` resolves a centred (offset `0.5`) left or right anchor to, minus the top.
  */
-export function anchorOffsetY(shape: Pick<DraftNode, 'type' | 'width' | 'height'> & Pick<Partial<DraftNode>, 'serviceKind' | 'componentKind' | 'databaseKind' | 'artifactKind' | 'text' | 'technology' | 'description'>): number {
+export function anchorOffsetY(shape: Pick<DraftNode, 'type' | 'width' | 'height'> & Parameters<typeof bandWords>[0]): number {
   const band = anchorBandOf({ ...bandWords(shape), type: shape.type, x: 0, y: 0, width: shape.width, height: shape.height });
   return band ? (band.top + band.bottom) / 2 : shape.height / 2;
+}
+
+/** What a shape that grows leaves between itself and its boundary's title. */
+const TITLE_AIR = 8;
+
+/**
+ * A part of the architecture whose box was changed by what was said about it — a name, a
+ * description, its kind, another sort of shape — with its connection points where they were: its
+ * left and right ones at the same height, its top and bottom ones over the same middle.
+ *
+ * Its box grew down and to the right, or was swapped for another round its own middle, and neither
+ * keeps an arrow where it was. A description on a Service took every level arrow into it 15 px down
+ * or more; a Service made an API took them 18 px up. An arrow that ran straight came out stepped, or
+ * off the middle of what it points at, by an edit that had nothing to do with it.
+ *
+ * It never grows up over its boundary's title: from there on it grows down, as it always did.
+ */
+export function onItsLevel(doc: DraftDocument, was: DraftNode | undefined): DraftDocument {
+  const node = was && isArchitecture(was) ? doc.nodes.find((entry) => entry.id === was.id) : undefined;
+  if (!was || !node || !isArchitecture(node) || (node.width === was.width && node.height === was.height)) return doc;
+  const dx = Math.round(was.x + was.width / 2 - node.x - node.width / 2);
+  const level = Math.round(was.y + anchorOffsetY(was) - node.y - anchorOffsetY(node));
+  const boundary = level < 0 && node.parentId ? doc.nodes.find((entry) => entry.id === node.parentId) : undefined;
+  const dy = boundary ? Math.max(level, Math.min(0, Math.ceil(boundary.y + BOUNDARY_HEADER_BAND + TITLE_AIR - node.y))) : level;
+  return dx === 0 && dy === 0 ? doc : updateNode(doc, node.id, { x: node.x + dx, y: node.y + dy });
 }
 
 /**
@@ -1777,9 +1814,13 @@ export function tryPlaceNear(
   return clampCompanion(chosen, host, size);
 }
 
+/** How far from a shape a new one lands that an arrow is likely to join to it: room for the arrow with
+ *  its words on it. A UX choice, not a rule. */
+export const NEW_NEIGHBOUR_GAP = 120;
+
 /**
  * Where a shape made without a gesture goes: by its key, from the palette, from the toolbar. The
- * top-left of a shape of `size`.
+ * top-left of `shape`.
  *
  * Under the pointer when it is over the canvas, near the one selected shape (`host`) when it is not,
  * and in the middle of the view otherwise. Wherever that is, a shape already there is not covered:
@@ -1789,18 +1830,35 @@ export function tryPlaceNear(
  * exactly on the one before. The middle used to be taken as it was, too: a diagram is opened with
  * its content fitted to the view, so the middle is where a shape most likely already is, and the
  * first "Add" from the palette, before the mouse had moved over the canvas, landed on top of it.
+ *
+ * Beside another part of the architecture it stands on one level with it, and far enough off for an
+ * arrow between them to say something: a Service and then a Queue, by their keys, stood 32 px apart,
+ * and the arrow drawn next was too short for its words.
  */
 export function placeNewShape(
   doc: DraftDocument,
-  size: { width: number; height: number },
+  shape: { width: number; height: number } & Partial<Pick<DraftNode, 'type'>>,
   where: { pointer?: { x: number; y: number }; host?: DraftNode; middle: { x: number; y: number } },
 ): { x: number; y: number } {
-  if (!where.pointer && where.host) return placeNear(doc, where.host, size);
+  const size = { width: shape.width, height: shape.height };
+  const beside = (host: DraftNode): { x: number; y: number } => {
+    const { type } = shape;
+    if (!type || !isArchitecture({ type }) || !isArchitecture(host)) return placeNear(doc, host, size);
+    const at = placeNear(doc, host, size, NEW_NEIGHBOUR_GAP, {
+      parent: doc.nodes.find((node) => node.id === host.parentId),
+      align: { host: anchorOffsetY(host), self: anchorOffsetY({ ...shape, type }) },
+    });
+    // The middle of a tube is on a part of a pixel, and each step along a row rounds it: a Service, a
+    // Queue and a Service left the second Service a pixel lower than the first.
+    const twin = doc.nodes.find((node) => node.type === type && node.height === size.height && Math.abs(node.y - at.y) < 2);
+    return twin ? { x: at.x, y: twin.y } : at;
+  };
+  if (!where.pointer && where.host) return beside(where.host);
   const centre = where.pointer ?? where.middle;
   const spot = { x: centre.x - size.width / 2, y: centre.y - size.height / 2 };
   // A Boundary is not in the way: a shape put down inside one is the usual thing to do.
   const covered = doc.nodes.find((node) => node.type !== 'group' && rectsOverlap(node, { ...spot, ...size }));
-  return covered ? placeNear(doc, covered, size) : spot;
+  return covered ? beside(covered) : spot;
 }
 
 /**
@@ -1920,6 +1978,14 @@ function companionCandidates(
  *  read as two shapes, small enough that it still lands where it was aimed. */
 export const DROP_CLEARANCE = 16;
 
+/** The shape a dropped one is joined to, and the room their connector needs: beside it, and above or
+ *  below it. */
+export interface DropLink {
+  from: Bounds;
+  beside: number;
+  below: number;
+}
+
 /** How many of the closest shapes a drop is steered around. Past the ones it actually landed on,
  *  only their near neighbours can be in the way of the spot beside them. */
 const DROP_NEIGHBOURS = 24;
@@ -1935,34 +2001,36 @@ const DROP_NEIGHBOURS = 24;
  * the same inputs always give the same answer. A boundary is never an obstacle, as in `tryPlaceNear`:
  * landing inside one is normal. With no clear spot among the candidates (a packed corner) the drop
  * point is kept, as a committed companion's is by `placeNear`.
+ *
+ * `link` is the shape the drop is pulled out of. It is kept further from than any other: a connector
+ * let go a little way out put the new shape against the one it came from, with a stub of an arrow
+ * between them and nowhere for its words.
  */
-export function clearSpotNear(doc: DraftDocument, rect: Bounds): { x: number; y: number } {
+export function clearSpotNear(doc: DraftDocument, rect: Bounds, link?: DropLink): { x: number; y: number } {
   const wanted = { x: clampCoord(rect.x), y: clampCoord(rect.y) };
   const shapes = doc.nodes.filter((n) => n.type !== 'group');
-  if (!shapes.some((n) => rectsOverlap(rect, n))) return wanted;
+  const near = (at: { x: number; y: number }, n: Bounds, across: number, down: number) =>
+    at.x < n.x + n.width + across && at.x + rect.width + across > n.x && at.y < n.y + n.height + down && at.y + rect.height + down > n.y;
+  const cramped = (at: { x: number; y: number }) => link !== undefined && near(at, link.from, link.beside, link.below);
+  if (!cramped(wanted) && !shapes.some((n) => rectsOverlap(rect, n))) return wanted;
 
   const reach = (rect.width + rect.height) * 2 + DROP_CLEARANCE;
   const centre = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
   // Edge-to-centre distance, so a long shape whose middle is far away still counts as near.
   const distanceTo = (n: Bounds) =>
     Math.hypot(Math.max(n.x - centre.x, 0, centre.x - (n.x + n.width)), Math.max(n.y - centre.y, 0, centre.y - (n.y + n.height)));
-  const near = shapes
+  const neighbours = shapes
     .map((shape) => ({ shape, distance: distanceTo(shape) }))
     .filter((entry) => entry.distance <= reach)
     .sort((a, b) => a.distance - b.distance)
     .slice(0, DROP_NEIGHBOURS)
     .map((entry) => entry.shape);
 
-  const xs = [wanted.x, ...near.flatMap((n) => [n.x - rect.width - DROP_CLEARANCE, n.x + n.width + DROP_CLEARANCE])];
-  const ys = [wanted.y, ...near.flatMap((n) => [n.y - rect.height - DROP_CLEARANCE, n.y + n.height + DROP_CLEARANCE])];
-  const blocked = (x: number, y: number) =>
-    shapes.some(
-      (n) =>
-        x < n.x + n.width + DROP_CLEARANCE &&
-        x + rect.width + DROP_CLEARANCE > n.x &&
-        y < n.y + n.height + DROP_CLEARANCE &&
-        y + rect.height + DROP_CLEARANCE > n.y,
-    );
+  const beside = (n: Bounds, gap: number) => [n.x - rect.width - gap, n.x + n.width + gap];
+  const below = (n: Bounds, gap: number) => [n.y - rect.height - gap, n.y + n.height + gap];
+  const xs = [wanted.x, ...(link ? beside(link.from, link.beside) : []), ...neighbours.flatMap((n) => beside(n, DROP_CLEARANCE))];
+  const ys = [wanted.y, ...(link ? below(link.from, link.below) : []), ...neighbours.flatMap((n) => below(n, DROP_CLEARANCE))];
+  const blocked = (x: number, y: number) => cramped({ x, y }) || shapes.some((n) => near({ x, y }, n, DROP_CLEARANCE, DROP_CLEARANCE));
   let best: { x: number; y: number; distance: number } | undefined;
   for (const x of xs) {
     for (const y of ys) {
@@ -2065,7 +2133,13 @@ export function carryDescendants(
     const dy = ancestor.y - was.y;
     if (dx !== 0 || dy !== 0) positions.set(node.id, { x: node.x + dx, y: node.y + dy });
   }
-  return moveNodes(after, positions);
+  const already = new Map<string, Moved>();
+  for (const id of positioned) {
+    const was = beforeById.get(id);
+    const now = afterById.get(id);
+    if (was && now && (was.x !== now.x || was.y !== now.y)) already.set(id, { dx: now.x - was.x, dy: now.y - was.y });
+  }
+  return moveNodes(after, positions, already);
 }
 
 /**
@@ -2204,6 +2278,52 @@ export function reconcileAfterResize(doc: DraftDocument, id: string): DraftDocum
     .filter((n) => n.id !== id && (n.parentId === id || (n.type !== 'group' && pointInBox(centerOf(n), node))))
     .map((n) => n.id);
   return reconcileMembership(reconcileMembership(doc, [id]), affected);
+}
+
+/**
+ * Settles a boundary just made among what is already there. Drawing one round shapes is how people
+ * say those belong together, so it holds what it is round from the start: left holding nothing until
+ * somebody resized it, its first drag went off without everything it had been drawn round.
+ *
+ *  - It belongs to the smallest boundary that holds all of it.
+ *  - It takes in the boundaries lying wholly inside it that sat beside it, and the shapes whose centre
+ *    it holds, by the usual rule: a shape in a smaller boundary keeps that one.
+ *
+ * That nests, which a drop or a resize never does (`reconcileMembership`): a boundary can be dropped on
+ * another by accident, but it is only ever made on purpose where it is made.
+ */
+export function homeNewBoundary(doc: DraftDocument, id: string): DraftDocument {
+  const made = doc.nodes.find((node) => node.id === id);
+  if (made?.type !== 'group') return doc;
+  const others = doc.nodes.filter((node) => node.type === 'group' && node.id !== id);
+  const holders = others.filter((node) => containsRect(node, made)).sort((a, b) => a.width * a.height - b.width * b.height);
+  // `setParent` leaves out what would nest deeper than a file may: it stays beside, as it was.
+  let next = holders[0] ? setParent(doc, [id], holders[0].id) : doc;
+  const outer = next.nodes.find((node) => node.id === id)?.parentId;
+  next = setParent(next, others.filter((node) => node.parentId === outer && containsRect(made, node)).map((node) => node.id), id);
+  next = stackBetween(next, id);
+  return reconcileMembership(next, next.nodes.filter((node) => node.type !== 'group' && pointInBox(centerOf(node), made)).map((node) => node.id));
+}
+
+/**
+ * Puts a boundary above the one it is in and below those it holds. Boundaries stack among themselves by
+ * `z`; tied, which of two draws on top and takes the click is left to the order they are stored in.
+ */
+function stackBetween(doc: DraftDocument, id: string): DraftDocument {
+  const byId = new Map(doc.nodes.map((node) => [node.id, node]));
+  const boundary = byId.get(id)!;
+  const inside = doc.nodes.filter((node) => node.type === 'group' && node.parentId === id);
+  const floor = boundary.parentId === undefined ? -Infinity : (byId.get(boundary.parentId)?.z ?? 0) + 1;
+  const z = Math.max(floor, Math.min(boundary.z, ...inside.map((node) => node.z - 1)));
+  const stacked = new Map<string, number>([[id, z]]);
+  // No room between the two: what is inside goes up, and every boundary inside that with it.
+  for (const { id: insideId, z: was } of inside) {
+    if (was > z) continue;
+    stacked.set(insideId, z + 1);
+    for (const deeper of descendantsOf(doc, insideId)) if (byId.get(deeper)?.type === 'group') stacked.set(deeper, byId.get(deeper)!.z + z + 1 - was);
+  }
+  if ([...stacked].every(([at, to]) => byId.get(at)?.z === to)) return doc;
+  return withNodes(doc, doc.nodes.map((node) => (stacked.has(node.id) ? { ...node, z: stacked.get(node.id)! } : node)));
 }
 
 /**

@@ -7,6 +7,7 @@ import { connectorRoutes } from '../src/edges/connectorRoutes';
 import { anchorPoint, ANCHOR_OFFSETS, rectOf, snappedAnchorForDrop } from '../src/edges/routing';
 import { describeNode, sizingContext } from '../src/nodes/describe';
 import type { Shape } from '../src/render/displayList';
+import { drawnBounds } from '../src/render/style/art';
 import { getMeasurer } from '../src/render/text/measure';
 
 /**
@@ -167,10 +168,28 @@ describe('a glyph in a box made bigger', () => {
     for (const node of [
       shape({ serviceKind: 'worker', text: 'Nightly Reconciliation Worker' }, { width: 220, height: 114 }),
       shape({ serviceKind: 'worker', text: 'Worker', description: 'Reads the queue.' }, { width: 200, height: 143 }),
-      shape({ serviceKind: 'worker', text: 'Worker', technology: 'Go' }, { width: 176, height: 128 }),
+      // Written under the name: nobody's logo, so it is a line of words like any other.
+      shape({ serviceKind: 'worker', text: 'Worker', technology: 'Payroll engine' }, { width: 176, height: 128 }),
     ]) {
       expect(dataStoreScale(node)).toBeCloseTo(base, 5);
       expect(anchorBandOf(node)!.top - node.y).toBeCloseTo(9 * base, 5);
+    }
+  });
+
+  it('takes its connectors on the glyph with a logo beside it too, however big the box', () => {
+    // A technology with a logo is drawn as the logo and takes no line under the name. The points
+    // still kept a line for it, and in a big box stood up to twenty pixels off what was drawn.
+    for (const [technology, extra] of [['Apache Kafka', { serviceKind: 'gateway' }], ['Go', { serviceKind: 'gateway' }], ['Go', { serviceKind: 'load-balancer' }]] as const) {
+      for (const size of [{ width: 176, height: 128 }, { width: 240, height: 200 }, { width: 320, height: 300 }]) {
+        const node = shape({ ...extra, text: 'Orders', technology } as Partial<DraftNode>, size);
+        const band = anchorBandOf(node)!;
+        // The glyph alone: a logo stands beside it, in a group that carries its name. These
+        // fill the glyph's own box, so what is drawn is where the points should be.
+        const drawn = drawnBounds(describeNode(node, sizingContext()).shapes.filter((part) => part.t !== 'group' || part.title === undefined))!;
+        expect(Math.abs(band.left! - node.x - drawn.x), `${technology} at ${size.width}`).toBeLessThan(4);
+        expect(Math.abs(band.right! - node.x - drawn.x - drawn.w), `${technology} at ${size.width}`).toBeLessThan(4);
+        expect(Math.abs(band.bottom - node.y - drawn.y - drawn.h), `${technology} at ${size.width}`).toBeLessThan(6);
+      }
     }
   });
 

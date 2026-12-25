@@ -54,6 +54,12 @@ export const SERVICE_KIND_OPTION_LABELS: Record<ServiceKind, string> = {
   gateway: 'Gateway',
   'load-balancer': 'Load Balancer',
   proxy: 'Proxy',
+  internet: 'Internet',
+  'web-app': 'Web App',
+  'mobile-app': 'Mobile App',
+  function: 'Function',
+  firewall: 'Firewall',
+  server: 'Server',
 };
 
 export const DATABASE_KIND_OPTION_LABELS: Record<DatabaseKind, string> = {

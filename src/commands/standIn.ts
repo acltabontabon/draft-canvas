@@ -88,6 +88,7 @@ export function beginStandIn(ids: readonly string[], as: StandInAs): boolean {
   }
   // The shape's popover would sit over what is being shown: the selection is put back on Cancel.
   editor.setSelection({ nodes: [], edges: [] });
+  ui.emptyHands();
   ui.setComposePreview(preview);
   return true;
 }

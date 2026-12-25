@@ -11,6 +11,7 @@
 import type { AcrossChoice, DiscoverySelection } from '../../../agent/discovered';
 import { candidateWords } from '../../../discovery/across';
 import { backOut, lookInside } from '../../../commands/depthNavigation';
+import { latestStep, noticeWithUndo } from '../../../commands/undoNotice';
 import { roomsOf, samePath, viewOf } from '../../../depth/tree';
 import { displayNameFor } from '../../../document/factory';
 import type { DraftDocument, DraftNode } from '../../../document/types';
@@ -172,7 +173,7 @@ export async function commitPreview(): Promise<string[] | null> {
   const ui = useUiStore.getState();
   const preview = ui.sourcePreview;
   if (!preview) return null;
-  const before = useEditorStore.getState().history.past.at(-1);
+  const before = latestStep();
   // Said first: the edit that follows is this preview going in, and whoever watches for the diagram
   // changing under a preview must not take it for one.
   ui.setSourcePreview({ ...preview, committing: true });
@@ -183,20 +184,9 @@ export async function commitPreview(): Promise<string[] | null> {
     return null;
   }
   const editor = useEditorStore.getState();
-  const entry = editor.history.past.at(-1);
-  ui.notify(`Added ${previewWords(preview)}.`, 'info', entry && entry !== before ? undoOf(entry) : undefined);
+  const step = latestStep();
+  noticeWithUndo(`Added ${previewWords(preview)}.`, step === before ? undefined : step);
   return preview.added.nodes.filter((id) => editor.document.nodes.some((node) => node.id === id));
-}
-
-/** Undo for the toast, only while that step is still the latest: after anything else, Undo here would undo that. */
-function undoOf(entry: unknown) {
-  return {
-    label: 'Undo',
-    run: () => {
-      const latest = useEditorStore.getState();
-      if (latest.history.past.at(-1) === entry) latest.undo();
-    },
-  };
 }
 
 /**
@@ -204,10 +194,10 @@ function undoOf(entry: unknown) {
  * Nothing is drawn, and nothing else about the shape changes.
  */
 export async function attachToShape(sourceId: string, factId: string, node: DraftNode): Promise<{ ok: true } | { ok: false; why: string }> {
-  const before = useEditorStore.getState().history.past.at(-1);
+  const before = latestStep();
   const result = await addFromSnapshot(sourceId, { drawnAs: { [factId]: node.id }, attach: [factId] });
   if (!result.added) return { ok: false, why: result.refused ?? (result.skipped.length > 0 ? whyNothing(result) : 'That shape already holds these references.') };
-  const entry = useEditorStore.getState().history.past.at(-1);
-  useUiStore.getState().notify(`References added to ${displayNameFor(node)}.`, 'info', entry && entry !== before ? undoOf(entry) : undefined);
+  const step = latestStep();
+  noticeWithUndo(`References added to ${displayNameFor(node)}.`, step === before ? undefined : step);
   return { ok: true };
 }

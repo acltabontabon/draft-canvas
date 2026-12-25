@@ -84,6 +84,22 @@ describe('reply labels beside each other', () => {
     expect(moved).toBeGreaterThan(0);
   });
 
+  it('slides a reply label off a line that would run through it, along its own run', () => {
+    const [a, b] = [createNode({ id: 'a', type: 'service', x: 0, y: 0, text: 'Orders' }), createNode({ id: 'b', type: 'service', x: 900, y: 0, text: 'Billing' })];
+    const call = { ...createEdge({ id: 'ab', source: 'a', target: 'b', label: 'Charge', hasResponse: true }), response: 'charged / declined' };
+    const box = replyBoxes({ nodes: [a, b], edges: [call] }, true).get('ab')!;
+    const x = box.x + box.w / 2;
+    const [c, d] = [createNode({ id: 'c', type: 'service', x: x - 10, y: -400, width: 20, height: 20 }), createNode({ id: 'd', type: 'service', x: x - 10, y: 400, width: 20, height: 20 })];
+    const doc = { nodes: [a, b, c, d], edges: [call, createEdge({ id: 'cd', source: 'c', target: 'd' })] };
+    const shift = replyLabelPlan(doc.nodes, doc.edges, 'transient').shiftFor('ab')!;
+    expect(shift.y).toBe(0);
+    const moved = replyBoxes(doc, true).get('ab')!;
+    expect(moved.y).toBe(box.y);
+    expect(moved.x > x || moved.x + moved.w < x).toBe(true);
+    // No further than clear of it.
+    expect(Math.abs(shift.x)).toBeLessThan(box.w / 2 + 24);
+  });
+
   it('leaves reply labels with room where they were, and costs nothing without replies', () => {
     const a = createNode({ id: 'a', type: 'service', x: 0, y: 0, text: 'Orders' });
     const b = createNode({ id: 'b', type: 'service', x: 500, y: 0, text: 'Billing' });

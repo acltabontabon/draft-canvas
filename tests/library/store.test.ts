@@ -13,6 +13,7 @@ import {
   createCollection,
   deleteCollection,
   onLibraryChanged,
+  patchFolio,
   patchLibrary,
   putDerived,
   readDerived,
@@ -266,16 +267,59 @@ describe('backup and restore of library decisions', () => {
     const backup = await buildBackup(source);
     expect(backup.count).toBe(1);
 
-    // Restore into a library that already has this diagram: it arrives as a copy, with the decisions.
+    // Restore into a library where this diagram has changed since: it arrives as a copy, with the decisions.
     await __resetLibraryStore();
     const target = new MemoryRepository();
-    await target.save(doc);
+    await target.save({ ...doc, nodes: [], edges: [] });
     await restoreBackup(target, backup.bytes);
     const copy = (await target.list()).find((summary) => summary.id !== doc.metadata.id)!;
     const state = (await readLibraryState())!;
     expect(state.collections).toEqual([collection]);
     expect(state.meta.get(copy.id)).toMatchObject({ pinned: expect.any(Number), collections: { [collection.id]: expect.any(Number) } });
     expect(state.meta.has(doc.metadata.id)).toBe(false);
+  });
+
+  it('takes a diagram out of Recently deleted, and never puts one away that is here', async () => {
+    const repository = new MemoryRepository();
+    const [kept, thrown] = [shopDocument('Kept'), shopDocument('Thrown')];
+    await repository.save(kept);
+    await repository.save(thrown);
+    await patchLibrary([{ op: 'archive', ids: [kept.metadata.id] }, { op: 'pin', ids: [kept.metadata.id, thrown.metadata.id] }]);
+    const { bytes } = await buildBackup(repository);
+    await patchLibrary([{ op: 'unarchive', ids: [kept.metadata.id] }, { op: 'delete', ids: [thrown.metadata.id] }]);
+
+    expect(await restoreBackup(repository, bytes)).toEqual({ restored: 1, renamed: 0, already: 1, skipped: [] });
+    expect(await repository.list()).toHaveLength(2);
+    const { meta } = (await readLibraryState())!;
+    expect(meta.get(thrown.metadata.id)).toEqual({ pinned: expect.any(Number) });
+    expect(meta.get(kept.metadata.id)).toEqual({ pinned: expect.any(Number) });
+
+    // Changed before it was deleted: the backup's comes back beside it, under its own name.
+    await repository.save({ ...thrown, nodes: [], edges: [] });
+    await patchLibrary([{ op: 'delete', ids: [thrown.metadata.id] }]);
+    expect(await restoreBackup(repository, bytes)).toEqual({ restored: 1, renamed: 0, already: 1, skipped: [] });
+    expect((await repository.list()).map((entry) => entry.title).sort()).toEqual(['Kept', 'Thrown', 'Thrown']);
+    expect((await readLibraryState())!.meta.get(thrown.metadata.id)?.deleted).toBeDefined();
+  });
+
+  it('carries where each project starts, its cover and its pin', async () => {
+    const repository = new MemoryRepository();
+    await repository.saveProject({ id: 'p_shop', name: 'Shop', createdAt: 1, updatedAt: 1 });
+    const doc = addNodes(createDocument('Orders'), [createNode({ type: 'service', x: 0, y: 0, text: 'Orders API' })]);
+    await repository.save({ ...doc, metadata: { ...doc.metadata, projectId: 'p_shop' } });
+    await patchFolio('p_shop', { entry: doc.metadata.id, cover: doc.metadata.id, pinned: true });
+    const { bytes } = await buildBackup(repository);
+
+    await __resetLibraryStore();
+    const fresh = new MemoryRepository();
+    expect((await restoreBackup(fresh, bytes)).skipped).toEqual([]);
+    expect((await readLibraryState())!.folios.get('p_shop')).toEqual({ entry: doc.metadata.id, cover: doc.metadata.id, pinned: true });
+
+    // Restored over a library that has moved on: what was chosen here stands.
+    const other = addNodes(createDocument('Start'), [createNode({ type: 'service', x: 0, y: 0 })]);
+    await patchFolio('p_shop', { entry: other.metadata.id, pinned: false });
+    await restoreBackup(fresh, bytes);
+    expect((await readLibraryState())!.folios.get('p_shop')).toMatchObject({ entry: other.metadata.id, cover: doc.metadata.id });
   });
 
   it('keeps a collection here and adds the backup’s beside it when the names differ', async () => {

@@ -6,6 +6,7 @@ import { awarenessWords } from '../../living/review';
 import { reviewWhenRead } from '../../store/living/review';
 import { readSecureProjectFile } from '../../export/secureProject';
 import { IMPORT_ACCEPT, routeImportFile, unsupportedNotice } from '../../import/route';
+import { importSeveral } from '../common/importFiles';
 import type { DraftSummary, Project } from '../../document/types';
 import { cloneDocumentAsNew } from '../../document/factory';
 import type { LibraryEntry } from '../../library/types';
@@ -33,6 +34,7 @@ import { offersHandoff } from '../../storage/handoff';
 import { BLOCKED_BY_OLDER_TAB, onStorageBlocked } from '../../storage/upgradeFence';
 import { DeleteProjectDialog, ProjectNameDialog } from './ProjectDialogs';
 import { LibraryWorkspace } from './workspace/LibraryWorkspace';
+import { titleOf } from './workspace/model';
 import { compareText, fold } from '../../library/tokens';
 import type { WorkspaceActions } from './workspace/actions';
 import { UniversalSearch } from './search/UniversalSearch';
@@ -136,8 +138,10 @@ export function LibraryScreen({ session }: { session: DocumentSession }) {
     await session.refreshLibrary();
   };
 
-  const onImport = async (file: File | undefined) => {
+  const onImport = async (files: readonly File[]) => {
+    const [file] = files;
     if (!file) return;
+    if (files.length > 1) return importSeveral(files, session, viewProject);
     // A library backup is not a diagram: read as one, a valid ZIP was called invalid JSON. It goes to
     // Restore instead — the only way in from a first-run Home, which has no Restore button (#172).
     if (await looksLikeBackup(file)) {
@@ -177,7 +181,7 @@ export function LibraryScreen({ session }: { session: DocumentSession }) {
       // A dialog is portalled out of this element but its events still bubble here through React —
       // a file let go over one must not import (or open) behind it.
       if (event.target instanceof Element && event.target.closest('.dc-modal-backdrop')) return;
-      void onImport(event.dataTransfer.files[0]);
+      void onImport([...event.dataTransfer.files]);
     },
   };
 
@@ -220,9 +224,10 @@ export function LibraryScreen({ session }: { session: DocumentSession }) {
       type="file"
       // A backup too: Import is where someone with only a ZIP and an empty Home will look.
       accept={`${IMPORT_ACCEPT},.zip,application/zip`}
+      multiple
       hidden
       onChange={(event) => {
-        void onImport(event.target.files?.[0]);
+        void onImport([...(event.target.files ?? [])]);
         event.target.value = '';
       }}
     />
@@ -297,7 +302,12 @@ export function LibraryScreen({ session }: { session: DocumentSession }) {
   const actions: WorkspaceActions = {
     // A browser's project is a grouping, with no folders: a new diagram is in it or in none.
     newDiagram: (place) => void session.newDocument(undefined, undefined, place?.project),
-    rename: (entry) => setRenaming(summaryOf(entry.id)),
+    rename: (entry) => {
+      // By the name on its card: one still untitled is shown by what is drawn in it, and a dialog that
+      // said "Untitled diagram" looked like it was about some other one.
+      const summary = summaryOf(entry.id);
+      setRenaming(summary && { ...summary, title: titleOf(entry) });
+    },
     duplicate: (entry) => void session.duplicateDocument(entry.id),
     moveTargets: (entry) => [
       { label: 'No project', checked: !entry.project, run: () => void session.moveDocumentToProject(entry.id, undefined) },

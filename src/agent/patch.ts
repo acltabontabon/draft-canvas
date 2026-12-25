@@ -101,7 +101,7 @@ import {
   type RoomContext,
   type RoomSpec,
 } from './input';
-import { anchorRectOf, attachNote, captionSizer, connectorFor, edgeLabelSize, flowFromSpec, lineOf, measureContext, noteNode, placeBlock, placeRoom, settleDown, sizeToFit, spacingOf, type PlacedRoom } from './place';
+import { anchorRectOf, attachNote, captionSizer, connectorFor, edgeLabelSize, flowFromSpec, gapForWords, levelWithRow, lineOf, measureContext, noteNode, placeBlock, placeRoom, settleDown, sizeToFit, spacingOf, type PlacedRoom } from './place';
 import { CAPTION_BACKSTOP_MS, pastDeadline, relaxLayoutAnchors, repairAnchors, withBudget } from './route';
 import { arrangeView, fitGroups, placeBeside, placeInGroup, readArrange, readingDirectionOf, scopeOf } from './arrange';
 import { makeRoom } from '../document/makeRoom';
@@ -1885,6 +1885,13 @@ function addBlock(
   // down upstream of it, behind the app that calls it.
   const hosts = [...weight.entries()].sort((a, b) => b[1] - a[1] || (feeds.get(b[0]) ?? 0) - (feeds.get(a[0]) ?? 0) || (a[0] < b[0] ? -1 : 1)).map(([id]) => id);
 
+  /** The words on each connector between the new part and what was there, as big as they are drawn. */
+  const wordsBetween = (lookup: ReadonlyMap<string, DraftNode>) => bridging.flatMap((e) => {
+    const s = lookup.get(e.from);
+    const t = lookup.get(e.to);
+    return s && t ? [edgeLabelSize(connectorFor(e, s, t, []), s, t, ctx)] : [];
+  });
+
   /** Whether the new part feeds `host` more than it is fed by it: it then goes upstream of it. */
   const feedsHost = (host: string | undefined) => bridging.filter((e) => e.to === host).length > bridging.filter((e) => e.from === host).length;
 
@@ -1963,12 +1970,7 @@ function addBlock(
     const along = right ? Math.max(...block.nodes.map((n) => n.x + n.width)) - Math.min(...block.nodes.map((n) => n.x)) : Math.max(...block.nodes.map((n) => n.y + n.height)) - Math.min(...block.nodes.map((n) => n.y));
     // A caption's gap before the step and one after, as an arrangement leaves between two shapes.
     const lookup = new Map([...view.nodes, ...block.nodes].map((node) => [node.id, node]));
-    const captionRoom = Math.max(0, ...bridging.map((e) => {
-      const s = lookup.get(e.from);
-      const t = lookup.get(e.to);
-      return s && t ? edgeLabelSize(connectorFor(e, s, t, []), s, t, ctx).width : 0;
-    }));
-    const gap = Math.max(72, captionRoom + 40);
+    const gap = gapForWords(wordsBetween(lookup))[right ? 'x' : 'y'];
     const delta = Math.round(along + gap * 2 - (start(ahead) - end(from)));
     if (delta <= 0 || delta > MOST_ROOM) return undefined;
     const axis = right ? 'x' : 'y';
@@ -1999,17 +2001,7 @@ function addBlock(
       const minX = Math.min(...block.nodes.map((n) => n.x));
       const minY = Math.min(...block.nodes.map((n) => n.y));
       const size = { width: Math.max(...block.nodes.map((n) => n.x + n.width)) - minX, height: Math.max(...block.nodes.map((n) => n.y + n.height)) - minY };
-      // Far enough from the host for the widest caption on a connector into the block to sit clear.
-      const lookup = new Map([...base.nodes, ...block.nodes].map((node) => [node.id, node]));
-      const captionRoom = Math.max(
-        0,
-        ...bridging.map((e) => {
-          const s = lookup.get(e.from);
-          const t = lookup.get(e.to);
-          return s && t ? edgeLabelSize(connectorFor(e, s, t, []), s, t, ctx).width : 0;
-        }),
-      );
-      const gap = Math.max(72, captionRoom + 40);
+      const gap = gapForWords(wordsBetween(new Map([...base.nodes, ...block.nodes].map((node) => [node.id, node]))));
       const touching = bridging.filter((e) => e.from === host || e.to === host).map((e) => block.nodes.find((n) => n.id === (e.from === host ? e.to : e.from)))[0];
       const meets = touching ? lineOf(touching) : undefined;
       const lead = meets && { x: meets.x - minX, y: meets.y - minY };
@@ -2020,7 +2012,9 @@ function addBlock(
           ? placeBlock(base, hostNode, size, direction, hostGroup, gap, feedsHost(host), [], lead, attempt.squarely ? 'ahead' : 'square')
           : undefined;
       if (!spot && (attempt.beside || attempt.squarely)) return undefined;
-      const origin = spot ?? freeOriginFor(base, size);
+      // Level with the row it joins; a gap that was opened for it is shared out evenly already.
+      const level = spot && lead && hostNode && !attempt.beside && !attempt.room ? levelWithRow(base, hostNode, size, direction, spot, lead, hostGroup) : spot;
+      const origin = level ?? freeOriginFor(base, size);
       for (const n of block.nodes) {
         const moved = { ...n, x: Math.round(n.x - minX + origin.x), y: Math.round(n.y - minY + origin.y) };
         if (!moved.parentId && hostGroup && intoExisting.some((s) => s.id === n.id)) moved.parentId = hostGroup;

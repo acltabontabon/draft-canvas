@@ -1,3 +1,4 @@
+import { create, newCanvas } from './canvas';
 import { openGallery } from './library';
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
@@ -41,4 +42,56 @@ test('web saving uses local autosave and portable export/import even when native
   await expect(page.getByLabel('Diagram title')).toHaveValue('Portable export copy');
   await expect(page.locator('.dc-node')).toHaveCount(6);
   await expect(page.getByRole('button', { name: 'File', exact: true })).toHaveCount(0);
+});
+
+/**
+ * A field puts its words in the diagram when it is left, and a page that goes away never leaves one:
+ * a name half typed was gone after a reload, after Back, and with a closed tab, while the corner said
+ * "Saved locally".
+ */
+test('words still being typed outlive a reload, Back and a closed tab', async ({ page, context }) => {
+  await newCanvas(page, 'Half a sentence');
+  await create(page, 'Service', { x: 420, y: 300 });
+  await expect(page.locator('.dc-save')).toHaveText('Saved locally');
+  const shape = page.locator('.dc-node').first();
+  const address = page.url();
+
+  await shape.dblclick();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('Checkout');
+  await page.reload();
+  await expect(shape).toContainText('Checkout');
+
+  // A card on the shape keeps its words the same way.
+  await shape.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Attach note', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Attached note' })).toBeFocused();
+  await page.keyboard.type('Asks for the address first');
+  await page.goBack();
+  await expect(page.locator('.dc-home-shelf-head').first()).toBeVisible();
+  await page.goto(address);
+  await page.locator('.dc-attachment-badge').click();
+  await page.locator('.dc-attachment-chip').click();
+  await expect(page.locator('.dc-attachment-note')).toHaveText('Asks for the address first');
+  await page.keyboard.press('Escape');
+
+  // A closed tab may be given no time to save anything: what was typed was saved while it was typed.
+  await shape.dblclick();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('Checkout desk');
+  await expect(page.locator('.dc-save')).not.toHaveText('Saved locally');
+  await expect(page.locator('.dc-save')).toHaveText('Saved locally');
+  const later = await context.newPage();
+  await later.goto(address);
+  await expect(later.locator('.dc-node').first()).toContainText('Checkout desk');
+
+  // Taken back with Escape, they are taken back everywhere.
+  await page.keyboard.press('Escape');
+  await expect(shape).toContainText('Checkout');
+  await expect(shape).not.toContainText('desk');
+  await expect(async () => {
+    await later.reload();
+    await expect(later.locator('.dc-node').first()).toBeVisible();
+    await expect(later.locator('.dc-node').first()).not.toContainText('desk', { timeout: 500 });
+  }).toPass();
 });

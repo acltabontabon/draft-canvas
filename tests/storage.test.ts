@@ -1055,6 +1055,113 @@ describe('autosave', () => {
     autosave.dispose();
   });
 
+  it('waits the same way for one moved to Recently deleted, whose row is still there', async () => {
+    const repository = new MemoryRepository();
+    const doc = documentWith('Binned');
+    await repository.save(doc);
+    const conflicts: string[] = [];
+    let state: { status: string; conflict?: string } = { status: 'idle' };
+    const autosave = new Autosave({ repository, onStateChange: (next) => (state = next), onConflict: (_id, kind) => conflicts.push(kind) });
+    autosave.track(doc);
+    const id = doc.metadata.id;
+    const count = async () => (await repository.load(id))!.nodes.length;
+    const wider = (by: number) => addNodes(doc, Array.from({ length: by }, (_, i) => createNode({ type: 'note', x: 0, y: 400 * (i + 1) })));
+    const before = await count();
+
+    // Said once, whether or not anything is waiting; nothing is written into it.
+    autosave.setDeletedElsewhere(id, true);
+    autosave.setDeletedElsewhere(id, true);
+    expect(conflicts).toEqual(['deleted']);
+    expect(state).toMatchObject({ status: 'error', conflict: 'deleted' });
+    autosave.schedule(wider(1));
+    expect(await autosave.flush()).toBe(false);
+    expect(await autosave.flushToLeave(), 'an edit is owed: asked before it is left').toBe(false);
+    expect(await count()).toBe(before);
+
+    // Kept: written, and saving goes on.
+    expect(await autosave.resolveConflict('keep')).toBe(true);
+    expect(state.conflict).toBeUndefined();
+    expect(await count()).toBe(before + 1);
+
+    // Taken out again in the other tab: there is nothing left to ask, and what waited is written.
+    autosave.setDeletedElsewhere(id, true);
+    autosave.schedule(wider(2));
+    autosave.setDeletedElsewhere(id, false);
+    expect(await autosave.flush()).toBe(true);
+    expect(state.conflict).toBeUndefined();
+    expect(await count()).toBe(before + 2);
+
+    // Nothing changed here since: it is left where it is without a question.
+    autosave.setDeletedElsewhere(id, true);
+    autosave.schedule({ ...wider(2), viewport: { x: 5, y: 5, zoom: 2 } }, { cameraOnly: true });
+    expect(await autosave.flushToLeave()).toBe(true);
+    // Asked until something else is on screen, which may be waiting to be written itself.
+    expect(state.conflict).toBe('deleted');
+    const next = documentWith('Next');
+    await repository.save(next);
+    autosave.track(next);
+    autosave.schedule(addNodes(next, [createNode({ type: 'note', x: 0, y: 400 })]));
+    autosave.leave('another');
+    expect(state.conflict).toBe('deleted');
+    autosave.leave(id);
+    expect(await autosave.flush()).toBe(true);
+    expect(state.conflict).toBeUndefined();
+    expect((await repository.load(next.metadata.id))!.nodes).toHaveLength(next.nodes.length + 1);
+
+    // Told of it while a write is under way: the question outlasts the write.
+    autosave.schedule(wider(3));
+    const writing = autosave.flush();
+    autosave.setDeletedElsewhere(id, true);
+    await writing;
+    expect(state).toMatchObject({ status: 'error', conflict: 'deleted' });
+
+    // Then deleted for good: still asked, once, and kept means stored again.
+    autosave.schedule(wider(4));
+    await repository.remove(id);
+    autosave.setGoneElsewhere(id);
+    expect(state).toMatchObject({ status: 'error', conflict: 'deleted' });
+    expect(await autosave.resolveConflict('keep')).toBe(true);
+    expect(await count()).toBe(before + 4);
+
+    // And one that owes nothing is left as it is, gone or not.
+    autosave.setDeletedElsewhere(id, true);
+    await repository.remove(id);
+    autosave.setGoneElsewhere(id);
+    expect(await autosave.flushToLeave()).toBe(true);
+    expect(await repository.has(id)).toBe(false);
+    autosave.dispose();
+  });
+
+  it('asks about one deleted for good that nothing was asked about yet', async () => {
+    let known: string | undefined;
+    const repository = Object.assign(new MemoryRepository(), { knownContentStamp: () => known });
+    const doc = documentWith('Gone');
+    const id = doc.metadata.id;
+    const conflicts: string[] = [];
+    const autosave = new Autosave({ repository, onStateChange: () => {}, onConflict: (_id, kind) => conflicts.push(kind) });
+    autosave.track(doc);
+
+    // Never stored by this tab: a new diagram whose first save failed was deleted by nobody.
+    autosave.setGoneElsewhere(id);
+    expect(conflicts).toEqual([]);
+    known = 's1';
+    // A save that is owed finds out by itself; looking around owes nothing.
+    autosave.schedule(addNodes(doc, [createNode({ type: 'note', x: 0, y: 400 })]));
+    autosave.setGoneElsewhere(id);
+    const writing = autosave.flush();
+    autosave.setGoneElsewhere(id);
+    expect(conflicts).toEqual([]);
+    expect(await writing).toBe(true);
+    await repository.remove(id);
+    autosave.schedule({ ...doc, viewport: { x: 5, y: 5, zoom: 2 } }, { cameraOnly: true });
+    autosave.setGoneElsewhere(id);
+    autosave.setGoneElsewhere(id);
+    expect(conflicts).toEqual(['deleted']);
+    expect(await autosave.resolveConflict('keep')).toBe(true);
+    expect(await repository.has(id)).toBe(true);
+    autosave.dispose();
+  });
+
   it('never re-writes the copy it just loaded (reopening after a conflict mints no new stamp)', async () => {
     const repository = new RecordingRepository();
     const states: string[] = [];

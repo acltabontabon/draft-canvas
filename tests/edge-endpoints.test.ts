@@ -80,6 +80,18 @@ describe('spreading automatic ends along a side', () => {
     expect(startsOf(nodes, edges).every((s) => s.side === 'right')).toBe(true);
   });
 
+  // A Queue's tube is only 30 or so high. Held twelve pixels off its ends, two arrows had eight left
+  // between them and three had four, or were sent over the top.
+  it.each([[2, 16], [3, 8]])('keeps %i arrows on the side of a Queue at least %i apart', (count, apart) => {
+    const queue = createNode({ id: 'q', type: 'queue', x: 600, y: 300, text: 'Orders', width: 140, height: 72 });
+    const far = Array.from({ length: count }, (_, i) => box(`f${i}`, 0, 270 + (i - (count - 1) / 2) * 120, 176, 68));
+    const edges = far.map((node, i) => edge(`e${i}`, node.id, 'q', { semantic: SEMANTICS[i] }));
+    const ends = edges.map((e) => connectorRoutes(e, { nodes: [queue, ...far], edges }, 'transient')!.request.target);
+    expect(ends.map((end) => end.side)).toEqual(Array(count).fill('left'));
+    const ys = ends.map((end) => end.y).sort((p, q) => p - q);
+    for (let i = 1; i < ys.length; i += 1) expect(ys[i]! - ys[i - 1]!).toBeGreaterThanOrEqual(apart - 0.5);
+  });
+
   it('hands a full side\'s outermost ends to the side facing their far ends', () => {
     // Six ends into a 60px side: room for four at most. The far shapes sit well above and below.
     const nodes = [box('a', 0, 400, 160, 60)];
@@ -99,6 +111,31 @@ describe('spreading automatic ends along a side', () => {
     const edges = [edge('e0', 'a', 'b0', { semantic: 'calls' }), edge('e1', 'a', 'b1', { semantic: 'writes' })];
     const starts = startsOf(nodes, edges);
     expect(Math.abs(starts[1]!.y - starts[0]!.y)).toBeGreaterThanOrEqual(ENDPOINT_MIN_SPACING);
+  });
+
+  // A few pixels out of each other's reach, or beside a reply, the line took a step though both shapes
+  // had a place for it to run straight.
+  it.each([['a line', {}], ['a request and its reply', { hasResponse: true }]] as const)('draws %s straight though one end shares its side', (_what, extra) => {
+    const nodes = [
+      createNode({ id: 'buyer', type: 'actor', x: 0, y: 204, text: 'Buyer' }),
+      createNode({ id: 'worker', type: 'service', serviceKind: 'worker', x: 300, y: 211, text: 'Worker' }),
+      createNode({ id: 'ledger', type: 'database', x: 300, y: 420, text: 'Ledger' }),
+    ];
+    const edges = [edge('asks', 'buyer', 'worker', { semantic: 'calls', ...extra }), edge('keeps', 'buyer', 'ledger', { semantic: 'writes' })];
+    const { request, response } = connectorRoutes(edges[0]!, { nodes, edges }, 'transient')!;
+    for (const line of response ? [request, response] : [request]) expect(line.source.y).toBeCloseTo(line.target.y);
+    const keeps = connectorRoutes(edges[1]!, { nodes, edges }, 'transient')!.request.source;
+    expect(keeps.y - (response?.target.y ?? request.source.y)).toBeGreaterThanOrEqual(ENDPOINT_MIN_SPACING);
+  });
+
+  // The reply's step out from its request was cut short on the side with less drawn on it.
+  it.each([['database', 'queue', 7, 260], ['actor', 'queue', 0, 260], ['database', 'database', -9, -240]] as const)('draws a reply straight beside its straight request (%s to %s)', (one, other, y, third) => {
+    const nodes = [createNode({ id: 'one', type: one, x: 0, y: 0, text: 'One' }), createNode({ id: 'other', type: other, x: 340, y, text: 'Other' }), createNode({ id: 'third', type: 'service', x: 340, y: third, text: 'Third' })];
+    const edges = [edge('asks', 'one', 'other', { semantic: 'calls', hasResponse: true }), edge('tells', 'one', 'third', { semantic: 'writes' })];
+    const { request, response } = connectorRoutes(edges[0]!, { nodes, edges }, 'transient')!;
+    expect(request.source.y).toBeCloseTo(request.target.y);
+    expect(response!.source.y).toBeCloseTo(response!.target.y);
+    expect(Math.abs(response!.source.y - request.target.y)).toBeGreaterThanOrEqual(8);
   });
 
   it('does not reorder a side\'s ends for a one-pixel move that changes no far end\'s order', () => {

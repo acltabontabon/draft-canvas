@@ -18,6 +18,8 @@ export const UNLISTED_TECHNOLOGIES = [
   'Azure API Management', 'Application Load Balancer', 'Network Load Balancer', 'Amazon CloudFront', 'Google Pub/Sub', 'Google Cloud Storage', 'Google Cloud SQL', 'Google BigQuery', 'Google Dataflow',
   'Amazon Aurora', 'Amazon EFS', 'Amazon DocumentDB', 'Amazon Neptune', 'Amazon MQ', 'AWS DMS', 'AWS AppSync', 'Azure SQL',
   'Azure Files', 'Azure Front Door', 'Debezium', 'Redpanda', 'Pinecone', 'Weaviate', 'pgvector', 'NATS JetStream',
+  'AWS Lambda', 'Azure Functions', 'Google Cloud Functions', 'Cloudflare Workers', 'AWS WAF', 'Azure Firewall', 'Google Cloud Armor',
+  'Amazon EC2', 'Google Compute Engine', 'Azure Virtual Machines', 'React Native', 'SwiftUI',
 ];
 
 /**
@@ -28,9 +30,9 @@ export const UNLISTED_TECHNOLOGIES = [
  * list on purpose: the catalog's other three thousand names still need typing in full.
  */
 export const SERVICE_STACKS = [
-  'Spring Boot', 'Node.js', 'Express', 'NestJS', 'Next.js', 'Python', 'Django', 'Flask', 'FastAPI', 'Go', 'Rust', 'Java',
+  'Spring Boot', 'Node.js', 'Express', 'NestJS', 'Python', 'Django', 'Flask', 'FastAPI', 'Go', 'Rust', 'Java',
   'Kotlin', 'Ktor', 'Quarkus', '.NET', 'C#', 'Ruby on Rails', 'Ruby', 'PHP', 'Laravel', 'Elixir', 'Scala', 'TypeScript',
-  'Deno', 'Bun', 'GraphQL', 'React', 'Vue.js', 'Angular', 'Svelte', 'Flutter', 'Swift', 'AWS Lambda', 'Cloudflare Workers',
+  'Deno', 'Bun', 'GraphQL', 'Swift',
 ];
 
 const slugOf = (name: string) => {

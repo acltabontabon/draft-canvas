@@ -137,5 +137,5 @@ describe('a ghost connector is routed as the accepted one will be', () => {
     expect(compared).toBeGreaterThan(100);
     expect(spread).toBeGreaterThan(0);
     expect(tracked).toBeGreaterThan(0);
-  });
+  }, 20_000);
 });

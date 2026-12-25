@@ -28,6 +28,12 @@ TYPES = {
     'gateway',
     'load-balancer',
     'proxy',
+    'firewall',
+    'web-app',
+    'mobile-app',
+    'function',
+    'server',
+    'internet',
     'external-system',
     'database',
     'sql-database',
@@ -66,11 +72,9 @@ ALIASES = {
     'application',
     'app',
     'backend',
-    'web-app',
     'frontend',
     'spa',
     'lambda',
-    'function',
     'consumer',
     'job',
     'cron',
@@ -138,14 +142,24 @@ ALIASES = {
     'chatbot',
     'llm',
     'mobile',
+    'ios',
+    'ios-app',
+    'android',
+    'android-app',
     'web',
     'website',
-    'client',
     'browser',
     'ui',
-    'server',
+    'portal',
+    'client',
     'monolith',
     'serverless',
+    'cloud',
+    'vm',
+    'virtual-machine',
+    'virtual-server',
+    'physical-server',
+    'host',
     'pubsub',
     'event-bus',
     'storage',
@@ -161,6 +175,10 @@ CAN_HAVE_INSIDE = {
     'worker',
     'scheduler',
     'gateway',
+    'web-app',
+    'mobile-app',
+    'function',
+    'server',
     'external-system',
     'component',
     'module',
@@ -169,7 +187,6 @@ CAN_HAVE_INSIDE = {
     'application',
     'app',
     'backend',
-    'web-app',
     'frontend',
     'spa',
     'software-system',
@@ -191,7 +208,20 @@ PEOPLE = {
     'bot',
 }
 EXTERNAL = {'external-system', 'external', 'external-service', 'external-actor', 'third-party'}
-ENTRY = PEOPLE | {'gateway', 'load-balancer', 'api-gateway', 'frontend', 'spa', 'web-app', 'scheduler', 'cron', 'job'}
+ENTRY = PEOPLE | {
+    'web-app',
+    'mobile-app',
+    'internet',
+    'gateway',
+    'load-balancer',
+    'firewall',
+    'api-gateway',
+    'frontend',
+    'spa',
+    'scheduler',
+    'cron',
+    'job',
+}
 NO_FIELDS = PEOPLE | {'junction'}
 SEMANTICS = {
     'http',
@@ -1066,14 +1096,15 @@ PAIRINGS = load_pairings()
 
 def normalized_type(word: str | None) -> str:
     """A type word the way the app reads it: case and spaces or underscores don't matter, and a word
-    that is not a type is read by the longest ending that is ("mobile-app" is an app, "orders-db" a db,
-    "external-api" somebody else's system). A word that ends in no type comes back as it was."""
+    that is not a type is read by the longest ending that is ("orders-db" is a db, "external-api"
+    somebody else's system, "auth-server" a service: only `server` itself is a machine, and only
+    `cloud` itself the internet). A word that ends in no type comes back as it was."""
     key = re.sub(r'[\s_]+', '-', (word if isinstance(word, str) else '').strip().lower())
     parts = [part for part in key.split('-') if part]
     for start in range(len(parts)):
         ending = '-'.join(parts[start:])
-        if ending in TYPES or ending in ALIASES:
-            return ending
+        if (ending in TYPES or ending in ALIASES) and not (ending == 'cloud' and start > 0):
+            return 'service' if ending == 'server' and start > 0 else ending
         if start == 0 and len(parts) > 1 and (parts[0] == 'external' or parts[:2] == ['third', 'party']):
             return 'external-system'
     return key

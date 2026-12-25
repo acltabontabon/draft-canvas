@@ -295,6 +295,35 @@ describe('every way a shape moves or a boundary changes size keeps membership ho
     expect(parentOf(doc(), inside)).toBe('b');
   });
 
+  it('a boundary put down round shapes holds them from the start, in the same undo step', () => {
+    reset([shape('a', 120, 120), shape('b', 360, 120), shape('far', 900, 120)]);
+    const made = useEditorStore.getState().addNode({ type: 'group', x: 60, y: 60, width: 520, height: 240 });
+    expect(parentOf(doc(), 'a')).toBe(made.id);
+    expect(parentOf(doc(), 'b')).toBe(made.id);
+    expect(parentOf(doc(), 'far')).toBeUndefined();
+    expect(useEditorStore.getState().history.past).toHaveLength(1);
+
+    useEditorStore.getState().undo();
+    expect(parentOf(doc(), 'a')).toBeUndefined();
+    expect(doc().nodes.some((n) => n.id === made.id)).toBe(false);
+  });
+
+  it('a boundary made inside another belongs to it, and one made round others takes them in, stacked between them', () => {
+    // Shapes in a smaller boundary keep it, and what only overlaps is left alone.
+    reset([boundary('outer', 0, 0, 1200, 800), boundary('inner', 200, 200, 300, 200, 'outer'), shape('a', 230, 240, 'inner'), shape('b', 560, 240, 'outer'), boundary('across', 700, 100, 700, 200)]);
+    const made = useEditorStore.getState().addNode({ type: 'group', x: 150, y: 150, width: 700, height: 400 });
+    expect(parentOf(doc(), made.id)).toBe('outer');
+    expect(parentOf(doc(), 'inner')).toBe(made.id);
+    expect(parentOf(doc(), 'a')).toBe('inner');
+    expect(parentOf(doc(), 'b')).toBe(made.id);
+    expect(parentOf(doc(), 'across')).toBeUndefined();
+    // Boundaries stack among themselves by z: tied, which one takes the click is left to file order.
+    const z = (id: string) => doc().nodes.find((n) => n.id === id)!.z;
+    expect(z(made.id)).toBeGreaterThan(z('outer'));
+    expect(z('inner')).toBeGreaterThan(z(made.id));
+    expect(useEditorStore.getState().history.past).toHaveLength(1);
+  });
+
   it('pulling a boundary around shapes already on the canvas takes them in, in one undo step', () => {
     reset([boundary('b', 0, 0, 200, 150), shape('a', 20, 40, 'b'), shape('c', 300, 40), shape('far', 900, 40)]);
     useEditorStore.getState().resizeNode('b', { width: 500, height: 200 });

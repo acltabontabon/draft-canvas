@@ -91,6 +91,12 @@ describe('side plan', () => {
     expect({ source: ab.source.side, target: ab.target.side }).toEqual({ source: sides!.source ?? 'top', target: sides!.target ?? 'bottom' });
   });
 
+  it('leaves a line where it is once the one it crossed has moved off it', () => {
+    const nodes = [box('a', 0, 80), box('b', 160, 320), box('c', 880, 80), box('d', 800, 560)];
+    const edges = [createEdge({ id: '1', source: 'b', target: 'c' }), createEdge({ id: '2', source: 'c', target: 'd' }), createEdge({ id: '3', source: 'a', target: 'd' })];
+    expect([...chosen(nodes, edges)]).toEqual([['3', { source: 'bottom' }]]);
+  });
+
   it('sees where a long straight connector crosses a line, however far away its ends are', () => {
     for (const far of [1_000, 100_000]) {
       const across = acrossTheMiddle(far);

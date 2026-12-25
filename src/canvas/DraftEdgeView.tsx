@@ -3,12 +3,16 @@ import { CONNECTOR_STYLE, connectorStrokePath, styledConnectorPath } from '../re
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { returnFocusToCanvas } from './canvasFocus';
 import { LIMITS } from '../document/limits';
+import { updateEdge, updateEdgeAttachment } from '../document/operations';
 import { reconnectProblem } from '../document/reconnect';
+import { TEXT_FIELD_LIMITS } from '../document/sanitize';
 import { anchorOnShape } from '../document/queueGeometry';
 import { visibleEdgesForPlayback } from '../presentation/visibleEdges';
 import { useInternalNode, useReactFlow, useReactFlowStoreApi, type EdgeProps } from '@xyflow/react';
 import { useShallow } from 'zustand/react/shallow';
 import type { DraftEdge, DraftNode, DraftPoint, EdgeRouting } from '../document/types';
+import { sequenceLayoutFor, sizingContext } from '../nodes/describe';
+import { columnNear, offsetOnLifeline, participantAt } from '../sequence/layout';
 import { capabilityFor, categoryOf, type NodeCategory } from '../document/connectorSemantics';
 import { edgeTierInPlayback, findFlow, lensEdgeTier, stepIndexOf, type ExplainTier } from '../document/flow';
 import { dimming } from '../presentation/scene';
@@ -48,9 +52,11 @@ import { drawnAsProposed } from '../store/proposed';
 import { compensationLabelParts } from '../edges/compensationMarker';
 import { compensationDisplayLabel } from '../document/compensation';
 import { EdgeLabels } from './EdgeLabels';
+import { boundaryAt, shapeAt } from './dragTargets';
 import { rectOfInternal } from './edgeGeometry';
 import { connectorMarkRow, markRowAttachmentsWidth } from '../edges/connectorMarks';
 import { getMeasurer } from '../render/text/measure';
+import { drawnOf, touching } from '../nodes/contact';
 import { obstaclesForEdge, withoutNodes } from '../edges/obstacles';
 import { badgeCrowds, badgePoint } from '../edges/badgePoint';
 import { bridgePath } from '../edges/bridge';
@@ -68,6 +74,7 @@ import { outageEdgeOf } from '../store/outage';
 import { selectEdge, selectNode } from '../store/selectors';
 import { useUiStore } from '../store/uiStore';
 import { useAuthoring } from '../store/authoring';
+import { holdWords, letGoOfWords } from '../store/wordsInHand';
 import { useDiagramStyle } from './useDiagramStyle';
 import { useThemeValue } from '../theme/useTheme';
 import { FONTS, cssFont } from '../render/text/fonts';
@@ -77,7 +84,6 @@ import { motionMs, prefersReducedMotion } from '../lib/motion';
 import { buildUpOf, edgeBuildUp, edgeRevealLate } from '../presentation/buildUp';
 import { seenCrossings } from '../presentation/visibleEdges';
 import { useHeldForLanding } from './buildUpArrival';
-import { pointInBox } from '../lib/math';
 import { isImeKeyEvent } from '../lib/isEditableTarget';
 import { EdgeBendHandles, type BendPreview } from './EdgeBendHandles';
 import { stepPolyline, translateWaypoints } from '../edges/waypoints';
@@ -86,7 +92,10 @@ import { computeEdgeRoutes, edgeRoutes, routedCaption, routedLabel, searchAllowe
 import { endpointPlan } from '../edges/endpoints';
 import { sequenceAnchorRect } from '../edges/sequenceAnchors';
 import { separationPlan } from '../edges/separation';
+import { withWords, wordsPlan } from '../edges/wordsPlan';
 import { DRAG_THRESHOLD_PX } from './gestureThresholds';
+import { DOT_REACH } from './hitRings';
+import { heldShort, touchingLine, type TouchingLine } from '../edges/contact';
 import { PORTAL_RING, portalName, portalOf, portalWordsRect, slotPoint, type PortalEnd } from '../edges/portal';
 import { portalPlan } from '../edges/portalPlan';
 import { morphRoute, settleRoute } from './routeMorph';
@@ -119,7 +128,7 @@ function RecoveryHoverTooltip({ parentId, x, y, side }: { parentId: string; x: n
 /** Each connector's last routes and every input they were made from, compared by identity. Most
  *  renders (selection, lens, playback, hover) move none of them, and building the shared cache's
  *  string key meant serialising every obstacle rect on each of those renders, for every connector. */
-const LAST_ROUTES = new Lru<string, { inputs: readonly unknown[]; routes: EdgeRoutes }>(LIMITS.maxEdges);
+const LAST_ROUTES = new Lru<string, { inputs: readonly unknown[]; routes: EdgeRoutes; line: TouchingLine; reply: TouchingLine | null }>(LIMITS.maxEdges);
 
 /** The route each connector was last drawn along, before wobble or bridges: what a changed route
  *  eases from (`routeMorph.ts`). */
@@ -356,6 +365,7 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
       remove: (attachmentId) => useEditorStore.getState().removeEdgeAttachment(id, attachmentId),
       detach: (attachmentId) => useEditorStore.getState().detachEdgeAttachment(id, attachmentId),
       reorder: (attachmentId, direction) => useEditorStore.getState().reorderEdgeAttachment(id, attachmentId, direction),
+      put: (room, attachmentId, patch) => updateEdgeAttachment(room, id, attachmentId, patch),
     }),
     [id],
   );
@@ -441,6 +451,9 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
   // How far this connector's reply label moves to keep clear of a neighbour's
   // (`edges/replyLabels.ts`): identity-stable out of a memoized plan, and `undefined` for most.
   const replyShift = useEditorStore((state) => replyLabelPlan(state.document.nodes, visibleEdgesForPlayback(state.document, state.flowPlayback)).shiftFor(id));
+  // Where its words go when another connector runs through the place its route gave them
+  // (`edges/wordsPlan.ts`): identity-stable out of a memoized plan, and `undefined` for most.
+  const wordsSpot = useEditorStore((state) => wordsPlan(state.document.nodes, visibleEdgesForPlayback(state.document, state.flowPlayback)).spotFor(id));
   // A numbered step rides inside each connector's own label chip, so while a flow's steps show, a
   // group whose members carry them keeps separate labels.
   const groupStepped = useEditorStore((state) => {
@@ -458,31 +471,12 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
         })
       : null,
   );
-  // Where the two shapes sit in the document, as one primitive — set against React Flow's live
-  // positions, it says whether a gesture is carrying both ends (and so this connector's bends) along.
-  // The node objects themselves, so nothing is allocated per store update — and only a bent
-  // connector asks at all.
-  const committedSource = useEditorStore((state) => (edge && (edge.waypoints || edge.portal || edge.sourceAnchor?.participantId) ? selectNode(state.document, edge.source) : undefined));
-  const committedTarget = useEditorStore((state) => (edge && (edge.waypoints || edge.portal || edge.targetAnchor?.participantId) ? selectNode(state.document, edge.target) : undefined));
-  const sourceType = useEditorStore((state) => selectNode(state.document, edge?.source ?? '')?.type);
-  const targetType = useEditorStore((state) => selectNode(state.document, edge?.target ?? '')?.type);
-  // With the type, what a Service is drawn as: a Worker's connectors meet its glyph, not its box.
-  const sourceServiceKind = useEditorStore((state) => selectNode(state.document, edge?.source ?? '')?.serviceKind);
-  const targetServiceKind = useEditorStore((state) => selectNode(state.document, edge?.target ?? '')?.serviceKind);
-  const sourceComponentKind = useEditorStore((state) => selectNode(state.document, edge?.source ?? '')?.componentKind);
-  const targetComponentKind = useEditorStore((state) => selectNode(state.document, edge?.target ?? '')?.componentKind);
-  // And its words: a glyph grows into the room they leave (`dataStoreScale`), so they decide where
-  // its edges are. Each its own selector, a string the store already holds: nothing is built here.
-  const sourceText = useEditorStore((state) => selectNode(state.document, edge?.source ?? '')?.text);
-  const targetText = useEditorStore((state) => selectNode(state.document, edge?.target ?? '')?.text);
-  const sourceTechnology = useEditorStore((state) => selectNode(state.document, edge?.source ?? '')?.technology);
-  const targetTechnology = useEditorStore((state) => selectNode(state.document, edge?.target ?? '')?.technology);
-  const sourceDescription = useEditorStore((state) => selectNode(state.document, edge?.source ?? '')?.description);
-  const targetDescription = useEditorStore((state) => selectNode(state.document, edge?.target ?? '')?.description);
-  const sourceDatabaseKind = useEditorStore((state) => selectNode(state.document, edge?.source ?? '')?.databaseKind);
-  const targetDatabaseKind = useEditorStore((state) => selectNode(state.document, edge?.target ?? '')?.databaseKind);
-  const sourceArtifactKind = useEditorStore((state) => selectNode(state.document, edge?.source ?? '')?.artifactKind);
-  const targetArtifactKind = useEditorStore((state) => selectNode(state.document, edge?.target ?? '')?.artifactKind);
+  // The two shapes, for what decides where a line meets each: the type and kind it is drawn as, and
+  // the words a glyph grows around. Set against React Flow's live positions they also say whether a
+  // gesture is carrying both ends (and so this connector's bends) along. The objects the store
+  // already holds, so nothing is built here, and each is a new one only when that shape was changed.
+  const sourceShape = useEditorStore((state) => selectNode(state.document, edge?.source ?? ''));
+  const targetShape = useEditorStore((state) => selectNode(state.document, edge?.target ?? ''));
   // Whether this connector is drawn as proposed: what the file leaves out of what exists, the
   // analyses' own rule (`store/proposed.ts`). One set for every connector, kept between updates.
   const drawnProposed = useEditorStore((state) => drawnAsProposed(state, id));
@@ -500,24 +494,21 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
   // focused while it is still there, its blur would commit what Escape is reverting. A blur (a click
   // or Tab elsewhere) has already put focus where it was going, and is left alone.
   const returnFocus = useRef(false);
-  const [editing, setEditing] = useState(false);
-  const stopEditing = useCallback((byKey = false) => {
+  // Anything a diagram shows on a connector, the person looking at it can double-click and change:
+  // its label, its condition, its reply. One at a time, since there is one keyboard.
+  const [typing, setTyping] = useState<ConnectorWordsField | null>(null);
+  const editing = typing === 'label';
+  const stopTyping = useCallback((byKey = false) => {
     returnFocus.current = byKey;
-    setEditing(false);
-  }, []);
-  // The condition chip is editable in place exactly like the label chip: anything a diagram shows
-  // on a connector, the person looking at it can double-click and change — a route rule shouldn't
-  // send them hunting for the inspector's own Condition field.
-  const [editingCondition, setEditingCondition] = useState(false);
-  const stopEditingCondition = useCallback((byKey = false) => {
-    returnFocus.current = byKey;
-    setEditingCondition(false);
+    setTyping(null);
   }, []);
   useLayoutEffect(() => {
-    if (editing || editingCondition || !returnFocus.current) return;
+    // Left or taken away, its words are in the diagram or were taken back.
+    if (typing) return letGoOfWords;
+    if (!returnFocus.current) return;
     returnFocus.current = false;
     returnFocusToCanvas(null);
-  }, [editing, editingCondition]);
+  }, [typing]);
   const editRequested = useUiStore((state) => state.editRequestId === id);
   const compensating = Boolean(edge?.compensationFor);
   const isPortal = Boolean(edge?.portal);
@@ -582,7 +573,7 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
     // double-click refuses it too, and the inspector's name field is where it is renamed.
     // A portal draws no label, so there would be no field to type in or leave.
     // oxlint-disable-next-line react/set-state-in-effect -- one-shot external command, see comment above.
-    if (authoring && !compensating && !isPortal) setEditing(true);
+    if (authoring && !compensating && !isPortal) setTyping('label');
   }, [editRequested, authoring, compensating, isPortal]);
 
   // Computed here, ahead of the early returns below, purely so the hooks
@@ -669,8 +660,8 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
 
   if (!edge || !sourceNode || !targetNode) return null;
 
-  const sourceRect = rectOfInternal(sourceNode, sourceType && { type: sourceType, serviceKind: sourceServiceKind, componentKind: sourceComponentKind, databaseKind: sourceDatabaseKind, artifactKind: sourceArtifactKind, text: sourceText, technology: sourceTechnology, description: sourceDescription });
-  const targetRect = rectOfInternal(targetNode, targetType && { type: targetType, serviceKind: targetServiceKind, componentKind: targetComponentKind, databaseKind: targetDatabaseKind, artifactKind: targetArtifactKind, text: targetText, technology: targetTechnology, description: targetDescription });
+  const sourceRect = rectOfInternal(sourceNode, sourceShape);
+  const targetRect = rectOfInternal(targetNode, targetShape);
   if (!sourceRect || !targetRect) return null;
 
   // While an endpoint is being dragged, the path tracks the live pointer
@@ -689,7 +680,7 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
   // (`moveNodes`), so a bent connector moves with its shapes instead of jumping on the drop.
   const waypoints = bendPreview
     ? bendPreview.waypoints
-    : carriedWaypoints(edge.waypoints, committedSource, committedTarget, sourceNode, targetNode);
+    : carriedWaypoints(edge.waypoints, sourceShape, targetShape, sourceNode, targetNode);
   const displayLabel = compensationDisplayLabel(edge);
   const recoveryParts = compensationLabelParts(edge);
 
@@ -698,32 +689,18 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
     edge,
     sourceNode,
     targetNode,
-    sourceType,
-    targetType,
-    sourceServiceKind,
-    targetServiceKind,
-    sourceComponentKind,
-    targetComponentKind,
-    sourceText,
-    targetText,
-    sourceTechnology,
-    targetTechnology,
-    sourceDescription,
-    targetDescription,
-    sourceDatabaseKind,
-    targetDatabaseKind,
-    sourceArtifactKind,
-    targetArtifactKind,
+    sourceShape,
+    targetShape,
+    diagramStyle,
     dragOverride,
     bendPreview,
-    committedSource,
-    committedTarget,
     laneOffset,
     spine,
     routeObstacles,
     searchable,
     spread,
     tracks,
+    wordsSpot,
   ] as const;
   const known = LAST_ROUTES.get(id) ?? null;
   const unmoved = known !== null && known.inputs.every((input, index) => input === routeInputs[index]);
@@ -734,8 +711,8 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
   // crossing plan has usually filed it already.
   const transient = routeUnsettled;
   const routeRequest: EdgeRouteInputs = {
-    source: sequenceAnchorRect(committedSource, effectiveSourceRect, dragOverride?.endpoint === 'source' ? undefined : edge.sourceAnchor),
-    target: sequenceAnchorRect(committedTarget, effectiveTargetRect, dragOverride?.endpoint === 'target' ? undefined : edge.targetAnchor),
+    source: sequenceAnchorRect(sourceShape, effectiveSourceRect, dragOverride?.endpoint === 'source' ? undefined : edge.sourceAnchor),
+    target: sequenceAnchorRect(targetShape, effectiveTargetRect, dragOverride?.endpoint === 'target' ? undefined : edge.targetAnchor),
     routing: edge.routing,
     // The words its chip shows — a named recovery action's name — as every other reader routes them.
     label: routedLabel(edge),
@@ -761,13 +738,24 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
     // Where Tidy up moved its words along the line, if it did — as every renderer routes it.
     ...withCaptionAt(edge.captionAt),
   };
-  const routes = unmoved ? known.routes : transient ? computeEdgeRoutes(routeRequest) : edgeRoutes(routeRequest);
-  if (!unmoved) LAST_ROUTES.set(id, { inputs: routeInputs, routes });
+  const routes = unmoved ? known.routes : withWords(transient ? computeEdgeRoutes(routeRequest) : edgeRoutes(routeRequest), wordsSpot);
   const route = routes.request;
+  // What each end meets (`nodes/contact.ts`): the strokes alone run on to touch what the shapes are
+  // drawn as, and everything placed along the route below still reads the route itself. An end being
+  // dragged follows the pointer, and an end on one part of a sequence is on that part's own edge.
+  const metSource = unmoved || !sourceShape || dragOverride?.endpoint === 'source' || edge.sourceAnchor?.participantId ? null : drawnOf(sourceShape, sourceRect, diagramStyle);
+  const metTarget = unmoved || !targetShape || dragOverride?.endpoint === 'target' || edge.targetAnchor?.participantId ? null : drawnOf(targetShape, targetRect, diagramStyle);
+  const line = unmoved ? known.line : touchingLine(route, metSource, metTarget);
+  const reply = unmoved ? known.reply : routes.response && touchingLine(routes.response, metTarget, metSource);
+  if (!unmoved) LAST_ROUTES.set(id, { inputs: routeInputs, routes, line, reply });
   // Drawn as a portal (`edges/portal.ts`): two stubs and their words, and nothing between them. The
   // route above is still worked out in full, so its ends attach exactly where the line's would.
-  const portal = portalSlots && !dragOverride
-    ? portalOf({ source: slotPoint(sourceRect, portalSlots.source), target: slotPoint(targetRect, portalSlots.target) }, edge, { source: portalName(committedSource), target: portalName(committedTarget) })
+  const portalEnds = portalSlots && !dragOverride ? { source: slotPoint(sourceRect, portalSlots.source), target: slotPoint(targetRect, portalSlots.target) } : null;
+  const portal = portalEnds
+    ? portalOf(portalEnds, edge, { source: portalName(sourceShape), target: portalName(targetShape) }, {
+        source: touching(portalEnds.source, sourceShape ? drawnOf(sourceShape, sourceRect, diagramStyle) : null),
+        target: touching(portalEnds.target, targetShape ? drawnOf(targetShape, targetRect, diagramStyle) : null),
+      })
     : null;
   // A label chip is far taller than the line's own lane nudge — extra
   // separation on top of it is what keeps parallel labels from stacking.
@@ -840,7 +828,7 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
   const captionBox = captionLayout && !badgeOverCaption
     ? (() => {
         const side = captionCollapsed ? (route.trunkLabelSide ?? route.labelSide) : route.labelSide;
-        const at = captionAnchorRect(side, captionAt.x, captionAt.y, captionLayout, captionCollapsed ? responseAway : captionAwayForLane(laneOffset, responseAway));
+        const at = captionAnchorRect(side, captionAt.x, captionAt.y, captionLayout, captionAwayForLane(captionCollapsed ? 0 : laneOffset, responseAway, route.captionAway));
         const left = at.align === 'start' ? at.x : at.align === 'end' ? at.x - captionLayout.width : at.x - captionLayout.width / 2;
         return { left, top: at.y, width: captionLayout.width, height: captionLayout.height };
       })()
@@ -904,7 +892,10 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
   // exactly as precise as Clean regardless of how bold Sketch's wobble gets —
   // see the hit-path/decorative-path split further down.
   const profile = diagramStyle.hand;
-  const styledPath = portal ? portal.d : styledConnectorPath(route.d, edge, !transient);
+  const styledPath = portal ? portal.d : styledConnectorPath(line.d, edge, !transient);
+  /** The ends that meet a boundary, whose dot shows under the line there (`DOT_REACH`). */
+  const atBoundary =
+    sourceShape?.type === 'group' || targetShape?.type === 'group' ? { source: sourceShape?.type === 'group', target: targetShape?.type === 'group' } : null;
   // Bundle members each draw the whole shared trunk, so they must wobble it
   // identically or it frays into a rope — see `strokeSeed`.
   const seed = strokeSeed(edge.id, route.trunkLabel ? spine : undefined);
@@ -933,7 +924,7 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
   const usesHandDrawnArrow = edge.directed && profile.arrowStyle === 'per-edge-hand' && !portal;
   const arrowPath = usesHandDrawnArrow
     ? sketchArrowPath(
-        route.target,
+        line.target,
         endTangent(route, edge.routing, 'target'),
         arrowSeed(edge.id, route.trunkLabel ? spine : undefined),
         profile.arrowJitter,
@@ -949,13 +940,14 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
   // *original source* node — that's what makes its `markerEnd` correctly point back at A; don't
   // "fix" the apparent reversal. See `responseLaneFor`'s own doc comment in `edges/routing.ts`.
   const responseRoute = portal ? null : routes.response;
-  const responseDrawnPath = responseRoute
-    ? connectorStrokePath(styledConnectorPath(responseRoute.d, edge, keepWobble), `${seed}${RESPONSE_SEED_SUFFIX}`, profile, keepWobble)
+  const responseStyledPath = responseRoute && reply ? styledConnectorPath(reply.d, edge, keepWobble) : null;
+  const responseDrawnPath = responseStyledPath
+    ? connectorStrokePath(responseStyledPath, `${seed}${RESPONSE_SEED_SUFFIX}`, profile, keepWobble)
     : null;
   const responseUsesHandDrawnArrow = responseRoute && edge.directed && profile.arrowStyle === 'per-edge-hand';
   const responseArrowPath = responseUsesHandDrawnArrow
     ? sketchArrowPath(
-        responseRoute.target,
+        reply!.target,
         endTangent(responseRoute, edge.routing, 'target'),
         `${edge.id}:response-head`,
         profile.arrowJitter,
@@ -971,6 +963,9 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
   const responseLabel = routes.responseLabel && replyShift && !routeUnsettled
     ? { ...routes.responseLabel, x: routes.responseLabel.x + replyShift.x, y: routes.responseLabel.y + replyShift.y }
     : routes.responseLabel;
+  const replyYield = responseLabel && responseLayout && typing !== 'response'
+    ? wordsYieldStyle(wordsYield(replyBox(responseLabel, responseLayout), [sourceRect, targetRect]))
+    : undefined;
   // Compact by default; the response's own half of a two-phase presentation pulse also counts as
   // "useful to see right now", same as hover/selection.
   const responseRevealed = selected || hovering || pulseTarget === 'response';
@@ -1036,7 +1031,7 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
           all, and a bent one's stops at its outermost run, so half of the band past it was dead. */}
       <path
         className="dc-edge-hit react-flow__edge-interaction"
-        d={styledPath}
+        d={atBoundary ? heldShort(styledPath, DOT_REACH, atBoundary) : styledPath}
         fill="none"
         stroke="#000"
         strokeOpacity={0}
@@ -1046,7 +1041,7 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
       {responseRoute && (
         <path
           className="dc-edge-hit react-flow__edge-interaction"
-          d={styledConnectorPath(responseRoute.d, edge, keepWobble)}
+          d={atBoundary ? heldShort(responseStyledPath!, DOT_REACH, { source: atBoundary.target, target: atBoundary.source }) : responseStyledPath!}
           fill="none"
           stroke="#000"
           strokeOpacity={0}
@@ -1301,7 +1296,8 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
           into the line it's meant to interrupt — see the `isVerticalConnector` branch below,
           which is the one thing that *does* differ by orientation, and only to keep the glyph
           itself looking identical either way. */}
-      {edge.kind === 'async' &&
+      {!portal &&
+        edge.kind === 'async' &&
         !edge.async &&
         (() => {
           // `labelSideFor` (`edges/routing.ts`) already resolved this exact question when it
@@ -1346,8 +1342,8 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
             makes draggable, smaller and hollow, and not yet anything to grab. */}
         {hoverShown && (
           <>
-            <div className="dc-edge-endpoint-hint" style={{ transform: `translate(-50%, -50%) translate(${route.source.x}px, ${route.source.y}px)` }} />
-            <div className="dc-edge-endpoint-hint" style={{ transform: `translate(-50%, -50%) translate(${route.target.x}px, ${route.target.y}px)` }} />
+            <div className="dc-edge-endpoint-hint" style={{ transform: `translate(-50%, -50%) translate(${line.source.x}px, ${line.source.y}px)` }} />
+            <div className="dc-edge-endpoint-hint" style={{ transform: `translate(-50%, -50%) translate(${line.target.x}px, ${line.target.y}px)` }} />
           </>
         )}
         {/*
@@ -1367,6 +1363,7 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
             edgeId={edge.id}
             routing={edge.routing}
             route={route}
+            ends={line}
             still={!reshaping}
             anchor={ownWords ? { x: ownWords.left, y: ownWords.top, width: ownWords.width, height: ownWords.height } : { x: labelX - 4, y: labelY - 4, width: 8, height: 8 }}
             labelSide={chipSide}
@@ -1383,6 +1380,7 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
           <EdgeEditHandles
             edge={edge}
             route={route}
+            ends={line}
             waypoints={waypoints}
             soleSelection={soleSelection}
             reshaping={dragOverride !== null}
@@ -1399,11 +1397,12 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
             in the connector's own SVG it sat under any line drawn after it, struck through. */}
         {portal && (
           <>
-            <PortalWords end={portal.out} jumpTo={targetRect} about={`Go to ${portalName(committedTarget)}`} dimmed={dimmed} />
-            <PortalWords end={portal.into} jumpTo={sourceRect} about={`Go to ${portalName(committedSource)}`} dimmed={dimmed} />
+            <PortalWords end={portal.out} jumpTo={targetRect} about={`Go to ${portalName(targetShape)}`} dimmed={dimmed} />
+            <PortalWords end={portal.into} jumpTo={sourceRect} about={`Go to ${portalName(sourceShape)}`} dimmed={dimmed} />
           </>
         )}
-        {!portal && captionBox && captionLayout && (
+        {/* The words a connector says for itself give way to the field that would replace them. */}
+        {!portal && captionBox && captionLayout && !editing && (
           <div
             className="dc-edge-caption"
             data-unusual={captionIsUnusual ? 'true' : undefined}
@@ -1421,6 +1420,7 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
               lineHeight: `${captionLayout.lineHeight}px`,
               ...captionYield,
             }}
+            onDoubleClick={() => authoring && !edge.compensationFor && setTyping('label')}
           >
             {captionLayout.lines[0]?.text ?? captionText}
           </div>
@@ -1441,7 +1441,7 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
             data-lens-dimmed={lensDimmed ? 'true' : undefined}
             data-yields={labelYield ? '' : undefined}
             style={{ transform: labelChipTransform(chipSide, chipX, chipY), ...labelYield }}
-            onDoubleClick={() => authoring && !edge.compensationFor && setEditing(true)}
+            onDoubleClick={() => authoring && !edge.compensationFor && setTyping('label')}
           >
             {hasStep && (
               <span className="dc-edge-label-step" style={{ color }}>
@@ -1449,29 +1449,7 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
               </span>
             )}
             {editing ? (
-              <input
-                autoFocus
-                aria-label="Connector label"
-                className="dc-edge-label-input"
-                defaultValue={edge.label ?? ''}
-                // Held to what a load keeps, as it's typed, rather than cut off after the fact.
-                maxLength={LIMITS.maxLabelLength}
-                dir="auto"
-                spellCheck={false}
-                onBlur={(event) => {
-                  useEditorStore.getState().updateEdgeLabel(edge.id, event.currentTarget.value.trim());
-                  stopEditing();
-                }}
-                onKeyDown={(event) => {
-                  event.stopPropagation();
-                  if (isImeKeyEvent(event)) return;
-                  if (event.key === 'Enter') {
-                    useEditorStore.getState().updateEdgeLabel(edge.id, event.currentTarget.value.trim());
-                    stopEditing(true);
-                  }
-                  if (event.key === 'Escape') stopEditing(true);
-                }}
-              />
+              <WordsField edge={edge} field="label" placeholder={captionText ?? undefined} done={stopTyping} />
             ) : (
               // The same lines the exporter draws (`layoutEdgeLabel`): wrapped at 220 units, two
               // lines at most, then an ellipsis — with the whole label in the tooltip.
@@ -1542,59 +1520,39 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
           >
             <span
               className="dc-edge-condition"
-              data-editing={editingCondition ? 'true' : undefined}
+              data-editing={typing === 'condition' ? 'true' : undefined}
               style={{ color }}
-              title={authoring && !editingCondition ? 'Double-click to edit' : undefined}
-              onDoubleClick={() => authoring && edge.condition && setEditingCondition(true)}
+              title={authoring && typing !== 'condition' ? 'Double-click to edit' : undefined}
+              onDoubleClick={() => authoring && edge.condition && setTyping('condition')}
             >
-              {editingCondition ? (
-                <input
-                  autoFocus
-                  className="dc-edge-condition-input"
-                  aria-label="Condition"
-                  defaultValue={edge.condition ?? ''}
-                  maxLength={LIMITS.maxConditionLength}
-                  dir="auto"
-                  spellCheck={false}
-                  onBlur={(event) => {
-                    useEditorStore.getState().setEdgeCondition(edge.id, event.currentTarget.value.trim());
-                    stopEditingCondition();
-                  }}
-                  onKeyDown={(event) => {
-                    event.stopPropagation();
-                    if (isImeKeyEvent(event)) return;
-                    if (event.key === 'Enter') {
-                      useEditorStore.getState().setEdgeCondition(edge.id, event.currentTarget.value.trim());
-                      stopEditingCondition(true);
-                    }
-                    if (event.key === 'Escape') stopEditingCondition(true);
-                  }}
-                />
-              ) : (
-                conditionText
-              )}
+              {typing === 'condition' ? <WordsField edge={edge} field="condition" done={stopTyping} /> : conditionText}
             </span>
           </div>
         )}
 
         {/* The reply's own path and local direction anchor its label, paired with the request
             via responseLabelAnchor. Retained text stays hidden while the reply is off. */}
-        {!portal && responseLabel && edge.response && (
+        {!portal && responseLabel && (edge.response || typing === 'response') && (
           <div
             className="dc-edge-response-label"
+            data-editing={typing === 'response' ? 'true' : undefined}
             data-revealed={responseRevealed ? 'true' : undefined}
             data-dimmed={dimmed ? 'true' : undefined}
             data-focus-dimmed={focusDimmed ? 'true' : undefined}
             data-shown={isShownStep ? 'true' : undefined}
             data-active={isActiveStep ? 'true' : undefined}
             data-lens-dimmed={lensDimmed ? 'true' : undefined}
-            style={{
-              transform: labelChipTransform(responseLabel.side, responseLabel.x, responseLabel.y),
-            }}
+            data-yields={replyYield ? '' : undefined}
+            style={{ transform: labelChipTransform(responseLabel.side, responseLabel.x, responseLabel.y), ...replyYield }}
+            onDoubleClick={() => authoring && setTyping('response')}
           >
-            <span className="dc-edge-label-line" title={responseLayout?.truncated ? edge.response : undefined}>
-              {responseLayout?.lines[0]?.text}
-            </span>
+            {typing === 'response' ? (
+              <WordsField edge={edge} field="response" done={stopTyping} />
+            ) : (
+              <span className="dc-edge-label-line" title={responseLayout?.truncated ? edge.response : undefined}>
+                {responseLayout?.lines[0]?.text}
+              </span>
+            )}
           </div>
         )}
 
@@ -1639,6 +1597,51 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
   );
 });
 
+/** What can be typed on a connector where it stands. */
+type ConnectorWordsField = 'label' | 'condition' | 'response';
+
+const WORDS_FIELDS: Record<ConnectorWordsField, { name: string; className: string; keep: (id: string, words: string) => void }> = {
+  label: { name: 'Connector label', className: 'dc-edge-label-input', keep: (id, words) => useEditorStore.getState().updateEdgeLabel(id, words) },
+  condition: { name: 'Condition', className: 'dc-edge-condition-input', keep: (id, words) => useEditorStore.getState().setEdgeCondition(id, words) },
+  response: { name: 'Reply', className: 'dc-edge-label-input', keep: (id, words) => useEditorStore.getState().setEdgeResponse(id, words) },
+};
+
+/** The field a connector's words are changed in. Enter or leaving it keeps them, Escape puts back what
+ *  was there; a copy saved while they are typed has them too (`holdWords`). */
+function WordsField({ edge, field, placeholder, done }: { edge: DraftEdge; field: ConnectorWordsField; placeholder?: string; done: (byKey?: boolean) => void }) {
+  const { name, className, keep } = WORDS_FIELDS[field];
+  return (
+    <input
+      autoFocus
+      aria-label={name}
+      className={className}
+      defaultValue={edge[field] ?? ''}
+      placeholder={placeholder}
+      // Held to what a load keeps, as it's typed, rather than cut off after the fact.
+      maxLength={TEXT_FIELD_LIMITS[field]}
+      dir="auto"
+      spellCheck={false}
+      onInput={(event) => {
+        const words = event.currentTarget.value.trim() || undefined;
+        holdWords((room) => updateEdge(room, edge.id, { [field]: words }), useEditorStore.getState());
+      }}
+      onBlur={(event) => {
+        keep(edge.id, event.currentTarget.value.trim());
+        done();
+      }}
+      onKeyDown={(event) => {
+        event.stopPropagation();
+        if (isImeKeyEvent(event)) return;
+        if (event.key === 'Enter') {
+          keep(edge.id, event.currentTarget.value.trim());
+          done(true);
+        }
+        if (event.key === 'Escape') done(true);
+      }}
+    />
+  );
+}
+
 type BoxLike = { x: number; y: number; width: number; height: number };
 
 /** The reply's words as drawn — the box `edges/describe.ts` measures for the export. */
@@ -1661,6 +1664,7 @@ function ConnectorOverlayPublisher({
   edgeId,
   routing,
   route,
+  ends,
   still,
   anchor,
   labelSide,
@@ -1675,6 +1679,8 @@ function ConnectorOverlayPublisher({
   edgeId: string;
   routing: EdgeRouting;
   route: RoutedEdge;
+  /** Where the line is drawn to, which the editor must not cover: on the drawings, not their sides. */
+  ends: Pick<TouchingLine, 'source' | 'target'>;
   still: boolean;
   anchor: BoxLike;
   labelSide: LabelSide;
@@ -1695,12 +1701,12 @@ function ConnectorOverlayPublisher({
     if (!still) return;
     const stepped = routing !== 'straight' && routing !== 'bezier';
     store.publish({
-      key: [route.d, labelSide, bends ? 1 : 0, route.status ?? '', boxKey(anchor), boxKey(condition), boxKey(marks), boxKey(reply), boxKey(source), boxKey(target), nearby.length].join('|'),
+      key: [route.d, ends.source.x, ends.source.y, ends.target.x, ends.target.y, labelSide, bends ? 1 : 0, route.status ?? '', boxKey(anchor), boxKey(condition), boxKey(marks), boxKey(reply), boxKey(source), boxKey(target), nearby.length].join('|'),
       edgeId,
       doc: document,
       routing,
-      source: route.source,
-      target: route.target,
+      source: ends.source,
+      target: ends.target,
       polyline: route.points ?? (stepped ? stepPolyline(route.d) : [route.source, route.target]),
       d: route.d,
       anchor,
@@ -1729,6 +1735,7 @@ function ConnectorOverlayPublisher({
 function EdgeEditHandles({
   edge,
   route,
+  ends,
   waypoints,
   soleSelection,
   reshaping,
@@ -1737,6 +1744,8 @@ function EdgeEditHandles({
 }: {
   edge: DraftEdge;
   route: RoutedEdge;
+  /** Where the line is drawn to at each shape: on the drawing, a little past the route's own ends. */
+  ends: Pick<TouchingLine, 'source' | 'target'>;
   waypoints: DraftPoint[] | undefined;
   soleSelection: boolean;
   reshaping: boolean;
@@ -1750,8 +1759,8 @@ function EdgeEditHandles({
       <EdgeEndpointHandle
         edgeId={edge.id}
         endpoint="source"
-        x={route.source.x}
-        y={route.source.y}
+        x={ends.source.x}
+        y={ends.source.y}
         pinned={edge.sourceAnchor !== undefined}
         oppositeNodeId={edge.target}
         onDrag={onDrag}
@@ -1759,8 +1768,8 @@ function EdgeEditHandles({
       <EdgeEndpointHandle
         edgeId={edge.id}
         endpoint="target"
-        x={route.target.x}
-        y={route.target.y}
+        x={ends.target.x}
+        y={ends.target.y}
         pinned={edge.targetAnchor !== undefined}
         oppositeNodeId={edge.source}
         onDrag={onDrag}
@@ -1823,27 +1832,33 @@ export function EdgeEndpointHandle({
    *  rather than restarting the gesture from where it touched. */
   const activePointer = useRef<number | null>(null);
 
-  // A single pass tracking the highest-z match is equivalent to (and cheaper
-  // than) copying + sorting the whole array on every pointer-move frame of a
-  // reconnect drag — same result, no allocation, no O(n log n) sort.
   // A shape under the pointer wins; with none, the innermost boundary around it takes the end — a
-  // connector can be drawn to a boundary, and re-pointing one there used to snap back silently.
+  // connector can be drawn to a boundary, and re-pointing one there used to snap back silently. What is
+  // under the pointer and is the other end is no place for this one, and nothing behind it was meant.
   const findDropNode = useCallback(
     (point: { x: number; y: number }) => {
-      let best: DraftNode | undefined;
-      let boundary: DraftNode | undefined;
-      for (const node of nodes) {
-        if (node.id === oppositeNodeId) continue;
-        if (!pointInBox(point, node)) continue;
-        if (node.type === 'group') {
-          if (!boundary || node.width * node.height < boundary.width * boundary.height) boundary = node;
-          continue;
-        }
-        if (!best || node.z > best.z) best = node;
-      }
-      return best ?? boundary;
+      const under = shapeAt(nodes, point) ?? boundaryAt(nodes, point);
+      return under?.id === oppositeNodeId ? undefined : under;
     },
     [nodes, oppositeNodeId],
+  );
+
+  /** Where on a sequence's lifelines an end that is on one goes: along its own, or onto another. It
+   *  used to leave the lifeline for the diagram's edge, however short the slide. */
+  const lifelineFor = useCallback(
+    (node: DraftNode, point: { x: number; y: number }) => {
+      const edge = useEditorStore.getState().document.edges.find((item) => item.id === edgeId);
+      const held = endpoint === 'source' ? edge?.sourceAnchor : edge?.targetAnchor;
+      if (!held?.participantId || node.type !== 'sequence') return undefined;
+      const layout = sequenceLayoutFor(node, sizingContext());
+      const local = { x: point.x - node.x, y: point.y - node.y };
+      const column = participantAt(layout, local) ?? columnNear(layout, local.x);
+      if (!column) return undefined;
+      const other = nodes.find((item) => item.id === oppositeNodeId);
+      const rightward = !other || other.x + other.width / 2 >= node.x + column.x;
+      return { side: rightward ? ('right' as const) : ('left' as const), offset: offsetOnLifeline(column, local.y), participantId: column.id };
+    },
+    [edgeId, endpoint, nodes, oppositeNodeId],
   );
 
   const onKeyDownRef = useRef<(event: KeyboardEvent) => void>(undefined);
@@ -1856,6 +1871,7 @@ export function EdgeEndpointHandle({
     // mid-gesture guard off for the rest of that drag, so Delete could remove the shape being dragged.
     if (dragStarted.current) {
       useUiStore.getState().setReconnectHoverTarget(null);
+      useUiStore.getState().setSequenceLinkTarget(null);
       useUiStore.getState().setReconnectDragActive(false);
       useUiStore.getState().setInteractionActive(false);
     }
@@ -1926,16 +1942,18 @@ export function EdgeEndpointHandle({
       const edge = document.edges.find((item) => item.id === edgeId);
       const node = candidate && edge && !reconnectProblem(document, edge, endpoint, candidate.id) ? candidate : undefined;
       const hoverId = node?.id ?? null;
-      const handleId = node ? handleIdForAnchor(snappedAnchorForDrop(rectOf(node), point), node.type) ?? null : null;
-      const hoverKey = hoverId ? `${hoverId}:${handleId ?? ''}` : null;
+      const lifeline = node && lifelineFor(node, point);
+      const handleId = node && !lifeline ? handleIdForAnchor(snappedAnchorForDrop(rectOf(node), point), node.type) ?? null : null;
+      const hoverKey = hoverId ? `${hoverId}:${lifeline?.participantId ?? handleId ?? ''}` : null;
       if (hoverKey !== lastHover.current) {
         lastHover.current = hoverKey;
         useUiStore.getState().setReconnectHoverTarget(hoverId, handleId);
+        useUiStore.getState().setSequenceLinkTarget(node && lifeline ? { nodeId: node.id, participantId: lifeline.participantId } : null);
       }
       // Where the drag is, for the editor beside the connector to keep out of its way.
       overlay.setGesture({ edgeId, kind: 'endpoint', endpoint, point, drop: node ? rectOf(node) : null });
     },
-    [edgeId, endpoint, findDropNode, onDrag, screenToFlowPosition, overlay],
+    [edgeId, endpoint, findDropNode, lifelineFor, onDrag, screenToFlowPosition, overlay],
   );
 
   const onPointerUp = useCallback(
@@ -1950,13 +1968,18 @@ export function EdgeEndpointHandle({
       const point = screenToFlowPosition({ x: event.clientX, y: event.clientY });
       const node = findDropNode(point);
       if (!node) return; // Empty canvas: leave the connection exactly as it was.
+      const lifeline = lifelineFor(node, point);
+      if (lifeline) {
+        useEditorStore.getState().reconnectEdge(edgeId, endpoint, node.id, lifeline.side, lifeline.offset, lifeline.participantId);
+        return;
+      }
       // A deliberate side drop is a pin; a body-center drop keeps smart attachment.
       // Only a point the shape has: a Junction takes the middle of the side it was dropped on.
       const dropped = snappedAnchorForDrop(rectOf(node), point);
       const anchor = dropped && anchorOnShape(node.type, dropped);
       useEditorStore.getState().reconnectEdge(edgeId, endpoint, node.id, anchor?.side, anchor?.offset);
     },
-    [edgeId, endDrag, endpoint, findDropNode, screenToFlowPosition],
+    [edgeId, endDrag, endpoint, findDropNode, lifelineFor, screenToFlowPosition],
   );
 
   // An interrupted gesture (e.g. a touch/stylus drag cancelled by the OS) fires `pointercancel`

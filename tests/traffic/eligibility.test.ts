@@ -12,6 +12,12 @@ const eligibilityCases: Array<[string, DraftNode, TrafficRole, TrafficGroup | un
   ['worker service', node('service-worker', 'service', { serviceKind: 'worker' }), 'compute', 'services'],
   ['scheduler service', node('service-scheduler', 'service', { serviceKind: 'scheduler' }), 'compute', 'services'],
   ['external service', node('service-external', 'service', { serviceKind: 'external' }), 'compute', 'services'],
+  ...(['firewall', 'function', 'server', 'web-app', 'mobile-app', 'internet'] as const).map((serviceKind) => [
+    `${serviceKind} service`,
+    node(`service-${serviceKind}`, 'service', { serviceKind }),
+    'compute',
+    'services',
+  ] as [string, DraftNode, TrafficRole, TrafficGroup | undefined]),
   ['generic database', node('database-generic', 'database', { databaseKind: 'generic' }), 'data', 'data'],
   ['SQL database', node('database-sql', 'database', { databaseKind: 'sql' }), 'data', 'data'],
   ['NoSQL database', node('database-nosql', 'database', { databaseKind: 'nosql' }), 'data', 'data'],

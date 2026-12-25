@@ -42,7 +42,9 @@ MAX_CONTAINER_VIEW = 8
 LIBRARY_KEYS = {'celery', 'sidekiq', 'rq', 'bullmq'}
 CHANNEL_SUFFIX = re.compile(r'[-_.:](exchange|queue|topic|stream|q|ex)$', re.I)
 READ_NEXT_LIMIT = 5
-ORDER = {'person': 0, 'gateway': 1, 'service': 2, 'api': 3, 'worker': 4, 'scheduler': 5}
+ORDER = {'person': 0, 'web-app': 1, 'mobile-app': 1, 'gateway': 1, 'service': 2, 'api': 3, 'worker': 4, 'scheduler': 5}
+#: What a person comes in through: an app before a service, a service before an API.
+COMES_IN = {'web-app': 3, 'mobile-app': 3, 'service': 2, 'api': 1}
 ACRONYMS = {'api': 'API', 'db': 'DB', 'ui': 'UI', 'grpc': 'gRPC', 'http': 'HTTP', 'sql': 'SQL', 'bff': 'BFF', 'cdn': 'CDN', 'id': 'ID'}
 #: Survey names whose product, as Draft Canvas names its logo, is shorter. A technology the app shows
 #: as a plain mark although it starts with a product draws an advisory and costs an update to fix.
@@ -254,11 +256,11 @@ def entry_point(d: Draft) -> str | None:
     """Where a person comes in: the running part nothing else calls that calls the most, a web app
     before an API on a tie."""
     callers = {r['to'] for r in d.relationships}
-    candidates = [n for n in d.nodes if n['type'] in ('service', 'api') and n['id'] not in callers]
+    candidates = [n for n in d.nodes if n['type'] in COMES_IN and n['id'] not in callers]
     if not candidates:
-        candidates = [n for n in d.nodes if n['type'] in ('service', 'api')]
+        candidates = [n for n in d.nodes if n['type'] in COMES_IN]
     outgoing = {n['id']: sum(r['from'] == n['id'] for r in d.relationships) for n in candidates}
-    best = max(candidates, key=lambda n: (outgoing[n['id']], n['type'] == 'service'), default=None)
+    best = max(candidates, key=lambda n: (outgoing[n['id']], COMES_IN[n['type']]), default=None)
     return best['id'] if best else None
 
 
@@ -347,7 +349,7 @@ def unit_for(name: str, svc: dict, units: list[dict]) -> dict | None:
 
 def element_type(unit: dict | None) -> str:
     kind = (unit or {}).get('suggested_type', 'service').split(' ', 1)[0]
-    return kind if kind in ('api', 'worker', 'scheduler', 'service') else 'service'
+    return kind if kind in ('api', 'worker', 'scheduler', 'service', 'web-app', 'mobile-app') else 'service'
 
 
 def product(name: str) -> str:
@@ -366,7 +368,8 @@ def technology_of(unit: dict | None, image: str | None) -> str | None:
         found = sorted((f for f in unit['frameworks'] if f in roles and f not in NOT_PRODUCTS), key=lambda f: roles[f][0])
         suggested = unit.get('suggested_type', '')
         wanted = next(
-            (role for role in ('mobile', 'desktop', 'web') if f'{role} app' in suggested), 'api' if suggested.startswith('api') else None
+            (role for role in ('mobile', 'desktop', 'web') if f'{role} app' in suggested.replace('-', ' ')),
+            'api' if suggested.startswith('api') else None,
         )
         chosen = next((f for f in found if roles[f][1] == wanted), found[0] if found else None)
         return chosen or (unit['languages'][0].split('/')[0] if unit['languages'] else None)

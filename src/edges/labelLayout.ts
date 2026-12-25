@@ -27,6 +27,9 @@ export function labelChipSize(words: { width: number; height: number }, stepped:
   };
 }
 
+/** A chip with one line of words in it, the least a label ever takes. */
+export const LABEL_CHIP_HEIGHT = FONTS.edgeLabel.size * LINE_HEIGHTS.label + LABEL_PADDING_Y * 2;
+
 /** A relationship caption's backing: a canvas-toned mask this far around its text, close enough
  *  that the caption still reads as text on the canvas rather than as a chip. Shared by the canvas
  *  (`.dc-edge-caption`'s padding) and the exporter. */

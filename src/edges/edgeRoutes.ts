@@ -159,6 +159,7 @@ export function computeEdgeRoutes(inputs: EdgeRouteInputs): EdgeRoutes {
     spread: inputs.spread,
     tracks: inputs.tracks?.request,
     captionAt: inputs.captionAt,
+    answered: inputs.hasResponse,
   };
   const placed = routeBetween(source, target, routing, requestOptions);
   if (!inputs.hasResponse) return { request: placed, response: null, responseLabel: null };

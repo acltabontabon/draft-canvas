@@ -9,7 +9,7 @@ Shortcuts use Mac keys. On Windows and Linux, use `Ctrl` for `⌘`.
 
 On Home, choose **Quick Draft**. On the blank canvas, double-click (long-press on a touch screen) to
 choose a first shape, or point at the canvas and press `S`, `D` or `Q` for a Service, Data Store or
-Queue.
+Queue. Clicking one of those keys where the canvas shows them does the same.
 
 To look at a finished diagram first, choose **Try an example**. It opens a small online store,
 yours to edit, with a view [inside](depth.md) one of its applications and a
@@ -42,8 +42,8 @@ chip, to edit it.
 
 ## Draw a boundary
 
-Select all three shapes, press `⌘G`, then `Enter` to name the
-[boundary](shapes-and-connectors.md#boundaries).
+Select all three shapes, press `⌘G`, then type a name for the
+[boundary](shapes-and-connectors.md#boundaries) and press `Enter`.
 
 ## Present a flow
 

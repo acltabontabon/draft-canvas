@@ -24,6 +24,14 @@ export interface StepVoice {
   elsewhere?: (link: string) => readonly ElsewhereMember[];
 }
 
+/** One shape a flow passes through, and whether a step leads to it from the one named before it. */
+export interface RouteStop {
+  name: string;
+  /** Without it the two are only named one after the other: a flow that fans out from one shape to
+   *  three does not go from the first of them to the second. */
+  joined: boolean;
+}
+
 /**
  * The shapes a flow passes through, in the order its connectors first reach them.
  *
@@ -32,25 +40,33 @@ export interface StepVoice {
  * nothing of where the work went. One the flow only arrives at, or only leaves from, is still the
  * end of what is told here and keeps its place, once for the pair.
  */
-export function routeOf(steps: readonly FlowPlaybackStep[], nodes: ReadonlyMap<string, DraftNode>, voice?: StepVoice): string[] {
+export function routeOf(steps: readonly FlowPlaybackStep[], nodes: ReadonlyMap<string, DraftNode>, voice?: StepVoice): RouteStop[] {
   const seen = new Set<string>();
-  const names: string[] = [];
-  const told = voice ? steps.flatMap((step) => step.edges) : [];
+  const stops: { place: string; name: string }[] = [];
+  const told = steps.flatMap((step) => step.edges);
+  // The two ends of a pair are the same place.
+  const placeOf = (id: string) => {
+    const node = nodes.get(id);
+    return voice && node && isJunction(node) && node.link ? `link:${node.link}` : id;
+  };
+  const between = new Set<string>();
   const add = (id: string) => {
     if (seen.has(id)) return;
     const node = nodes.get(id);
     if (!node) return;
     seen.add(id);
+    const place = placeOf(id);
     if (voice && isJunction(node)) {
-      if (passedThrough(voice.nodes, voice.edges, node, told)) return;
-      // The other end of a pair is the same stop.
-      const pair = node.link ? `link:${node.link}` : null;
-      if (pair) {
-        if (seen.has(pair)) return;
-        seen.add(pair);
+      if (passedThrough(voice.nodes, voice.edges, node, told)) {
+        between.add(place);
+        return;
+      }
+      if (place !== id) {
+        if (seen.has(place)) return;
+        seen.add(place);
       }
     }
-    names.push(displayNameFor(node));
+    stops.push({ place, name: displayNameFor(node) });
   };
   for (const step of steps) {
     for (const edge of step.edges) {
@@ -59,7 +75,15 @@ export function routeOf(steps: readonly FlowPlaybackStep[], nodes: ReadonlyMap<s
     }
     for (const node of step.extraNodes) add(node.id);
   }
-  return names;
+  const onward = new Map<string, Set<string>>();
+  for (const edge of told) {
+    const source = placeOf(edge.source);
+    onward.set(source, (onward.get(source) ?? new Set()).add(placeOf(edge.target)));
+  }
+  /** Whether the told connectors lead from one place to the other, through Junctions only. */
+  const leads = (from: string, to: string, passed: Set<string>): boolean =>
+    [...(onward.get(from) ?? [])].some((next) => next === to || (between.has(next) && !passed.has(next) && leads(next, to, passed.add(next))));
+  return stops.map(({ place, name }, index) => ({ name, joined: index > 0 && leads(stops[index - 1]!.place, place, new Set()) }));
 }
 
 /** Groups a flow with its named variant(s) (e.g. a failure path) right after it, in the picker's

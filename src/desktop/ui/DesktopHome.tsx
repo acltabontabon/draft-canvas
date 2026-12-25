@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { namedKey } from '../../commands/chords';
 import { isImeKeyEvent } from '../../lib/isEditableTarget';
 import { relativeTime } from '../../lib/relativeTime';
 import { Button } from '../../ui/common/Button';
@@ -114,7 +115,7 @@ export function DesktopHome() {
   useEffect(() => {
     if (browse) return;
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (hasDiagrams && event.key === 'f' && (mac ? event.metaKey : event.ctrlKey) && !document.querySelector('[role="dialog"]')) {
+      if (hasDiagrams && namedKey(event).toLowerCase() === 'f' && (mac ? event.metaKey : event.ctrlKey) && !document.querySelector('[role="dialog"]')) {
         event.preventDefault();
         setBrowse('all');
         requestAnimationFrame(() => document.querySelector<HTMLInputElement>('.dc-ws-search input')?.focus());

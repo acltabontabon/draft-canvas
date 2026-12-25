@@ -292,15 +292,22 @@ describe('a shape drawn with a style’s own drawing', () => {
     expect(words.some((shape) => shape.t === 'text' && shape.layout.lines.some((line) => line.text === '×3'))).toBe(true);
   });
 
-  it('meets its connectors exactly where the built-in shape does', () => {
+  it('never moves a route: only the end of the line runs on, to the drawing that is there', () => {
     const a = createNode({ id: 'a', type: 'database', x: 0, y: 0, text: 'Ledger' });
     const b = createNode({ id: 'b', type: 'service', x: 420, y: 40, text: 'Orders', serviceKind: 'gateway' });
     const edge = createEdge({ id: 'e', source: 'a', target: 'b' });
     const plain = addEdges(addNodes(createDocument('Anchors'), [a, b]), [edge]);
     const styled = { ...plain, style: styleWith({ database: { art: HOUSE.id }, service: { art: HOUSE.id } }) };
-    // Routing reads the shapes, never the style: the line drawn is the same line.
-    const line = (markup: string) => /<path[^>]*marker-end[^>]*\sd="([^"]+)"|<path[^>]*\sd="([^"]+)"[^>]*marker-end/.exec(markup)?.slice(1).find(Boolean);
-    expect(line(renderDocumentSvg(styled, { theme: 'light' }).svg)).toBe(line(renderDocumentSvg(plain, { theme: 'light' }).svg));
+    // Routing reads the shapes, never the style, so the course is the same: the same height out, the
+    // same turns, the same height in. The house is narrower than the glyphs it stands in for, and
+    // the line is longer at both ends by what that leaves.
+    const line = (doc: typeof plain) => /<path[^>]*marker-end[^>]*\sd="([^"]+)"|<path[^>]*\sd="([^"]+)"[^>]*marker-end/.exec(renderDocumentSvg(doc, { theme: 'light' }).svg)!.slice(1).find(Boolean)!;
+    const numbers = (d: string) => d.match(/-?[\d.]+/g)!.map(Number);
+    const [was, now] = [numbers(line(plain)), numbers(line(styled))];
+    expect(now.slice(1, -2)).toEqual(was.slice(1, -2));
+    expect(now.at(-1)).toBe(was.at(-1));
+    expect(now[0]!).toBeLessThan(was[0]!);
+    expect(now.at(-2)!).toBeGreaterThan(was.at(-2)!);
   });
 
   it('reaches the picture as plain paths, with a hole kept a hole', () => {

@@ -296,10 +296,10 @@ describe('ids a file repeats', () => {
     if (!result.ok) return;
     expect(result.repairs).toEqual(
       expect.arrayContaining([
-        'Gave 1 attachment(s) new ids (missing or duplicate).',
-        'Gave 1 connector(s) new ids (missing or duplicate).',
-        'Gave 1 flow(s) new ids (missing or duplicate).',
-        'Gave 1 flow step(s) new ids (missing or duplicate).',
+        'Told apart 1 attachment with a missing or repeated id.',
+        'Told apart 1 connector with a missing or repeated id.',
+        'Told apart 1 flow with a missing or repeated id.',
+        'Told apart 1 flow step with a missing or repeated id.',
       ]),
     );
     expect(new Set(result.document.edges.map((e) => e.id)).size).toBe(2);

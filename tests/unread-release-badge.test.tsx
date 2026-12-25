@@ -24,6 +24,7 @@ function stubSession(overrides: Partial<DocumentSession> = {}): DocumentSession 
     openDocument: vi.fn(async () => {}),
     newDocument: vi.fn(async () => {}),
     adoptDocument: async () => {},
+    keepDocuments: async (documents) => ({ kept: documents.length }),
     openShared: async () => {},
     openCollaborative: async () => false,
     makeEditableCopy: async () => {},

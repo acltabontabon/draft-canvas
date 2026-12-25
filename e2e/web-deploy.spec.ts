@@ -60,6 +60,20 @@ test('the editor is served at the root of its own origin, and survives a refresh
   expect(failures, 'every chunk, style and asset resolves').toEqual([]);
 });
 
+/** Safari starts the app without waiting for the stylesheet, and took the unstyled page for a window 8 px tall. */
+test('a first visit whose stylesheet comes late still finds room to draw', async ({ page }) => {
+  let styled = false;
+  await page.route(/\.css$/, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    styled = true;
+    await route.continue();
+  });
+  await page.goto(APP);
+  await expect(page.getByRole('button', { name: /^Quick Draft\b/ }).first()).toBeVisible();
+  expect(styled, 'the stylesheet was the late one').toBe(true);
+  await expect(page.getByText('Made for a larger screen')).toHaveCount(0);
+});
+
 test("the editor registers its own service worker; the site registers none", async ({ page }) => {
   await page.goto(APP);
   // A poll over `page.evaluate`, not `waitForFunction`: the latter does not await an async predicate.

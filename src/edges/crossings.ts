@@ -15,6 +15,7 @@
 import type { DraftEdge, DraftNode } from '../document/types';
 import { dashForEdge } from './kindStyle';
 import { sameRouteGeometry, type PlanScope } from './sameGeometry';
+import { withWords, wordsPlan, type WordsSpot } from './wordsPlan';
 import { BRIDGE_RADIUS } from './bridge';
 import { connectorRouteInputs } from './connectorRoutes';
 import { edgeRoutes, type EdgeRoutes } from './edgeRoutes';
@@ -217,7 +218,7 @@ function glyphsOf(edge: DraftEdge, at: { x: number; y: number }): { x: number; y
  * inputs after it): a move elsewhere that spread an untouched connector's ends kept its old lines,
  * and line jumps were worked out on lines nobody drew any more.
  */
-let routeMemo = new Map<string, { edge: DraftEdge; routes: EdgeRoutes; lines: Line[] }>();
+let routeMemo = new Map<string, { edge: DraftEdge; routes: EdgeRoutes; spot: WordsSpot | undefined; lines: Line[] }>();
 
 /** Routes every connector once, exactly as the renderers do, and reduces each to a polyline plus
  *  the few points an arc must keep away from. `memoize` is the canvas's own pass; an export or a
@@ -231,7 +232,9 @@ function linesOf(
 ): Line[] {
   const nodeById = new Map(nodes.map((node) => [node.id, node]));
   const lines: Line[] = [];
-  const nextMemo = memoize ? new Map<string, { edge: DraftEdge; routes: EdgeRoutes; lines: Line[] }>() : null;
+  const nextMemo = memoize ? new Map<string, { edge: DraftEdge; routes: EdgeRoutes; spot: WordsSpot | undefined; lines: Line[] }>() : null;
+  // A glyph on the line is drawn at its label point, which goes where its words went.
+  const words = obstacleNodes === nodes ? wordsPlan(nodes, edges, scope) : null;
 
   for (const edge of edges) {
     // A portal draws no line across the diagram: nothing crosses it, and it bridges nothing.
@@ -244,16 +247,17 @@ function linesOf(
     // On the canvas, this pass runs inside the first connector's render, and every connector then
     // finds its routes already worked out.
     const routes = edgeRoutes(inputs, scope);
+    const spot = words?.spotFor(edge.id);
     if (nextMemo) {
       const memo = routeMemo.get(edge.id);
-      if (memo && memo.routes === routes && memo.edge === edge) {
+      if (memo && memo.routes === routes && memo.edge === edge && memo.spot === spot) {
         lines.push(...memo.lines);
         nextMemo.set(edge.id, memo);
         continue;
       }
     }
     const firstLine = lines.length;
-    const route = routes.request;
+    const route = withWords(routes, spot).request;
     const points = flattenPath(route.d);
     if (points.length >= 2) {
       // Both renderers draw the label cluster at the *lane-nudged* point, not at `route.labelX`
@@ -292,7 +296,7 @@ function linesOf(
         });
       }
     }
-    nextMemo?.set(edge.id, { edge, routes, lines: lines.slice(firstLine) });
+    nextMemo?.set(edge.id, { edge, routes, spot, lines: lines.slice(firstLine) });
   }
   if (nextMemo) routeMemo = nextMemo;
   return lines;

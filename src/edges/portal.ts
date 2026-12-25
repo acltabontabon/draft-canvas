@@ -48,12 +48,13 @@ export interface Portal {
 
 const round = (value: number) => Math.round(value * 100) / 100;
 
-function end(anchor: RoutedEdge['source'], arriving: boolean, text: string): PortalEnd {
+/** `touching` is where the stub meets the shape as it is drawn (`edges/contact.ts`); the ring keeps its distance from the side. */
+function end(anchor: RoutedEdge['source'], arriving: boolean, text: string, touching: { x: number; y: number }): PortalEnd {
   const normal = NORMAL[anchor.side];
   const far = { x: round(anchor.x + normal.x * PORTAL_STUB), y: round(anchor.y + normal.y * PORTAL_STUB) };
   const ring = { x: round(far.x + normal.x * PORTAL_RING), y: round(far.y + normal.y * PORTAL_RING) };
   const at = { x: round(ring.x + normal.x * (PORTAL_RING + WORDS_GAP)), y: round(ring.y + normal.y * (PORTAL_RING + WORDS_GAP)) };
-  const near = `${round(anchor.x)} ${round(anchor.y)}`;
+  const near = `${round(touching.x)} ${round(touching.y)}`;
   return { line: arriving ? `M${far.x} ${far.y}L${near}` : `M${near}L${far.x} ${far.y}`, ring, side: anchor.side, at, text };
 }
 
@@ -79,12 +80,13 @@ export function portalOf(
   route: Pick<RoutedEdge, 'source' | 'target'>,
   edge: Pick<DraftEdge, 'directed' | 'label'>,
   names: { source: string; target: string },
+  touching: { source: { x: number; y: number }; target: { x: number; y: number } } = route,
 ): Portal {
   const mark = edge.directed ? '→' : '–';
   const label = edge.label?.split('\n')[0]?.trim();
   // The connector's own label rides with the leaving stub: there is no line left to hang it on.
-  const out = end(route.source, false, `${mark} ${names.target}${label ? ` · ${label}` : ''}`);
-  const into = end(route.target, true, `${names.source} ${mark}`);
+  const out = end(route.source, false, `${mark} ${names.target}${label ? ` · ${label}` : ''}`, touching.source);
+  const into = end(route.target, true, `${names.source} ${mark}`, touching.target);
   return { out, into, d: `${out.line}${into.line}` };
 }
 

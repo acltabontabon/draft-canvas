@@ -116,6 +116,8 @@ describe('the history service', { timeout: 30_000 }, () => {
     expect(log).toHaveLength(1);
     expect(parseMessage(log[0]!.message).summary).toBe('Add API Gateway');
     expect(useEvolutionStore.getState().capture.kind).toBe('up-to-date');
+    // There is nothing earlier to look back at yet.
+    expect(useEvolutionStore.getState().tipIsFirst).toBe(true);
   });
 
   it('records nothing for an edit undone before capture, and records an edit after it', async () => {
@@ -132,6 +134,82 @@ describe('the history service', { timeout: 30_000 }, () => {
     const log = await revisions(h.backend);
     expect(log).toHaveLength(2);
     expect(parseMessage(log[0]!.message).summary).toBe('Edit the text of Gateway');
+    expect(useEvolutionStore.getState().tipIsFirst).toBe(false);
+  });
+
+  it('records what was there before a large loss, and then the loss as its own', async () => {
+    const h = harness(doc());
+    await h.service.attach({ kind: 'library', documentId: h.file.metadata.id });
+    // Drawn and deleted within the same half minute: in no version, had the loss been the first thing recorded.
+    const drawn = addNodes(h.file, [1, 2, 3].map((i) => createNode({ type: 'service', x: 300 * i, y: 0, id: `n_${i}`, text: `Service ${i}` })));
+    h.edit(drawn);
+    h.edit({ ...drawn, nodes: [] });
+    h.service.keepFromBefore(drawn, 2);
+    await settle();
+    const kept = await revisions(h.backend);
+    expect(kept).toHaveLength(1);
+    const [meta] = await h.backend.list();
+    const store = (await h.backend.open(meta!.repoId))!;
+    expect((await compute.parse(await store.readSnapshot(kept[0]!.oid))).document.nodes).toHaveLength(4);
+    await h.clock.advance(DEFAULT_SCHEDULE.idleMs + 1_000);
+    expect(await revisions(h.backend)).toHaveLength(2);
+  });
+
+  it('credits each version with who made it, whoever is named while it is being written', async () => {
+    let held: (() => void)[] | null = null;
+    const h = harness(doc(), undefined, undefined, {
+      ...compute,
+      describe: async (...args) => {
+        if (held) await new Promise<void>((resolve) => held!.push(resolve));
+        return compute.describe(...args);
+      },
+    });
+    const credits = async () => (await revisions(h.backend)).map(({ message }) => {
+      const { initiator, agents } = parseMessage(message).trailers;
+      return `${initiator} ${agents?.join() ?? ''}`.trim();
+    });
+    await h.service.attach({ kind: 'library', documentId: h.file.metadata.id });
+    const drawn = addNodes(h.file, [1, 2, 3].map((i) => createNode({ type: 'service', x: 300 * i, y: 0, id: `n_${i}`, text: `Service ${i}` })));
+    h.edit(drawn);
+    // An agent takes away what the person drew and no version has yet. It is named only once its change has landed.
+    h.edit({ ...drawn, nodes: drawn.nodes.slice(0, 1) });
+    h.service.keepFromBefore(drawn, 2);
+    h.service.noteEdit('Coding agent');
+    await settle();
+    expect(await credits()).toEqual(['auto']);
+    await h.clock.advance(DEFAULT_SCHEDULE.agentQuietMs);
+    h.service.agentSettled();
+    await settle();
+    expect(await credits()).toEqual(['agent Coding agent', 'auto']);
+
+    // The same while an ordinary version of the person's is being written.
+    held = [];
+    h.edit(updateNode(h.file, 'n_api', { text: 'Gateway' }));
+    await h.clock.advance(DEFAULT_SCHEDULE.idleMs + 10);
+    h.edit(updateNode(h.file, 'n_api', { text: 'Edge gateway' }));
+    h.service.noteEdit('Coding agent');
+    const waiting = held;
+    held = null;
+    for (const go of waiting) go();
+    await settle();
+    h.service.agentSettled();
+    await h.clock.advance(DEFAULT_SCHEDULE.agentQuietMs);
+    expect(await credits()).toEqual(['agent Coding agent', 'auto', 'agent Coding agent', 'auto']);
+  });
+
+  it('records both what was there before a large loss and what is left, for an operation about to replace it', async () => {
+    const h = harness(doc());
+    await h.service.attach({ kind: 'library', documentId: h.file.metadata.id });
+    const drawn = addNodes(h.file, [1, 2, 3].map((i) => createNode({ type: 'service', x: 300 * i, y: 0, id: `n_${i}`, text: `Service ${i}` })));
+    h.edit(drawn);
+    // Held back by a gesture still going on when the operation is asked for.
+    h.gesture = true;
+    h.edit({ ...drawn, nodes: [] });
+    h.service.keepFromBefore(drawn, 2);
+    h.gesture = false;
+    await h.service.flush();
+    expect(await revisions(h.backend)).toHaveLength(2);
+    expect(h.service.context()!.tipBlob).toBe((await compute.prepare(h.file)).blobId);
   });
 
   it('ignores camera moves', async () => {

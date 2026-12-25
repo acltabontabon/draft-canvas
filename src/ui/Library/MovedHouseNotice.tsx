@@ -142,7 +142,7 @@ export function MovedHouseNotice({ repository, hasDocuments }: { repository: Dra
             <button type="button" className="dc-moved-again" onClick={bring}>
               Send them again
             </button>
-            <span className="dc-moved-aside">Anything already there arrives as a copy.</span>
+            <span className="dc-moved-aside">Nothing there is replaced: one changed since gets a copy beside it.</span>
           </>
         ) : (
           <>

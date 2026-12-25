@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
+import { namedKey } from '../../commands/chords';
 import type { Awareness } from '../../living/contract';
 import { awarenessWords } from '../../living/review';
 import { reviewWhenRead } from '../../store/living/review';
@@ -101,7 +102,7 @@ export function FirstRunHome({ session, notice, onImport, onBrowse, deletedCount
       // Enter is deliberately not claimed here: with nothing focused it used to start a blank
       // canvas, so a stray press (a key left over from another window, a dismissed dialog) added an
       // "Untitled diagram". Quick Draft starts one on Enter when it has focus, like any button.
-      if ((event.key === '/' || (event.key === 'f' && (event.metaKey || event.ctrlKey))) && currentActions.current.hasDiagrams) {
+      if ((event.key === '/' || (namedKey(event).toLowerCase() === 'f' && (event.metaKey || event.ctrlKey))) && currentActions.current.hasDiagrams) {
         event.preventDefault();
         currentActions.current.onBrowse({ kind: 'all' }, true);
       }
@@ -123,7 +124,7 @@ export function FirstRunHome({ session, notice, onImport, onBrowse, deletedCount
     // Not listed yet (made a moment ago, while the library waited) is still a browser diagram the
     // library can keep a tombstone for; only a library that can't write asks and deletes for good.
     if (!host || host.snapshot().readOnly || (libraryEntry && !host.removable(libraryEntry))) {
-      setDeleting(entry);
+      setDeleting({ ...entry, title: nameOf(entry) });
       return;
     }
     const moved = host.remove([entry.id]).then(async (done) => {
@@ -132,7 +133,7 @@ export function FirstRunHome({ session, notice, onImport, onBrowse, deletedCount
         return;
       }
       await session.refreshLibrary();
-      useUiStore.getState().notify(`Moved ${entry.title} to Recently deleted`, 'info', { label: 'Undo', run: () => void host.restore([entry.id]).then(() => session.refreshLibrary()) });
+      useUiStore.getState().notify(`Moved ${nameOf(entry)} to Recently deleted`, 'info', { label: 'Undo', run: () => void host.restore([entry.id]).then(() => session.refreshLibrary()) });
     });
     focusAfterDelete(entry.id, recent.findIndex((candidate) => candidate.id === entry.id), moved);
   };
@@ -226,7 +227,7 @@ export function FirstRunHome({ session, notice, onImport, onBrowse, deletedCount
                   </button>
                   {/* Tucked into the paper's corner: there on hover or focus, always there on touch. */}
                   <div className="dc-home-card-actions">
-                    <Button icon="pencil" variant="quiet" aria-label={`Rename ${name}`} title="Rename" onPointerEnter={warmModal} onFocus={warmModal} onClick={() => setRenaming(entry)} />
+                    <Button icon="pencil" variant="quiet" aria-label={`Rename ${name}`} title="Rename" onPointerEnter={warmModal} onFocus={warmModal} onClick={() => setRenaming({ ...entry, title: name })} />
                     <Button icon="copy" variant="quiet" aria-label={`Duplicate ${name}`} title="Duplicate" onClick={() => void session.duplicateDocument(entry.id)} />
                     <Button icon="trash" variant="quiet" aria-label={`Delete ${name}`} title="Delete" onPointerEnter={warmModal} onFocus={warmModal} onClick={() => remove(entry)} />
                   </div>

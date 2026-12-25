@@ -38,7 +38,7 @@ describe('the reopen check for a change to the open diagram', () => {
     }
     expect(refused).toBeInstanceOf(AgentError);
     expect((refused as AgentError).code).toBe('INTERNAL');
-    expect(JSON.stringify((refused as AgentError).details)).toContain('new ids');
+    expect(JSON.stringify((refused as AgentError).details)).toContain('Told apart 1 shape');
     // A repair the person's document would get already is not the change's doing.
     expect(() => gateChange(twice, { ...twice, metadata: { ...twice.metadata, title: 'Renamed' } })).not.toThrow();
   });
@@ -48,7 +48,7 @@ describe('the reopen check for a change to the open diagram', () => {
     if (!parsed.ok) throw new Error(parsed.error);
     const doc = parsed.document;
     const repeat = (times: number) => ({ ...doc, nodes: [...doc.nodes, ...Array.from({ length: times }, () => ({ ...doc.nodes[0]! }))] });
-    // "Gave 2 node(s) new ids" before, "Gave 1 node(s) new ids" after: the change made it smaller.
+    // "Told apart 2 shapes" before, "Told apart 1 shape" after: the change made it smaller.
     expect(() => gateChange(repeat(2), repeat(1))).not.toThrow();
     expect(() => gateChange(repeat(1), repeat(2))).toThrow(AgentError);
   });

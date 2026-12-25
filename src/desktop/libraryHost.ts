@@ -16,6 +16,7 @@ import type { LibraryHost } from '../library/host';
 import type { PreviewLook } from '../library/preview';
 import { Previews, type PreviewImage } from '../storage/previews';
 import { applyPatch, byCollectionName, cleanCollectionName, newCollectionId, readCollection, readMeta, type Collection, type MetaPatch, type SavedSearch } from '../library/meta';
+import { givenName } from '../library/titles';
 import { EXTRACTOR_VERSION, type CatalogRow, type DeletedItem, type Folio, type FolioChange, type Coverage, type Derived, type LibraryEntry, type LibrarySnapshot, type UserMeta } from '../library/types';
 import { isRecord } from '../lib/isRecord';
 import { projectFilePath } from './paths';
@@ -249,7 +250,7 @@ export class DesktopLibrary implements LibraryHost {
   private rowOf(entry: LibraryEntry): CatalogRow {
     return {
       id: entry.id,
-      name: entry.meta.manualTitle ?? entry.name,
+      name: givenName(entry),
       project: entry.project,
       projectName: entry.project ? this.roots.get(entry.project)?.state.name : undefined,
       pinned: entry.meta.pinned,

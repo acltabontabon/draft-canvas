@@ -4,15 +4,17 @@ Where your diagrams are kept, and how to back them up, export, import and share 
 
 ## Save your work
 
-- **Web:** diagrams save automatically in this browser profile. While a change is on its way to
-  storage, a small dot shows beside the history clock in the canvas's bottom-left corner; **Saved**
-  shows for a moment once it is stored. Wait for the dot to clear before closing.
+- **Web:** diagrams save automatically in this browser profile, words you are still typing
+  included. While a change is on its way to storage, a small dot shows beside the history clock in
+  the canvas's bottom-left corner; **Saved** shows for a moment once it is stored. Wait for the dot
+  to clear before closing. `⌘S` says it is saved and offers a file. A blank canvas you never drew on
+  isn't kept.
 - **Desktop:** `⌘S` saves to a file; see [desktop files](desktop.md#files).
 
 Browser diagrams don't sync between devices, browsers or sites, and clearing site data deletes them.
 If the bottom-left corner says **In memory only**, nothing is stored: export before closing. If another tab
 changed the same diagram, choose **Keep both** (your changes become a copy beside it), **Keep mine**
-or **Load the other tab's**.
+or **Load the other tab's**. If another tab deleted it, choose **Keep this diagram** or **Close it**.
 
 If a save fails, the bottom-left corner says why and offers **Retry**, **Export** and **Leave without
 saving**. **Export** downloads the diagram as it is on screen. To free space, export first, then
@@ -27,8 +29,11 @@ deleted** ([The Library](library.md#delete-and-restore)).
 3. To bring it back, choose **Restore from backup…** in the same menu. In a browser with no
    diagrams yet, choose **Import a file** on Home instead, or drop the ZIP onto Home.
 
-Restoring never overwrites a diagram: matches come back as copies. The Library reminds you when the
-last backup is missing or over a week old.
+Restoring never overwrites a diagram. One you have not changed since stays as it is, and one you
+have comes back as a copy beside it, so restoring the same backup again brings only what is missing.
+A project comes back with its diagrams, where it starts, its cover and its pin. If something in the
+archive can't be read, or there is no room for it, the message says which. The Library reminds you
+when the last backup is missing or over a week old.
 
 ## Diagrams from before 2.0
 
@@ -112,6 +117,9 @@ the file onto Home, the Library or the canvas. In the desktop app, use **Open fi
 - `.dcenc` asks for the passphrase (web only).
 - An editable PNG or SVG opens the diagram inside.
 - Mermaid `.mmd`, `.mermaid` or Markdown: see below.
+
+In the web app you can choose or drop several files at once: each goes into the Library and none
+opens. Import an archive or an encrypted file on its own.
 
 An import never replaces a diagram: one already stored comes in as a copy. A file saved by a newer
 version opens once you update Draft Canvas.

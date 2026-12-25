@@ -40,7 +40,13 @@ export const ELEMENT_TYPES: Record<string, NativeShape & { summary: string }> = 
   scheduler: { type: 'service', serviceKind: 'scheduler', summary: 'A scheduled job or cron runner.' },
   gateway: { type: 'service', serviceKind: 'gateway', summary: 'An API gateway or ingress: authenticates, rate-limits and routes by path.' },
   'load-balancer': { type: 'service', serviceKind: 'load-balancer', summary: 'Spreads requests across instances of the same service.' },
-  proxy: { type: 'service', serviceKind: 'proxy', summary: 'A reverse or forward proxy, CDN, WAF or sidecar: stands in the path and passes traffic along.' },
+  proxy: { type: 'service', serviceKind: 'proxy', summary: 'A reverse or forward proxy, CDN or sidecar: stands in the path and passes traffic along.' },
+  firewall: { type: 'service', serviceKind: 'firewall', summary: 'A firewall or WAF: stands in the path and decides which traffic may pass.' },
+  'web-app': { type: 'service', serviceKind: 'web-app', summary: 'What people use in a browser: a site, a single-page app, a portal. The API behind it is an api.' },
+  'mobile-app': { type: 'service', serviceKind: 'mobile-app', summary: 'What people use on a phone or a tablet.' },
+  function: { type: 'service', serviceKind: 'function', summary: 'A serverless function: code run once for each call or event (Lambda, Cloud Functions).' },
+  server: { type: 'service', serviceKind: 'server', summary: 'A machine, real or virtual, when the machine is the point. What runs on one is a service.' },
+  internet: { type: 'service', serviceKind: 'internet', summary: 'The network between one side and the other, drawn as a cloud: only where crossing it is part of the story.' },
   'external-system': { type: 'service', serviceKind: 'external', summary: 'A software system outside the one being described.' },
   database: { type: 'database', databaseKind: 'generic', summary: 'A data store, kind unspecified.' },
   'sql-database': { type: 'database', databaseKind: 'sql', summary: 'A relational database.' },
@@ -81,11 +87,9 @@ const ALIASES: Record<string, string> = {
   application: 'service',
   app: 'service',
   backend: 'service',
-  'web-app': 'service',
-  frontend: 'service',
-  spa: 'service',
-  lambda: 'worker',
-  function: 'worker',
+  frontend: 'web-app',
+  spa: 'web-app',
+  lambda: 'function',
   consumer: 'worker',
   job: 'scheduler',
   cron: 'scheduler',
@@ -93,7 +97,7 @@ const ALIASES: Record<string, string> = {
   'reverse-proxy': 'proxy',
   'forward-proxy': 'proxy',
   cdn: 'proxy',
-  waf: 'proxy',
+  waf: 'firewall',
   sidecar: 'proxy',
   ingress: 'gateway',
   artifact: 'file',
@@ -153,15 +157,25 @@ const ALIASES: Record<string, string> = {
   chatbot: 'ai-agent',
   llm: 'ai-agent',
   // What a part is called by people who have not seen this list: each read as the nearest thing here.
-  mobile: 'service',
-  web: 'service',
-  website: 'service',
+  mobile: 'mobile-app',
+  ios: 'mobile-app',
+  'ios-app': 'mobile-app',
+  android: 'mobile-app',
+  'android-app': 'mobile-app',
+  web: 'web-app',
+  website: 'web-app',
+  browser: 'web-app',
+  ui: 'web-app',
+  portal: 'web-app',
   client: 'service',
-  browser: 'service',
-  ui: 'service',
-  server: 'service',
   monolith: 'service',
-  serverless: 'worker',
+  serverless: 'function',
+  cloud: 'internet',
+  vm: 'server',
+  'virtual-machine': 'server',
+  'virtual-server': 'server',
+  'physical-server': 'server',
+  host: 'server',
   pubsub: 'topic',
   'event-bus': 'topic',
   storage: 'object-storage',
@@ -188,13 +202,17 @@ function namedType(key: string): string | undefined {
  * that has not looked the types up writes what the thing is called where it comes from
  * ("mobile-app", "orders-db", "payments-api", "notification worker"), and the last word of that is
  * nearly always a type or another word for one. Refusing it cost a round trip to learn that a
- * mobile app is a service; the longest ending that is a type is what it is drawn as.
+ * payments API is an api; the longest ending that is a type is what it is drawn as. Except that what
+ * is called some kind of server ("auth-server", "web-server") is software that serves, and only the
+ * word by itself is the machine; and that somebody's cloud ("aws-cloud", "private-cloud") is where
+ * things run, a boundary, and never the network between them.
  */
 export function typeNameOf(word: string): string | undefined {
   const parts = word.trim().toLowerCase().replace(/[\s_]+/g, '-').split('-').filter(Boolean);
   for (let from = 0; from < parts.length; from += 1) {
-    const named = namedType(parts.slice(from).join('-'));
-    if (named) return named;
+    const ending = parts.slice(from).join('-');
+    const named = from > 0 && ending === 'cloud' ? undefined : namedType(ending);
+    if (named) return named === 'server' && from > 0 ? 'service' : named;
     // "external-api", "third-party-crm": whatever it ends in, it is somebody else's system first.
     if (from === 0 && parts.length > 1 && (parts[0] === 'external' || (parts[0] === 'third' && parts[1] === 'party'))) return 'external-system';
   }

@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { BOUNDARY_HEADER_BAND } from '../src/document/boundaryHeader';
 import { convertedNode, convertNodeType } from '../src/document/convert';
 import { createDocument, createEdge, createNode } from '../src/document/factory';
 import { DEFAULTS, LIMITS } from '../src/document/limits';
-import { addEdges, addNodes } from '../src/document/operations';
+import { addEdges, addNodes, anchorOffsetY } from '../src/document/operations';
 import { parseDocument } from '../src/document/validate';
 import { serializeDocument } from '../src/export/project';
 import { __resetInteraction, useEditorStore } from '../src/store/editorStore';
@@ -100,5 +101,63 @@ describe('store: convertSelection', () => {
     expect(doc.edges.find((e) => e.id === inferred.id)?.semantic).toBe('command');
     expect(doc.edges.find((e) => e.id === chosen.id)?.semantic).toBe('calls');
     expect(store.getState().history.past.at(-1)?.label).toBe('Turn into Queue');
+  });
+});
+
+/**
+ * A shape's box follows what is said about it. Was: it grew down and to the right, or was swapped for
+ * another round its own middle, so a description on a Service took every level arrow into it 15 px
+ * down or more, and making it an API took them 18 px up: an arrow drawn straight came out stepped.
+ */
+describe('a shape whose box changes keeps its connection points where they were', () => {
+  const store = useEditorStore;
+  const long = 'Takes an order from the basket, checks stock, reserves it for ten minutes and hands the order to payment before telling the customer.';
+  const edits: [string, Partial<Parameters<typeof createNode>[0]> & { type: 'service' | 'database' | 'queue' | 'component' }, (id: string) => void][] = [
+    ['a description on a Service', { type: 'service' }, (id) => store.getState().setNodeC4Text(id, { description: long })],
+    ['the first name of a Queue', { type: 'queue', text: '' }, (id) => store.getState().updateNodeText(id, 'orders')],
+    ['a long name on a Component', { type: 'component' }, (id) => store.getState().updateNodeText(id, 'Order events for billing and fulfilment in Europe')],
+    ['a Service made an API', { type: 'service' }, (id) => store.getState().updateNodeById(id, { serviceKind: 'api' })],
+    ['an API made a plain Service', { type: 'service', serviceKind: 'api' }, (id) => store.getState().updateNodeById(id, { serviceKind: 'generic' })],
+    ['a technology that makes it a Load Balancer', { type: 'service' }, (id) => store.getState().setNodeC4Text(id, { technology: 'HAProxy' })],
+    ['a Service turned into a Data Store', { type: 'service' }, () => store.getState().convertSelection('database')],
+    ['a Data Store turned into a Service', { type: 'database' }, () => store.getState().convertSelection('service')],
+    ['a small box fitted to its words', { type: 'service', text: long, width: 120, height: 48 }, () => store.getState().fitSelectedLabels()],
+  ];
+  it.each(edits)('%s', (_, input, edit) => {
+    __resetInteraction();
+    const shape = createNode({ text: 'Orders', x: 400, y: 200, ...input });
+    store.setState({ document: addNodes(createDocument('Level'), [shape]), history: { past: [], future: [] }, selection: { nodes: [shape.id], edges: [] } });
+    edit(shape.id);
+    const now = store.getState().document.nodes[0]!;
+    expect([now.width, now.height]).not.toEqual([shape.width, shape.height]);
+    // To the nearest whole pixel.
+    expect(Math.abs(now.y + anchorOffsetY(now) - shape.y - anchorOffsetY(shape))).toBeLessThan(0.51);
+    expect(Math.abs(now.x + now.width / 2 - shape.x - shape.width / 2)).toBeLessThan(0.51);
+    expect(store.getState().history.past).toHaveLength(1);
+  });
+
+  it('grows down, and not up over the title, at the top of a boundary', () => {
+    __resetInteraction();
+    const boundary = createNode({ id: 'shop', type: 'group', text: 'Online store', x: 0, y: 0, width: 700, height: 460 });
+    const orders = createNode({ type: 'service', text: 'Orders', x: 60, y: 64, parentId: 'shop' });
+    const over = createNode({ type: 'service', text: 'Basket', x: 360, y: 10, parentId: 'shop' });
+    store.setState({ document: addNodes(createDocument('Level'), [boundary, orders, over]), history: { past: [], future: [] }, selection: { nodes: [], edges: [] } });
+    for (const node of [orders, over]) store.getState().setNodeC4Text(node.id, { description: long.repeat(2) });
+    const [, first, second] = store.getState().document.nodes;
+    expect(first!.height).toBeGreaterThan(140);
+    expect(first!.y).toBeGreaterThan(BOUNDARY_HEADER_BAND);
+    expect(first!.y).toBeLessThan(orders.y);
+    // Already over it by hand: no further.
+    expect(second!.y).toBe(over.y);
+  });
+
+  it('stays where it is when the change says how big it is, and never moves a note', () => {
+    __resetInteraction();
+    const service = createNode({ type: 'service', text: 'Orders', x: 400, y: 200 });
+    const note = createNode({ type: 'note', text: 'Why', x: 0, y: 0 });
+    store.setState({ document: addNodes(createDocument('Level'), [service, note]), history: { past: [], future: [] }, selection: { nodes: [], edges: [] } });
+    store.getState().updateNodeById(service.id, { serviceKind: 'api', width: 300, height: 160 });
+    store.getState().updateNodeText(note.id, long.repeat(3), { height: 400 });
+    expect(store.getState().document.nodes.map(({ x, y }) => [x, y])).toEqual([[400, 200], [0, 0]]);
   });
 });

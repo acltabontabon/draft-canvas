@@ -55,7 +55,9 @@ export async function restoreLibrary(repository: DraftRepository, file: File, no
       notify(NOT_A_BACKUP, 'error');
       return null;
     }
-    notify(describeRestore(result), result.restored === 0 && result.skipped.length > 0 ? 'error' : 'info');
+    // Work that did not come back whole is said for as long as an error is, not a passing "Restored".
+    const nothing = result.restored === 0 && !result.already;
+    notify(describeRestore(result), result.unsaved || result.repaired || nothing ? 'error' : 'info');
     return result;
   } catch (error) {
     notify(error instanceof Error ? error.message : NOT_A_BACKUP, 'error');

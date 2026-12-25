@@ -129,6 +129,8 @@ export class Autosave {
   private conflict: DocumentConflictError['kind'] | null = null;
   /** The document that conflict is about. */
   private conflictId: string | null = null;
+  /** It is in Recently deleted, its row untouched — see `setDeletedElsewhere`. */
+  private inBin = false;
   private state: SaveState = { status: 'idle' };
 
   constructor(options: AutosaveOptions) {
@@ -193,6 +195,66 @@ export class Autosave {
     const id = document.metadata.id;
     this.queue.set(id, { document, cameraOnly: false });
     this.raise(id, new DocumentConflictError('changed'));
+  }
+
+  /**
+   * Another tab has moved this document to Recently deleted, or taken it out again. Its row is still
+   * there and a save would go through, into a diagram nobody sees and that is gone in a month: so
+   * saving waits for the person to say, exactly as for one whose row is gone.
+   */
+  setDeletedElsewhere(id: string, deleted: boolean): void {
+    if (this.disposed) return;
+    if (deleted && !this.conflict) {
+      this.raise(id, new DocumentConflictError('deleted'), true);
+    } else if (!deleted && this.inBin && this.conflictId === id) {
+      this.letGo();
+      void this.flush();
+    }
+  }
+
+  /**
+   * Another tab has deleted this document for good. A question about it stands, and keeping it stores it
+   * again. With none standing (this tab was told nothing, or the answer and the delete crossed) it is
+   * asked now: "Saved locally" would be said of a diagram that is nowhere. Not while a save is owed,
+   * which finds out by itself, nor of one this tab never stored: a new one's first save may have failed.
+   */
+  setGoneElsewhere(id: string): void {
+    if (this.disposed) return;
+    const queued = this.queue.get(id);
+    const owed = (queued && !queued.cameraOnly) || (this.writing?.metadata.id === id && !this.writingCameraOnly);
+    if (this.conflictId === id) this.inBin = false;
+    else if (!this.conflict && !owed && this.repository.knownContentStamp?.(id)) this.raise(id, new DocumentConflictError('deleted'));
+  }
+
+  /**
+   * `flush`, for a caller about to take the document off the screen. A deleted one that owes nothing
+   * may be left without an answer: where it was looked at from is not an edit. The question itself
+   * stands until it has been (`leave`), since what was asked for next may not open.
+   */
+  async flushToLeave(): Promise<boolean> {
+    if (this.conflict === 'deleted' && [...this.queue.values()].every((queued) => queued.cameraOnly)) {
+      this.queue.clear();
+      return true;
+    }
+    return this.flush();
+  }
+
+  /** The document is off the screen. A question about it having been deleted goes with it: nobody said to keep it. */
+  leave(id: string): void {
+    if (this.conflict !== 'deleted' || this.conflictId !== id) return;
+    this.queue.delete(id);
+    this.letGo();
+    // What has taken its place may already be owed a write, which waited behind the question.
+    if (this.queue.size > 0) void this.flush();
+  }
+
+  /** Ends a conflict about a deleted document with nothing of it to write over. */
+  private letGo(): void {
+    this.inBin = false;
+    this.conflict = null;
+    this.conflictId = null;
+    this.lastFailed = false;
+    this.emit({ status: this.queue.size > 0 ? 'dirty' : 'idle', message: undefined, failure: undefined, conflict: undefined });
   }
 
   /**
@@ -331,7 +393,9 @@ export class Autosave {
       this.lastFailed = false;
       this.onSaved?.(id);
       this.clearSavingIndicator();
-      if (this.queue.size > 0) {
+      if (this.conflict) {
+        // Raised while this write ran (`setDeletedElsewhere`): the question stays on screen.
+      } else if (this.queue.size > 0) {
         // Edits queued during this write are still unsaved; "Saved" now would be a claim the next
         // write might fail to keep. The status stays dirty until that one lands.
         this.emit({ status: 'dirty', lastSavedAt: Date.now(), message: undefined, failure: undefined, conflict: undefined });
@@ -382,6 +446,11 @@ export class Autosave {
    */
   async resolveConflict(choice: 'keep' | 'discard', document?: DraftDocument): Promise<boolean> {
     if (!this.conflict) return true;
+    if (this.inBin) {
+      if (choice === 'discard') this.queue.delete(this.conflictId!);
+      this.letGo();
+      return this.flush();
+    }
     const id = this.conflictId!;
     this.conflict = null;
     this.conflictId = null;
@@ -437,9 +506,10 @@ export class Autosave {
     return this.queue.size > 0 || this.inFlight;
   }
 
-  private raise(id: string, error: DocumentConflictError): void {
+  private raise(id: string, error: DocumentConflictError, inBin = false): void {
     this.conflict = error.kind;
     this.conflictId = id;
+    this.inBin = inBin;
     this.emit({ status: 'error', message: error.message, failure: undefined, conflict: error.kind });
     this.onConflict?.(id, error.kind);
   }

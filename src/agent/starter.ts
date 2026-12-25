@@ -17,7 +17,7 @@ import type { DescribeContext } from '../nodes/describe';
 import { GUTTER } from './compose';
 import { AgentError } from './errors';
 import type { CreateSpec, LayoutSpec, RoomSpec } from './input';
-import { anchorRectOf, attachNote, captionSizer, connectorFor, edgeLabelSize, flowFromSpec, lineOf, linkVariants, placeBlock, placeRoom, settleDown, sizeToFit, type PlacedRoom } from './place';
+import { anchorRectOf, attachNote, captionSizer, connectorFor, edgeLabelSize, flowFromSpec, gapForWords, levelWithRow, lineOf, linkVariants, placeBlock, placeRoom, settleDown, sizeToFit, type PlacedRoom } from './place';
 import { repairAnchors } from './route';
 
 /** A gallery starter as the agent sees it: what it is, and its diagram. */
@@ -190,21 +190,18 @@ export function buildFromStarter(spec: CreateSpec, layout: LayoutSpec, ctx: Desc
     const hostId = [...weight.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0]?.[0];
     const host = hostId ? nodes.find((n) => n.id === hostId) : undefined;
     const lookup = new Map([...nodes, ...room.nodes].map((node) => [node.id, node]));
-    const captionRoom = Math.max(
-      0,
-      ...bridging.map((r) => {
-        const s = lookup.get(r.from);
-        const t = lookup.get(r.to);
-        return s && t ? edgeLabelSize(connectorFor(r, s, t, []), s, t, ctx).width : 0;
-      }),
-    );
+    const gap = gapForWords(bridging.flatMap((r) => {
+      const s = lookup.get(r.from);
+      const t = lookup.get(r.to);
+      return s && t ? [edgeLabelSize(connectorFor(r, s, t, []), s, t, ctx)] : [];
+    }));
     const feedsHost = bridging.filter((r) => r.to === hostId).length > bridging.filter((r) => r.from === hostId).length;
     const touching = bridging.map((r) => (own.has(r.from) ? r.from : r.to)).map((id) => room.nodes.find((n) => n.id === id))[0];
     const meets = touching ? lineOf(touching) : undefined;
-    const beside = host
-      ? placeBlock({ ...createDocument(), nodes }, host, size, layout.direction, undefined, Math.max(72, captionRoom + 40), feedsHost, [], meets && { x: meets.x - minX, y: meets.y - minY })
-      : undefined;
-    const origin = beside ?? {
+    const lead = meets && { x: meets.x - minX, y: meets.y - minY };
+    const around = { ...createDocument(), nodes };
+    const beside = host ? placeBlock(around, host, size, layout.direction, undefined, gap, feedsHost, [], lead) : undefined;
+    const origin = (host && beside && lead ? levelWithRow(around, host, size, layout.direction, beside, lead, undefined) : beside) ?? {
       x: layout.direction === 'right' ? Math.max(...nodes.map((n) => n.x + n.width)) + GUTTER * 2 : 0,
       y: layout.direction === 'right' ? 0 : Math.max(...nodes.map((n) => n.y + n.height)) + GUTTER * 2,
     };

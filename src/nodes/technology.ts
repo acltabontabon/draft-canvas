@@ -86,7 +86,7 @@ for (const icon of CATALOG) {
 }
 for (const icon of CATALOG) NAMES.set(icon.slug, icon.slug);
 // Preserve the familiar first matches without restricting which brands can be found.
-const COMMON = new Set(['postgresql', 'mongodb', 'nodedotjs', 'python', 'springboot', 'dotnet', 'react', 'rust']);
+const COMMON = new Set(['postgresql', 'mongodb', 'nodedotjs', 'python', 'springboot', 'dotnet', 'react', 'rust', 'rabbitmq', 'redis', 'apachekafka', 'mysql', 'kubernetes', 'docker', 'elasticsearch', 'nginx']);
 const loaded = new Set<string>();
 const pending = new Map<string, Promise<void>>();
 const listeners = new Map<string, Set<() => void>>();
@@ -225,6 +225,23 @@ export function technologiesIn(nodes: readonly DraftNode[]): Set<string | undefi
   return values;
 }
 
+/**
+ * Whether one of a name's words starts with this: "DNS" in NextDNS, "sql" in PostgreSQL, "proxy" in
+ * HAProxy and in Envoy Proxy. Letters in the middle of a word are nothing anyone was looking for:
+ * "FTP" offered Softpedia, "Mobile" DS Automobiles and "REST" New Japan Pro-Wrestling.
+ */
+function startsAWord(name: string, query: string): boolean {
+  const lower = name.toLowerCase();
+  for (let at = lower.indexOf(query); at >= 0; at = lower.indexOf(query, at + 1)) {
+    const before = name[at - 1] ?? ' ';
+    if (!/[\p{L}\p{N}]/u.test(before)) return true;
+    const capital = /\p{Lu}/u.test(name[at]!);
+    // The last capital of a run opens the next word: the P of HAProxy, and not the V of AVM.
+    if (capital && (!/\p{Lu}/u.test(before) || /\p{Ll}/u.test(name[at + 1] ?? ''))) return true;
+  }
+  return false;
+}
+
 /** Exact names/slugs and known aliases are recognized; mixed stacks never borrow a single logo. */
 export function technologySuggestions(value: string): { value: string; icon: TechnologyIcon }[] {
   const query = normalizedName(value);
@@ -232,13 +249,24 @@ export function technologySuggestions(value: string): { value: string; icon: Tec
   const matches = new Map<string, number>();
   for (const [name, slug] of NAMES) {
     if (!name.includes(query)) continue;
-    const rank = name === query ? 0 : name.startsWith(query) ? 1 : 2;
-    matches.set(slug, Math.min(rank, matches.get(slug) ?? Infinity));
+    const rank = name === query ? 0 : name.startsWith(query) ? 1 : startsAWord(name, query) || startsAWord(bySlug.get(slug)?.title ?? '', query) ? 2 : null;
+    if (rank !== null) matches.set(slug, Math.min(rank, matches.get(slug) ?? Infinity));
   }
   return CATALOG.filter((icon) => matches.has(icon.slug))
     .sort((a, b) => matches.get(a.slug)! - matches.get(b.slug)! || Number(COMMON.has(b.slug)) - Number(COMMON.has(a.slug)))
     .slice(0, 6)
     .map((icon) => ({ value: displayName(icon) + version, icon: bySlug.get(icon.slug)! }));
+}
+
+/**
+ * Whether what was typed can only mean this product, so Enter may write it out in full: a name it
+ * goes by, or the start of one everybody knows ("post 16"). Anything looser is the person's own
+ * word, however close the list comes to it: Java has no logo here, and "Java 21" became JavaScript 21.
+ */
+export function meansTechnology(typed: string, icon: TechnologyIcon): boolean {
+  const name = normalizedName(typed);
+  if (NAMES.get(name) === icon.slug) return true;
+  return name.length >= 3 && COMMON.has(icon.slug) && [...NAMES].some(([known, slug]) => slug === icon.slug && known.startsWith(name));
 }
 
 export function nodeTechnologyIcon(node: DraftNode, snapshot: TechnologyIconSnapshot = bySlug): TechnologyIcon | undefined {

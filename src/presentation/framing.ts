@@ -20,7 +20,7 @@
  * in screen pixels or React Flow's own `{ x, y, zoom }` camera, and the headless caller is free to
  * pass any view size.
  */
-import { centredIn, inView, inside, onScreen, usableArea, type Insets, type View } from '../camera/view';
+import { centredIn, inView, inside, leastSlide, onScreen, usableArea, type Insets, type View } from '../camera/view';
 import { boundsOf, type Bounds } from '../document/geometry';
 import type { DraftViewport } from '../document/types';
 
@@ -99,20 +99,7 @@ export function frameStep(box: Bounds, camera: DraftViewport, view: View, insets
   const fitsAtThisZoom =
     rect.width <= safe.width - COMFORT_MARGIN * 2 && rect.height <= safe.height - COMFORT_MARGIN * 2;
   if (readable && fitsAtThisZoom) {
-    // Slide the least that brings it inside — one axis at a time, so a step just off the right edge
-    // moves the camera left and nothing else.
-    const dx =
-      rect.x < safe.x + COMFORT_MARGIN
-        ? safe.x + COMFORT_MARGIN - rect.x
-        : rect.x + rect.width > safe.x + safe.width - COMFORT_MARGIN
-          ? safe.x + safe.width - COMFORT_MARGIN - (rect.x + rect.width)
-          : 0;
-    const dy =
-      rect.y < safe.y + COMFORT_MARGIN
-        ? safe.y + COMFORT_MARGIN - rect.y
-        : rect.y + rect.height > safe.y + safe.height - COMFORT_MARGIN
-          ? safe.y + safe.height - COMFORT_MARGIN - (rect.y + rect.height)
-          : 0;
+    const { dx, dy } = leastSlide(rect, safe, COMFORT_MARGIN);
     const distance = Math.hypot(dx, dy);
     if (distance <= Math.hypot(safe.width, safe.height) * NUDGE_LIMIT) {
       return { camera: { x: camera.x + dx, y: camera.y + dy, zoom: camera.zoom }, kind: 'nudge' };

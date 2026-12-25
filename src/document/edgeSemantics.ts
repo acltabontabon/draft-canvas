@@ -175,11 +175,12 @@ export function passiveApplies(semantic: EdgeSemantic, source?: NodeCategory, ta
 
 /**
  * "Routes to" is a gateway's word: it picks a destination by path. A load balancer picks an
- * instance of one destination, and a proxy has no choice to make at all.
+ * instance of one destination, a proxy has no choice to make at all, and a firewall's is whether to.
  */
 const ROUTING_VERBS: Partial<Record<NodeCategory, string>> = {
   loadBalancer: 'distributes to',
   proxy: 'forwards to',
+  firewall: 'filters traffic to',
 };
 
 /**
@@ -242,7 +243,7 @@ const ARTIFACT_CAPTIONS: Partial<Record<NodeCategory, Partial<Record<EdgeSemanti
 
 /** The plain caption for a semantic in the arrow's own direction — no response/attempts wording. */
 export function relationLabel(semantic: EdgeSemantic, source?: NodeCategory, target?: NodeCategory): string {
-  // What a router does with a request is the one thing that tells the three apart.
+  // What a router does with a request is the one thing that tells the four apart.
   if (semantic === 'routes' && source !== undefined && ROUTING_VERBS[source]) return ROUTING_VERBS[source];
   const toArtifact = target !== undefined ? ARTIFACT_CAPTIONS[target]?.[semantic] : undefined;
   if (toArtifact) return toArtifact.active;

@@ -34,6 +34,7 @@ import {
 import { downloadText } from '../../export/download';
 import { MAX_STYLE_FILE_BYTES, readStyleFile, serializeStyleFile, STYLE_FILE_EXTENSION, STYLE_FILE_MIME, styleFileName } from '../../document/styleFile';
 import { MAX_PROFILES } from '../../storage/styleProfiles';
+import { isImeKeyEvent } from '../../lib/isEditableTarget';
 import { coarsePointer } from '../../lib/pointer';
 import { useEditorStore } from '../../store/editorStore';
 import { activeStyleOf, builtinProfileStyle, useStyleStore } from '../../store/styleStore';
@@ -549,7 +550,7 @@ function OwnStyle({ id, name, style, onRemoved }: { id: string; name: string; st
           onChange={(event) => setDraft(event.target.value)}
           onBlur={commit}
           onKeyDown={(event) => {
-            if (event.key === 'Enter') event.currentTarget.blur();
+            if (event.key === 'Enter' && !isImeKeyEvent(event)) event.currentTarget.blur();
           }}
         />
       </label>

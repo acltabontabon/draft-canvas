@@ -1,9 +1,11 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it } from 'vitest';
-import { createNode } from '../src/document/factory';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createDocument, createNode } from '../src/document/factory';
 import { shapeForTechnology, technologyKindPatch, technologyStart } from '../src/document/technologyKind';
-import { ALL_PRESETS, searchPresets } from '../src/lib/presets';
+import { SERVICE_KINDS } from '../src/document/types';
+import { PICTURED_SERVICES } from '../src/lib/conceptPresets';
+import { ALL_PRESETS, DEV_PRESETS, PRESETS, searchPresets } from '../src/lib/presets';
 import { useEditorStore } from '../src/store/editorStore';
 import { useUiStore } from '../src/store/uiStore';
 import { Toolbar } from '../src/ui/Editor/Toolbar';
@@ -23,7 +25,7 @@ const rail = () => screen.getByRole('toolbar', { name: 'Create' });
 
 beforeEach(() => {
   useEditorStore.setState({ history: { past: [], future: [] } });
-  useUiStore.setState({ armed: null });
+  useUiStore.setState({ armed: null, arrow: null, carrying: null, toasts: [] });
 });
 
 describe('searchPresets', () => {
@@ -123,7 +125,10 @@ describe('create rail and shape picker', () => {
 
     const picker = screen.getByRole('dialog', { name: 'All shapes' });
     expect(screen.getByRole('combobox', { name: 'Search shapes' })).toHaveFocus();
-    const options = within(picker).getAllByRole('option');
+    // The arrow is in the list too, and is no shape (below).
+    expect(within(picker).getAllByRole('group').map((group) => group.getAttribute('aria-label'))).toEqual(['Connect', 'Architecture', 'Kinds of service', 'Annotate']);
+    const rows = (name: string) => within(within(picker).getByRole('group', { name })).getAllByRole('option');
+    const options = [...rows('Annotate'), ...rows('Architecture')];
     expect(options).toHaveLength(ALL_PRESETS.length);
     for (const [index, preset] of ALL_PRESETS.entries()) {
       expect(options[index]).toHaveTextContent(preset.label);
@@ -131,6 +136,42 @@ describe('create rail and shape picker', () => {
       // An Artifact has no key: it is reached by name.
       if (preset.shortcut) expect(options[index]).toHaveTextContent(preset.shortcut);
     }
+    // The services with a drawing of their own are pictured, each by its name alone.
+    expect(rows('Kinds of service').map((row) => row.textContent)).toEqual(PICTURED_SERVICES.map((preset) => preset.label));
+  });
+
+  it('pictures every kind of Service that is a drawing of its own, so a cloud can be found by looking', async () => {
+    // A kind left out here is one nobody finds without already knowing its name.
+    expect(new Set(PICTURED_SERVICES.map((preset) => preset.start?.serviceKind))).toEqual(new Set(SERVICE_KINDS.filter((kind) => kind !== 'generic')));
+    const user = userEvent.setup();
+    renderToolbar();
+    await user.click(screen.getByRole('button', { name: 'All shapes' }));
+    await user.click(screen.getByRole('option', { name: /^Internet/ }));
+    expect(useUiStore.getState().armed).toMatchObject({ type: 'service', start: { serviceKind: 'internet' } });
+  });
+
+  it('steps through the pictures a line at a time with ↑ and ↓, and along a line with ← and →', async () => {
+    const user = userEvent.setup();
+    renderToolbar();
+    await user.click(screen.getByRole('button', { name: 'All shapes' }));
+    const lit = () => screen.getByRole('option', { selected: true }).textContent;
+    // From the arrow, over the architecture shapes, to the first picture.
+    for (let i = 0; i < 1 + ALL_PRESETS.length - PRESETS.length; i += 1) await user.keyboard('{ArrowDown}');
+    expect(lit()).toBe('Web App');
+    await user.keyboard('{ArrowRight}');
+    expect(lit()).toBe('Mobile App');
+    await user.keyboard('{ArrowDown}');
+    expect(lit()).toBe('Firewall');
+    await user.keyboard('{ArrowLeft}');
+    expect(lit()).toBe('Internet');
+    await user.keyboard('{ArrowUp}{ArrowUp}');
+    expect(lit()).toContain('Sequence');
+    // In a list of plain rows there is nothing beside a row.
+    await user.keyboard('{ArrowRight}');
+    expect(lit()).toContain('Sequence');
+    // And with words in the field, ← and → are the caret's.
+    await user.keyboard('proxy{ArrowDown}{ArrowLeft}');
+    expect(lit()).toContain('Reverse Proxy');
   });
 
   it('searches as you type and arms the match on Enter', async () => {
@@ -231,7 +272,7 @@ describe('create rail and shape picker', () => {
     renderToolbar();
     await user.click(screen.getByRole('button', { name: 'All shapes' }));
     await user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
-    expect(useUiStore.getState().armed?.id).toBe(ALL_PRESETS[2]!.id);
+    expect(useUiStore.getState().armed?.id).toBe(DEV_PRESETS[1]!.id);
   });
 
   it('says so when nothing matches, and Escape hands focus back to the rail', async () => {
@@ -248,5 +289,74 @@ describe('create rail and shape picker', () => {
     expect(screen.queryByRole('dialog', { name: 'All shapes' })).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
     expect(useUiStore.getState().armed).toBeNull();
+  });
+
+  it('has the arrow people look for among the shapes, and takes it in hand rather than placing it', async () => {
+    const user = userEvent.setup();
+    useEditorStore.setState({ document: { ...createDocument('Arrows'), nodes: [createNode({ type: 'service', x: 0, y: 0 })] } });
+    renderToolbar();
+    for (const word of ['arrow', 'line', 'connector', 'conn', 'links']) {
+      await user.click(within(rail()).getByRole('button', { name: /all shapes$/i }));
+      await user.keyboard(word);
+      const options = within(screen.getByRole('listbox')).getAllByRole('option');
+      expect(options.some((option) => /^Arrow/.test(option.textContent ?? '')), word).toBe(true);
+      await user.keyboard('{Escape}');
+    }
+    await user.click(within(rail()).getByRole('button', { name: /all shapes$/i }));
+    await user.keyboard('arrow{Enter}');
+    expect(useUiStore.getState().arrow).toEqual({ from: null });
+    expect(useUiStore.getState().armed).toBeNull();
+    const slot = within(rail()).getByRole('button', { name: 'Arrow — all shapes' });
+    expect(slot).toHaveAttribute('aria-pressed', 'true');
+    expect(within(rail()).getByRole('button', { name: 'Select' })).toHaveAttribute('aria-pressed', 'false');
+    // Any other tool puts it down.
+    await user.click(within(rail()).getByRole('button', { name: 'Service' }));
+    expect(useUiStore.getState().arrow).toBeNull();
+    expect(useUiStore.getState().armed?.id).toBe('service');
+  });
+
+  it('says what an arrow needs when there is nothing to draw one from', async () => {
+    const user = userEvent.setup();
+    useEditorStore.setState({ document: createDocument('Empty') });
+    renderToolbar();
+    await user.click(within(rail()).getByRole('button', { name: /all shapes$/i }));
+    await user.keyboard('arrow{Enter}');
+    expect(useUiStore.getState().arrow).toBeNull();
+    expect(useUiStore.getState().toasts.at(-1)?.message).toMatch(/Add a shape first/);
+  });
+});
+
+describe('dragging a tool onto the canvas', () => {
+  // jsdom has no PointerEvent: a mouse event with a pointer's fields stands in for one.
+  const pointer = (type: string, target: Element | Window, at: { x: number; y: number }, buttons = 1) =>
+    fireEvent(target, Object.assign(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, buttons, clientX: at.x, clientY: at.y }), { pointerId: 7, pointerType: 'mouse', isPrimary: true }));
+  const service = () => within(rail()).getByRole('button', { name: 'Service' });
+
+  it('carries the shape once the press has gone further than a click slips', () => {
+    renderToolbar();
+    pointer('pointerdown', service(), { x: 100, y: 20 });
+    pointer('pointermove', window, { x: 106, y: 26 });
+    expect(useUiStore.getState()).toMatchObject({ armed: null, carrying: null });
+    pointer('pointermove', window, { x: 110, y: 60 });
+    expect(useUiStore.getState()).toMatchObject({ armed: { id: 'service' }, carrying: 7 });
+    // Whatever puts the tool down lets go of it.
+    act(() => useUiStore.getState().arm(null));
+    expect(useUiStore.getState().carrying).toBeNull();
+  });
+
+  it('is a click when it was let go before that, and forgets the press', () => {
+    renderToolbar();
+    pointer('pointerdown', service(), { x: 100, y: 20 });
+    pointer('pointerup', window, { x: 104, y: 22 }, 0);
+    pointer('pointermove', window, { x: 300, y: 300 });
+    expect(useUiStore.getState()).toMatchObject({ armed: null, carrying: null });
+  });
+
+  it('puts one down at once on a double-click, instead of picking the tool and putting it away', async () => {
+    const onPlaceShape = vi.fn();
+    const user = userEvent.setup();
+    render(<Toolbar title="Untitled canvas" onTitleChange={() => {}} onBack={() => {}} onPresent={() => {}} onExport={() => {}} onPlaceShape={onPlaceShape} />);
+    await user.dblClick(service());
+    expect(onPlaceShape).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'service' }));
   });
 });

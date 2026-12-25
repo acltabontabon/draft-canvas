@@ -8,9 +8,11 @@ import { incidenceOf } from '../document/incidence';
 import {
   addNodes,
   anchorOffsetY,
+  clearSpotNear,
   COMPANION_GAP,
   companionRegion,
   enclosingParentId,
+  reconcileMembership,
   tryPlaceNear,
   type CompanionDirection,
 } from '../document/operations';
@@ -25,8 +27,10 @@ import { compassBetween, flowDirectionAt, siblingSlot } from './composition';
 import type { Continuation, MaterializedContinuation } from './types';
 
 export interface MaterializeOptions {
-  /** Top-left for the fragment's first node — the drop point when the user chose where. Otherwise
-   *  the node lands where `placeNear` would put a generated companion. */
+  /** Top-left for the fragment's first node — the drop point when the user chose where. It lands
+   *  there, or on the closest spot to it that is clear of other shapes and leaves its connector room
+   *  to be seen (`clearSpotNear`), and belongs to the boundary it lands in. Otherwise the node goes
+   *  where `placeNear` would put a generated companion. */
   at?: { x: number; y: number };
   /**
    * `'automatic'` leaves the new connectors' ends unpinned, as a connector drawn by hand has them:
@@ -100,8 +104,9 @@ export function materialize(
     // A shape already drawn is read for the flow through it; a node placed a moment ago by this
     // fragment has no connectors yet, so the chain carries on the way that node went.
     const direction = (went.has(host.id) ? went.get(host.id) : flowDirectionAt(doc, link)) ?? fallback;
-    // A Worker for a Queue already drawn belongs with that Queue — and in that Queue's boundary.
-    const hostParent = existingHosts.has(host) ? (host.parentId ? doc.nodes.find((n) => n.id === host.parentId) : undefined) : parent;
+    // A Worker for a Queue already drawn belongs with that Queue — and in that Queue's boundary. So
+    // does what follows a shape put down by hand: with it, wherever that was.
+    const hostParent = existingHosts.has(host) || (options.at && index > 0) ? (host.parentId ? doc.nodes.find((n) => n.id === host.parentId) : undefined) : parent;
     // The two ends of the connector into this node, level: its anchor is a Queue's tube or a Data
     // Store's glyph, not its box's middle, so top-aligning the boxes drew most suggestions' connectors
     // with a jog — and a jog is where a caption loses its room.
@@ -118,10 +123,13 @@ export function materialize(
 
     // A drop is where the person chose; otherwise the next slot of a steady row or column the
     // anchor's branches already stand in (#182), and only then the ordinary search.
-    const position =
-      index === 0 && options.at
-        ? { x: Math.round(options.at.x), y: Math.round(options.at.y) }
-        : ((index === 0 && host === anchor ? siblingSlot(doc, link, size, anchorOffsetY) : undefined) ??
+    const byHand = index === 0 ? options.at : undefined;
+    // Let go inside the boundary it was pulled from, it goes there: kept clear of that one, it was put
+    // down outside, a long way from the pointer.
+    const within = byHand && host.type === 'group' && holds(host, { x: byHand.x + size.width / 2, y: byHand.y + size.height / 2 });
+    const position = byHand
+      ? rounded(clearSpotNear(doc, { ...byHand, ...size }, within ? undefined : { from: host, beside: gap, below: COMPANION_GAP }))
+      : ((index === 0 && host === anchor ? siblingSlot(doc, link, size, anchorOffsetY) : undefined) ??
           tryPlaceNear(working, host, size, gap, { direction, parent: hostParent, avoid, align }));
     if (!position) return undefined;
 
@@ -146,7 +154,10 @@ export function materialize(
     });
     // A derived name is still a default: it stays `auto`, so changing the kind renames it as usual.
     const textOrigin = spec.textOrigin ?? (derived !== undefined ? 'auto' : undefined);
-    const node = textOrigin ? { ...created, textOrigin } : created;
+    const named = textOrigin ? { ...created, textOrigin } : created;
+    // Put down by hand it belongs to the boundary under it, by the rule a moved shape follows: chosen
+    // from the picker inside one, it used to be left behind when that boundary was dragged.
+    const node = byHand ? reconcileMembership(addNodes(working, [named]), [named.id]).nodes.at(-1)! : named;
     byKey.set(spec.key, node);
     nodes.push(node);
     went.set(node.id, compassBetween(host, node));
@@ -287,6 +298,10 @@ export function gapForCaption(caption: string | undefined): number {
   const width = getMeasurer().width(caption, FONTS.connectorCaption);
   return Math.max(COMPANION_GAP, width + CAPTION_CLEARANCE * 2);
 }
+
+const rounded = (at: { x: number; y: number }) => ({ x: Math.round(at.x), y: Math.round(at.y) });
+
+const holds = (box: Bounds, at: { x: number; y: number }) => at.x > box.x && at.x < box.x + box.width && at.y > box.y && at.y < box.y + box.height;
 
 /** The title row of every boundary reaching into `region`: a shape set down in one reads as part of
  *  the heading, whichever boundary it is — not only the anchor's own. */

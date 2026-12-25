@@ -34,9 +34,10 @@ describe('a queue-family node may carry an optional name', () => {
     expect(lines).toEqual(['Domain Events', 'TOPIC']);
     // Both lines sit inside the box — the whole point of the taller default.
     expect(textBottom(topic)).toBeLessThanOrEqual(topic.height);
-    // And the compact box genuinely could not have held them.
+    // The compact box genuinely could not have held both: it keeps the name, and nothing hangs out of it.
     const cramped = createNode({ type: 'queue', queueKind: 'topic', text: 'Domain Events', x: 0, y: 0, height: DEFAULTS.queueHeight });
-    expect(textBottom(cramped)).toBeGreaterThan(cramped.height);
+    expect(textShapes(cramped).flatMap((s) => s.layout.lines.map((l) => l.text))).toEqual(['Domain Events']);
+    expect(textBottom(cramped)).toBeLessThanOrEqual(cramped.height);
   });
 
   it('a whitespace-only name is no name: compact box, caption only', () => {

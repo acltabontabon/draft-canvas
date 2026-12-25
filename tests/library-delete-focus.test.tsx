@@ -33,6 +33,7 @@ function Screen({ titles }: { titles: string[] }) {
     openDocument: nothing,
     newDocument: nothing,
     adoptDocument: nothing,
+    keepDocuments: async () => ({ kept: 0 }),
     openShared: nothing,
     openCollaborative: async () => false,
     makeEditableCopy: nothing,

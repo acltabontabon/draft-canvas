@@ -54,7 +54,7 @@ function insideRect(clientX: number, clientY: number, element: Element): boolean
 
 /**
  * A node's element the pointer may look through to a connector underneath: a connection handle's
- * hit ring where it reaches past the node's own body, and a boundary's empty interior (a selected
+ * hit ring, or a side's, where it reaches past the node's own body, and a boundary's empty interior (a selected
  * boundary used to be lifted above the connectors inside it, which made every one of them
  * unclickable; `projection.ts` no longer lifts one, but a boundary given a high enough z still sits
  * above them). Anything else of a node — its body, a resize grip, a boundary's title — is the node's.
@@ -62,7 +62,7 @@ function insideRect(clientX: number, clientY: number, element: Element): boolean
 function seeThrough(element: Element, clientX: number, clientY: number): boolean {
   const node = element.closest('.react-flow__node');
   if (!node) return false;
-  if (element.closest('.react-flow__handle')) return !insideRect(clientX, clientY, node);
+  if (element.closest('.react-flow__handle, .dc-resize-line')) return !insideRect(clientX, clientY, node);
   const body = node.querySelector('.dc-node');
   if (body?.getAttribute('data-type') !== 'group') return false;
   if (element.closest('button, input, textarea, [contenteditable="true"], .react-flow__resize-control')) return false;

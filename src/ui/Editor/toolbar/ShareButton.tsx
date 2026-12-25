@@ -63,7 +63,7 @@ export function ShareButton({ onExport }: { onExport: () => void }) {
       id: 'link',
       icon: 'link' as const,
       label: 'Share read-only link…',
-      detail: 'Create a protected snapshot for Guided reader or Focus view',
+      detail: 'A snapshot people can read in their browser, without changing yours',
       onSelect: choose(() => useUiStore.getState().requestShareFromHere()),
     },
   ];

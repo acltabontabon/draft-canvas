@@ -56,6 +56,15 @@ export function kindReading(node: DraftNode): string {
           return 'proxy';
         case 'scheduler':
           return 'scheduler';
+        case 'web-app':
+          return 'web app';
+        case 'mobile-app':
+          return 'mobile app';
+        case 'internet':
+        case 'function':
+        case 'firewall':
+        case 'server':
+          return node.serviceKind;
         default:
           return 'service';
       }

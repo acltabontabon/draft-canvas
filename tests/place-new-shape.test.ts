@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createDocument, createNode, defaultSizeFor } from '../src/document/factory';
-import { addNodes, placeNewShape, rectsOverlap } from '../src/document/operations';
+import type { DraftNode } from '../src/document/types';
+import { addNodes, anchorOffsetY, containsRect, NEW_NEIGHBOUR_GAP, placeNewShape, rectsOverlap } from '../src/document/operations';
 
 /**
  * Where "Add <shape>" puts a shape when no gesture says where: a key over the canvas, the palette,
@@ -39,6 +40,43 @@ describe('placeNewShape', () => {
       expect(doc.nodes.some((node) => rectsOverlap(node, { ...spot, ...size }))).toBe(false);
       doc = addNodes(doc, [createNode({ id: `n${index}`, type: 'service', ...spot })]);
     }
+  });
+
+  it('leaves room for an arrow with its words beside another part, level with it, and less beside a note', () => {
+    const { doc, there } = withShapeAt(middle);
+    const queue = createNode({ type: 'queue', x: 0, y: 0 });
+    const spot = placeNewShape(doc, queue, { middle });
+    expect(spot.x - (there.x + there.width)).toBe(NEW_NEIGHBOUR_GAP);
+    // On one level, to the whole pixel a shape is put on.
+    expect(Math.abs(spot.y + anchorOffsetY(queue) - there.y - anchorOffsetY(there))).toBeLessThan(0.51);
+    const note = createNode({ type: 'note', x: 0, y: 0 });
+    const beside = placeNewShape(doc, note, { host: there, middle });
+    expect(beside.x - (there.x + there.width)).toBeLessThan(NEW_NEIGHBOUR_GAP / 2);
+  });
+
+  // Was: each step along a row rounded a part of a pixel, and the third shape stood lower than the first.
+  it('keeps a row of the same shape on one line, whatever stands between them', () => {
+    let doc = createDocument();
+    const row: number[] = [];
+    let host: DraftNode | undefined;
+    for (const type of ['service', 'queue', 'service', 'database', 'service'] as const) {
+      const made = createNode({ type, x: 0, y: 0, text: type === 'queue' ? 'Orders' : '' });
+      const spot = placeNewShape(doc, made, { host, middle: { x: 401, y: 301 } });
+      host = { ...made, x: Math.round(spot.x), y: Math.round(spot.y) };
+      doc = addNodes(doc, [host]);
+      if (type === 'service') row.push(host.y);
+    }
+    expect(new Set(row).size).toBe(1);
+  });
+
+  it('stays in the Boundary of the shape it goes beside while there is room in it', () => {
+    const boundary = createNode({ id: 'b', type: 'group', x: 200, y: 180, width: 320, height: 400 });
+    const { there } = withShapeAt(middle);
+    const doc = addNodes(createDocument(), [boundary, { ...there, parentId: 'b' }]);
+    const service = createNode({ type: 'service', x: 0, y: 0 });
+    const spot = placeNewShape(doc, service, { middle });
+    expect(containsRect(boundary, { ...spot, ...size })).toBe(true);
+    expect(rectsOverlap(there, { ...spot, ...size })).toBe(false);
   });
 
   it('puts a shape inside a Boundary that fills the middle, not beside it', () => {

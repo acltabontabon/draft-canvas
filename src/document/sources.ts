@@ -17,6 +17,7 @@
  */
 
 import { isRecord } from '../lib/isRecord';
+import { count } from '../lib/plural';
 import { confirmedHolds, withoutJoin } from './evidence';
 import { parseLeftOut } from './intent';
 import { LIMITS } from './limits';
@@ -66,7 +67,7 @@ const byId = (a: DocumentSource, b: DocumentSource): number => (a.id < b.id ? -1
  */
 export function normalizeSources(raw: unknown): { sources?: DocumentSource[]; repairs: string[] } {
   if (raw === undefined) return { repairs: [] };
-  if (!Array.isArray(raw)) return { repairs: ['Dropped an unreadable list of connected sources.'] };
+  if (!Array.isArray(raw)) return { repairs: ['Left out a list of connected sources that couldn’t be read.'] };
   const repairs: string[] = [];
   const seen = new Set<string>();
   const sources: DocumentSource[] = [];
@@ -83,7 +84,7 @@ export function normalizeSources(raw: unknown): { sources?: DocumentSource[]; re
     sources.push({ id, name: cleanSourceName((candidate as Record<string, unknown>).name), ...(leftOut ? { leftOut } : {}) });
   }
   dropped += Math.max(0, raw.length - LIMITS.maxSources * 4);
-  if (dropped > 0) repairs.push(`Dropped ${dropped} connected source(s) that were unreadable, listed twice or past the limit.`);
+  if (dropped > 0) repairs.push(`Left out ${count(dropped, 'connected source')} (unreadable, listed twice or past the limit).`);
   sources.sort(byId);
   return sources.length > 0 ? { sources, repairs } : { repairs };
 }

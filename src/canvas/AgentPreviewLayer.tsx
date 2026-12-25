@@ -4,6 +4,9 @@ import { CAMERA_MS } from '../camera/moves';
 import { motionMs } from '../lib/motion';
 import { pathKey, viewOf } from '../depth/tree';
 import type { DraftEdge, DraftNode } from '../document/types';
+import { flattenedRoute } from '../edges/routing';
+import { drawnRoutes } from '../edges/wordsPlan';
+import { getMeasurer } from '../render/text/measure';
 import { useEditorStore } from '../store/editorStore';
 import { useUiStore } from '../store/uiStore';
 import { useDiagramStyle } from './useDiagramStyle';
@@ -11,6 +14,7 @@ import { useThemeValue } from '../theme/useTheme';
 import { agentGhostDiff, changedBeyondPlace, movedShapes, type AgentGhostDiff, type MovedShape } from './agentGhostDiff';
 import { GhostEdge, GhostNode } from './ContinuationGhost';
 import { ghostGraph, ghostRouteFor } from './ghostRoutes';
+import { PREVIEW_TAG_FONT, previewTagAt } from './previewTag';
 
 interface PreviewSource {
   path: readonly string[];
@@ -282,7 +286,15 @@ function PreviewBody({
   // what it removes through the state on screen now, the only one its endpoints still exist in.
   const after = useMemo(() => ghostGraph(preview.nodes, preview.edges), [preview.nodes, preview.edges]);
   const before = useMemo(() => ghostGraph(nodes, edges), [nodes, edges]);
-  const bounds = useMemo(() => boundsOf([...changedNodes, ...changedGroups, ...removedShapes]), [changedNodes, changedGroups, removedShapes]);
+  const tag = useMemo(() => {
+    const corner = tagAt ?? boundsOf([...changedNodes, ...changedGroups, ...removedShapes]);
+    if (!corner) return null;
+    const lines = changedEdges.flatMap((edge) => {
+      const routes = drawnRoutes(edge, preview, 'transient', after.byId);
+      return routes ? [flattenedRoute(routes.request.d)] : [];
+    });
+    return previewTagAt(corner, getMeasurer().width(label, PREVIEW_TAG_FONT), lines, preview.nodes.filter((node) => node.type !== 'group'));
+  }, [tagAt, changedNodes, changedGroups, removedShapes, changedEdges, preview, after, label]);
   const moved = useMemo(() => movedShapes({ nodes, edges }, { nodes: preview.nodes, edges: preview.edges }), [nodes, edges, preview]);
   const base = useMemo(() => ({ nodes, edges }), [nodes, edges]);
 
@@ -304,8 +316,8 @@ function PreviewBody({
           )
         );
       })}
-      {bounds && (
-        <div className="dc-agent-preview-tag" style={{ transform: `translate(${(tagAt ?? bounds).x}px, ${(tagAt ?? bounds).y - 28}px)` }}>
+      {tag && (
+        <div className="dc-agent-preview-tag" style={{ transform: `translate(${tag.x}px, ${tag.y}px)` }}>
           {label}
         </div>
       )}

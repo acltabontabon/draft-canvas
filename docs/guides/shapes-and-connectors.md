@@ -7,12 +7,13 @@ Shortcuts use Mac keys. On Windows and Linux, use `Ctrl` for `⌘` and `Alt` for
 
 ## Shapes and kinds
 
-Press a shape's key over the canvas, or pick it from the toolbar. Select a shape to change its kind
-in its toolbar.
+Press a shape's key over the canvas, or pick it from the toolbar and click where it goes. Drag
+instead of clicking to draw it at the size you want, or drag it straight off the toolbar and let go
+on the canvas. Select a shape to change its kind in its toolbar.
 
 | Shape | Key | Kinds |
 | --- | --- | --- |
-| Service | `S` | Generic, API, Worker, External, Scheduler, Gateway, Load Balancer, Proxy |
+| Service | `S` | Generic, API, Worker, External, Scheduler, Gateway, Load Balancer, Proxy, Firewall, Function, Server, Web App, Mobile App, Internet |
 | Data Store | `D` | Generic, SQL, NoSQL, Cache, File System, Object Storage, Search Index, Table |
 | Queue | `Q` | Queue, Topic, Stream |
 | Actor | `A` | Human, System, Device, Group, Third Party, AI Agent |
@@ -22,24 +23,36 @@ in its toolbar.
 | Boundary | `B` | See [Boundaries](#boundaries) |
 | Text / Note / Code | `T` / `N` / `C` | |
 
-**Shapes**, at the end of the toolbar, finds a shape by what you would call it: `cache`, `user`,
-`load balancer`, `cdn`, `tls`, `sdk`, `openapi`, `iam role`, `pod`. A technology gives its shape, with its logo where there is
-one: `kafka` gives a Queue that is a Kafka stream, `redis` a cache, `spring` a Service built with
-Spring. The same names work in `⌘K` (**Add Load Balancer**, **Add TLS Certificate**).
+**Shapes**, at the end of the toolbar, pictures the kinds of Service and finds any shape by what you
+would call it: `cloud`, `cache`, `user`, `load balancer`, `cdn`, `vpn`, `email`, `sdk`, `openapi`,
+`iam role`, `pod`. A technology gives its shape, with its logo where there is one: `kafka` gives a
+Queue that is a Kafka stream, `redis` a cache, `spring` a Service built with Spring. The same names
+work in `⌘K` (**Add Load Balancer**, **Add TLS Certificate**).
 
-To turn a shape into another, select it and press `⇧` with the new shape's key (`⇧Q` for a Queue),
-or run **Turn into Queue** and the like from `⌘K`. Its name, connectors, flows and notes stay.
+![Eight kinds of Service side by side: the Internet drawn as a cloud, a web app as a browser window, a mobile app as a phone, a firewall as a wall with a flame, then a gateway, a load balancer, a server as a rack and a function with a lambda.](../media/guides/service-kinds.png)
 
-Use **External** for a service you don't own. For a sidecar, put the service and a Proxy in a
-Boundary (`pod` gives you one). Draw an **Artifact** when a config, secret or certificate is part
-of what you are explaining. A **Package** is a library, SDK or image several services are built
-with, so the coupling between them shows; a **Schema** is the shape of an API or a message that
-two sides agree on; a **Policy** is a rule that grants or denies, such as an IAM role; a **Model**
-is a trained model that one thing trains and another loads and runs.
+To turn a shape into another, choose **Turn into…** on right-click or at the foot of its kind menu,
+or press `⇧` with the new shape's key (`⇧Q` for a Queue). Its name, connectors, flows and notes
+stay.
+
+Which kind to use:
+
+- **Internet** is the network between two sides. A line into or out of it needs no label.
+- A **Web App** or a **Mobile App** is what people use, in a browser or on a phone.
+- A **Function** is code that runs for each request or event, and a **Server** is a machine.
+- A **Firewall** lets some traffic through and stops the rest, in front of a service or a store.
+- Use **External** for a service you don't own. For a sidecar, put the service and a Proxy in a
+  Boundary (`pod` gives you one).
+
+Draw an **Artifact** when a config, secret or certificate is part of what you are explaining. A
+**Package** is a library, SDK or image several services are built with, so the coupling between them
+shows; a **Schema** is the shape of an API or a message that two sides agree on; a **Policy** is a
+rule that grants or denies, such as an IAM role; a **Model** is a trained model that one thing trains
+and another loads and runs.
 
 ![The eight kinds of Artifact side by side: a file, a config, a secret, a certificate, a package drawn as a parcel, a schema, a policy and a model.](../media/guides/artifact-kinds.png)
 
-![A CDN forwarding to a load balancer that distributes to three instances of an API, with the config, secret and certificate each one uses.](../media/guides/shapes-by-name.png)
+![An online store drawn with them: a shopper uses a web app and a mobile app, both cross the Internet to a firewall and a load balancer, which distributes to three instances of an API with its config and database. The API writes receipts to a bucket, which triggers a function.](../media/guides/shapes-by-name.png)
 
 ## Names, technology and instances
 
@@ -47,9 +60,9 @@ is a trained model that one thing trains and another loads and runs.
   run **Fit shapes to text** from `⌘K`.
 - **Technology.** Click **Details** on the selected shape and enter a product or language, such as
   `Postgres` or `Rust 1.90`. The shape shows its icon, and a known product also sets the kind unless
-  you chose one (Redis makes a Data Store a Cache). Anything with no logo of its own, such as
-  `Kotlin + Ktor`, is written under the name where the shape has a line for it; **Fit shapes to
-  text** makes room.
+  you chose one (Redis makes a Data Store a Cache, React a Service a Web App). Anything with no logo
+  of its own, such as `Kotlin + Ktor`, is written under the name where the shape has a line for it;
+  **Fit shapes to text** makes room.
 - **Instances.** Type `×3` (or `x3`) after a Service's name, or use **− ×1 +** in its toolbar. It
   draws as a stack, and an [outage](outage.md#instances) loses one instance before all of them.
 
@@ -75,9 +88,14 @@ and to [agents](../reference/agent-integration.md); never on the canvas or in an
 ## Connect shapes
 
 - Drag from a dot on a shape's edge onto another shape, or onto empty canvas to create one there.
+- Or choose **Arrow** in **Shapes** (**Draw an arrow** in `⌘K`), then drag from anywhere on one
+  shape to anywhere on another, or click one and then the other.
 - With several shapes selected, drag from any of their dots to connect them all to one shape.
 - From the keyboard, select a shape and run **Connect to…** from `⌘K`.
-- Click a connector to change its relationship. Drag an end to reconnect it.
+- Click a connector to change its relationship, and double-click it to write its words. Its condition
+  and its reply are changed the same way, where they stand. Drag an end to reconnect it.
+- The words on a connector keep clear of other connectors, of each other and of a boundary's edge:
+  where one would run through them, they move along their own line or to its other side.
 - A caption too long for its line is cut short: hover it to read all of it.
 
 A moment after you select a shape, a faint next shape may be suggested beside it. `Tab` accepts it
@@ -150,7 +168,8 @@ Select a connector, then:
 
 **Reset route** (beside the route styles, or on right-click) restores automatic routing, and **Tidy
 connectors** in `⌘K` resets every route. Switching a bent connector between Stepped and Straight or
-Curved starts its route afresh.
+Curved starts its route afresh, and one you point at another shape keeps only the bends that still
+help it get there.
 
 ## More connector tools
 
@@ -161,8 +180,9 @@ Curved starts its route afresh.
 - **A shared route.** A Junction (`J`) joins several connectors: right-click a bundle → **Convert
   to junction**.
 - **Put a shape in between.** Drop a shape with no connectors onto a connector: a Queue dropped on
-  `Orders API → Billing` makes `Orders API → orders → Billing`. This works for Queues, Data Stores,
-  Services, Components and Junctions.
+  `Orders API → Billing` makes `Orders API → orders → Billing`. It lands on the connector's line,
+  and pinned ends and bends stay as they were. This works for Queues, Data Stores, Services,
+  Components and Junctions.
 - **Take a shape out.** `⌥⌫` (**Delete and join connectors**) turns `Client → Gateway → API` into
   `Client → API`, keeping flows, notes and code. It skips a shape with several ways in and out, or
   one whose joined connector would hold more than four notes and code cards; `⌫` deletes those.
@@ -216,8 +236,9 @@ go; with several places, pick one with `↑` `↓` and `Enter`. `⇧G` returns t
 
 ## Boundaries
 
-Select shapes and press `⌘G`, or press `B` and drag shapes in. Contents move, copy and delete with
-the boundary. Its toolbar sets a colour and a kind: Boundary, Group, System, Domain, Network or
+Select shapes, press `⌘G` and type the boundary's name. Or press `B` and draw it round them: a
+boundary holds what it is drawn round, and any shape you drag in later. Contents move, copy and
+delete with it. Its toolbar sets a colour and a kind: Boundary, Group, System, Domain, Network or
 Deployment. Boundaries nest up to 32 levels deep.
 
 ## Replicas, standbys and peers
@@ -350,7 +371,7 @@ Press `T`, then `Enter` to edit Markdown. **Aa** sets font, alignment and backgr
 
 ## Layout
 
-Shapes snap as you drag or resize, and a selection offers **Align**, **Distribute**, **Same width**
+Shapes snap as you draw, drag or resize them, and a selection offers **Align**, **Distribute**, **Same width**
 and **Same height**. [Laying out a diagram](layout.md) covers those and the tools that do more:
 **Make room**, **Tidy up**, **Arrange**, **Check layout** and **Lock position**.
 
@@ -381,8 +402,8 @@ A style changes how shapes look, never what they are, how big they are or where 
 ### Style packs
 
 **Style packs**, on **Styles**, are ready-made styles from the
-[starters gallery](https://github.com/acltabontabon/draft-canvas-starters#style-packs), each with its
-own drawing for every shape, its own colours and backdrop. **Load style packs** downloads them from
+[starters gallery](https://github.com/acltabontabon/draft-canvas-starters#style-packs), each with
+drawings, colours and a backdrop of its own. **Load style packs** downloads them from
 GitHub and sends nothing about your diagrams; **Add** makes one a style of your own. Some packs use
 a dark canvas or a light one whatever your device is set to, in exports too.
 

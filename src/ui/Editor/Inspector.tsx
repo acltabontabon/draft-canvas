@@ -1,7 +1,6 @@
 import { useRef } from 'react';
 import { BOUNDARY_PRESETS, CODE_LANGUAGES, ACCENTS, NOTE_KINDS } from '../../document/types';
 import type {
-  Accent,
   ActorKind,
   ActorFrame,
   BoundaryPreset,
@@ -29,6 +28,9 @@ import { nodeIndex, edgeIndex } from '../../store/selectors';
 import { useThemeValue } from '../../theme/useTheme';
 import { Button } from '../common/Button';
 import { Tooltip } from '../common/Tooltip';
+import { deleteSelected } from '../../commands/deleting';
+import { groupSelected } from '../../commands/grouping';
+import { accentName, recolourSelected } from '../../commands/recolour';
 import { keysFor } from '../../commands/keymap';
 import { NOTE_LABELS, BOUNDARY_PRESET_OPTION_LABELS } from '../../lib/nodeKindLabels';
 
@@ -81,21 +83,9 @@ export function Inspector() {
   // land here exactly as before.
   if (nodes.length === 1 && edges.length === 0) return null;
 
-  // One undo step for the whole selection, not one per element.
-  const recolour = (label: string, accent: Accent | undefined, includeNodes: boolean) => {
-    const state = useEditorStore.getState();
-    state.beginInteraction(label);
-    try {
-      if (includeNodes) for (const node of nodes) state.updateNodeById(node.id, { accent }, label);
-      for (const edge of edges) state.updateEdgeById(edge.id, { accent }, label);
-    } finally {
-      state.endInteraction();
-    }
-  };
-  const setAccent = (accent: Accent) => recolour('Recolour', accent, true);
-
   const accents = new Set([...nodes, ...edges].map((element) => element.accent));
-  const sharedAccent = accents.size === 1 ? [...accents][0] : undefined;
+  // A shape with no colour of its own is what its palette calls the default one.
+  const sharedAccent = accents.size === 1 ? ([...accents][0] ?? (edges.length === 0 ? 'neutral' : undefined)) : undefined;
 
   return (
     <div ref={rootRef} className="dc-inspector" role="toolbar" aria-label="Selection options">
@@ -114,18 +104,18 @@ export function Inspector() {
             key={accent}
             type="button"
             className="dc-swatch"
-            title={accent}
+            title={accentName(accent)}
             aria-label={`Colour ${accent}`}
             aria-pressed={accent === sharedAccent}
             style={{ background: theme.accents[accent].chip }}
-            onClick={() => setAccent(accent)}
+            onClick={() => recolourSelected(accent)}
           />
         ))}
         {nodes.length === 0 && edges.some((edge) => edge.accent !== undefined) && (
           <Button
             variant="ghost"
             title="Derive this connector’s colour from its source shape instead of a fixed one"
-            onClick={() => recolour('Reset colour', undefined, false)}
+            onClick={() => recolourSelected(undefined)}
           >
             Auto
           </Button>
@@ -367,7 +357,7 @@ export function Inspector() {
           <Button
             variant="quiet"
             title="Enclose in a boundary"
-            onClick={() => useEditorStore.getState().groupSelection()}
+            onClick={groupSelected}
           >
             Group
           </Button>
@@ -423,7 +413,7 @@ export function Inspector() {
       {/* The key is read from the command, not typed here: Delete is bound to Backspace on a Mac's
           keyboard and to whichever the platform's command table says elsewhere. */}
       <Tooltip content={{ title: 'Delete selection', shortcut: keysFor('delete') }}>
-        {(tip) => <Button icon="trash" variant="quiet" aria-label="Delete selection" {...tip} onClick={() => useEditorStore.getState().deleteSelection()} />}
+        {(tip) => <Button icon="trash" variant="quiet" aria-label="Delete selection" {...tip} onClick={() => deleteSelected()} />}
       </Tooltip>
     </div>
   );

@@ -1,4 +1,4 @@
-import { openGallery } from './library';
+import { leaveUntitledDraft, openGallery } from './library';
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { create, newCanvas } from './canvas';
@@ -42,9 +42,7 @@ test('two diagrams survive Back up → fresh storage → Restore', async ({ page
   await expect(other.locator('.dc-library-item')).toHaveCount(0);
   // The first run has no Restore button in its action row; a stored diagram brings the Library
   // back, so one is made and the backup restored beside it — never over it.
-  await other.getByRole('button', { name: 'Quick Draft' }).click();
-  await expect(other.locator('.dc-editor')).toBeVisible();
-  await other.getByRole('button', { name: 'Back to your diagrams' }).click();
+  await leaveUntitledDraft(other);
   await openGallery(other);
   await other.setInputFiles('input[aria-label="Backup file"]', path);
   await expect(other.getByText('Restored 2 diagrams.')).toBeVisible();

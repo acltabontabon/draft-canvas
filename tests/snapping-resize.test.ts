@@ -3,7 +3,7 @@ import { createNode } from '../src/document/factory';
 import { describeContext, describeNode, noteLayout } from '../src/nodes/describe';
 import { LIGHT } from '../src/render/theme/tokens';
 import { computeSnap, SNAP_THRESHOLD } from '../src/canvas/snapping';
-import { minResizeSizeFor, snapResize } from '../src/canvas/resizeSnap';
+import { aroundItsMiddle, minResizeSizeFor, neighboursOf, snapResize } from '../src/canvas/resizeSnap';
 
 /**
  * Resize snapping reuses `computeSnap` unmodified — see `snapResizeChanges`
@@ -46,6 +46,55 @@ describe('resize snapping', () => {
   });
 });
 
+// Was: a second shape made as big as the first by eye, a pixel or two out.
+describe('snapResize — a neighbour’s own width and height', () => {
+  const limits = { min: { width: 24, height: 24 }, max: { width: 600, height: 600 } };
+  const start = { x: 0, y: 500, width: 176, height: 68 };
+  const wide = createNode({ id: 'wide', type: 'service', x: 900, y: 0, width: 240, height: 96 });
+  const store = createNode({ id: 'store', type: 'database', x: 900, y: 900, width: 243, height: 300 });
+  const boundary = createNode({ id: 'boundary', type: 'group', x: 2000, y: 2000, width: 238, height: 97 });
+  const service = { id: 'self', type: 'service' as const };
+
+  it('takes the nearest one within reach, and measures it on both shapes', () => {
+    const { rect, guides } = snapResize(start, { ...start, width: 237, height: 93 }, neighboursOf([wide, store, boundary], service), limits);
+    expect(rect).toEqual({ x: 0, y: 500, width: 240, height: 96 });
+    expect(guides.map(({ axis, kind, label, from, to }) => [axis, kind, label, from, to])).toEqual([
+      ['y', 'size', '240', 0, 240],
+      ['y', 'size', '240', 900, 1140],
+      ['x', 'size', '96', 500, 596],
+      ['x', 'size', '96', 0, 96],
+    ]);
+  });
+
+  it('keeps the far edge where it is when the near one is dragged', () => {
+    const { rect } = snapResize(start, { x: -61, y: 477, width: 237, height: 91 }, neighboursOf([wide], service), limits);
+    expect(rect).toEqual({ x: -64, y: 472, width: 240, height: 96 });
+  });
+
+  it('stops at a line of the shapes around when that is nearer, and past the smallest it may be not at all', () => {
+    const at = createNode({ id: 'at', type: 'service', x: 238, y: 3000, width: 500, height: 500 });
+    expect(snapResize(start, { ...start, width: 237 }, neighboursOf([wide, at], service), limits).rect.width).toBe(238);
+    expect(snapResize(start, { ...start, width: 237 }, neighboursOf([wide], service), { ...limits, min: { width: 241, height: 24 } }).guides).toEqual([]);
+  });
+
+  it('compares like with like: a boundary with boundaries, and never with a Junction', () => {
+    expect(snapResize(start, { ...start, width: 241 }, neighboursOf([wide, boundary], { id: 'zone', type: 'group' }), limits).rect.width).toBe(238);
+    const junction = createNode({ id: 'j', type: 'ellipse', x: 5000, y: 5000, width: 36, height: 36 });
+    expect(snapResize(start, { ...start, width: 38 }, neighboursOf([junction], service), limits).rect.width).toBe(38);
+  });
+});
+
+// Was: grown from its far corner, so the point its lines run through moved and each of them got a step.
+describe('aroundItsMiddle', () => {
+  it('grows and shrinks a Junction round its middle, as far as it may go', () => {
+    const limits = { min: { width: 24, height: 24 }, max: { width: 64, height: 64 } };
+    const junction = { x: 400, y: 216, width: 36, height: 36 };
+    const sizes = [43.4, 30, 900, 0].map((width) => aroundItsMiddle(junction, width, limits));
+    expect(sizes.map(({ width, height }) => [width, height])).toEqual([[50, 50], [24, 24], [64, 64], [24, 24]]);
+    for (const { x, y, width, height } of sizes) expect([x + width / 2, y + height / 2]).toEqual([418, 234]);
+  });
+});
+
 describe('snapResize — only the edges being dragged snap', () => {
   const limits = { min: { width: 24, height: 24 }, max: { width: Infinity, height: Infinity } };
   const start = { x: 0, y: 200, width: 176, height: 68 };
@@ -74,6 +123,13 @@ describe('snapResize — only the edges being dragged snap', () => {
     const { rect: snapped } = snapResize(tall, dragged, [neighbour], limits);
     expect(snapped.y).toBe(0);
     expect(snapped.y + snapped.height).toBe(neighbour.y + neighbour.height);
+  });
+
+  // The guide went out at the very pixel the two lined up, and came back a pixel later.
+  it('keeps its guide when the edge is dragged exactly onto the line', () => {
+    const { rect: snapped, guides } = snapResize(start, { x: 0, y: 200, width: 300, height: 68 }, [neighbour], limits);
+    expect(snapped.width).toBe(300);
+    expect(guides.map((guide) => [guide.axis, guide.at])).toEqual([['x', 300]]);
   });
 
   it('drops a snap that would break the size limits instead of clamping short of the guide', () => {

@@ -5,13 +5,17 @@ import type { DraftEdge, DraftNode } from '../src/document/types';
 import { othersOf } from '../src/agent/route';
 import { legibilityOf } from '../src/agent/legibility';
 import { routingPlan } from '../src/edges/bundles';
+import { touchingLine } from '../src/edges/contact';
 import { describeEdge } from '../src/edges/describe';
 import { connectorRoutes } from '../src/edges/connectorRoutes';
 import { endpointPlan } from '../src/edges/endpoints';
 import { separationPlan } from '../src/edges/separation';
 import { obstaclesForEdge } from '../src/edges/obstacles';
-import { labelLaneOffset, laneIndex, rectOf } from '../src/edges/routing';
+import { labelLaneOffset, laneIndex, rectOf, type RoutedEdge } from '../src/edges/routing';
+import { drawnRoutes } from '../src/edges/wordsPlan';
 import { edgeLabelPoint } from '../src/canvas/edgeGeometry';
+import { drawnOf } from '../src/nodes/contact';
+import { builtinStyle } from '../src/render/style/resolve';
 import { DARK } from '../src/render/theme/tokens';
 import { StaticTextMeasurer } from '../src/render/text/measure';
 import { routingCorpus } from './fixtures/routing/corpus';
@@ -23,6 +27,12 @@ import { routingCorpus } from './fixtures/routing/corpus';
  */
 
 const measurer = new StaticTextMeasurer();
+
+/** A route as both renderers draw it: run on, at each end, to the drawing it joins. */
+function drawnBetween(route: RoutedEdge, from: DraftNode, to: DraftNode): string {
+  const style = builtinStyle('clean');
+  return touchingLine(route, drawnOf(from, rectOf(from), style), drawnOf(to, rectOf(to), style)).d;
+}
 
 describe('the shared route accessor', () => {
   it('draws exactly what the exporter describes, request and reply, across the routing corpus', () => {
@@ -46,9 +56,10 @@ describe('the shared route accessor', () => {
         });
         expect(Boolean(described), `${fixture.id}:${edge.id}`).toBe(Boolean(routes));
         if (!routes || !described) continue;
-        expect(described.line[0]!.t === 'path' && described.line[0]!.d, `${fixture.id}:${edge.id}`).toBe(styledConnectorPath(routes.request.d, edge));
+        const source = byId.get(edge.source)!, target = byId.get(edge.target)!;
+        expect(described.line[0]!.t === 'path' && described.line[0]!.d, `${fixture.id}:${edge.id}`).toBe(styledConnectorPath(drawnBetween(routes.request, source, target), edge));
         const reply = described.responseLine?.[0];
-        expect(reply && reply.t === 'path' ? reply.d : null, `${fixture.id}:${edge.id} reply`).toBe(routes.response ? styledConnectorPath(routes.response.d, edge) : null);
+        expect(reply && reply.t === 'path' ? reply.d : null, `${fixture.id}:${edge.id} reply`).toBe(routes.response ? styledConnectorPath(drawnBetween(routes.response, target, source), edge) : null);
         compared += 1;
       }
     }
@@ -65,7 +76,7 @@ describe('the shared route accessor', () => {
         if (!separation.tracksFor(edge.id)?.request?.length) continue;
         const source = byId.get(edge.source);
         const target = byId.get(edge.target);
-        const route = connectorRoutes(edge, fixture, 'canvas', byId)?.request;
+        const route = drawnRoutes(edge, fixture, 'canvas', byId)?.request;
         if (!source || !target || !route) continue;
         const nudge = labelLaneOffset(route.source.side, route.target.side, lanes.get(edge.id)?.offset ?? 0);
         const point = edgeLabelPoint(fixture, edge, rectOf(source), rectOf(target), { own: true });

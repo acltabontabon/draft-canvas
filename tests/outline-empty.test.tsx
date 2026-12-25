@@ -1,5 +1,5 @@
 import { ReactFlowProvider } from '@xyflow/react';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const preferences = vi.hoisted(() => new Map<string, string>());
@@ -48,5 +48,16 @@ describe('OutlinePanel, empty', () => {
     render(<ReactFlowProvider><OutlinePanel buildCommandContext={() => stubContext()} /></ReactFlowProvider>);
     expect(screen.getByRole('tree', { name: /Shapes and connectors/ })).toBeInTheDocument();
     expect(screen.queryByText(/Nothing in this view yet/)).toBeNull();
+  });
+
+  it('takes the keyboard when it is opened, at the row of what is selected', () => {
+    const { id } = useEditorStore.getState().addNode({ type: 'service', x: 0, y: 0, text: 'Orders' });
+    useEditorStore.getState().addNode({ type: 'service', x: 400, y: 0, text: 'Payments' });
+    useEditorStore.getState().setSelection({ nodes: [id], edges: [] });
+    useUiStore.setState({ outlinePanelOpen: false });
+    render(<ReactFlowProvider><OutlinePanel buildCommandContext={() => stubContext()} /></ReactFlowProvider>);
+    act(() => useUiStore.getState().setOutlinePanelOpen(true));
+    expect(document.activeElement).toHaveTextContent('Orders');
+    expect(document.activeElement).toHaveAttribute('role', 'treeitem');
   });
 });

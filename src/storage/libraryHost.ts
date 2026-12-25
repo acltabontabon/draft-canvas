@@ -17,6 +17,7 @@ import type { LibraryHost } from '../library/host';
 import type { PreviewLook } from '../library/preview';
 import { Previews, type PreviewImage } from './previews';
 import { byCollectionName, type Collection, type MetaPatch, type SavedSearch } from '../library/meta';
+import { givenName } from '../library/titles';
 import { DELETED_KEPT_MS, type CatalogRow, type DeletedItem, type Derived, type Facts, type Folio, type FolioChange, type LibraryEntry, type LibrarySnapshot, type UserMeta } from '../library/types';
 import type { DraftRepository } from './DraftRepository';
 import {
@@ -135,7 +136,7 @@ export class WebLibrary implements LibraryHost {
       .filter((entry) => entry.meta.deleted !== undefined)
       .map((entry) => {
         const at = entry.meta.deletedAt ?? entry.updatedAt;
-        return { id: entry.id, title: entry.meta.manualTitle ?? entry.name, deletedAt: at, expiresAt: at + DELETED_KEPT_MS, ...(entry.project ? { project: entry.project } : {}) };
+        return { id: entry.id, title: givenName(entry), deletedAt: at, expiresAt: at + DELETED_KEPT_MS, ...(entry.project ? { project: entry.project } : {}) };
       })
       .sort((a, b) => b.deletedAt - a.deletedAt || (a.id < b.id ? -1 : 1));
   }
@@ -153,10 +154,8 @@ export class WebLibrary implements LibraryHost {
         // Claimed but still there: it shows again as an ordinary diagram, never lost.
       }
     }
-    if (gone.length > 0) {
-      await forgetEntries(gone);
-      this.onPurged(gone);
-    }
+    if (claimed.length > 0) await forgetEntries(gone);
+    if (gone.length > 0) this.onPurged(gone);
     await this.relist();
     return gone;
   }
@@ -204,7 +203,7 @@ export class WebLibrary implements LibraryHost {
   private rowOf(entry: LibraryEntry): CatalogRow {
     return {
       id: entry.id,
-      name: entry.meta.manualTitle ?? entry.name,
+      name: givenName(entry),
       project: entry.project,
       projectName: entry.project ? this.projects.get(entry.project)?.name : undefined,
       pinned: entry.meta.pinned,

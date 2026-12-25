@@ -17,6 +17,8 @@ declare module '/src/*' {
   export const viewerReasonIn: (ui: unknown) => 'permission' | 'requested' | 'workspace' | null;
   /** The person's own choice to read their diagram without editing it (`commands/experience.ts`). */
   export const setViewOnly: (requested: boolean) => void;
+  /** Takes the Arrow in hand (`commands/arrowTool.ts`), for a touch screen that has no key for it. */
+  export const takeArrow: () => void;
   /** What assigning a technology puts on a shape: its kind among them (`document/technologyKind.ts`). */
   export const technologyStart: (type: string, technology: string) => Record<string, unknown>;
   /* Enough of the document factory and operations to build a diagram a spec needs to assert on,

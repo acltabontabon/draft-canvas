@@ -16,9 +16,11 @@ keyed by:
 | --- | --- |
 | `actor` | Actor shape |
 | `agent` / `device` | Actor with that `actorKind` |
-| `service` | Service shape, `serviceKind` of `generic` or `api` |
+| `service` | Service shape, `serviceKind` of `generic`, `api` or `server` |
 | `external` / `worker` / `scheduler` / `gateway` | Service with that `serviceKind` |
-| `loadBalancer` / `proxy` | Service with `serviceKind` `load-balancer` or `proxy` |
+| `loadBalancer` / `proxy` / `firewall` | Service with `serviceKind` `load-balancer`, `proxy` or `firewall` |
+| `webApp` / `mobileApp` / `function` | Service with `serviceKind` `web-app`, `mobile-app` or `function` |
+| `internet` | Service with `serviceKind: 'internet'`: no rows and no fold, so a line at it says only what someone writes on it |
 | `component` | Component shape, `componentKind` of `generic`, `module` or `adapter` |
 | `port` | Component with `componentKind: 'port'` |
 | `database` | Database shape, `databaseKind` of `generic`, `sql`, `nosql` or `table` |
@@ -32,13 +34,15 @@ keyed by:
 
 A pairing without its own row borrows one (`capabilityFor`):
 
-- `loadBalancer` and `proxy` read as `gateway`, and `config`, `secret`, `certificate`, `package`,
-  `schema`, `policy` and `model` as `artifact` (`baseCategory`); only their captions differ.
+- `loadBalancer`, `proxy` and `firewall` read as `gateway`; `webApp`, `mobileApp` and `function` as
+  `service`; and `config`, `secret`, `certificate`, `package`, `schema`, `policy` and `model` as
+  `artifact` (`baseCategory`). Only their captions differ, and the few rows below that name them.
 - `external`, `worker`, `scheduler`, `gateway` and `component` fold to `service`; `agent` and
-  `device` to `actor`; `stream` to `topic`; `deadLetter` to `queue`. `artifact` and `port` never
-  fold.
-- Lookup order: exact pair, source folded, target folded, both folded. A dead-letter source folds
-  only when both sides do, so DLQ → DLQ stays unlisted.
+  `device` to `actor`; `stream` to `topic`; `deadLetter` to `queue`. `artifact`, `port` and
+  `internet` never fold.
+- Lookup order: a row that names a finer category, with the other side folded if it has to be; then
+  exact pair, source folded, target folded, both folded. A dead-letter source folds only when both
+  sides do, so DLQ → DLQ stays unlisted.
 
 ## The capability matrix
 
@@ -62,6 +66,7 @@ is sparse on purpose: a pairing with no entry (Queue → Queue, Actor → Databa
 | Service → Search Index | searches, indexes, dependsOn | searches |  |
 | Object Storage → Queue | publishes, event | publishes |  |
 | Object Storage → Topic | publishes, event | publishes |  |
+| Object Storage → Function | triggers, reads, event | triggers | `event`; a file arrives and the code runs |
 | Service → Queue | command, publishes, consumes, event, dependsOn | command | dashed by default |
 | Queue → Service | consumes, deliversTo, command, event | consumes | dashed by default |
 | Service → Service | calls, http, grpc, command, query, event, compensates, dependsOn | calls |  |
@@ -72,6 +77,8 @@ is sparse on purpose: a pairing with no entry (Queue → Queue, Actor → Databa
 | Port → Service | implementedBy | implementedBy |  |
 | Port → Database | dependsOn | *(none)* | unusual |
 | Actor → Service | calls, http, command, query | calls |  |
+| Actor → Web App | uses, calls, http | uses | used, not called: the app does the calling |
+| Actor → Mobile App | uses, calls | uses | used, not called |
 | Actor → Actor | asks, delegates, notifies, uses | asks |  |
 | Actor → AI Agent | asks, delegates, uses | asks |  |
 | AI Agent → AI Agent | delegates, asks, calls | delegates |  |
@@ -85,6 +92,7 @@ is sparse on purpose: a pairing with no entry (Queue → Queue, Actor → Databa
 | Service → Actor | notifies, event | notifies |  |
 | Service → AI Agent | triggers, notifies, calls | triggers |  |
 | Service → External | calls, http, grpc, command, event, compensates, dependsOn | calls |  |
+| Service → Mobile App | notifies, event, calls | notifies | a push; a phone has no address to call |
 | Service → Topic | publishes, event, dependsOn | publishes |  |
 | Topic → Service | deliversTo | deliversTo |  |
 | Topic → Queue | fansOut, deliversTo | fansOut |  |
@@ -111,6 +119,14 @@ is sparse on purpose: a pairing with no entry (Queue → Queue, Actor → Databa
 | Gateway → Search Index | dependsOn, searches, indexes | *(none)* | unusual |
 | Proxy → Object Storage | reads, dependsOn | reads | a CDN's origin; captioned "serves from". A Gateway or Load Balancer here keeps the nudge |
 | Proxy → File System | reads, dependsOn | reads | a web server's files; captioned "serves from" |
+| Firewall → Database | routes, dependsOn | routes | captioned "filters traffic to", in front of a store as of a service |
+| Firewall → Cache | routes, dependsOn | routes |  |
+| Firewall → File System | routes, dependsOn | routes |  |
+| Firewall → Object Storage | routes, dependsOn | routes |  |
+| Firewall → Search Index | routes, dependsOn | routes |  |
+| Firewall → Queue | routes, dependsOn | routes |  |
+| Firewall → Topic | routes, dependsOn | routes |  |
+| Firewall → Stream | routes, dependsOn | routes |  |
 
 - Relations offered are suggestions; the inspector keeps a connector's current value selectable.
 - **Insert Worker** splices a Service between the Queue and Topic and re-infers both connectors.
@@ -216,11 +232,12 @@ this view."
 | `queue-consumer` | primary | Worker | This queue has no consumer. |
 | `queue-dead-letter` | secondary | Dead-Letter Queue | This queue has a consumer but no dead-letter path. |
 | `stream-consumer-dead-letter` | secondary | Dead-Letter Queue | This consumer reads a stream but has nowhere to park a record it cannot process. |
-| `gateway-route` | primary | API | This gateway doesn’t route to anything yet. |
+| `gateway-route` | primary | API | This doesn’t pass anything on yet. |
 | `scheduler-trigger-worker` | primary | Worker | This scheduler doesn’t trigger anything yet. |
 | `scheduler-trigger-service` | secondary | Service | Or a service, for work that is more than a job. |
 | `object-storage-fan-out-queue` | primary | Queue | Uploads here have nowhere to notify yet. |
 | `object-storage-fan-out-topic` | secondary | Topic | Multiple subscribers can watch this bucket through a topic instead. |
+| `object-storage-function` | secondary | Function | Or code that runs for each new file. |
 | `port-implementation-component` | primary | Component | This port isn’t implemented by anything yet. |
 | `port-implementation-service` | secondary | Service | A port can also be implemented by a whole service. |
 | `adapter-port` | secondary | Port | The contract this adapter sits behind. |
@@ -234,6 +251,9 @@ this view."
 | `service-queue-worker` | secondary | Queue → Worker | Hand work to a queue, and the worker that processes it. |
 | `service-search-index` | secondary | Search Index | Queries its data store can’t answer. |
 | `worker-indexes` | secondary | Search Index | This worker doesn’t index anything yet. |
+| `app-api` | secondary | API | This app doesn’t call anything yet. |
+| `app-gateway` | secondary | Gateway | Or the gateway its calls come in through. |
+| `web-app-data-store` | secondary | Data Store | Or its own data, when its pages are made on a server. |
 | `actor-gateway` | secondary | Gateway | Requests usually enter through a gateway. |
 | `actor-api` | secondary | API | Or call an API directly. |
 | `actor-web-app` | secondary | Web App | Or the app they use, which then calls the system. |
@@ -265,6 +285,7 @@ For these shapes, `]` opens the add-element picker with a one-line reason
 | `search-index` | Search Index | A search index is usually where a path ends — anything after it is your call. |
 | `dead-letter` | Dead-Letter Queue | Re-driving dead letters is a choice, not a default — many never leave the queue. |
 | `external` | External System | What a system someone else runs talks to is mostly outside this diagram. |
+| `internet` | Internet | The Internet leads to anything — what is on its other side is yours to say. |
 | `component` | Component | A controller, a use case and a repository all look alike — nothing here says which this is. |
 <!-- continuation-ambiguous:end -->
 

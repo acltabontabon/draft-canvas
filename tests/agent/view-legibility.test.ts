@@ -13,11 +13,12 @@ type Legibility = { crossings: number; fill: number; detours?: string[]; views?:
 const receiptOf = (request: Record<string, unknown>) => compose(request, 'd_viewlegib01').receipt as { legibility: Legibility; advisories?: string[] };
 
 /** Every service on the left calls every one on the right: a complete bipartite graph, which no
- *  layout can draw without crossings once it has three on each side. */
+ *  layout can draw without crossings once it has three on each side. Said in two ways, so the lines do
+ *  not all gather on trunks they share one caption on, which leaves too few crossings to advise about. */
 function tangle(prefix: string, size: number) {
   const left = Array.from({ length: size }, (_, i) => ({ id: `${prefix}l${i}`, type: 'service', label: `Caller ${i + 1}` }));
   const right = Array.from({ length: size }, (_, i) => ({ id: `${prefix}r${i}`, type: 'service', label: `Callee ${i + 1}` }));
-  const relationships = left.flatMap((l, i) => right.map((r, j) => ({ id: `${prefix}e${i}${j}`, from: l.id, to: r.id, label: 'Calls' })));
+  const relationships = left.flatMap((l, i) => right.map((r, j) => ({ id: `${prefix}e${i}${j}`, from: l.id, to: r.id, label: (i + j) % 2 ? 'Sends' : 'Asks for' })));
   return { nodes: [...left, ...right], relationships };
 }
 

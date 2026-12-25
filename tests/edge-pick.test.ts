@@ -28,6 +28,8 @@ const canvas = `
     <div class="react-flow__node" data-id="n1">
       <div class="dc-node" data-type="service"><span id="title">Orders</span></div>
       <div class="react-flow__handle" id="ring"></div>
+      <div class="react-flow__resize-control dc-resize-line right" id="side"></div>
+      <div class="react-flow__resize-control dc-resize-handle top right" id="grip"></div>
     </div>
     <svg><g class="react-flow__edge" data-id="e1"><path id="hit" class="dc-edge-hit" d="M0 0 L100 0" /></g></svg>
     <div class="react-flow__pane" id="pane"></div>
@@ -54,6 +56,14 @@ describe('the connector at a point', () => {
     // jsdom's boxes are all empty, so the point is outside the node's body: the ring is see-through.
     stackOf(byId('ring'), byId('hit'), byId('pane'));
     expect(pickEdgeAt(50, 0, aim, 1)?.id).toBe('e1');
+  });
+
+  it("is looked for through a selected shape's side the same way, and never through its corner", () => {
+    document.body.innerHTML = canvas;
+    stackOf(byId('side'), byId('hit'), byId('pane'));
+    expect(pickEdgeAt(50, 0, aim, 1)?.id).toBe('e1');
+    stackOf(byId('grip'), byId('hit'), byId('pane'));
+    expect(pickEdgeAt(50, 0, aim, 1)).toBeNull();
   });
 
   it('is none on empty canvas', () => {

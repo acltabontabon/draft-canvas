@@ -1,15 +1,16 @@
 import { mayTakeDown } from '../../traffic';
 import { listOf, outageNameOf } from '../../traffic/outage';
 import { useShallow } from 'zustand/react/shallow';
-import { Fragment, useEffect, useId, useRef, useState, type FocusEvent, type KeyboardEvent, type RefObject } from 'react';
+import { Fragment, useEffect, useId, useRef, useState, type FocusEvent, type FormEvent, type KeyboardEvent, type RefObject } from 'react';
 import { useReactFlow, useReactFlowStoreApi } from '@xyflow/react';
 import { canCreateInside, hasInside } from '../../depth/tree';
 import { categoryOf } from '../../document/connectorSemantics';
 import { effectiveConnectorText } from '../../document/edgeSemantics';
 import { displayNameFor } from '../../document/factory';
-import { flowIsPlayable } from '../../document/flow';
+import { latestStep, noticeWithUndo } from '../../commands/undoNotice';
+import { flowIsPlayable, stepIsOnlyWords, updateFlowStepCaption, updateFlowStepNote } from '../../document/flow';
 import { LIMITS } from '../../document/limits';
-import type { DraftFlow, DraftFlowStep, DraftStepFrame } from '../../document/types';
+import type { DraftDocument, DraftFlow, DraftFlowStep, DraftStepFrame } from '../../document/types';
 import { coveredBy, shownRect } from '../../presentation/framing';
 import { isEditableTarget, isImeKeyEvent } from '../../lib/isEditableTarget';
 import { count } from '../../lib/plural';
@@ -20,6 +21,7 @@ import { presentable } from '../../presentation/presentable';
 import { focusCanvas } from '../../canvas/canvasFocus';
 import { edgeIndex, nodeIndex } from '../../store/selectors';
 import { useUiStore } from '../../store/uiStore';
+import { useWordsInHand } from '../../store/useWordsInHand';
 import { Button } from '../common/Button';
 import { useFocusStays } from '../common/useFocusStays';
 import { Icon } from '../common/Icon';
@@ -533,18 +535,11 @@ export function FlowPanel({ onPresent }: { onPresent: (flowId?: string) => void 
  * reverts that delete while it's still the latest change; after anything else it does nothing.
  */
 function deleteFlowWithUndo(flow: DraftFlow) {
-  const before = useEditorStore.getState().history.past.at(-1);
+  const before = latestStep();
   useEditorStore.getState().deleteFlow(flow.id);
-  const entry = useEditorStore.getState().history.past.at(-1);
+  const step = latestStep();
   // Nothing was recorded (the flow was already gone): nothing to confirm or undo.
-  if (!entry || entry === before) return;
-  useUiStore.getState().notify(`Deleted the “${flow.title}” flow.`, 'info', {
-    label: 'Undo',
-    run: () => {
-      const latest = useEditorStore.getState();
-      if (latest.history.past.at(-1) === entry) latest.undo();
-    },
-  });
+  if (step && step !== before) noticeWithUndo(`Deleted the “${flow.title}” flow.`, step);
 }
 
 function FlowTitleInput({ flow, onDone }: { flow: DraftFlow; onDone: (title: string | null) => void }) {
@@ -623,15 +618,19 @@ function StepField({
   label,
   value,
   placeholder,
+  put,
   onDone,
 }: {
   kind: 'caption' | 'note';
   label: string;
   value: string;
   placeholder: string;
+  /** What leaving the field with these words would do, for them to be saved while they are typed. */
+  put: (room: DraftDocument, value: string) => DraftDocument;
   onDone: (value: string | null) => void;
 }) {
   const cancelled = useRef(false);
+  const words = useWordsInHand();
   // What the field opened with: `value` goes on following the step while the field is open.
   const [opened] = useState(value);
   const shared = {
@@ -639,6 +638,10 @@ function StepField({
     'aria-label': label,
     defaultValue: opened,
     placeholder,
+    onInput: (event: FormEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      const typed = event.currentTarget.value;
+      words((room) => put(room, typed));
+    },
     onBlur: (event: FocusEvent<HTMLInputElement | HTMLTextAreaElement>) =>
       onDone(cancelled.current || event.currentTarget.value === opened ? null : event.currentTarget.value),
     onKeyDown: (event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
@@ -751,7 +754,11 @@ function StepRow({
         ? displayNameFor(entered)
         : pinned
           ? 'This view'
-          : 'Empty step';
+          : down.length > 0
+            ? down.map((n) => displayNameFor(n)).join(', ')
+            : stepIsOnlyWords(step)
+              ? 'The whole view'
+              : 'Empty step';
   // A scene that is only its view keeps it: taking it away would leave a step that shows nothing.
   const viewIsAll = !edge && extraNodes.length === 0 && extraEdges.length === 0 && !entered;
   const hasExtras = extraNodes.length > 0 || extraEdges.length > 0 || (pinned && !viewIsAll) || entered !== undefined || step.show !== undefined || down.length > 0;
@@ -829,6 +836,7 @@ function StepRow({
               label={`Caption for step ${index + 1}`}
               value={caption ?? ''}
               placeholder={connectorWords ?? 'What this step says'}
+              put={(room, value) => updateFlowStepCaption(room, flow.id, step.id, value)}
               onDone={(value) => {
                 if (value !== null) store().updateFlowStepCaption(flow.id, step.id, value);
                 setEditing(null);
@@ -1038,6 +1046,7 @@ function StepRow({
             label={`Note for step ${index + 1}`}
             value={step.note ?? ''}
             placeholder="What you want to remember to say here. It is saved with the diagram, so anyone who opens it can read it."
+            put={(room, value) => updateFlowStepNote(room, flow.id, step.id, value)}
             onDone={(value) => {
               if (value !== null) store().updateFlowStepNote(flow.id, step.id, value);
               setEditing(null);

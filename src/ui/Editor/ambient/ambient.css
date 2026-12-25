@@ -75,6 +75,7 @@
    them their height, their padding and the hover the toolbar's tools have. */
 .dc-status :is(.dc-status-left, .dc-status-right) > :is(button, .dc-save),
 .dc-status .dc-history-chip,
+.dc-status .dc-undo-button,
 .dc-status .dc-zoom-value,
 .dc-status .dc-help-button,
 .dc-status-right > .dc-button {
@@ -98,6 +99,7 @@
 
 .dc-status :is(.dc-status-left, .dc-status-right) > button:hover,
 .dc-status .dc-history-chip:hover,
+.dc-status .dc-undo-button:hover,
 .dc-status .dc-zoom-value:hover,
 .dc-status .dc-help-button:hover,
 .dc-status .dc-history-chip[aria-expanded='true'],
@@ -109,6 +111,24 @@
 .dc-status :is(button, .dc-button):focus-visible {
   outline: 2px solid var(--dc-selection);
   outline-offset: -1px;
+}
+
+/* Undo and redo: a pair, and quiet on the side that has nothing to give. */
+.dc-status-undo {
+  display: inline-flex;
+}
+
+.dc-status .dc-undo-button {
+  justify-content: center;
+  padding: 0;
+  color: inherit;
+}
+
+.dc-status .dc-undo-button[aria-disabled='true'] {
+  background: transparent;
+  color: inherit;
+  cursor: default;
+  opacity: 0.4;
 }
 
 /* The hairlines between kinds of control, and none trailing at a corner's end. */
@@ -314,6 +334,18 @@
   gap: 3px;
   color: var(--dc-text-muted);
   cursor: pointer;
+}
+
+/* Only once the view has rested there: a camera still on its way to the drawing asks for nothing. */
+.dc-status .dc-zoom-value[data-away] {
+  color: var(--dc-selection);
+  animation: dc-zoom-away var(--dc-dur) 400ms ease both;
+}
+
+@keyframes dc-zoom-away {
+  from {
+    opacity: 0;
+  }
 }
 
 .dc-zoom-number {
@@ -542,6 +574,7 @@
 
   .dc-status :is(.dc-status-left, .dc-status-right) > :is(button, .dc-save),
   .dc-status .dc-history-chip,
+  .dc-status .dc-undo-button,
   .dc-status .dc-zoom-value,
   .dc-status .dc-help-button,
   .dc-status-right > .dc-button {

@@ -12,7 +12,7 @@
  * route or caption would run over a shape, tries the other side pairs in a fixed order.
  */
 
-import { anchorBandOf, middlePointsOnly } from '../document/queueGeometry';
+import { bandOf, figureParts, middlePointsOnly } from '../document/queueGeometry';
 import { isCollapsedCompensation, visibleEdges } from '../document/compensation';
 import { crossingsBetween, isDetour, runsOf } from './routeMetrics';
 import type { DraftEdge, DraftNode, Side } from '../document/types';
@@ -22,6 +22,7 @@ import { connectorWords } from '../edges/captionBox';
 import { categoryOf } from '../document/connectorSemantics';
 import { obstaclesForEdge } from '../edges/obstacles';
 import { connectorRoutes } from '../edges/connectorRoutes';
+import { drawnRoutes } from '../edges/wordsPlan';
 import { stepPolyline } from '../edges/waypoints';
 import { boundaryHeaderTextBox, sizingContext } from '../nodes/describe';
 import { getMeasurer } from '../render/text/measure';
@@ -212,6 +213,30 @@ export function together(a: { id?: string; spine?: string }, b: Other): boolean 
   return Boolean((a.spine && a.spine === b.spine) || (a.id && b.shares?.includes(a.id)));
 }
 
+/** Set while arrangements are compared (`comparingArrangements`). */
+let asRouted = false;
+
+/**
+ * Runs `work` with every connector's words judged where its own route puts them, before any of them make
+ * way for another connector (`edges/wordsPlan.ts`). How many would have to says how little room an
+ * arrangement leaves between its lines, so arrangements are compared this way: judged as drawn, one that
+ * crowds its words read as well as one that doesn't, and a view was stretched to twice its width for one
+ * line jump less. What was chosen is then judged, and repaired, as it is drawn.
+ */
+export function comparingArrangements<T>(work: () => T): T {
+  const was = asRouted;
+  asRouted = true;
+  try {
+    return work();
+  } finally {
+    asRouted = was;
+  }
+}
+
+function routesOf(edge: DraftEdge, doc: { nodes: readonly DraftNode[]; edges: readonly DraftEdge[] }, byId: ReadonlyMap<string, DraftNode>) {
+  return (asRouted ? connectorRoutes : drawnRoutes)(edge, doc, 'transient', byId);
+}
+
 /** `edge` as the canvas draws it among `nodes` and `edges` (which must include `edge`). `byId`, when
  *  the caller already has every node keyed by id, saves rebuilding that map — this runs inside
  *  `repairAnchors`'s per-candidate loop, up to `MAX_CHECKS` times per problem connector. */
@@ -223,7 +248,7 @@ export function drawnRoute(edge: DraftEdge, nodes: readonly DraftNode[], edges: 
   const spine = routingPlan(nodes, edges, 'transient').spineFor(edge.id);
   let routes;
   try {
-    routes = connectorRoutes(edge, { nodes, edges }, 'transient', nodeMap);
+    routes = routesOf(edge, { nodes, edges }, nodeMap);
   } catch {
     return null;
   }
@@ -315,8 +340,12 @@ function endsOf(edge: DraftEdge, byId: Map<string, DraftNode>): Set<string> {
  * it failed every described glyph a labelled connector reached, with nowhere else to put the words.
  */
 function drawnParts(node: DraftNode): Box[] {
-  const band = anchorBandOf(node);
+  const band = bandOf(node);
   if (band?.left === undefined || band.right === undefined) return [node];
+  // A person's connectors start at the figure, level with the first line of the words under it, so how
+  // wide those really are decides whether a caption beside a short name is on it.
+  const figure = figureParts(node, band);
+  if (figure) return figure;
   const top = band.glyphTop ?? band.top;
   return [
     { x: band.left, y: top, width: band.right - band.left, height: band.bottom - top },
@@ -971,7 +1000,7 @@ export interface KeptPin {
 
 /** How a connector is drawn, as one comparable string: both lines and where the label sits. */
 function drawnKey(edge: DraftEdge, doc: { nodes: readonly DraftNode[]; edges: readonly DraftEdge[] }, byId: Map<string, DraftNode>): string {
-  const routes = connectorRoutes(edge, doc, 'transient', byId);
+  const routes = routesOf(edge, doc, byId);
   if (!routes) return '';
   return `${routes.request.d}|${routes.request.labelX},${routes.request.labelY}|${routes.response?.d ?? ''}`;
 }
@@ -1094,7 +1123,7 @@ export function relaxLayoutAnchors(
       // words that fitted on the run they had are cut short on the one that is left.
       const room = new Map(drawn.filter((e) => e.chip).map((e) => {
         const edge = list.find((candidate) => candidate.id === e.id);
-        return [e.id, (edge && connectorRoutes(edge, { nodes, edges: list }, 'transient', byId)?.request.labelRoom) || 0] as const;
+        return [e.id, (edge && routesOf(edge, { nodes, edges: list }, byId)?.request.labelRoom) || 0] as const;
       }));
       return { drawn, room, found: assessRoutes(nodes, list, drawn, byId), keys: snapshot(list) };
     };

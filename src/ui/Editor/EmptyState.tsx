@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { Fragment, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { shownShortcut, useKeymap } from '../../commands/keymap';
 import { isCanvasEmpty } from '../../document/operations';
 import { MOD_SYMBOL, plainShortcut } from '../../lib/platform';
+import { DEV_PRESETS, type Preset } from '../../lib/presets';
 import { fileOf, useEditorStore, viewLevel } from '../../store/editorStore';
 import { useUiStore } from '../../store/uiStore';
 import { useAuthoring } from '../../store/authoring';
@@ -27,16 +29,22 @@ const EXIT_MS = 170;
 interface EmptyStateProps {
   /** Runs the palette's own starter command — see `EditorScreen`. */
   onAddStarter: (id: string) => void;
+  /** Puts a shape down the way its key does. */
+  onPlace: (preset: Preset) => void;
 }
 
-export function EmptyState({ onAddStarter }: EmptyStateProps) {
+/** The shapes most diagrams begin with, each said by its key and pressed as well as typed. */
+const FIRST_SHAPES = ['service', 'database', 'queue'].map((id) => DEV_PRESETS.find((preset) => preset.id === id)!);
+
+export function EmptyState({ onAddStarter, onPlace }: EmptyStateProps) {
   const empty = useEditorStore((state) => isCanvasEmpty(state.document));
   const authoring = useAuthoring();
   const armed = useUiStore((state) => state.armed);
   // A change shown before it is written (rows ticked in a source, an agent's work, a proposal under
   // review) is drawn on this same canvas: the invitation showed through its shapes until it was
-  // added, as if nothing were there. Nothing is in the document yet, but the page is not blank.
-  const previewing = useUiStore((state) => state.sourcePreview !== null || state.agentPreview !== null || state.proposalPreview !== null);
+  // added, as if nothing were there. Nothing is in the document yet, but the page is not blank. Nor is
+  // it with an earlier version on it, which is just what somebody opens after deleting everything.
+  const previewing = useUiStore((state) => state.sourcePreview !== null || state.agentPreview !== null || state.proposalPreview !== null || state.historyLens);
   // Choosing a tool hands the whole canvas back to drawing, including the space under the cards.
   const visible = empty && authoring && armed === null && !previewing;
   /** The shape whose inside this is, when the canvas is showing one. */
@@ -74,7 +82,7 @@ export function EmptyState({ onAddStarter }: EmptyStateProps) {
   // not a blank page, and offering a whole architecture to drop in here would be answering a
   // question nobody asked. Just the room's own name and what belongs in it.
   if (insideOf) return <EmptyRoom name={insideOf} leaving={!visible} />;
-  return <EmptyCanvas onAddStarter={onAddStarter} leaving={!visible} />;
+  return <EmptyCanvas onAddStarter={onAddStarter} onPlace={onPlace} leaving={!visible} />;
 }
 
 /** The empty inside of a shape: its name, and the one question worth answering there. */
@@ -133,7 +141,8 @@ function ContextOffer() {
   );
 }
 
-function EmptyCanvas({ onAddStarter, leaving }: EmptyStateProps & { leaving: boolean }) {
+function EmptyCanvas({ onAddStarter, onPlace, leaving }: EmptyStateProps & { leaving: boolean }) {
+  useKeymap();
   const enabled = useGalleryStore((state) => state.enabled);
   const featured = useGalleryStore(
     useShallow((state) => (state.snapshot?.starters ?? []).filter((s) => s.featured && s.availability === 'ready').slice(0, 5)),
@@ -158,11 +167,18 @@ function EmptyCanvas({ onAddStarter, leaving }: EmptyStateProps & { leaving: boo
         <div className="dc-empty-start" role="status" data-chooser={chooserOpen ? 'true' : undefined}>
           <p className="dc-empty-title">Start <em><InkedWords>drawing.</InkedWords></em></p>
           <p className="dc-empty-keys">
-            <span className="dc-empty-key"><kbd>S</kbd> service</span>
-            <span className="dc-empty-dot" aria-hidden="true" />
-            <span className="dc-empty-key"><kbd>D</kbd> data store</span>
-            <span className="dc-empty-dot" aria-hidden="true" />
-            <span className="dc-empty-key"><kbd>Q</kbd> queue</span>
+            {FIRST_SHAPES.map((preset, index) => {
+              const keys = shownShortcut(`add-${preset.id}`, preset.shortcut);
+              return (
+                <Fragment key={preset.id}>
+                  {index > 0 && <span className="dc-empty-dot" aria-hidden="true" />}
+                  {/* Not a tab stop: whoever is on the keyboard has the key itself. */}
+                  <button type="button" tabIndex={-1} className="dc-empty-action dc-empty-key" onClick={() => onPlace(preset)}>
+                    {keys && <kbd>{plainShortcut(keys)}</kbd>} {preset.label.toLowerCase()}
+                  </button>
+                </Fragment>
+              );
+            })}
           </p>
         </div>
 

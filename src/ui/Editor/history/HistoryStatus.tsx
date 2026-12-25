@@ -39,13 +39,14 @@ interface HistoryStatusProps {
  * before, and the way into the full timeline. It is an entry point, never a second timeline.
  */
 export function HistoryStatus({ kept }: HistoryStatusProps) {
-  const { capture, remote, tipAt, revisions, altName, firstUse, open, repoId, unfinished, suggestion } = useEvolutionStore(
+  const { capture, remote, tipAt, tipIsFirst, revisions, altName, firstUse, open, repoId, unfinished, suggestion } = useEvolutionStore(
     useShallow((state) => ({
       unfinished: state.unfinished,
       suggestion: state.milestoneSuggestion,
       capture: state.capture,
       remote: state.remote,
       tipAt: state.tipAt,
+      tipIsFirst: state.tipIsFirst,
       revisions: state.revisions,
       altName: state.altName,
       firstUse: state.firstUse,
@@ -63,7 +64,8 @@ export function HistoryStatus({ kept }: HistoryStatusProps) {
 
   if (capture.kind === 'off' && capture.reason !== 'diagram') return <HistorySettingsDialog />;
   const { label, tone, describe } = summary(capture);
-  const entries = journalOf({ capture, remote, when: tipAt ? relativeTime(tipAt) : null, revisions, kept: repoId !== null && capture.kind !== 'empty' });
+  const earlier = repoId !== null && capture.kind !== 'empty' && !(tipIsFirst && capture.kind === 'up-to-date');
+  const entries = journalOf({ capture, remote, when: tipAt ? relativeTime(tipAt) : null, revisions, earlier });
   const announce = tone === 'danger' || tone === 'attention' ? (label ?? '') : '';
   const keeping = capture.kind !== 'off' && capture.kind !== 'unavailable';
 

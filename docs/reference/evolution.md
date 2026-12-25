@@ -103,6 +103,10 @@ imports bundles only.
 
 A file changed on disk and reloaded is recorded as a revision with `initiator: external`.
 
+A capture takes the initiator and the agents' names with it as it begins. What arrives while the
+revision is being written belongs to the next one. An edit that takes three or more shapes away has
+what was there before it recorded first (`keepFromBefore`), as made by whoever had edited until then.
+
 ### ADR-6: one content model
 
 A revision stores one file, `diagram.draftcanvas`: the canonical serialization of

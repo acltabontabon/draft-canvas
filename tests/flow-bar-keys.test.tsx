@@ -91,6 +91,14 @@ describe('FlowBar presentation keys', () => {
     fireEvent.keyDown(window, { key: 'P' });
     expect(useUiStore.getState().presentation.pointer).toBe(false);
 
+    // The same keys where the layout types another script: Щ is where O is, З where P is.
+    fireEvent.keyDown(window, { key: 'щ', code: 'KeyO' });
+    expect(playback.resumeFraming).toHaveBeenCalledTimes(3);
+    fireEvent.keyDown(window, { key: 'з', code: 'KeyP' });
+    expect(useUiStore.getState().presentation.pointer).toBe(true);
+    fireEvent.keyDown(window, { key: 'З', code: 'KeyP' });
+    expect(useUiStore.getState().presentation.pointer).toBe(false);
+
     // A chord is somebody else's: ⌘O, Ctrl+P and the like never reach the presentation.
     fireEvent.keyDown(window, { key: 'o', metaKey: true });
     fireEvent.keyDown(window, { key: 'p', ctrlKey: true });

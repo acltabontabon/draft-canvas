@@ -1,3 +1,4 @@
+import { stepIsOnlyWords } from '../document/flow';
 import { messageOfStep } from '../document/sequenceFlow';
 import type { DraftEdge, DraftFlow, DraftFlowStep, DraftNode, DraftStepFrame, DraftViewport, SeqMessage, StepShow } from '../document/types';
 
@@ -75,7 +76,7 @@ export function resolveFlowStep(
   const frame = stepEntry.frame;
   const viewport = frame ? undefined : stepEntry.viewport;
   const down = (stepEntry.down ?? []).map((id) => nodesById.get(id)).filter((n): n is DraftNode => Boolean(n));
-  if (edges.length === 0 && extraNodes.length === 0 && !viewport && !frame) return null;
+  if (edges.length === 0 && extraNodes.length === 0 && !viewport && !frame && down.length === 0 && !stepIsOnlyWords(stepEntry)) return null;
   // A sequence's own step is named after its message, and shows nothing but that sequence.
   const host = edges.length === 0 && extraNodes.length === 1 ? extraNodes[0] : undefined;
   const message = messageOfStep(host, stepEntry.id);

@@ -14,13 +14,14 @@ import type { DraftDocument, DraftEdge, DraftFlow, DraftNode, OpenPoint } from '
 import { unresolvedOpenPoints, unresolvedOpenPointsFor } from '../../document/openPoints';
 import { MARKER_SIZE, describeMarker, describeMarkerKey, nodeMarkerOrigin } from '../../openPoints/marker';
 import { describeAttachmentBadge } from '../../edges/attachmentChips';
-import { laneIndex } from '../../edges/routing';
+import { flattenPath, laneIndex } from '../../edges/routing';
 import { routingPlan } from '../../edges/bundles';
 import { portalPlan } from '../../edges/portalPlan';
 import { describeLegend } from '../../edges/legend';
 import { crossingPlan } from '../../edges/crossings';
 import { labelGroupPlan } from '../../edges/labelGroups';
 import { replyLabelPlan } from '../../edges/replyLabels';
+import { withWords, wordsPlan } from '../../edges/wordsPlan';
 import { themeFor, type Theme, type ThemeName } from '../theme/tokens';
 import { getMeasurer } from '../text/measure';
 import { el, serialize, n, type SvgEl } from './element';
@@ -186,7 +187,7 @@ export interface Scene {
 type Rect = { x: number; y: number; width: number; height: number };
 
 /** The boxes a display list's filled shapes cover. Lines and text are left out: text always sits
- *  on a chip, and a line's ends are at nodes the extent already includes. */
+ *  on a chip, and a connector's line is measured on its own. */
 function shapeRects(shapes: readonly Shape[], dx = 0, dy = 0, out: Rect[] = [], scale = 1): Rect[] {
   for (const shape of shapes) {
     if (shape.t === 'rect') out.push({ x: shape.x * scale + dx, y: shape.y * scale + dy, width: shape.w * scale, height: shape.h * scale });
@@ -290,6 +291,7 @@ export function buildScene(
   // numbered steps are showing, which ride inside each connector's own label.
   const labels = labelGroupPlan(nodes, edges, 'transient');
   const replies = replyLabelPlan(nodes, edges, 'transient');
+  const words = wordsPlan(nodes, edges, 'transient');
   const sharedLabelOf = (edgeId: string) => {
     const group = labels.groupFor(edgeId);
     const stepped = edgeCtx.showSequence && group?.members.some((member) => stepIndexOf(options.selectedFlow, member) !== undefined);
@@ -329,7 +331,7 @@ export function buildScene(
       obstacles: inputs?.obstacles ?? obstaclesForEdge(nodes, edge.source, edge.target, 'transient'),
       crossings: crossings.crossingsFor(edge.id),
       ...(edge.portal ? { portalSlots: portalPlan(nodes, edges).slotsFor } : {}),
-      ...(inputs ? { routes: edgeRoutes(inputs, 'transient') } : {}),
+      ...(inputs ? { routes: withWords(edgeRoutes(inputs, 'transient'), words.spotFor(edge.id)) } : {}),
     });
     if (!described) continue;
     if (edge.directed) arrowColors.add(described.color);
@@ -347,10 +349,13 @@ export function buildScene(
     const lineEls = [...primaryEls, ...responseEls];
     const overlayEls = described.overlay.flatMap(emitShape);
     shapeRects(described.overlay, 0, 0, overlayRects);
-    // A bent line can run well clear of every shape — bends dragged above a row, around a group —
-    // and the frame must hold it. A stepped line's elbows line up with its bends and its ends, and a
-    // curve stays within the padding of them, so the bends are the line's outermost points.
-    for (const bend of edge.waypoints ?? []) overlayRects.push({ x: bend.x - 2, y: bend.y - 2, width: 4, height: 4 });
+    // A line can run well clear of every shape — bends dragged above a row, a way round a group — and
+    // the frame must hold it: the line as it is drawn, not only its bends, which a curve bows far past.
+    for (const line of [described.line, described.responseLine]) {
+      const drawn = line?.find((shape) => shape.t === 'path');
+      const extent = drawn?.t === 'path' ? boundsOf(flattenPath(drawn.d).map(({ x, y }) => ({ x: x - 2, y: y - 2, width: 4, height: 4 }))) : null;
+      if (extent) overlayRects.push(extent);
+    }
     const groupAttrs = decorateGroupAttrs(decoration);
 
     const routedLines = options.identifyElements

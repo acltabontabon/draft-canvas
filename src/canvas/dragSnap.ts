@@ -5,7 +5,7 @@ import type { DraftEdge, DraftNode } from '../document/types';
 import { rectOf, type Rect } from '../edges/routing';
 import { straightOffset } from '../edges/straight';
 import type { DraftRfNode } from './projection';
-import { minResizeSizeFor, snapResize } from './resizeSnap';
+import { aroundItsMiddle, minResizeSizeFor, snapResize, type Neighbour } from './resizeSnap';
 import { computeSnap, snapReach, type Guide, type SnapLink } from './snapping';
 
 /**
@@ -134,16 +134,18 @@ export function snapChanges(
  * started the gesture with is the document's: nothing is written to it until the gesture ends.
  *
  * The terminal frame (`resizing: false`) isn't snapped again: React Flow reports its own raw,
- * unsnapped size there, so it's replaced with the rect the last live frame actually showed —
+ * unsnapped size there, so it's replaced with `shown`, the rect the last live frame asked for —
  * otherwise the far edge of a snapped top/left resize would commit off by the snap. That holds with
  * Alt down too: the live frames were then unsnapped, and the terminal one commits what they showed.
+ * Never with what is drawn, which a release can come before (`resizeGesture.ts`).
  */
 export function snapResizeChanges(
   changes: NodeChange<DraftRfNode>[],
   nodeById: NodeLookup,
-  statics: readonly Rect[],
+  statics: readonly Neighbour[],
   documentNodes: ReadonlyMap<string, DraftNode>,
   frame: SnapFrame,
+  shown?: Rect | null,
 ): { changes: NodeChange<DraftRfNode>[]; guides: Guide[] } {
   // Snapping applies equally to the terminal (`resizing: false`) frame —
   // that one commits to the document, so skipping it would mean the guide
@@ -170,27 +172,28 @@ export function snapResizeChanges(
     if (!live || !node) continue;
 
     if (change.resizing === false) {
-      const width = live.width ?? live.measured?.width;
-      const height = live.height ?? live.measured?.height;
-      if (width === undefined || height === undefined) continue;
+      const { width, height } = shown ?? node;
       result = result.map((c) => (c === change ? { ...change, dimensions: { width, height } } : c));
       continue;
     }
 
-    // A proportional resize (a Junction stays round) would need both axes snapped together.
-    if (frame.bypass || statics.length === 0 || node.type === 'ellipse') continue;
+    const limits = { min: minResizeSizeFor(node), max: maxSizeFor(node.type) ?? { width: Infinity, height: Infinity } };
+    const junction = node.type === 'ellipse';
+    if (!junction && (frame.bypass || statics.length === 0)) continue;
     const posChange = changes.find((c) => c.type === 'position' && c.id === change.id && c.position);
     const position = (posChange?.type === 'position' ? posChange.position : undefined) ?? live.position;
-    const min = minResizeSizeFor(node);
-    const snap = snapResize(
-      { x: node.x, y: node.y, width: node.width, height: node.height },
-      { ...position, width: change.dimensions.width, height: change.dimensions.height },
-      statics,
-      { min, max: maxSizeFor(node.type) ?? { width: Infinity, height: Infinity } },
-      reach.threshold,
-    );
+    // A Junction stays round and stays where it is, so there is nothing of it to line up.
+    const snap = junction
+      ? { rect: aroundItsMiddle(node, change.dimensions.width, limits), guides: NO_GUIDES }
+      : snapResize(
+          { x: node.x, y: node.y, width: node.width, height: node.height },
+          { ...position, width: change.dimensions.width, height: change.dimensions.height },
+          statics,
+          limits,
+          reach.threshold,
+        );
     guides.push(...snap.guides);
-    if (snap.guides.length === 0) continue;
+    if (!junction && snap.guides.length === 0) continue;
 
     const { x, y, width, height } = snap.rect;
     result = result.map((c) => {
@@ -198,7 +201,8 @@ export function snapResizeChanges(
       if (c === posChange) return { ...posChange, position: { x, y } };
       return c;
     });
-    // A top or left edge that snapped moves the node even on a frame React Flow sent no position for.
+    // A top or left edge that snapped, and a Junction's, moves the node even on a frame React Flow sent
+    // no position for.
     if (!posChange && (x !== position.x || y !== position.y)) {
       result = [...result, { type: 'position', id: change.id, position: { x, y } }];
     }

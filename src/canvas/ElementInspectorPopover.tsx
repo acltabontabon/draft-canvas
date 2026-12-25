@@ -6,6 +6,7 @@ import { useTechnologyIcon } from './useTechnologyIcon';
 import { GENERIC_TECHNOLOGY_ICON } from '../nodes/technology';
 import { Fragment, memo, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { LIMITS } from '../document/limits';
+import { updateNode } from '../document/operations';
 import { cleanOwner, linkLabel, webAddress } from '../document/partContext';
 import { openLink } from '../host/openLink';
 import { createPortal } from 'react-dom';
@@ -59,8 +60,9 @@ import { LANGUAGE_LABELS } from '../render/code/highlight';
 import { familyOf } from '../render/text/fonts';
 import { useEditorStore } from '../store/editorStore';
 import { sequenceActions } from '../store/sequenceActions';
-import { replicasField } from '../document/replicas';
+import { countsInstances, replicasField } from '../document/replicas';
 import { editingLockedIn, useUiStore } from '../store/uiStore';
+import { useWordsInHand } from '../store/useWordsInHand';
 import { useAuthoring } from '../store/authoring';
 import { nodeIndex } from '../store/selectors';
 import { useThemeValue } from '../theme/useTheme';
@@ -80,6 +82,7 @@ import { COMPONENT_ICON_OPTIONS } from './componentOptions';
 import { DATABASE_ICON_OPTIONS } from './dataStoreOptions';
 import { rightClearance } from './canvasFrame';
 import { rectOfInternal } from './edgeGeometry';
+import type { Rect } from '../edges/routing';
 import { useToolbarHeight } from './useToolbarHeight';
 import { useCanvasChrome } from './useCanvasChrome';
 import { OverlayHeader } from './OverlayHeader';
@@ -96,6 +99,7 @@ import { usePopoverKeyboard } from './usePopoverKeyboard';
 import { useCanvasFocusReturn } from './canvasFocus';
 import { QUEUE_ICON_OPTIONS } from './queueOptions';
 import { SERVICE_ICON_OPTIONS } from './serviceOptions';
+import { turnedInto, turnIntoOptions } from './turnIntoOptions';
 import {
   anchorsForRect,
   placementTransform,
@@ -408,6 +412,11 @@ export function ElementInspectorPopover({ buildCommandContext }: { buildCommandC
   return <ElementInspectorBody key={`${shownNodeId}:${inside}`} nodeId={shownNodeId} closing={closing} beside={inside === 'row'} buildCommandContext={buildCommandContext} />;
 }
 
+/** A shape's box as tall as it has grown under the words being typed into it (`uiStore.grownBox`). */
+function asTall(box: Rect | null, height: number): Rect | null {
+  return box && height > box.height ? { ...box, height } : box;
+}
+
 function ElementInspectorBody({
   nodeId,
   closing,
@@ -493,7 +502,8 @@ function ElementInspectorBody({
   // to it. The geometry is the sequence's own (kept by its identity), so this costs no new layout.
   const diagramStyle = useDiagramStyle();
   const insideSequence = sequenceFocus && displayNode?.type === 'sequence' && displayNode.sequence ? sequenceFocus : null;
-  const nodeRect = displayInternal ? rectOfInternal(displayInternal) : null;
+  const grownHeight = useUiStore((state) => (state.grownBox?.id === nodeId ? state.grownBox.height : 0));
+  const nodeRect = displayInternal ? asTall(rectOfInternal(displayInternal), grownHeight) : null;
   const rect = (() => {
     if (!nodeRect || !insideSequence || !displayNode) return nodeRect;
     const boxes = sequenceLayoutFor(displayNode, describeContext(theme, diagramStyle)).boxes;
@@ -527,11 +537,11 @@ function ElementInspectorBody({
   // not during render, where a pan (which moves this popover without re-rendering it) left it stale.
   const getMenuAvoidRect = useCallback(() => {
     const internal = getInternalNode(nodeId);
-    const box = internal ? rectOfInternal(internal) : null;
+    const box = internal ? asTall(rectOfInternal(internal), grownHeight) : null;
     if (!box) return null;
     const { x, y, height } = box;
     return { top: flowToScreenPosition({ x, y }).y, bottom: flowToScreenPosition({ x, y: y + height }).y };
-  }, [getInternalNode, flowToScreenPosition, nodeId]);
+  }, [getInternalNode, flowToScreenPosition, nodeId, grownHeight]);
 
   // The shapes this one is connected to, where they are right now: the popover avoids sitting on them.
   // Read at placement time, like the frame, so a pan or a neighbour's drag is never stale.
@@ -615,10 +625,11 @@ function ElementInspectorBody({
     const from = frame.flowToScreenPosition({ x: rect.x, y: rect.y });
     const to = frame.flowToScreenPosition({ x: rect.x + rect.width, y: rect.y + rect.height });
     const hidden = to.x < frame.root.left || from.x > frame.root.right || to.y < frame.root.top || from.y > frame.root.bottom;
+    const opened = openPanel ? panelRef.current?.querySelector<HTMLElement>('.dc-popover-panel')?.offsetHeight : 0;
     return {
       placement: next,
       hidden,
-      transform: placementTransform(next, anchors, frame.size, clearances, frame.flowToScreenPosition, frame.screenToOverlay),
+      transform: placementTransform(next, anchors, { ...frame.size, opened }, clearances, frame.flowToScreenPosition, frame.screenToOverlay),
     };
   }, { frozen: interactionActive || dragControl.moved, sources: chromeSources });
 
@@ -705,6 +716,12 @@ function ElementInspectorBody({
 /** The one panel open under the row at a time: colours, text style, or an architecture shape's C4 details. */
 type ElementPanel = 'color' | 'typography' | 'details';
 
+/** Said before the press, since nothing left on the canvas shows it afterwards. */
+function whatDeleteTakes(node: DraftNode): string {
+  if (node.type === 'group') return 'Remove this boundary and everything in it. Ungroup keeps what is in it.';
+  return node.inside ? 'Remove this shape, its connectors and everything inside it.' : 'Remove this shape and its connectors.';
+}
+
 /** Shapes that can carry a C4 technology and description (`C4_TEXT_TYPES`). */
 const C4_TYPES: ReadonlySet<string> = new Set(C4_TEXT_TYPES);
 
@@ -718,6 +735,7 @@ const C4_TYPES: ReadonlySet<string> = new Set(C4_TEXT_TYPES);
  */
 function C4DetailsPanel({ node, sources, forSources }: { node: DraftNode; sources: readonly SourceEvidence[] | undefined; forSources: boolean }) {
   const descriptionRef = useRef<HTMLTextAreaElement>(null);
+  const words = useWordsInHand();
   const locked = useUiStore((state) => editingLockedIn(state));
   const commit = (patch: { technology?: string; description?: string }) => useEditorStore.getState().setNodeC4Text(node.id, patch);
   const stop = (event: ReactKeyboardEvent<HTMLElement>) => event.stopPropagation();
@@ -742,8 +760,13 @@ function C4DetailsPanel({ node, sources, forSources }: { node: DraftNode; source
           maxLength={LIMITS.maxDescriptionLength}
           rows={3}
           placeholder="What it is responsible for, in a sentence."
+          onInput={(event) => {
+            const description = event.currentTarget.value;
+            words((room) => updateNode(room, node.id, { description }));
+          }}
           onBlur={(event) => {
             if (event.currentTarget.value.trim() !== (node.description ?? '')) commit({ description: event.currentTarget.value });
+            words(null);
           }}
           onKeyDown={stop}
         />
@@ -1126,14 +1149,18 @@ const ElementInspectorRow = memo(function ElementInspectorRow({
           <InspectorSelect
             ariaLabel={typeControl.ariaLabel}
             value={typeControl.value}
-            options={typeControl.options}
-            onChange={typeControl.onChange}
+            options={[...typeControl.options, ...turnIntoOptions(node.type)]}
+            onChange={(value) => {
+              const type = turnedInto(value);
+              if (type) useEditorStore.getState().convertSelection(type);
+              else typeControl.onChange(value);
+            }}
             preferredDirection={menuDirection}
             getAvoidRect={getMenuAvoidRect}
             layout={typeControl.layout}
           />
         )}
-        {node.type === 'service' && <ReplicaStepper nodeId={node.id} replicas={node.replicas ?? 1} />}
+        {node.type === 'service' && countsInstances(node) && <ReplicaStepper nodeId={node.id} replicas={node.replicas ?? 1} />}
         {node.type === 'group' && <FailureDomainControl node={node} preferredDirection={menuDirection} getAvoidRect={getMenuAvoidRect} />}
         {node.type === 'actor' && (
           <InspectorSelect
@@ -1180,7 +1207,7 @@ const ElementInspectorRow = memo(function ElementInspectorRow({
           {directCommands.map((command) => {
             const action = command.id === 'edit-text'
               ? { icon: 'pencil' as const, label: node.type === 'group' ? 'Edit caption' : 'Edit text', description: 'Change the name shown on the canvas.' }
-              : { icon: 'trash' as const, label: 'Delete', description: 'Remove this shape and its connectors.' };
+              : { icon: 'trash' as const, label: 'Delete', description: whatDeleteTakes(node) };
             return (
               <Fragment key={command.id}>
               {/* Before Delete, which stays last: the lock is something done to the shape, not its end. */}

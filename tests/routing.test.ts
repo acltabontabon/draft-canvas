@@ -17,7 +17,9 @@ import {
   snappedAnchorForDrop,
 } from '../src/edges/routing';
 import { queueTubeSpan } from '../src/document/queueGeometry';
+import { connectorRoutes } from '../src/edges/connectorRoutes';
 import { describeEdge } from '../src/edges/describe';
+import { stepPolyline } from '../src/edges/waypoints';
 import { createDocument, createEdge, createNode } from '../src/document/factory';
 import { addEdges, addNodes, moveNodes, updateNode } from '../src/document/operations';
 import { getMeasurer } from '../src/render/text/measure';
@@ -449,6 +451,32 @@ describe('detourAround: routing avoids an obstacle sitting directly in the way',
     expect(detourAround(from, to, 'right', 'top', [obstacle])).toBeNull();
   });
 
+  it('runs at the level of the end it is a small step from, and leaves no jog there', () => {
+    const obstacle = { x: 150, y: 118, width: 100, height: 82 };
+    const high = { x: 0, y: 100 };
+    const low = { x: 0, y: 160 };
+    // The way over the obstacle is 2 from where the first line starts, and from where the second ends.
+    expect(detourAround(high, { ...low, x: 400 }, 'right', 'left', [obstacle])).toEqual({ detourY: 100 });
+    expect(detourAround(low, { ...high, x: 400 }, 'right', 'left', [obstacle])).toEqual({ detourY: 100 });
+  });
+
+  it('goes out of one side and back into another shape\'s with one turn at each, though the two are not quite level', () => {
+    // A person and a database, whose tops are drawn a pixel apart: straight over the shape between them,
+    // with no step of that pixel on the way, and not in by another side to be rid of it.
+    const nodes = [
+      createNode({ id: 'a', type: 'actor', x: 0, y: 0, text: 'A' }),
+      createNode({ id: 'b', type: 'actor', x: 300, y: 0, text: 'B' }),
+      createNode({ id: 'c', type: 'database', x: 600, y: 0, width: 138, height: 118, text: 'C' }),
+      createNode({ id: 'd', type: 'component', x: 300, y: 200, width: 193, height: 128, text: 'D' }),
+    ];
+    const edges = ['bc', 'ba', 'db', 'ac'].map((id) => createEdge({ id, source: id[0]!, target: id[1]! }));
+    const { request } = connectorRoutes(edges[3]!, { nodes, edges }, 'transient')!;
+    expect([request.source.side, request.target.side]).toEqual(['top', 'top']);
+    expect(request.source.y).not.toBe(request.target.y);
+    const corners = stepPolyline(request.d)!;
+    for (let i = 1; i < corners.length; i += 1) expect(Math.hypot(corners[i]!.x - corners[i - 1]!.x, corners[i]!.y - corners[i - 1]!.y)).toBeGreaterThan(10);
+  });
+
   it('picks the shorter detour when the obstacle sits off-centre', () => {
     const from = { x: 0, y: 100 };
     const to = { x: 400, y: 100 };
@@ -457,6 +485,25 @@ describe('detourAround: routing avoids an obstacle sitting directly in the way',
     const obstacle = { x: 150, y: -1000, width: 100, height: 1110 };
     const detour = detourAround(from, to, 'right', 'left', [obstacle]);
     expect(detour!.detourY!).toBeGreaterThan(obstacle.y + obstacle.height - 1);
+  });
+
+  it('goes round nothing when the plain step passes it by', () => {
+    // An API, a server beside it, and a database under the server: the step from the first to the last
+    // turns before it gets to the server. It was sent round under it in four bends, for standing level
+    // with the middle of the two ends, where that step only turns.
+    const api = { x: 0, y: 0, width: 120, height: 114 };
+    const database = { x: 300, y: 160, width: 120, height: 114 };
+    const server = { x: 280, y: 30, width: 120, height: 114 };
+    expect(routeBetween(api, database, 'smoothstep', { obstacles: [server] }).d).toBe(routeBetween(api, database, 'smoothstep').d);
+    // The same from above to below.
+    const turned = ({ x, y, width, height }: typeof api) => ({ x: y, y: x, width: height, height: width });
+    expect(routeBetween(turned(api), turned(database), 'smoothstep', { obstacles: [turned(server)] }).d)
+      .toBe(routeBetween(turned(api), turned(database), 'smoothstep').d);
+    // Where that step does run into it, it is still gone round.
+    const between = { ...server, x: 150 };
+    const round = routeBetween(api, database, 'smoothstep', { obstacles: [between] });
+    expect(round.status).toBe('clear');
+    expect(stepPolyline(round.d)).not.toEqual(stepPolyline(routeBetween(api, database, 'smoothstep').d));
   });
 
   it('routeBetween bends around the obstacle without moving either endpoint', () => {
@@ -1015,6 +1062,33 @@ describe('a connector caption sits at the same height on the canvas and in the e
       for (const side of ['top', 'bottom'] as const) {
         const box = captionBox(side, 100, 200, layout, away);
         expect(box.y + baselineOf(layout, 0)).toBeCloseTo(captionBaseline(side, 100, 200, away).y, 6);
+      }
+    }
+  });
+});
+
+describe('two shapes a few pixels apart', () => {
+  // Both ends used to run a full stub out, past each other, and come back: a loop between two shapes
+  // that nearly touch. Never further than going across and then along.
+  it.each([
+    ['service', 'below', 'service'],
+    ['service', 'beside', 'service'],
+    ['service', 'beside', 'database'],
+    ['queue', 'beside', 'service'],
+    ['service', 'below', 'database'],
+    ['actor', 'below', 'service'],
+    ['actor', 'beside', 'service'],
+  ] as const)('goes straight from a %s to one %s it (%s), with no loop', (from, way, to) => {
+    for (const gap of [2, 6, 10, 16, 24, 30, 44]) {
+      for (const shift of [0, 10, 24, 60]) {
+        const a = createNode({ id: 'a', type: from, x: 0, y: 0, text: 'Orders' });
+        const b = createNode({ id: 'b', type: to, x: way === 'below' ? shift : a.width + gap, y: way === 'below' ? a.height + gap : shift, text: 'Payments' });
+        const edge = createEdge({ id: 'e', source: 'a', target: 'b' });
+        const route = connectorRoutes(edge, { nodes: [a, b], edges: [edge] }, 'transient')!.request;
+        const line = flattenPath(route.d);
+        const length = line.slice(1).reduce((sum, q, i) => sum + Math.hypot(q.x - line[i]!.x, q.y - line[i]!.y), 0);
+        const across = Math.abs(route.source.x - route.target.x) + Math.abs(route.source.y - route.target.y);
+        expect(length, `gap ${gap}, ${shift} out of line`).toBeLessThanOrEqual(across + 24);
       }
     }
   });

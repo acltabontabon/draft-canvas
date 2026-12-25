@@ -8,13 +8,18 @@ signals that point to each one.
 
 | You found | `type` | `technology` example |
 | --- | --- | --- |
-| A web/mobile UI that is deployed on its own (SPA, Next.js app, iOS app) | `service` | `React` · `Next.js 15` · `SwiftUI` |
+| What people use in a browser: a site, an SPA, a Next.js app, an admin portal | `web-app` | `React` · `Next.js 15` |
+| What people use on a phone or tablet | `mobile-app` | `SwiftUI` · `React Native` · `Flutter` |
 | An HTTP/gRPC/GraphQL backend whose job is serving an API | `api` | `Spring Boot 3` · `FastAPI` · `Go` |
 | A process that consumes a queue/stream or runs background jobs | `worker` | `Celery` · `Sidekiq` · `Node.js` |
 | Cron, scheduled tasks, `@Scheduled`, Celery beat, CronJob | `scheduler` | `Kubernetes` |
 | Ingress, API gateway, BFF router: authenticates and routes by path | `gateway` | `Kong` · `AWS API Gateway` |
 | Something that spreads requests across instances of one service | `load-balancer` | `HAProxy` · `AWS ALB` |
-| A reverse or forward proxy, CDN, WAF, service-mesh sidecar | `proxy` | `NGINX` · `Envoy` · `Cloudflare` |
+| A reverse or forward proxy, CDN, service-mesh sidecar | `proxy` | `NGINX` · `Envoy` · `Cloudflare` |
+| A firewall or WAF: rules on which traffic may pass | `firewall` | `AWS WAF` · `Azure Firewall` |
+| A serverless function: Lambda, Cloud Functions, an edge function | `function` | `AWS Lambda` |
+| A machine or VM, when the machine is the point (what runs on it is a `service`) | `server` | `Amazon EC2` |
+| The public network, when crossing it is part of the story | `internet` | |
 | Any other deployable of this system | `service` | |
 | A system you call but don't own (Stripe, Auth0, a partner API, another team's service) | `external-system` | `Stripe` |
 | PostgreSQL, MySQL, SQL Server, Oracle, SQLite | `sql-database` | `PostgreSQL 16` |

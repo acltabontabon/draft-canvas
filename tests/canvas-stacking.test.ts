@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { createDocument, createNode } from '../src/document/factory';
-import { projectNodes } from '../src/canvas/projection';
+import { createDocument, createEdge, createNode } from '../src/document/factory';
+import { projectEdges, projectNodes } from '../src/canvas/projection';
+import { heldShort } from '../src/edges/contact';
 
 /**
  * What sits in front of what on the canvas. React Flow lifts a selected node by 1,000
@@ -34,5 +35,44 @@ describe('canvas stacking', () => {
 
   it('still lifts a selected shape over its neighbours', () => {
     expect(stacking(['svc']).svc).toBe(stacking([]).svc! + SELECTED_LIFT);
+  });
+
+  // A connector in front of a shape it ends at covers half of the dot it meets there.
+  it('never puts a connector in front of a shape it ends at, unless it is the one selected', () => {
+    const doc = {
+      ...createDocument('Stacking'),
+      nodes: [
+        createNode({ id: 'a', type: 'service', x: 0, y: 0, z: 3 }),
+        createNode({ id: 'b', type: 'service', x: 400, y: 0, z: 0 }),
+        createNode({ id: 'behind', type: 'service', x: 400, y: 200, z: -2 }),
+        createNode({ id: 'boundary', type: 'group', x: 0, y: 400, width: 200, height: 200, z: 0 }),
+        createNode({ id: 'sequence', type: 'sequence', x: 400, y: 400, width: 400, height: 300, z: 1 }),
+      ],
+      edges: [
+        createEdge({ id: 'ab', source: 'a', target: 'b' }),
+        createEdge({ id: 'a-behind', source: 'a', target: 'behind' }),
+        createEdge({ id: 'a-boundary', source: 'a', target: 'boundary' }),
+        createEdge({ id: 'a-inside', source: 'a', target: 'sequence', targetAnchor: { side: 'left', offset: 0.5, participantId: 'p' } }),
+      ],
+    };
+    const z = (nodes: string[], edges: string[] = []) =>
+      Object.fromEntries(projectEdges(doc, [], { selectedNodes: new Set(nodes), selectedEdges: new Set(edges), interactive: true }).map((edge) => [edge.id, edge.zIndex]));
+    // One drawn to a participant lands inside the sequence, and has to be seen there.
+    expect(z([])).toEqual({ ab: 0, 'a-behind': -2, 'a-boundary': 0, 'a-inside': 2 });
+    expect(z(['a'])).toEqual(z([]));
+    expect(z(['sequence'])['a-inside']).toBe(2 + SELECTED_LIFT);
+    expect(z([], ['ab']).ab).toBe(SELECTED_LIFT);
+  });
+
+  // A boundary lies behind every connector, so a press finds one only short of the dot it meets there.
+  it('leaves the end of a connector at a boundary to the boundary, and nothing else of it', () => {
+    const at = (source: boolean, target: boolean) => ({ source, target });
+    const bent = 'M0 0L90 0Q100 0 100 10L100 80';
+    expect(heldShort(bent, 6, at(true, false))).toBe('M6 0L90 0Q100 0 100 10L100 80');
+    expect(heldShort(bent, 6, at(false, true))).toBe('M0 0L90 0Q100 0 100 10L100 74');
+    expect(heldShort('M0 0L30 40', 5, at(true, true))).toBe('M3 4L27 36');
+    // Never more than half of a last piece that is hardly there, and a curve is left whole.
+    expect(heldShort('M0 0L8 0L8 50', 6, at(true, false))).toBe('M4 0L8 0L8 50');
+    expect(heldShort('M0 0C40 0 60 80 100 80', 6, at(true, true))).toBe('M0 0C40 0 60 80 100 80');
   });
 });

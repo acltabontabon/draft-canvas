@@ -4,6 +4,8 @@
  * means "the middle of the canvas" or "stay clear of its right edge" asks here instead of assuming.
  */
 
+import type { Insets } from '../camera/view';
+
 /** While it's open, `FlowPanel`'s footprint — its 12px inset from the right plus its 300px width (see
  *  `.dc-flow-panel` in app.css) — and then the same 12px gap an overlay keeps from any other edge. */
 const FLOW_PANEL_CLEARANCE = 12 + 300 + 12;
@@ -39,7 +41,13 @@ export function canvasBounds(): { right: number; bottom: number } {
 /** The room every canvas editor keeps from the edges of the canvas. */
 export const OVERLAY_MARGIN = 12;
 /** The toolbar's own height plus a small margin, for the frame before `.dc-toolbar` is measured. */
-const TOOLBAR_FALLBACK = 56;
+export const TOOLBAR_FALLBACK = 56;
+
+/** Room the editor's own chrome needs round something the camera is sent to: the toolbar above, the
+ *  corners and the trail below, and the Flows panel at the right while it is open. */
+export function editorInsets(flowPanelOpen: boolean): Insets {
+  return { top: 64, right: flowPanelOpen ? FLOW_PANEL_CLEARANCE : 56, bottom: 88, left: 56 };
+}
 
 /**
  * Where a canvas editor may sit, in window pixels: the canvas, inset by `OVERLAY_MARGIN`, and below

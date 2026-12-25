@@ -5,13 +5,14 @@ import {
   resolvePlacement,
   type PlacementPoint,
 } from '../../../canvas/popoverPlacement';
-import { DEV_PRESETS, PRESETS, searchPresets, type Preset } from '../../../lib/presets';
+import { ARROW_TOOL, DEV_PRESETS, goesBy, namesArrow, PRESETS, searchPresets, type Preset } from '../../../lib/presets';
 import { isEditableTarget, isImeKeyEvent } from '../../../lib/isEditableTarget';
 import { MOD_SYMBOL, plainShortcut } from '../../../lib/platform';
 import { useTechnologyIcon } from '../../../canvas/useTechnologyIcon';
 import { GENERIC_TECHNOLOGY_ICON } from '../../../nodes/technology';
-import { conceptShapes } from '../../../lib/conceptPresets';
+import { conceptShapes, PICTURED_SERVICES } from '../../../lib/conceptPresets';
 import { technologyShapes } from './technologyShapes';
+import { dragOut } from './dragOut';
 import { ToolGlyph } from './ToolGlyph';
 import { shownShortcut } from '../../../commands/keymap';
 
@@ -24,17 +25,66 @@ interface ShapePickerProps {
   armedId: string | null;
   /** `by`: Enter in the list, or a click on a row. */
   onPick: (preset: Preset, by: 'keyboard' | 'pointer') => void;
+  onArrow: (by: 'keyboard' | 'pointer') => void;
+  /** A shape is being dragged off the list and onto the canvas. */
+  onDragOut: () => void;
   onDismiss: () => void;
 }
+
+/** What the list holds: shapes, and the Arrow, which is picked up here but never placed. */
+type Row = Preset | typeof ARROW_TOOL;
+const isArrow = (row: Row): row is typeof ARROW_TOOL => row === ARROW_TOOL;
 
 /** Same identity trick as `ToolbarMenu`: the anchor is already in screen coordinates. */
 const identity = (point: PlacementPoint) => point;
 const CLEARANCES = { gap: 8, top: 8, bottom: 12, left: 8, right: 8 };
 
-const GROUPS: { title: string; presets: Preset[] }[] = [
-  { title: 'Annotate', presets: PRESETS },
+/** A heading over its rows. `tiles`: pictures and names two abreast, for things told apart by how they look. */
+interface Section {
+  title: string;
+  presets: Row[];
+  tiles?: true;
+}
+
+const TILES_ABREAST = 2;
+
+// What is only to be had here comes first. Text, a Note and a Boundary have buttons of their own a
+// hand's width away, so they are last: above the others, they left an arrow or a cloud out of sight.
+const GROUPS: Section[] = [
+  { title: 'Connect', presets: [ARROW_TOOL] },
   { title: 'Architecture', presets: DEV_PRESETS },
+  { title: 'Kinds of service', presets: PICTURED_SERVICES, tiles: true },
+  { title: 'Annotate', presets: PRESETS },
 ];
+
+/**
+ * The row a press of ↑ or ↓ goes to, from the one at `at`: the next line down, in the same column
+ * where that line has one. A list of plain rows is one column, so there it is the next row.
+ */
+function lineFrom(sections: readonly Section[], at: number, by: 1 | -1): number {
+  const lines: { start: number; length: number }[] = [];
+  let start = 0;
+  for (const section of sections) {
+    const abreast = section.tiles ? TILES_ABREAST : 1;
+    for (let i = 0; i < section.presets.length; i += abreast) lines.push({ start: start + i, length: Math.min(abreast, section.presets.length - i) });
+    start += section.presets.length;
+  }
+  const line = lines.findIndex((entry) => at < entry.start + entry.length);
+  const next = lines[line + by];
+  if (!next) return at;
+  return next.start + Math.min(at - lines[line]!.start, next.length - 1);
+}
+
+/** The tile beside the one at `at`, in reading order, or `at` where there is none. */
+function alongTiles(sections: readonly Section[], at: number, by: 1 | -1): number {
+  let start = 0;
+  for (const section of sections) {
+    const end = start + section.presets.length;
+    if (at < end) return section.tiles && at + by >= start && at + by < end ? at + by : at;
+    start = end;
+  }
+  return at;
+}
 
 /**
  * Every shape, by name.
@@ -46,17 +96,21 @@ const GROUPS: { title: string; presets: Preset[] }[] = [
  * for it ("cache", "user", "topic"), the same ones ⌘K knows.
  *
  * The name of a thing finds the shape and kind it is (`conceptShapes`): "load balancer" is a Service
- * set to Load Balancer, "tls" an Artifact that is a TLS certificate. None of those are on the rail
- * or in a menu; typing is how they are reached.
+ * set to Load Balancer, "tls" an Artifact that is a TLS certificate. Typing is how those are reached.
+ * The services with a drawing of their own are pictured at the foot of the list as well: somebody
+ * who wants a cloud knows what it looks like, and not that it is a kind of Service here.
  *
  * A technology's name finds the shape that technology is (`technologyShapes`): "kafka" offers a
  * Queue that arrives as an Apache Kafka topic, logo and all — so "how do I draw Redis?" is answered
  * by typing Redis.
  *
+ * An arrow is no shape, and here is where people look for one all the same: it has a row, found by
+ * whatever they call it ("line", "connector"), and picking it takes the Arrow tool in hand.
+ *
  * Structurally `ToolbarMenu` with a search field, rather than that menu grown a second mode: its
  * rows are commands that run and close, these are a filtered list driven from a text field.
  */
-export function ShapePicker({ anchorRect, trigger, armedId, onPick, onDismiss }: ShapePickerProps) {
+export function ShapePicker({ anchorRect, trigger, armedId, onPick, onArrow, onDragOut, onDismiss }: ShapePickerProps) {
   const panel = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
@@ -78,7 +132,7 @@ export function ShapePicker({ anchorRect, trigger, armedId, onPick, onDismiss }:
 
   const searching = query.trim().length > 0;
   // Browsing keeps the two families apart; a search is one list, best match first.
-  const sections = useMemo(() => {
+  const sections = useMemo((): Section[] => {
     if (!searching) return GROUPS;
     // A shape named what was typed comes first; then the technologies it names, which are a more
     // exact answer than a shape that merely lists the word among its other names ("kafka" is an
@@ -91,20 +145,34 @@ export function ShapePicker({ anchorRect, trigger, armedId, onPick, onDismiss }:
     const concepts = conceptShapes(query);
     return [
       { title: '', presets: named },
+      { title: '', presets: namesArrow(query) ? [ARROW_TOOL] : [] },
       { title: named.length === 0 ? '' : 'By name', presets: concepts },
-      { title: 'Technologies', presets: technologyShapes(query, { guess: named.length === 0 && concepts.length === 0 }) },
+      { title: 'Technologies', presets: technologyShapes(query, { guess: named.length === 0 && concepts.length === 0 && !shapes.some((preset) => goesBy(preset, query)) }) },
       { title: named.length === shapes.length && concepts.length === 0 ? '' : 'Shapes', presets: shapes.filter((preset) => !named.includes(preset)) },
     ].filter((section) => section.presets.length > 0);
   }, [searching, query]);
   const flat = useMemo(() => sections.flatMap((section) => section.presets), [sections]);
   const at = Math.min(highlight, Math.max(0, flat.length - 1));
 
-  const latest = useRef({ flat, at, onPick, onDismiss });
-  latest.current = { flat, at, onPick, onDismiss };
+  // Moved by a key, the highlight may be out of sight; by the pointer it never is, and a list that
+  // moved under the pointer would put it on another row.
+  const byKey = useRef(false);
+  useLayoutEffect(() => {
+    if (!byKey.current) return;
+    byKey.current = false;
+    // Optional call: jsdom has no scrollIntoView.
+    const row = panel.current?.querySelector<HTMLElement>('[data-highlighted="true"]');
+    if (at === 0) panel.current?.querySelector('.dc-shape-picker-list')?.scrollTo?.({ top: 0 });
+    else row?.scrollIntoView?.({ block: 'nearest' });
+  }, [at]);
+
+  const choose = (row: Row, by: 'keyboard' | 'pointer') => (isArrow(row) ? onArrow(by) : onPick(row, by));
+  const latest = useRef({ flat, sections, at, choose, onDismiss });
+  latest.current = { flat, sections, at, choose, onDismiss };
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      const { flat, at, onPick, onDismiss } = latest.current;
+      const { flat, sections, at, choose, onDismiss } = latest.current;
       // While it's open the picker owns bare keys, like the menus beside it: a letter is a search,
       // never a shape dropped behind the panel. ⌘ chords still reach the editor.
       if (!event.metaKey && !event.ctrlKey && !isEditableTarget(event.target)) event.stopPropagation();
@@ -119,18 +187,30 @@ export function ShapePicker({ anchorRect, trigger, armedId, onPick, onDismiss }:
           return;
         case 'ArrowDown':
           event.preventDefault();
-          setHighlight(Math.min(flat.length - 1, at + 1));
+          byKey.current = true;
+          setHighlight(lineFrom(sections, at, 1));
           return;
         case 'ArrowUp':
           event.preventDefault();
-          setHighlight(Math.max(0, at - 1));
+          byKey.current = true;
+          setHighlight(lineFrom(sections, at, -1));
           return;
+        case 'ArrowLeft':
+        case 'ArrowRight': {
+          // Along the tiles, where the field holds no words for the caret to move through.
+          const to = input.current?.value ? at : alongTiles(sections, at, event.key === 'ArrowRight' ? 1 : -1);
+          if (to === at) return;
+          event.preventDefault();
+          byKey.current = true;
+          setHighlight(to);
+          return;
+        }
         case 'Enter': {
           // Composing (an IME's Enter confirms the word, not the choice).
           if (isImeKeyEvent(event)) return;
           event.preventDefault();
-          const preset = flat[at];
-          if (preset) onPick(preset, 'keyboard');
+          const row = flat[at];
+          if (row) choose(row, 'keyboard');
           return;
         }
         case 'k':
@@ -186,7 +266,7 @@ export function ShapePicker({ anchorRect, trigger, armedId, onPick, onDismiss }:
         aria-controls="dc-shape-picker-list"
         aria-activedescendant={flat[at] ? `dc-shape-option-${flat[at].id}` : undefined}
         aria-autocomplete="list"
-        placeholder="Search shapes — try “load balancer” or “kafka”"
+        placeholder="Search shapes — try “cloud” or “kafka”"
         autoComplete="off"
         spellCheck={false}
         value={query}
@@ -197,7 +277,7 @@ export function ShapePicker({ anchorRect, trigger, armedId, onPick, onDismiss }:
       />
       <div id="dc-shape-picker-list" className="dc-shape-picker-list" role="listbox" aria-label="Shapes">
         {sections.map((section) => (
-          <div key={section.title || 'results'} role="group" aria-label={section.title || 'Shapes'}>
+          <div key={section.title || section.presets[0]!.id} role="group" aria-label={section.title || 'Shapes'} data-tiles={section.tiles}>
             {section.title && <div className="dc-shape-picker-heading" aria-hidden="true">{section.title}</div>}
             {section.presets.map((preset) => {
               const row = flat.indexOf(preset);
@@ -213,14 +293,18 @@ export function ShapePicker({ anchorRect, trigger, armedId, onPick, onDismiss }:
                   onPointerMove={() => {
                     if (latest.current.at !== row) setHighlight(row);
                   }}
-                  onClick={() => onPick(preset, 'pointer')}
+                  onPointerDown={(event) => {
+                    // A finger dragged over the list scrolls it.
+                    if (!isArrow(preset) && event.pointerType !== 'touch') dragOut(event, preset, onDragOut);
+                  }}
+                  onClick={() => choose(preset, 'pointer')}
                 >
                   <span className="dc-shape-option-glyph" aria-hidden="true">
-                    {preset.technology ? <TechnologyLogo technology={preset.technology} /> : <ToolGlyph id={preset.glyph ?? preset.id} />}
+                    {isArrow(preset) ? <ToolGlyph id={preset.id} /> : preset.technology ? <TechnologyLogo technology={preset.technology} /> : <ToolGlyph id={preset.glyph ?? preset.id} />}
                   </span>
                   <span className="dc-toolbar-menu-text">
                     <span className="dc-context-menu-title">{preset.label}</span>
-                    <span className="dc-toolbar-menu-detail">{preset.hint}</span>
+                    {!section.tiles && <span className="dc-toolbar-menu-detail">{preset.hint}</span>}
                   </span>
                   {shownShortcut(`add-${preset.id}`, preset.shortcut || undefined) && (
                     <span className="dc-context-menu-kbd" aria-hidden="true">

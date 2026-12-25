@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseDocument } from '../src/document/validate';
 import { CURRENT_VERSION, DRAFT_FORMAT } from '../src/document/types';
 import { LIMITS } from '../src/document/limits';
+import { readProjectFile } from '../src/export/project';
 
 const base = { format: DRAFT_FORMAT, version: CURRENT_VERSION };
 
@@ -9,12 +10,39 @@ function parse(payload: unknown) {
   return parseDocument(JSON.stringify(payload));
 }
 
+it('says that a file could not be read in its own words, not the browser’s', async () => {
+  const moved = Object.assign(new File(['{}'], 'orders.draftcanvas'), { text: () => Promise.reject(new DOMException('A requested file or directory could not be found.', 'NotFoundError')) });
+  expect(await readProjectFile(moved)).toEqual({ ok: false, error: 'That file couldn’t be read.' });
+});
+
 describe('importing untrusted files', () => {
   it('refuses anything that is not a Draft Canvas document', () => {
     expect(parseDocument('not json at all').ok).toBe(false);
     expect(parse({ hello: 'world' }).ok).toBe(false);
     expect(parse([1, 2, 3]).ok).toBe(false);
     expect(parseDocument(null).ok).toBe(false);
+  });
+
+  it('says what is wrong with a file in words for whoever picked it', async () => {
+    const { routeImportFile } = await import('../src/import/route');
+    const whole = JSON.stringify({ ...base, nodes: [], edges: [] });
+    const said = async (name: string, content: string) => {
+      const routed = await routeImportFile(new File([content], name));
+      return routed.kind === 'document' && !routed.result.ok ? routed.result.error : null;
+    };
+    expect(await said('notes.txt', 'Buy milk')).toMatch(/“notes\.txt” isn’t a diagram\. Draft Canvas opens \.draftcanvas files/);
+    expect(await said('package.json', '{"name":"shop"}')).toMatch(/“package\.json” isn’t a diagram/);
+    expect(await said('empty.draftcanvas', '')).toBe('That file is empty.');
+    expect(await said('orders.draftcanvas', whole.slice(0, -20))).toMatch(/damaged or cut short/);
+    expect(await said('logo.svg', '<svg xmlns="http://www.w3.org/2000/svg"/>')).toMatch(/“logo\.svg” is a picture with no diagram in it/);
+    for (const [name, content] of [['notes.txt', 'x'], ['a.draftcanvas', '{'], ['b.json', '[]']] as const) {
+      expect(await said(name, content)).not.toMatch(/JSON|format marker/);
+    }
+  });
+
+  it('says when a shape of a type it does not know is drawn as a note', () => {
+    const result = parse({ ...base, nodes: [{ id: 'a', type: 'spaceship', x: 0, y: 0, text: 'A' }], edges: [] });
+    expect(result).toMatchObject({ ok: true, repairs: ['Drew 1 shape of an unknown type as a note.'] });
   });
 
   it('explains a version it cannot read instead of failing obscurely', () => {
@@ -122,7 +150,7 @@ describe('importing untrusted files', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.document.edges).toHaveLength(0);
-    expect(result.repairs.join(' ')).toContain('2 connector(s)');
+    expect(result.repairs.join(' ')).toContain('Left out 2 connectors with nothing at one end.');
   });
 
   it('drops a self-referencing connection (source equal to target)', () => {
@@ -145,7 +173,7 @@ describe('importing untrusted files', () => {
     if (!result.ok) return;
     expect(result.document.edges).toHaveLength(1);
     expect(result.document.edges[0]!.id).toBe('e2');
-    expect(result.repairs.join(' ')).toContain('pointed a node at itself');
+    expect(result.repairs.join(' ')).toContain('from a shape to itself');
   });
 
   it('gives duplicate node ids fresh identities', () => {
@@ -161,7 +189,7 @@ describe('importing untrusted files', () => {
     if (!result.ok) return;
     const ids = result.document.nodes.map((node) => node.id);
     expect(new Set(ids).size).toBe(2);
-    expect(result.repairs.join(' ')).toContain('new ids');
+    expect(result.repairs.join(' ')).toContain('Told apart 1 shape');
   });
 
   it('gives duplicate flow ids fresh identities', () => {
@@ -925,7 +953,7 @@ describe('importing what is inside a shape', () => {
     });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.repairs.join(' ')).toContain('What was inside a shape had 2 nodes; kept the first 1.');
+    expect(result.repairs.join(' ')).toContain('What was inside a shape had 2 shapes; kept the first 1.');
   });
 
 });

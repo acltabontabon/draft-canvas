@@ -16,6 +16,7 @@ import {
   type EdgeSemantic,
   type EdgeRouting,
 } from '../document/types';
+import { accentName } from '../commands/recolour';
 import { stepIndexOf } from '../document/flow';
 import { normalizeCompensationHttpLabel } from '../document/compensation';
 import { LIMITS } from '../document/limits';
@@ -1789,7 +1790,7 @@ function ExpandedPanel({
                   variant="ghost"
                   className="dc-connector-arrow-button"
                   active={edge.directed}
-                  aria-label="Arrow"
+                  aria-label="Arrowhead"
                   aria-pressed={edge.directed}
                   {...tip}
                   onClick={() => useEditorStore.getState().updateEdgeById(edge.id, { directed: !edge.directed }, 'Change direction')}
@@ -1887,7 +1888,7 @@ function ExpandedPanel({
                 key={accent}
                 type="button"
                 className="dc-swatch"
-                title={accent}
+                title={accentName(accent)}
                 aria-label={`Colour ${accent}`}
                 aria-pressed={edge.accent === accent}
                 style={{ background: theme.accents[accent].chip }}

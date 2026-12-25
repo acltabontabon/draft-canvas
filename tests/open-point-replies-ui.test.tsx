@@ -75,6 +75,26 @@ describe('replying', () => {
     expect(point().replies!.map((reply) => reply.text)).toEqual(['Sync.']);
   });
 
+  it('keeps a reply not sent yet for when the point is opened again', () => {
+    const field = () => screen.getByRole('textbox', { name: 'Reply to this point' });
+    const first = render(<OpenPointReplies point={point()} readOnly={false} field="open" />);
+    fireEvent.change(field(), { target: { value: 'They retry for a day.' } });
+    // A click anywhere else puts the popover away.
+    first.unmount();
+    // The list, which shows no field until one is asked for, shows the one with words in it.
+    const list = render(<OpenPointReplies point={point()} readOnly={false} field="asked" />);
+    expect(field()).toHaveValue('They retry for a day.');
+    expect(field()).not.toHaveFocus();
+    list.unmount();
+    // Sent, there is nothing left over.
+    const again = render(<OpenPointReplies point={point()} readOnly={false} field="open" />);
+    fireEvent.keyDown(field(), { key: 'Enter' });
+    expect(point().replies?.map((reply) => reply.text)).toEqual(['They retry for a day.']);
+    again.unmount();
+    render(<OpenPointReplies point={point()} readOnly={false} field="open" />);
+    expect(field()).toHaveValue('');
+  });
+
   it('shows the replies and nothing to change them with when read-only', () => {
     useEditorStore.setState({ document: addOpenPointReply(useEditorStore.getState().document, 'op_1', { id: 'rp_x_1', text: 'Read me.', at: Date.UTC(2026, 0, 1) }) });
     render(<OpenPointReplies point={point()} readOnly field="open" />);

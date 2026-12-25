@@ -31,6 +31,12 @@ describe('kindForTechnology', () => {
     ['queue', 'SQS', { queueKind: 'queue' }],
     ['service', 'Stripe', { serviceKind: 'external' }],
     ['service', 'Kong', { serviceKind: 'gateway' }],
+    ['service', 'React 19', { serviceKind: 'web-app' }],
+    ['service', 'Next.js', { serviceKind: 'web-app' }],
+    ['service', 'React Native', { serviceKind: 'mobile-app' }],
+    ['service', 'AWS Lambda', { serviceKind: 'function' }],
+    ['service', 'Amazon EC2', { serviceKind: 'server' }],
+    ['service', 'AWS WAF', { serviceKind: 'firewall' }],
     ['database', 'Delta Lake', { databaseKind: 'table' }],
     ['database', 'Snowflake', { databaseKind: 'table' }],
     ['service', 'Auto Loader', { serviceKind: 'worker' }],
@@ -45,6 +51,9 @@ describe('kindForTechnology', () => {
     ['database', 'Postgres + Redis'],
     ['queue', 'Kafka client'],
     ['service', 'Spring Boot'],
+    // What a service of somebody's is built with or runs in, not a machine and not an app.
+    ['service', 'Tomcat'],
+    ['service', 'Swift'],
   ] as const)('ignores %s with %s', (type, technology) => {
     expect(kindForTechnology(type, technology)).toBeNull();
   });

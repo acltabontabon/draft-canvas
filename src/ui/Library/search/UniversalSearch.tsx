@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { namedKey } from '../../../commands/chords';
 import { openEntry, useLibraryHost } from '../../../host/library';
 import type { SearchReply } from '../../../library/client';
 import type { LibraryHost } from '../../../library/host';
@@ -131,7 +132,7 @@ function SearchBody({ commands, onOpenProject }: UniversalSearchProps) {
           stop();
           return;
         default:
-          if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+          if ((event.metaKey || event.ctrlKey) && namedKey(event).toLowerCase() === 'k') {
             stop();
             close();
           }

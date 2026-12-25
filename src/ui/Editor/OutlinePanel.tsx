@@ -32,6 +32,15 @@ import { buildOutline, rowKeyForSelection, type OutlineRow } from './outlineMode
 export function OutlinePanel({ buildCommandContext }: { buildCommandContext: () => CommandContext }) {
   const open = useUiStore((state) => state.outlinePanelOpen);
   const presenting = useEditorStore((state) => state.mode === 'present');
+  // Asked for, the list takes the keyboard: opened by its key, the arrows went on moving the
+  // selected shape instead. Closed by it, the canvas has the keyboard back.
+  const wasOpen = useRef(open);
+  useEffect(() => {
+    if (open === wasOpen.current) return;
+    wasOpen.current = open;
+    if (open) document.querySelector<HTMLElement>('.dc-outline [role="treeitem"][tabindex="0"]')?.focus();
+    else if (document.activeElement === document.body) focusCanvas();
+  }, [open]);
   if (!open || presenting) return null;
   // Its Close button hands focus back to the canvas too, as Escape in the tree does: the button going
   // away with the panel dropped focus to <body>.

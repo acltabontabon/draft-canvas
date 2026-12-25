@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Preset } from '../../lib/presets';
+import { namedKey } from '../../commands/chords';
 import { rank, rankLoose, type RankedEntry } from '../../commands/fuzzy';
 import { commandsFor, technologyCommand, warmCopyExports } from '../../commands/registry';
 import { frequencyBonus, recentIds, recordUse } from '../../commands/history';
@@ -86,6 +87,7 @@ const COMMANDS_ALONE = 30;
 const COMMANDS_BESIDE_PLACES = 7;
 /** How many technologies a query may add as shapes to make ("postgres" → Add PostgreSQL). */
 const TECHNOLOGIES_SHOWN = 3;
+/** Shorter than this, only a technology with that very word in its name: "s3", "go", "c#". */
 const TECHNOLOGY_MIN_QUERY = 3;
 const TECHNOLOGY_PREFIX = 'add-technology:';
 
@@ -241,14 +243,18 @@ function CommandPaletteBody({ createAt, createAtPointer, playback, onPresent }: 
   const canCreate = commands?.some((command) => command.id === 'add-service') ?? false;
   const technologies = useMemo<Command[]>(
     () =>
-      canCreate && query.trim().length >= TECHNOLOGY_MIN_QUERY
-        ? technologyShapes(query, { guess: false }).slice(0, TECHNOLOGIES_SHOWN).map(technologyCommand)
+      canCreate
+        ? technologyShapes(query, { guess: false })
+            .filter((preset) => query.trim().length >= TECHNOLOGY_MIN_QUERY || hasWord(preset.label, query))
+            .slice(0, TECHNOLOGIES_SHOWN)
+            .map(technologyCommand)
         : [],
     [canCreate, query],
   );
 
   const rows = useMemo<Row[]>(() => {
-    if (stage) return found(query, stage.options).map((row) => ({ ...row, key: `stage:${row.entry.id}` }));
+    // What a picker lists is mostly the diagram's own names.
+    if (stage) return found(query, stage.options, undefined, () => true).map((row) => ({ ...row, key: `stage:${row.entry.id}` }));
     if (!commands) return [];
     if (!searching) {
       if (suggestions && !browsing) {
@@ -270,9 +276,8 @@ function CommandPaletteBody({ createAt, createAtPointer, playback, onPresent }: 
     // Searching: named elements answer a typed query too, ranked alongside commands (slightly
     // handicapped, see `JUMP_RANK_PENALTY`). Frequently used commands get a small nudge — never
     // enough to beat a better text match.
-    const ranked = found(query, [...commands, ...(jumps ?? [])], (entry) =>
-      groupOf(entry) === 'jump' ? -JUMP_RANK_PENALTY : frequencyBonus(entry.id),
-    );
+    const isJump = (entry: Entry) => groupOf(entry) === 'jump';
+    const ranked = found(query, [...commands, ...(jumps ?? [])], (entry) => (isJump(entry) ? -JUMP_RANK_PENALTY : frequencyBonus(entry.id)), isJump);
     const sections = new Map<string, RankedEntry<Entry>[]>();
     for (const row of ranked) {
       const label = sectionOf(row.entry);
@@ -286,13 +291,15 @@ function CommandPaletteBody({ createAt, createAtPointer, playback, onPresent }: 
     const places = [...sections.keys()].some((label) => label !== COMMANDS);
     const room = places ? COMMANDS_BESIDE_PLACES : COMMANDS_ALONE;
     const made = (sections.get(COMMANDS) ?? []).slice(0, room);
-    // Technologies fill what room the commands leave, in the order their own table gives them.
+    // Technologies fill what room the commands leave, in the order their own table gives them: after
+    // the commands the query means, and before those that are only a guess at what it meant.
     const titles = new Set(commands.map((command) => command.title));
-    for (const entry of technologies) {
-      if (made.length >= room) break;
-      if (!titles.has(entry.title)) made.push({ entry, score: 0, indices: [] });
-    }
-    if (made.length > 0) sections.set(COMMANDS, made);
+    const named = technologies
+      .filter((entry) => !titles.has(entry.title))
+      .slice(0, made[0]?.guess ? room : room - made.length)
+      .map((entry) => ({ entry, score: 0, indices: [] }));
+    const listedHere = made[0]?.guess ? [...named, ...made].slice(0, room) : [...made, ...named];
+    if (listedHere.length > 0) sections.set(COMMANDS, listedHere);
     // The heading whose best row is the best match leads, so grouping never buries it: the first
     // row of the list is always the top-ranked one. Equal bests keep the usual order.
     const order = [...sections.entries()]
@@ -443,7 +450,7 @@ function CommandPaletteBody({ createAt, createAtPointer, playback, onPresent }: 
       // A key being recorded for a command: every press is the recorder's, ⌘K and Escape included.
       if (recorderRef.current.onKeyDown(event)) return;
       const meta = event.metaKey || event.ctrlKey;
-      if (meta && event.key.toLowerCase() === 'k') {
+      if (meta && namedKey(event).toLowerCase() === 'k') {
         event.preventDefault();
         event.stopPropagation();
         setOpen(false);
@@ -543,7 +550,7 @@ function CommandPaletteBody({ createAt, createAtPointer, playback, onPresent }: 
   });
   // A stage whose options are not shapes has nothing to lead its rows with; an empty column would
   // only indent them.
-  const plain = Boolean(stage) && !rows.some((row) => row.entry.glyph);
+  const plain = Boolean(stage) && !rows.some((row) => row.entry.glyph || row.entry.swatch);
   // What the highlighted row has to say that its own line does not show.
   const detail = recording
     ? recorderLine(recording)
@@ -753,9 +760,14 @@ function CommandPaletteBody({ createAt, createAtPointer, playback, onPresent }: 
  * What a query finds in `entries`, best first. A query nothing matches gets one more try that
  * forgives a single slip ("arrnage"); a typo's guess is only ever shown when there is nothing else.
  */
-function found<T extends CommandOption>(query: string, entries: T[], bonus?: (entry: T) => number): RankedEntry<T>[] {
-  const ranked = rank(query, entries, bonus);
+function found<T extends CommandOption>(query: string, entries: T[], bonus?: (entry: T) => number, named?: (entry: T) => boolean): RankedEntry<T>[] {
+  const ranked = rank(query, entries, bonus, named);
   return ranked.length > 0 ? ranked : rankLoose(query, entries, bonus);
+}
+
+/** Whether what was typed is one of the words of a name, whole: the S3 of Amazon S3. */
+function hasWord(name: string, typed: string): boolean {
+  return name.toLowerCase().split(/[\s/()]+/).includes(typed.trim().toLowerCase());
 }
 
 /** Wraps each fuzzy-matched character in `<mark>`, merging neighbours into one run. */

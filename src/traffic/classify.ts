@@ -21,7 +21,8 @@ export function isBaselineClass(value: TrafficClass): boolean {
 }
 
 function isCompute(category: NodeCategory): boolean {
-  return category === 'service' || category === 'external' || category === 'worker' || category === 'scheduler' || baseCategory(category) === 'gateway';
+  const base = baseCategory(category);
+  return base === 'service' || base === 'external' || base === 'worker' || base === 'scheduler' || base === 'gateway' || base === 'internet';
 }
 
 function isOrigin(category: NodeCategory): boolean {
@@ -58,10 +59,14 @@ function semanticClass(semantic: EdgeSemantic, source: NodeCategory, target: Nod
   if (targetIsOrigin) return { from: 'source', to: 'target', class: 'participant' };
 
   switch (semantic) {
+    case 'routes':
+      // A firewall in front of a database or a broker passes on what somebody else asked of it.
+      if (targetIsStore) return { from: 'source', to: 'target', class: 'data' };
+      if (targetIsMessaging) return { from: 'source', to: 'target', class: 'publish' };
+      return { from: 'source', to: 'target', class: isCompute(target) ? 'request' : 'unknown' };
     case 'http':
     case 'grpc':
     case 'calls':
-    case 'routes':
     case 'triggers':
       return { from: 'source', to: 'target', class: isCompute(target) ? 'request' : 'unknown' };
     case 'command':
@@ -116,8 +121,12 @@ function semanticClass(semantic: EdgeSemantic, source: NodeCategory, target: Nod
     case 'deadLetters':
     case 'compensates':
       return { from: 'source', to: 'target', class: 'failure' };
-    case 'dependsOn':
     case 'uses':
+      // A person using an app is at it now, and is the first to notice when it stops. Anything else
+      // that uses something (a component, a library) only says what it is made with.
+      if (sourceIsOrigin && isCompute(target)) return { from: 'source', to: 'target', class: 'request' };
+      return { from: 'source', to: 'target', class: 'structural' };
+    case 'dependsOn':
     case 'implements':
     case 'implementedBy':
       return { from: 'source', to: 'target', class: 'structural' };
@@ -148,6 +157,17 @@ function defaultSemantic(source: NodeCategory, target: NodeCategory): EdgeSemant
   return capabilityFor(source, target)?.defaultRelation;
 }
 
+/**
+ * A line into or out of the Internet carries no word of its own and gets none: what passes there is
+ * whatever the two sides say to each other. It is work on its way all the same: read out of it by what
+ * it arrives at, as what a firewall lets through is, and into it from a broker as a message handed over.
+ */
+function throughInternet(source: NodeCategory, target: NodeCategory): EdgeSemantic | undefined {
+  if (source === 'internet') return 'routes';
+  if (target !== 'internet') return undefined;
+  return isMessaging(source) ? 'deliversTo' : 'calls';
+}
+
 /** Classify one connector while treating `source` and `target` as its concrete outer endpoints. */
 export function classifyConnector(
   edge: Pick<DraftEdge, 'directed' | 'semantic' | 'kind' | 'condition' | 'async'>,
@@ -161,7 +181,7 @@ export function classifyConnector(
     return { ...base, class: 'association', certainty: 'definite', sync: false, inferred: false };
   }
 
-  const semantic = edge.semantic ?? defaultSemantic(sourceCategory, targetCategory);
+  const semantic = edge.semantic ?? defaultSemantic(sourceCategory, targetCategory) ?? throughInternet(sourceCategory, targetCategory);
   const inferred = edge.semantic === undefined && semantic !== undefined;
   const classified = semantic === undefined ? { from: 'source' as const, to: 'target' as const, class: 'unknown' as const } : semanticClass(semantic, sourceCategory, targetCategory);
   // A behaviour only takes traffic out of the baseline; it never turns a structural or failure
@@ -173,6 +193,9 @@ export function classifyConnector(
   const conditional = edge.kind === 'conditional' || edge.condition?.trim() !== undefined && edge.condition.trim() !== '';
   const certainty = conditional ? 'possible' : edge.semantic === 'publishes' && sourceCategory === 'objectStorage' ? 'possible' : 'definite';
   const uncertainty = conditional ? 'conditional' : edge.semantic === 'publishes' && sourceCategory === 'objectStorage' ? 'inferred-trigger' : undefined;
-  const sync = (trafficClass === 'request' || trafficClass === 'data') && edge.async !== true && (edge.kind === undefined || edge.kind === 'sync');
+  // What sets something off from a store (a file arriving in a bucket) was kept before anybody was
+  // told: the store does not wait on what it starts.
+  const waits = trafficClass === 'data' || (trafficClass === 'request' && !isStore(sourceCategory));
+  const sync = waits && edge.async !== true && (edge.kind === undefined || edge.kind === 'sync');
   return { from, to, class: trafficClass, workload: workloadFor(trafficClass), certainty, uncertainty, sync, inferred };
 }

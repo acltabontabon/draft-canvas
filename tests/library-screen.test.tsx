@@ -1,9 +1,12 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createEdge, createNode } from '../src/document/factory';
+import { createDocument, createEdge, createNode } from '../src/document/factory';
 import { libraryShapeOf } from '../src/document/shape';
-import type { DraftSummary } from '../src/document/types';
+import { setLibraryHost } from '../src/host/library';
+import type { LibraryHost } from '../src/library/host';
+import type { DraftDocument, DraftSummary } from '../src/document/types';
+import { serializeDocument } from '../src/export/project';
 import { useUiStore } from '../src/store/uiStore';
 import type { DocumentSession } from '../src/store/useDocumentSession';
 import { LibraryScreen } from '../src/ui/Library/LibraryScreen';
@@ -30,6 +33,7 @@ function stubSession(overrides: Partial<DocumentSession> = {}): DocumentSession 
     openDocument: vi.fn(async () => {}),
     newDocument: vi.fn(async () => {}),
     adoptDocument: async () => {},
+    keepDocuments: async (documents) => ({ kept: documents.length }),
     openShared: async () => {},
     openCollaborative: async () => false,
     makeEditableCopy: async () => {},
@@ -130,7 +134,36 @@ describe('LibraryScreen — Home', () => {
     expect(screen.queryByRole('button', { name: 'Search the library' })).not.toBeInTheDocument();
   });
 
-    it('creates a browser project from the empty invitation', async () => {
+  // Was: a tile said "Checkout and Billing", worked out from the drawing, and its Rename asked about
+  // an "Untitled diagram", which looked like some other one.
+  it('renames a diagram by the name on its tile, ready to be typed over, and leaves it alone when nothing was typed', async () => {
+    const untitled = summary('Untitled diagram', { nodeCount: 2 });
+    const entry = { id: untitled.id, root: 'browser', origin: 'browser' as const, name: untitled.title, updatedAt: 1, available: true, revision: 'r', derivedState: 'fresh' as const, meta: {}, facts: { suggestion: 'Checkout and Billing' } };
+    const snapshot = { entries: [entry], projects: [], collections: [], coverage: [], readOnly: false };
+    setLibraryHost({ snapshot: () => snapshot, subscribe: () => () => {}, entry: () => entry, preview: async () => null, close: () => {} } as unknown as LibraryHost);
+    const renameDocument = vi.fn(async () => {});
+    try {
+      render(<LibraryScreen session={stubSession({ library: [untitled], renameDocument })} />);
+      const rename = async () => {
+        await userEvent.click(screen.getByRole('button', { name: 'Rename Checkout and Billing' }));
+        return within(await screen.findByRole('dialog', { name: 'Rename' })).getByRole<HTMLInputElement>('textbox');
+      };
+      const field = await rename();
+      expect(field).toHaveFocus();
+      expect(field.value.slice(field.selectionStart!, field.selectionEnd!)).toBe('Checkout and Billing');
+      await userEvent.keyboard('{Enter}');
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(renameDocument).not.toHaveBeenCalled();
+
+      await rename();
+      await userEvent.keyboard('Storefront{Enter}');
+      expect(renameDocument).toHaveBeenCalledWith(untitled.id, 'Storefront');
+    } finally {
+      setLibraryHost(null);
+    }
+  });
+
+  it('creates a browser project from the empty invitation', async () => {
     const session = stubSession();
     render(<LibraryScreen session={session} />);
     screen.getByRole('button', { name: /^Quick Draft\b/ }).focus();
@@ -166,6 +199,32 @@ describe('LibraryScreen — dropped files', () => {
       fireEvent.drop(container.firstElementChild!, { dataTransfer: { types: ['Files'], files: [file] } });
       await vi.waitFor(() => expect(adoptDocument).toHaveBeenCalledTimes(1));
       expect(notify.mock.calls.map(([message]) => message).join('\n')).not.toMatch(/repairs|Upgraded document format/);
+    } finally {
+      useUiStore.setState({ notify: original });
+    }
+  });
+
+  it('takes in every file of a drop, opens none of them, and says which it could not', async () => {
+    const notify = vi.fn();
+    const original = useUiStore.getState().notify;
+    useUiStore.setState({ notify });
+    try {
+      const adoptDocument = vi.fn(async () => {});
+      const keepDocuments = vi.fn(async (documents: readonly DraftDocument[]) => ({ kept: documents.length }));
+      const { container } = render(<LibraryScreen session={stubSession({ adoptDocument, keepDocuments })} />);
+      const diagram = (title: string) => new File([serializeDocument(createDocument(title))], `${title}.draftcanvas`);
+      fireEvent.drop(container.firstElementChild!, { dataTransfer: { types: ['Files'], files: [diagram('Orders'), new File(['Buy milk'], 'notes.txt'), diagram('Billing')] } });
+      await vi.waitFor(() => expect(notify).toHaveBeenCalled());
+      expect(keepDocuments.mock.calls[0]![0].map((document) => document.metadata.title)).toEqual(['Orders', 'Billing']);
+      expect(adoptDocument).not.toHaveBeenCalled();
+      expect(notify).toHaveBeenCalledWith(expect.stringMatching(/^Imported 2 diagrams into the Library\. “notes\.txt” isn’t a diagram\./), 'error');
+      expect(container.querySelector<HTMLInputElement>('input[type="file"]')!.multiple).toBe(true);
+
+      // Two charts that left out the same thing: said once, as it is for one.
+      const chart = (name: string) => new File(['flowchart LR\nA --> B\nstyle A fill:#f9f'], name);
+      fireEvent.drop(container.firstElementChild!, { dataTransfer: { types: ['Files'], files: [chart('one.mmd'), chart('two.mmd')] } });
+      await vi.waitFor(() => expect(notify).toHaveBeenCalledWith('Imported — 1 thing Mermaid said that Draft Canvas doesn’t draw: style.'));
+      expect(notify.mock.calls.filter(([message]) => String(message).includes('Mermaid said'))).toHaveLength(1);
     } finally {
       useUiStore.setState({ notify: original });
     }

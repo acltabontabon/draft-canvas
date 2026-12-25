@@ -1124,6 +1124,24 @@ describe('parseDocument: a walkthrough’s fields are kept, repaired, and migrat
     return result.document.flows;
   };
 
+  it('keeps a step whose last shape was taken off, for the words in it or for what it takes down', () => {
+    const lit = { id: 'f', title: 'Told', steps: [
+      { id: 's1', extraNodeIds: ['shop'], caption: 'Why we split billing out', note: 'Thank the payments team' },
+      { id: 's2', extraNodeIds: ['shop'], down: ['pay'] },
+      { id: 's3', extraNodeIds: ['shop'] },
+    ] };
+    let doc = { ...createDocument('Store'), flows: read([lit]), nodes: [createNode({ id: 'shop', type: 'service', x: 0, y: 0 }), createNode({ id: 'pay', type: 'service', x: 600, y: 0 })] };
+    for (const { id } of doc.flows[0]!.steps) doc = removeStepExtraNode(doc, 'f', id, 'shop');
+    // The next open keeps the two that still say or show something; the empty one goes, as before.
+    const kept = [{ id: 's1', caption: 'Why we split billing out', note: 'Thank the payments team' }, { id: 's2', down: ['pay'] }];
+    expect(read(doc.flows)).toEqual([{ id: 'f', title: 'Told', steps: kept }]);
+    // Both are told, over the diagram as it stands: a flow of nothing but words can be presented.
+    expect(flowIsPlayable(doc, { ...doc.flows[0]!, steps: [doc.flows[0]!.steps[0]!] })).toBe(true);
+    expect(resolveFlowStep(doc.flows[0]!.steps[0]!, 0, 1, new Map(), new Map())).toMatchObject({ scene: true, caption: 'Why we split billing out' });
+    // One that named something no longer there has lost what it was about, and still goes.
+    expect(read([{ id: 'f', title: 'Told', steps: [{ id: 's1', edgeId: 'gone', caption: 'Pays' }] }])[0]!.steps).toEqual([]);
+  });
+
   it('keeps note, frame, enter and buildUp through a round trip', () => {
     const flows = [
       {

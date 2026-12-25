@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { boundaryAt, shapeAt } from '../src/canvas/dragTargets';
 import { findEdgeDropCandidate } from '../src/canvas/edgeDropTarget';
+import { createNode } from '../src/document/factory';
 
 /**
  * `elementsFromPoint` lists every element at a point, visible or not, so a connector running under a
@@ -65,5 +67,27 @@ describe('the connector a dragged note would attach to', () => {
     `);
     stackOf(document.getElementById('card')!, document.getElementById('hit')!);
     expect(findEdgeDropCandidate(50, 0, 'dragged', aim)).toBe('e1');
+  });
+});
+
+describe('the shape a connector let go of over the canvas lands on', () => {
+  const boundary = createNode({ id: 'platform', type: 'group', x: 0, y: 0, width: 600, height: 400 });
+  const inner = createNode({ id: 'orders', type: 'group', x: 40, y: 60, width: 300, height: 240 });
+  const under = { ...createNode({ id: 'under', type: 'service', x: 80, y: 120 }), z: 1 };
+  const over = { ...createNode({ id: 'over', type: 'service', x: 120, y: 140 }), z: 2 };
+  const nodes = [boundary, inner, over, under];
+  const both = { x: 140, y: 160 };
+
+  it('is the one drawn on top, which a selected shape is whatever its place in the stack', () => {
+    expect(shapeAt(nodes, both)?.id).toBe('over');
+    expect(shapeAt(nodes, both, ['under'])?.id).toBe('under');
+    expect(shapeAt(nodes, { x: 90, y: 125 })?.id).toBe('under');
+  });
+
+  it('is never a boundary, which is found on its own as the innermost round the point', () => {
+    expect(shapeAt(nodes, { x: 330, y: 280 })).toBeUndefined();
+    expect(boundaryAt(nodes, { x: 330, y: 280 })?.id).toBe('orders');
+    expect(boundaryAt(nodes, { x: 500, y: 380 })?.id).toBe('platform');
+    expect(boundaryAt(nodes, { x: 900, y: 380 })).toBeUndefined();
   });
 });

@@ -6,10 +6,9 @@
  * not, and the usual import (`NormalizeResult`) takes it from there.
  */
 
-import { LIMITS } from '../document/limits';
 import type { NormalizeResult } from '../document/validate';
 import { readDocumentFromPng, readDocumentFromSvg } from '../export/editable';
-import { readImportText } from '../export/project';
+import { readImportText, tooLarge } from '../export/project';
 
 function looksLikeSvg(file: File): boolean {
   return file.type === 'image/svg+xml' || /\.svg$/i.test(file.name);
@@ -25,7 +24,9 @@ export async function readEditableImage(file: File): Promise<NormalizeResult | n
     return read.ok ? readDocumentFromSvg(read.text) : read;
   }
   if (looksLikePng(file)) {
-    if (file.size > LIMITS.maxFileBytes) return null;
+    // Said as what it is: called a picture with nothing in it, a large export of a diagram looked lost.
+    const large = tooLarge(file);
+    if (large) return large;
     try {
       return readDocumentFromPng(new Uint8Array(await file.arrayBuffer()));
     } catch {

@@ -66,6 +66,8 @@ function isExternal(node: DraftNode): boolean {
 
 export function classify(node: DraftNode, context: C4Context): C4Classification | undefined {
   if (!isC4Element(node)) return undefined;
+  // C4 draws what is on either side of the network and says "over HTTPS" on the line between.
+  if (node.type === 'service' && node.serviceKind === 'internet') return { role: 'unspecified', scope: 'unspecified', derived: true, basis: 'the Internet has no C4 role' };
   const level = context.level && context.level !== 'none' ? context.level : undefined;
   const role = roleOf(node, level);
   let scope: C4Scope = 'unspecified';
@@ -99,6 +101,8 @@ function roleOf(node: DraftNode, level: Exclude<ViewLevel, 'none'> | undefined):
     }
     case 'service':
       if (node.serviceKind === 'external') return level ? { role: 'software-system', basis: `external system at ${at}` } : { role: 'unspecified', basis: 'external system, no level set' };
+      // Where something runs, which C4 draws in a deployment view and never as a container of its own.
+      if (node.serviceKind === 'server') return { role: 'unspecified', basis: 'a server is where something runs, which has no C4 role in this view' };
       if (level === 'context') return { role: 'software-system', basis: `service at ${at}` };
       if (level === 'container') return { role: 'container', basis: `service at ${at}` };
       // A component view may show supporting containers; a service there could be either.

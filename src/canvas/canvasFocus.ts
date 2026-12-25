@@ -27,7 +27,16 @@ export function useCanvasFocusReturn(rootRef: RefObject<HTMLElement | null>, clo
   useLayoutEffect(() => {
     if (closing) returnFocusToCanvas(rootRef.current);
   }, [closing, rootRef]);
-  // A deletion runs this before React removes the toolbar or lets go of its ref, so the ref still
-  // holds the element focus may be in.
-  useLayoutEffect(() => () => returnFocusToCanvas(rootRef.current), [rootRef]);
+  // A deletion runs this before React removes the toolbar or lets go of its ref, so whether it has
+  // really gone is asked once the removal is done. A clean-up on its own does not say so: in
+  // development React runs one straight after a component mounts, and a toolbar that opens with a
+  // field ready to type (a note just attached) had the keyboard taken from it there.
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    return () => {
+      queueMicrotask(() => {
+        if (!root?.isConnected) returnFocusToCanvas(null);
+      });
+    };
+  }, [rootRef]);
 }

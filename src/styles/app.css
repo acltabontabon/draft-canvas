@@ -1241,6 +1241,8 @@ kbd {
   border: 1px solid transparent;
   border-radius: 7px;
   color: color-mix(in srgb, var(--dc-text) 62%, transparent);
+  /* Sideways the rail scrolls; down, a finger drags the shape out onto the canvas. */
+  touch-action: pan-x;
 }
 
 .dc-tool-glyph {
@@ -5869,6 +5871,13 @@ button.dc-export-stage:focus-visible .dc-export-stage-hint {
 
 .dc-palette-row[aria-selected='true'] .dc-palette-glyph {
   color: var(--dc-selection);
+}
+
+.dc-palette-swatch {
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--dc-border-strong);
+  border-radius: 50%;
 }
 
 .dc-commands .dc-palette-title {

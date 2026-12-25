@@ -265,9 +265,10 @@ export function ChapterTitle({
             the canvas is nearly empty, and the names would give the story away before it is told. */}
         {route.length > 0 && !(kind === 'opening' && flow.buildUp) && (
           <span className="dc-present-route" aria-hidden={kind === 'closing' ? true : undefined}>
-            {route.map((name, index) => (
+            {route.map(({ name, joined }, index) => (
               <span key={`${name}:${index}`} className="dc-present-route-stop">
-                {index > 0 && <span className="dc-present-arrow">→</span>}
+                {/* An arrow only where a step goes from the one to the other. */}
+                {index > 0 && (joined ? <span className="dc-present-arrow">→</span> : <span>·</span>)}
                 {name}
               </span>
             ))}

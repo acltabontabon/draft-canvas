@@ -11,7 +11,7 @@ the same shape.
 | Field | Contents |
 | --- | --- |
 | `format` | Always `"draft-canvas"` |
-| `version` | Format version, currently **42** (`CURRENT_VERSION`) |
+| `version` | Format version, currently **43** (`CURRENT_VERSION`) |
 | `metadata` | `id`, `title`, `createdAt`, `updatedAt`, optional `projectId`, optional `origin` (`starter`, `sha256`: the gallery starter it began as) |
 | `nodes`, `edges`, `flows`, `viewport` | The top-level graph |
 | `ink` | Optional handwritten strokes (`DraftInk`). Absent when there are none |
@@ -116,8 +116,8 @@ the same shape.
   the diagram that lists it: a duplicate keeps the list, and no connection.
 - A connector may carry `captionAt`: where along its line its caption or label would rather sit,
   as a share of the drawn route's length from the source end. It is a preference, not a position:
-  the router starts the words there and still moves them off anything in the way, and still decides
-  which side of the line they go. It is kept between 0.02 and 0.98, to three decimals, and dropped
+  the words start there and still move off anything in the way, and which side of the line they go
+  is still worked out. It is kept between 0.02 and 0.98, to three decimals, and dropped
   when it is not a number. Only Tidy up sets it; reversing the connector turns it round, and
   reconnecting an end or resetting the route clears it. It came with v41.
 - `kindOrigin` on a Service, Data Store or Queue may also be `inferred`: a suggestion took the kind
@@ -147,7 +147,9 @@ the same shape.
   connector kind `failover` is a path held in reserve. They came with v42.
 - A flow step may carry `down`: ids of shapes or Boundaries of its room, at most 8, lost together
   while the step is told. Presentation only: nothing is marked as down, and an id that names
-  nothing in the room is dropped on open. It came with v42.
+  nothing in the room is dropped on open. A step may do nothing else. It came with v42.
+- The Service kinds `firewall`, `function`, `server`, `web-app`, `mobile-app` and `internet` came
+  with v43. A diagram without them reads the same before and after.
 - A shape may carry `held: true`: its position is locked (**Lock position**). A drag, a resize,
   Align, Arrange, Tidy up, a collaborator's move and an agent's all leave it where it is and work
   round it; its words, kind, connectors and style stay open. It belongs to that drawing alone, is
@@ -192,8 +194,9 @@ newer `version`. After migration:
 - Dangling references are dropped: edges to missing nodes, missing `parentId` boundaries, flow steps
   to missing edges. A step's `enter` is dropped when its `nodeId` is not a shape of the room that
   can hold a room of its own; an unreadable `frame` is dropped, one outside the coordinate limit is
-  clamped, and a `viewport` beside a `frame` is dropped. A step left with nothing to show (no
-  connector, nothing lit, no view, nowhere to go inside) is dropped. `openPoints` is read at the root only, and its targets are resolved after every
+  clamped, and a `viewport` beside a `frame` is dropped. A step whose references are all gone (no
+  connector, nothing lit, nothing down, no view, nowhere to go inside) is dropped. One that never
+  named anything and has a `caption` or a `note` is kept, and told over the whole view. `openPoints` is read at the root only, and its targets are resolved after every
   room is loaded; a missing target is dropped, and so is a point left with none. A sequence
   participant's `ref` to a missing shape is cleared, and the participant kept.
 - Boundaries nested deeper than `maxGroupDepth` lose the link (the editor refuses to nest that

@@ -15,28 +15,31 @@
  * - A side with one automatic end is left to the router, exactly as before: its midpoint, its lane,
  *   and straightened onto a line it obviously meant (`routing.ts`'s `levelOnto`).
  * - Straightening a spread end happens here, where its neighbours are known: only while it keeps its
- *   order and `MIN_SPACING` from them.
+ *   order and `MIN_SPACING` from them. So does taking a small step out of a line whose ends are
+ *   pinned, or that has a reply beside it (`takeOutSteps`): each gives a few pixels, as long as
+ *   nothing else is that near it.
  * - An automatic end whose line has something wrong with it — it crosses another, or runs into a
  *   shape — may be better off on another side altogether. `sides.ts` decides that from the ends as
  *   first placed here, and the ends it moves are placed again on their new sides.
  *
- * Presentation, like trunks and line jumps: nothing here is saved, and a pin is never moved (the pin
- * contract in `routing.ts`). Built once per document change, memoized like `routingPlan`.
+ * Presentation, like trunks and line jumps: nothing here is saved, and a pin keeps to its side and,
+ * but for those few pixels, its point (the pin contract in `routing.ts`). Built once per document
+ * change, memoized like `routingPlan`.
  */
 
-import type { DraftEdge, DraftNode, EdgeAnchor, Side } from '../document/types';
+import type { DraftEdge, DraftNode, Side } from '../document/types';
 import { routingPlan } from './bundles';
 import { labelLook } from './labelLook';
 import { obstaclesForEdge } from './obstacles';
-import { anchorPoint, flattenPath, laneIndex, rectOf, resolveSides, responseLaneFor, routeBetween, sideSpan, type Rect } from './routing';
+import { anchorPoint, flattenPath, laneIndex, meetingRange, rectOf, resolveSides, responseLaneFor, routeBetween, sideReach, sideSpan, sharedLevel, slideRange, slightSide, type Rect, type Slide, type SpreadEnd } from './routing';
 import { stepPolyline } from './waypoints';
 import { sameNodeGeometryAround, type PlanScope } from './sameGeometry';
 import { chooseEdgeSides, sameRect, sameRects, type EdgeSides } from './sides';
 
-/** Where a connector's automatic ends are drawn when the plan spread them; an end it left alone is absent. */
+/** Where a connector's ends are drawn when the plan placed them; an end it left alone is absent. */
 export interface EdgeSpread {
-  source?: EdgeAnchor;
-  target?: EdgeAnchor;
+  source?: SpreadEnd;
+  target?: SpreadEnd;
 }
 
 export interface EndpointPlan {
@@ -49,8 +52,10 @@ export interface EndpointPlan {
 const SPACING = 16;
 const SHRINK = [16, 12, 8] as const;
 const MIN_SPACING = 8;
-/** How near a corner an end may sit. */
+/** How near a corner an end may sit — on a side as short as a tube's, no nearer than its own
+ *  outermost connection points, or two arrows on a Queue have 8 px between them and draw one head. */
 const CORNER_CLEAR = 12;
+const cornerClear = (length: number) => Math.min(CORNER_CLEAR, length / 4);
 /** How far a reply line sits beside its request, in pixels (`responseLaneFor`'s step × `LANE_SPACING`). */
 const REPLY_ROOM = (responseLaneFor(0) - 0) * 10;
 /** How far out of line a spread end is straightened onto its partner — `routing.ts`'s `NEAR_LEVEL`. */
@@ -118,7 +123,7 @@ export function endpointPlan(nodes: readonly DraftNode[], edges: readonly DraftE
 function intern(edgeId: string, spread: EdgeSpread, scope: PlanScope): EdgeSpread {
   if (scope !== 'canvas') return spread;
   const before = interned.get(edgeId);
-  const same = (a?: EdgeAnchor, b?: EdgeAnchor) => a?.side === b?.side && a?.offset === b?.offset;
+  const same = (a?: SpreadEnd, b?: SpreadEnd) => a?.side === b?.side && a?.offset === b?.offset && a?.levelled === b?.levelled;
   if (before && same(before.source, spread.source) && same(before.target, spread.target)) return before;
   if (interned.size >= MAX_INTERNED) interned.clear();
   interned.set(edgeId, spread);
@@ -129,11 +134,12 @@ function compute(nodes: readonly DraftNode[], all: readonly DraftEdge[], scope: 
   // A portal's stubs sit where `portalPlan.ts` seats them: they take no place among the ends of the
   // lines really drawn on a side, and must not push those off centre.
   const edges = all.some((edge) => edge.portal) ? all.filter((edge) => !edge.portal) : all;
-  if (edges.length < 2) return EMPTY;
+  if (edges.length === 0) return EMPTY;
   // Twice at most: first on the sides the shapes alone give every end, which is the picture the side
-  // plan judges; then, only if it moved any end to another side, again with those.
+  // plan judges; then, only if it moved any end to another side, again with those. A connector on its
+  // own crosses nothing and shares no side: its shapes' sides are the ones it has.
   const first = place(nodes, edges, scope, NO_SIDES);
-  const chosen = chooseEdgeSides(nodes, edges, scope, (edgeId) => first.spreads.get(edgeId));
+  const chosen = edges.length < 2 ? NO_SIDES : chooseEdgeSides(nodes, edges, scope, (edgeId) => first.spreads.get(edgeId));
   const { spreads, crowded } = chosen.size ? place(nodes, edges, scope, chosen) : first;
   if (spreads.size === 0 && crowded.length === 0) return EMPTY;
   const handed = new Map<string, EdgeSpread>();
@@ -266,6 +272,7 @@ function place(
   }
 
   straighten(placed, sides);
+  const levelled = takeOutSteps(placed, sides);
 
   const spreads = new Map<string, EdgeSpread>();
   for (const [end, { side, at }] of placed) {
@@ -274,7 +281,8 @@ function place(
     const span = sideSpan(end.rect, side);
     const offset = span.length ? (at - span.start) / span.length : 0.5;
     const spread = spreads.get(end.edge.id) ?? {};
-    spread[end.role] = { side, offset: Math.min(1, Math.max(0, offset)) };
+    const free = levelled.has(end) && (end.fixed !== undefined || at > sideReach(end.rect, side).max);
+    spread[end.role] = free ? { side, offset, levelled: true } : { side, offset: Math.min(1, Math.max(0, offset)) };
     spreads.set(end.edge.id, spread);
   }
   return { spreads, crowded };
@@ -334,9 +342,11 @@ function sharePins(occupants: readonly Occupant[], first: End, placed: Map<End, 
       .sort((a, b) => a.turn - b.turn || (a.turn < 0 ? a.leg - b.leg : b.leg - a.leg) || byOrder(a.o, b.o))
       .map((l) => l.o);
     // A line that runs straight out of the point and on to its far end keeps the point — moving it
-    // would put a step in a straight line; the rest spread round it. Otherwise they centre on it.
+    // would put a step in a straight line; the rest spread round it. Otherwise they centre on it, and
+    // so do lines that all run straight between the same two shapes: both ends of each move alike.
     const straight = ordered.findIndex((o) => leaving.find((l) => l.o === o)!.turn === 0);
-    const pivot = straight >= 0 ? straight : (ordered.length - 1) / 2;
+    const alongside = shared.every((l) => l.turn === 0 && joinsSame(l.o.ends[0]!.edge, ordered[0]!.ends[0]!.edge));
+    const pivot = straight >= 0 && !alongside ? straight : (ordered.length - 1) / 2;
     const reach = Math.max(pivot, ordered.length - 1 - pivot);
     const step = Math.min(SPACING, reach > 0 ? limit / reach : SPACING);
     ordered.forEach((o, i) => {
@@ -345,6 +355,8 @@ function sharePins(occupants: readonly Occupant[], first: End, placed: Map<End, 
     });
   }
 }
+
+const joinsSame = (a: DraftEdge, b: DraftEdge) => (a.source === b.source && a.target === b.target) || (a.source === b.target && a.target === b.source);
 
 /** Two lines leaving one point read as one past this — the agent's `SHARED_RUN`. */
 const SHARED_RUN = 30;
@@ -377,6 +389,7 @@ function quickCornersOf(edge: DraftEdge, line: End['line']): { x: number; y: num
     lane: line.lane,
     obstacles,
     mode: 'gesture',
+    answered: edge.hasResponse,
   });
   const corners = edge.routing === 'smoothstep' ? stepPolyline(route.d) : flattenPath(route.d);
   quickLines.set(edge, { sourceRect: line.sourceRect, targetRect: line.targetRect, lane: line.lane, obstacles, corners });
@@ -396,12 +409,20 @@ function leavingOf(end: End): { leg: number; turn: number } {
   return { leg, turn: next ? Math.sign(next[axis] - b[axis]) : 0 };
 }
 
-/** Where on a side ends may sit: its anchor span, kept `CORNER_CLEAR` from each corner. */
+/**
+ * Where on a side ends may sit: its anchor span, kept `CORNER_CLEAR` from each corner, and only the
+ * part of it something is drawn on. The points across the top of a glyph are spread wider than the
+ * glyph is, and a few connectors into it were given places past its corners, which the router then
+ * brought back to the corner itself: two or three lines drawn to one point.
+ */
 function bandOf(rect: Rect, side: Side): { start: number; length: number; centre: number } {
   const span = sideSpan(rect, side);
-  const centre = span.start + span.length / 2;
+  const reach = sideReach(rect, side);
+  const centre = Math.min(reach.max, Math.max(reach.min, span.start + span.length / 2));
   if (span.length < 2 * CORNER_CLEAR) return { start: centre, length: 0, centre };
-  return { start: span.start + CORNER_CLEAR, length: span.length - 2 * CORNER_CLEAR, centre };
+  const clear = cornerClear(span.length);
+  const start = Math.max(span.start + clear, reach.min);
+  return { start, length: Math.max(0, Math.min(span.start + span.length - clear, reach.max) - start), centre };
 }
 
 /** Whether `side` of `rect` looks towards `point`. */
@@ -471,7 +492,8 @@ function placeOnSide(occupants: readonly Occupant[], band: { start: number; leng
 /**
  * Straightens a spread end onto its partner when the two are nearly level across facing sides —
  * `routing.ts`'s `levelOnto`, with the neighbours in view: only while the end stays in its band, in
- * its order, and `MIN_SPACING` from every other end on the side.
+ * its order, and `MIN_SPACING` from every other end on the side. When it has no room to go all the
+ * way and its partner was spread too, the two meet between where they are.
  */
 function straighten(placed: Map<End, { side: Side; at: number }>, sides: ReadonlyMap<string, End[]>): void {
   const partnerOf = new Map<string, Map<'source' | 'target', End>>();
@@ -504,6 +526,18 @@ function straighten(placed: Map<End, { side: Side; at: number }>, sides: Readonl
     const anchor = end.role === 'source' ? end.edge.sourceAnchor : end.edge.targetAnchor;
     return anchorPoint(end.rect, side, anchor?.offset ?? 0.5)[along(side)];
   };
+  /** How far an end may be moved: a little, on its side's band, and clear of the ends beside it. */
+  const roomFor = (end: End, { side, at }: { side: Side; at: number }) => {
+    const band = bandOf(end.rect, side);
+    let low = Math.max(band.start, at - NEAR_LEVEL), high = Math.min(band.start + band.length, at + NEAR_LEVEL);
+    for (const other of onSide.get(`${end.nodeId}:${side}`) ?? []) {
+      if (other === end || other.key === end.key) continue;
+      const where = placed.get(other)!.at;
+      if (where <= at) low = Math.max(low, where + MIN_SPACING);
+      if (where >= at) high = Math.min(high, where - MIN_SPACING);
+    }
+    return { low, high };
+  };
   const ordered = [...placed.keys()].sort((a, b) => (a.edge.id < b.edge.id ? -1 : a.edge.id > b.edge.id ? 1 : a.role < b.role ? -1 : 1));
   for (const end of ordered) {
     if (end.fixed !== undefined || end.reply) continue;
@@ -517,15 +551,136 @@ function straighten(placed: Map<End, { side: Side; at: number }>, sides: Readonl
     const partnerSide = placed.get(partner)?.side ?? partner.side;
     if (partnerSide !== OPPOSITE[mine.side]) continue;
     const goal = pointOf(partner, partnerSide);
-    if (Math.abs(goal - mine.at) > NEAR_LEVEL || Math.abs(goal - mine.at) < 0.01) continue;
-    const band = bandOf(end.rect, mine.side);
-    if (goal < band.start || goal > band.start + band.length) continue;
-    const neighbours = (onSide.get(`${end.nodeId}:${mine.side}`) ?? []).filter((other) => other !== end && other.key !== end.key);
-    const at = (other: End) => placed.get(other)!.at;
-    const keepsOrder = neighbours.every((other) => Math.sign(at(other) - mine.at) === Math.sign(at(other) - goal) || at(other) === mine.at);
-    const keepsRoom = neighbours.every((other) => Math.abs(at(other) - goal) >= MIN_SPACING);
-    if (keepsOrder && keepsRoom) placed.set(end, { side: mine.side, at: goal });
+    if (Math.abs(goal - mine.at) < 0.01) continue;
+    const mineTo = roomFor(end, mine);
+    if (goal >= mineTo.low && goal <= mineTo.high) {
+      placed.set(end, { side: mine.side, at: goal });
+      continue;
+    }
+    const theirs = placed.get(partner);
+    if (!theirs && partner.fixed === undefined) {
+      // The partner has its side to itself, so the router brings it to this end's level as far as its
+      // side goes: this one comes the rest of the way.
+      const { low, high } = meetingRange(partner.rect, partnerSide);
+      const [from, to] = [Math.max(low, mineTo.low), Math.min(high, mineTo.high)];
+      if (from <= to) placed.set(end, { side: mine.side, at: Math.min(to, Math.max(from, mine.at)) });
+      continue;
+    }
+    if (!theirs || partner.fixed !== undefined || partner.reply) continue;
+    const partnerTo = roomFor(partner, theirs);
+    const low = Math.max(mineTo.low, partnerTo.low), high = Math.min(mineTo.high, partnerTo.high);
+    if (low > high) continue;
+    const level = Math.min(high, Math.max(low, goal));
+    placed.set(end, { side: mine.side, at: level });
+    placed.set(partner, { side: partnerSide, at: level });
   }
+}
+
+/** One point on a side that is spoken for: a pinned end, or one the plan placed, with those drawn as one with it. */
+interface Held {
+  ends: End[];
+  rect: Rect;
+  side: Side;
+  at: number;
+  pinned: boolean;
+  reply: boolean;
+  /** Already on a straight line, or put on one: nothing moves it again. */
+  settled: boolean;
+}
+
+/**
+ * Takes a step of a few pixels out of a line `straighten` leaves alone, one with a pinned end or a
+ * reply beside it: both of its ends go to a level they can each be drawn at (`sharedLevel`), and
+ * nothing goes nearer to its neighbours than `MIN_SPACING`, or past them. The shortest steps first, and an end that is on a straight line stays on it: a trunk
+ * three lines leave by goes level with the one most nearly level with it, and the others branch from
+ * there as they did.
+ *
+ * Returns the ends it placed.
+ */
+function takeOutSteps(placed: Map<End, { side: Side; at: number }>, sides: ReadonlyMap<string, readonly End[]>): ReadonlySet<End> {
+  const moved = new Set<End>();
+  if (![...sides.values()].some((ends) => ends.some((end) => end.fixed !== undefined || end.reply))) return moved;
+  const onSide = new Map<string, Held[]>();
+  const heldBy = new Map<End, Held>();
+  const pairs = new Map<DraftEdge, { source?: End; target?: End }>();
+  for (const [key, ends] of sides) {
+    const list: Held[] = [];
+    for (const { ends: drawn, fixed, reply } of occupantsOf(ends)) {
+      const first = drawn[0]!;
+      const at = placed.get(first)?.at ?? fixed ?? anchorPoint(first.rect, first.side)[along(first.side)];
+      const held: Held = { ends: drawn, rect: first.rect, side: first.side, at, pinned: fixed !== undefined, reply, settled: false };
+      list.push(held);
+      for (const end of drawn) {
+        heldBy.set(end, held);
+        pairs.set(end.edge, { ...pairs.get(end.edge), [end.role]: end });
+      }
+    }
+    onSide.set(key, list);
+  }
+
+  const lines = [...pairs.values()].flatMap(({ source, target }) => {
+    const [from, to] = [source && heldBy.get(source), target && heldBy.get(target)];
+    if (!source || !target || !from || !to || !(from.pinned || to.pinned || from.reply || to.reply) || to.side !== OPPOSITE[from.side]) return [];
+    const across = along(from.side) === 'y' ? 'x' : 'y';
+    const ahead = from.side === 'right' || from.side === 'bottom' ? 1 : -1;
+    if (ahead * (anchorPoint(to.rect, to.side)[across] - anchorPoint(from.rect, from.side)[across]) <= 0) return [];
+    const [alone, met] = [source, target].map((end) => !placed.has(end) && end.fixed === undefined);
+    // Both to themselves: the router's own to draw. One: it is brought to the other's level as far as
+    // its side goes, and that is the step there is left to take out.
+    if (alone && met) return [];
+    for (const [held, other] of alone ? [[from, to]] as const : met ? [[to, from]] as const : []) {
+      const { low, high } = meetingRange(held.rect, held.side);
+      if (low <= high) held.at = Math.min(high, Math.max(low, other.at));
+    }
+    return [{ id: source.edge.id, source, target, from, to, step: Math.abs(from.at - to.at) }];
+  }).sort((a, b) => a.step - b.step || (a.id < b.id ? -1 : 1));
+
+  const rangeOf = (held: Held, end: End, partner: Held): Slide => {
+    if (held.settled) return { low: held.at, high: held.at };
+    const anchor = end.role === 'source' ? end.edge.sourceAnchor : end.edge.targetAnchor;
+    const loose = slightSide(held.rect, held.side) || slightSide(partner.rect, partner.side);
+    const range = slideRange(held.rect, held.side, held.pinned ? { at: end.fixed ?? held.at, offset: anchor?.offset ?? 0.5, loose } : undefined);
+    let { low, high, beside } = range;
+    for (const other of onSide.get(`${end.nodeId}:${held.side}`) ?? []) {
+      if (other === held) continue;
+      // The reply beside an end is on its far side, so it is the nearer of the two that needs the room.
+      if (other.at <= held.at) low = Math.max(low, Math.min(held.at, other.at + MIN_SPACING + (other.reply ? REPLY_ROOM : 0)));
+      if (other.at >= held.at) {
+        const room = Math.max(held.at, other.at - MIN_SPACING - (held.reply ? REPLY_ROOM : 0));
+        high = Math.min(high, room);
+        if (beside !== undefined) beside = Math.min(beside, room);
+      }
+    }
+    return beside !== undefined && beside > high ? { low, high, beside } : { low, high };
+  };
+
+  // Again while anything moved: of two lines into one person's side, the lower has to have gone down
+  // beside their words before there is room for the upper one to.
+  for (let left = lines, before = -1; left.length && left.length !== before;) {
+    before = left.length;
+    left = left.filter(({ source, target, from, to }) => {
+      if (Math.abs(from.at - to.at) < 0.01) {
+        from.settled = to.settled = true;
+        return false;
+      }
+      const level = sharedLevel(
+        { at: from.at, range: rangeOf(from, source, to), pinned: from.pinned },
+        { at: to.at, range: rangeOf(to, target, from), pinned: to.pinned },
+      );
+      if (level === undefined) return true;
+      for (const held of [from, to]) {
+        held.settled = true;
+        if (Math.abs(held.at - level) < 0.01) continue;
+        held.at = level;
+        for (const end of held.ends) {
+          placed.set(end, { side: held.side, at: level });
+          moved.add(end);
+        }
+      }
+      return false;
+    });
+  }
+  return moved;
 }
 
 export { MIN_SPACING as ENDPOINT_MIN_SPACING };

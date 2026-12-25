@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { categoryOf } from '../src/document/connectorSemantics';
 import { createEdge, createNode } from '../src/document/factory';
+import { anchorBandOf, figureParts } from '../src/document/queueGeometry';
+import type { DraftEdge, DraftNode } from '../src/document/types';
+import { connectorWords } from '../src/edges/captionBox';
 import { connectorRoutes } from '../src/edges/connectorRoutes';
 import { labelChipBox } from '../src/edges/labelGroups';
 import { LABEL_PADDING_X, LABEL_PADDING_Y, edgeLabelSize, fittedConnectorCaption, layoutConnectorCaption, layoutEdgeLabel } from '../src/edges/labelLayout';
@@ -11,6 +15,7 @@ import {
   placeLabel,
   relaxEndJogs,
   routeBetween,
+  type Rect,
 } from '../src/edges/routing';
 import { stepPolyline } from '../src/edges/waypoints';
 
@@ -47,9 +52,24 @@ describe('captions sit on the longest straight stretch, clear of the arrowhead',
     expect(caption).toEqual({ x: 440 + (90 - LABEL_ARROW_CLEARANCE) / 2, y: 234, side: 'bottom', room: 90 - LABEL_ARROW_CLEARANCE });
     expect(fittedConnectorCaption('consumed by', undefined, caption.room)).not.toBeNull();
     // A label's chip sits above its line, so it takes the upper half instead.
-    expect(placeLabel(d, { x: 485, y: 225 }, queue, worker, 'top', true)).toMatchObject({ y: 216.75, side: 'top' });
+    expect(placeLabel(d, { x: 485, y: 225 }, queue, worker, 'top', { width: 60, height: 20 })).toMatchObject({ y: 216.75, side: 'top' });
     // A hop too short for any words keeps the old point: nothing over the middle would fit either.
     expect(placeLabel('M 0,0 L 20,0 L 20,10 L 40,10', { x: 20, y: 5 }, near, far, 'top').room).toBeUndefined();
+  });
+
+  // Down from one shape to another just under it: half of the line is shorter than the words are tall.
+  it.each([20, 24, 30, 36])('shows a label beside an upright hop of %i, clear of both shapes', (gap) => {
+    const above = createNode({ id: 'above', type: 'service', x: 0, y: 0, text: 'Orders API' });
+    const below = createNode({ id: 'below', type: 'service', x: 0, y: above.height + gap, text: 'Payments' });
+    const e = createEdge({ id: 'e', source: 'above', target: 'below', label: 'Reserve' });
+    const nodes = [above, below];
+    const route = connectorRoutes(e, { nodes, edges: [e] }, 'transient')!.request;
+    expect(route.labelY).toBeGreaterThan(above.height);
+    expect(route.labelY).toBeLessThan(above.height + gap);
+    // Clear of the shape it leaves and the one it reaches, but for the pixel its own padding is.
+    const layout = layoutEdgeLabel('Reserve');
+    const chip = labelChipBox(labelChipSide(route.labelSide, 0), route.labelX, route.labelY, layout.width + LABEL_PADDING_X * 2, layout.height + LABEL_PADDING_Y * 2);
+    if (gap >= chip.height) for (const node of nodes) expect(Math.min(chip.y + chip.height, node.y + node.height) - Math.max(chip.y, node.y), node.id).toBeLessThanOrEqual(1);
   });
 
   it('measures both sides of an upright run for the room a shape leaves beside it', () => {
@@ -104,6 +124,60 @@ describe('captions sit on the longest straight stretch, clear of the arrowhead',
     expect(tight.truncated).toBe(true);
     expect(tight.width).toBeLessThanOrEqual(60);
     expect(layoutEdgeLabel('A long relationship label that will not fit', undefined, 90).width).toBeLessThanOrEqual(90);
+  });
+});
+
+describe('a connector’s own words, where the canvas draws them', () => {
+  const wordsAt = (source: DraftNode, target: DraftNode, said: Partial<DraftEdge>) => {
+    const edge = { ...createEdge({ id: 'e', source: source.id, target: target.id }), ...said };
+    const routes = connectorRoutes(edge, { nodes: [source, target], edges: [edge] }, 'transient')!;
+    return { route: routes.request, words: connectorWords(edge, routes, { lane: 0, source: categoryOf(source), target: categoryOf(target) })! };
+  };
+  const over = (a: Rect, b: Rect) => Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) > 1 && Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > 1;
+  const queue = createNode({ id: 'q', type: 'queue', x: 0, y: 0, text: 'orders' });
+  const worker = createNode({ id: 'w', type: 'service', x: 240, y: 0, text: 'Order Worker' });
+
+  it('are not struck out by the step of a short hop, nor laid over the shape after it', () => {
+    // A caption was placed as a label is, above the first half, and hung from there into the step.
+    for (const y of [-40, -16, 6, 12, 24, 40]) {
+      for (const said of [{ semantic: 'consumes' }, { label: 'places the order' }] as const) {
+        const target = { ...worker, y };
+        const { route, words } = wordsAt(queue, target, said);
+        expect(over(words.box, target), `${y} ${JSON.stringify(said)}`).toBe(false);
+        const line = stepPolyline(route.d);
+        const inner = { x: words.box.x + 3, y: words.box.y + 3, width: words.box.width - 6, height: words.box.height - 6 };
+        for (let k = 1; k < line.length; k += 1) {
+          const [a, b] = [line[k - 1]!, line[k]!];
+          expect(over({ x: Math.min(a.x, b.x) - 1, y: Math.min(a.y, b.y) - 1, width: Math.abs(a.x - b.x) + 2, height: Math.abs(a.y - b.y) + 2 }, inner), `${y} ${JSON.stringify(said)}`).toBe(false);
+        }
+      }
+    }
+  });
+
+  it('keep clear of the name under a person their line starts beside', () => {
+    const api = createNode({ id: 'api', type: 'service', x: 270, y: 31, text: 'Orders' });
+    for (const actorKind of ['human', 'group', 'thirdParty', 'device', 'system', 'agent'] as const) {
+      const person = createNode({ id: 'p', type: 'actor', x: 0, y: 0, width: 200, height: 130, actorKind, text: 'Customer Support Agent', description: 'Answers questions about an order' });
+      const [figure, name] = figureParts(person, anchorBandOf(person))!;
+      for (const said of [{ semantic: 'calls' }, { label: 'asks for help' }] as const) {
+        const { words } = wordsAt(person, api, said);
+        expect(over(words.box, figure!) || over(words.box, name!) || over(words.box, api), `${actorKind} ${JSON.stringify(said)}`).toBe(false);
+      }
+    }
+  });
+});
+
+describe('a line into a drawing', () => {
+  it('meets it at its middle from either end, a plain box beside it giving way', () => {
+    const api = createNode({ id: 'api', type: 'service', x: 0, y: 23, text: 'Orders' });
+    const db = createNode({ id: 'db', type: 'database', x: 320, y: 0, text: 'Orders' });
+    const band = anchorBandOf(db)!;
+    for (const [source, target] of [['api', 'db'], ['db', 'api']] as const) {
+      const edge = createEdge({ id: 'e', source, target });
+      const route = connectorRoutes(edge, { nodes: [api, db], edges: [edge] }, 'transient')!.request;
+      expect(route.source.y).toBe(route.target.y);
+      expect(route.source.y).toBeCloseTo((band.top + band.bottom) / 2, 1);
+    }
   });
 });
 

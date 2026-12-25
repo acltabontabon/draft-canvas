@@ -6,7 +6,9 @@ import { count } from '../../lib/plural';
 import { fileOf, useEditorStore } from '../../store/editorStore';
 import { useUiStore } from '../../store/uiStore';
 import { authoringNow } from '../../store/authoring';
+import { namedKey } from '../../commands/chords';
 import { builtInKeyStands } from '../../commands/keymap';
+import { latestStep, noticeWithUndo } from '../../commands/undoNotice';
 import { Button } from '../common/Button';
 import { Modal } from '../common/Modal';
 
@@ -24,6 +26,8 @@ export function FindReplaceDialog({ onClose }: { onClose: () => void }) {
   const [matchCase, setMatchCase] = useState(false);
   const [wholeWord, setWholeWord] = useState(false);
   const findInput = useRef<HTMLInputElement>(null);
+  const replaceInput = useRef<HTMLInputElement>(null);
+  const confirm = useRef<HTMLButtonElement>(null);
   const countId = useId();
   const notify = useUiStore((state) => state.notify);
   const findAndReplace = useEditorStore((state) => state.findAndReplace);
@@ -42,25 +46,34 @@ export function FindReplaceDialog({ onClose }: { onClose: () => void }) {
     findInput.current?.focus();
   }, []);
 
+  /** Replacing with nothing takes the word out of every name it is in, so it is called what it is. */
+  const deleting = replace.length === 0;
+
   const replaceAll = () => {
     if (matches === 0) return;
+    const before = latestStep();
     const changed = findAndReplace(find, replace, options);
     if (changed === 0) {
       // A gesture was under way, or the text changed between the count and the commit.
       notify('Nothing was replaced — try again.', 'error');
       return;
     }
-    notify(`Replaced ${count(changed, 'occurrence')} of “${find}”.`);
+    const step = latestStep();
+    noticeWithUndo(`${deleting ? 'Deleted' : 'Replaced'} ${count(changed, 'occurrence')} of “${find}”.`, step === before ? undefined : step);
     onClose();
   };
 
   // Keys stay in the dialog: the canvas's own shortcuts (Delete, the tool letters) must not fire
   // while someone is typing the word to find.
+  // Enter goes on to the next thing to say. Pressed after typing only what to find, it used to
+  // replace it with the nothing in the other field, all over the file.
   const onKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
     event.stopPropagation();
     if (event.key === 'Enter' && !isImeKeyEvent(event)) {
       event.preventDefault();
-      replaceAll();
+      if (event.currentTarget === findInput.current) replaceInput.current?.focus();
+      else if (deleting) confirm.current?.focus();
+      else replaceAll();
     }
   };
 
@@ -76,8 +89,8 @@ export function FindReplaceDialog({ onClose }: { onClose: () => void }) {
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="solid" onClick={replaceAll} disabled={matches === 0} aria-describedby={countId}>
-            Replace all
+          <Button ref={confirm} variant="solid" onClick={replaceAll} disabled={matches === 0} aria-describedby={countId}>
+            {deleting && matches > 0 ? `Delete ${matches === 1 ? '1 match' : `all ${matches}`}` : 'Replace all'}
           </Button>
         </>
       }
@@ -89,7 +102,7 @@ export function FindReplaceDialog({ onClose }: { onClose: () => void }) {
         </label>
         <label className="dc-field">
           <span>Replace with</span>
-          <input type="text" value={replace} onChange={(event) => setReplace(event.target.value)} onKeyDown={onKeyDown} />
+          <input ref={replaceInput} type="text" value={replace} onChange={(event) => setReplace(event.target.value)} onKeyDown={onKeyDown} />
         </label>
         <div className="dc-export-checks">
           <label className="dc-check">
@@ -123,11 +136,11 @@ export function FindReplaceHost() {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       // ⌘⌥F on a Mac — ⌘H is the OS's "Hide" and never reaches the page — and Ctrl+H elsewhere.
-      // `code` as well as `key`: with Option held, macOS types another character (⌥F is "ƒ"), and WebKit —
+      // By the key's name: with Option held, macOS types another character (⌥F is "ƒ"), and WebKit —
       // Safari and the desktop app's webview — reports that instead of "f".
-      const key = event.key.toLowerCase();
-      const mac = event.metaKey && event.altKey && !event.ctrlKey && (key === 'f' || event.code === 'KeyF');
-      const other = event.ctrlKey && !event.metaKey && !event.altKey && (key === 'h' || event.code === 'KeyH');
+      const key = namedKey(event).toLowerCase();
+      const mac = event.metaKey && event.altKey && !event.ctrlKey && key === 'f';
+      const other = event.ctrlKey && !event.metaKey && !event.altKey && key === 'h';
       if (!mac && !other) return;
       if (isImeKeyEvent(event)) return;
       // Given another key by the person, or this one given to something else (`commands/keymap.ts`).

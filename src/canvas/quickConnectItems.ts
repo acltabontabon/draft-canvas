@@ -1,7 +1,7 @@
 import { familyKindOf } from '../document/dataStoreGeometry';
 import { continuationsFor, materialize, type Continuation, type FragmentNodeSpec, type MaterializedContinuation } from '../continuation';
 import { createEdge, defaultSizeFor } from '../document/factory';
-import { addNodes, clearSpotNear, placeNear } from '../document/operations';
+import { addNodes, placeNear } from '../document/operations';
 import { inferRelationshipThroughJunctions } from '../document/reinfer';
 import type { DraftDocument, ViewLevel } from '../document/types';
 import type { ContinuationOffer, QuickConnectState } from '../store/uiStore';
@@ -115,7 +115,7 @@ export function offerFor(doc: DraftDocument, state: QuickConnectState, item: Qui
       // a neighbour: it goes to the closest clear spot, in the preview and the commit alike (#178).
       // Its ends are automatic, like those of a connector dropped on a shape, so the line the ghost
       // shows is the line that is added and it keeps facing the shapes as they move (#180).
-      materialize(doc, continuation, { at: clearSpotNear(doc, { ...dropped, ...size }), ends: 'automatic' });
+      materialize(doc, continuation, { at: dropped, ends: 'automatic' });
   return offer ? { ...withFanIn(doc, state, offer), trigger: 'drop' } : undefined;
 }
 

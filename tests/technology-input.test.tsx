@@ -16,12 +16,36 @@ describe('technology typeahead', () => {
     expect(field).toHaveValue('PostgreSQL 16');
   });
 
+  it.each(['Java 21', 'SQL', 'MQ'])('keeps %s as it was typed, though the list has names that begin with it', (typed) => {
+    const commit = vi.fn();
+    render(<TechnologyInput value="" onCommit={commit} />);
+    const field = screen.getByRole('combobox', { name: 'Technology' });
+    field.focus();
+    fireEvent.change(field, { target: { value: typed } });
+    expect(screen.getAllByRole('option').length).toBeGreaterThan(0);
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(commit).toHaveBeenCalledExactlyOnceWith(typed);
+  });
+
+  it('offers nothing for a word that only turns up inside other names', () => {
+    const commit = vi.fn();
+    render(<TechnologyInput value="" onCommit={commit} />);
+    const field = screen.getByRole('combobox', { name: 'Technology' });
+    field.focus();
+    fireEvent.change(field, { target: { value: 'REST' } });
+    expect(screen.queryAllByRole('option')).toEqual([]);
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(commit).toHaveBeenCalledExactlyOnceWith('REST');
+  });
+
   it('uses arrows to choose a different branded match and supports pointer selection', () => {
     const commit = vi.fn();
     render(<TechnologyInput value="" onCommit={commit} />);
     const field = screen.getByRole('combobox', { name: 'Technology' });
     fireEvent.change(field, { target: { value: 'sql' } });
     const options = screen.getAllByRole('option');
+    expect(options.some((option) => option.getAttribute('aria-selected') === 'true')).toBe(false);
+    fireEvent.keyDown(field, { key: 'ArrowDown' });
     fireEvent.keyDown(field, { key: 'ArrowDown' });
     expect(options[1]).toHaveAttribute('aria-selected', 'true');
     fireEvent.keyDown(field, { key: 'Escape' });

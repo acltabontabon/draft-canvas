@@ -806,17 +806,32 @@ function repointReplies(item: SeqItem, ids: ReadonlyMap<string, string>): SeqIte
   return { ...item, operands: item.operands.map((branch) => ({ ...branch, items: branch.items.map((child) => repointReplies(child, ids)) })) };
 }
 
+/** The items `ids` name, in the order they read, less any that are inside another of them. */
+function outermost(items: readonly SeqItem[], ids: ReadonlySet<string>): SeqItem[] {
+  return items.flatMap((item) => {
+    if (ids.has(item.id)) return [item];
+    return item.t === 'fragment' ? item.operands.flatMap((branch) => outermost(branch.items, ids)) : [];
+  });
+}
+
 /**
- * A copy of an item directly after it, with new ids throughout. A reply copied along with its call
- * answers the copy; one copied alone still answers the original.
+ * A copy of the items directly after the last of them, with new ids throughout: all of them, or none
+ * when they will not all fit. A reply copied along with its call answers the copy; one copied alone
+ * still answers the original.
  */
-export function duplicateItem(sequence: DraftSequence, id: string): { sequence: DraftSequence; id: string | null } {
-  const found = findItem(sequence, id);
-  if (!found) return { sequence, id: null };
-  const ids = new Map<string, string>();
-  const copy = repointReplies(cloneItem(found.item, ids), ids);
-  const next = insertItem(sequence, copy, { operandId: found.at.operand?.id ?? null, index: found.at.index + 1 });
-  return next === sequence ? { sequence, id: null } : { sequence: next, id: copy.id };
+export function duplicateItems(sequence: DraftSequence, ids: readonly string[]): { sequence: DraftSequence; ids: string[] } {
+  const items = outermost(sequence.items, new Set(ids));
+  const last = items.length > 0 ? findItem(sequence, items[items.length - 1]!.id) : null;
+  if (!last) return { sequence, ids: [] };
+  const renamed = new Map<string, string>();
+  const copies = items.map((item) => cloneItem(item, renamed)).map((item) => repointReplies(item, renamed));
+  let next = sequence;
+  for (const [i, copy] of copies.entries()) {
+    const placed = insertItem(next, copy, { operandId: last.at.operand?.id ?? null, index: last.at.index + 1 + i });
+    if (placed === next) return { sequence, ids: [] };
+    next = placed;
+  }
+  return { sequence: next, ids: copies.map((copy) => copy.id) };
 }
 
 // ---------------------------------------------------------------------------------------------

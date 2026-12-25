@@ -12,7 +12,8 @@ const { __resetInteraction, applyExternalChange, applyRecovery, fileOf, isIntera
 const { desiredViewerIn, editingLockedIn, useUiStore, viewerReasonIn, viewingIn } = await import('../src/store/uiStore');
 const { authoringNow } = await import('../src/store/authoring');
 const { setFullscreen, setFullscreenHost, syncFullscreen } = await import('../src/lib/fullscreen');
-const { installExperience, onCancelGestures, onSettle, reconcileExperience, setViewOnly } = await import('../src/commands/experience');
+const { installExperience, onCancelGestures, reconcileExperience, setViewOnly } = await import('../src/commands/experience');
+const { onSettle } = await import('../src/store/settle');
 
 const store = useEditorStore;
 const ui = useUiStore;

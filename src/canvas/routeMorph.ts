@@ -29,13 +29,14 @@ interface Morph {
 }
 
 interface Request {
-  line: SVGPathElement;
   from: DraftPoint[] | string;
   toD: string;
 }
 
 const active = new Map<SVGPathElement, Morph>();
-let pending: Request[] = [];
+/** What has been asked for and not begun, one request a line: a second stand-in for a line would have
+ *  nothing left to take it away, and an undo or an Align left copies of old arrows on the canvas. */
+const pending = new Map<SVGPathElement, Request>();
 let frame = 0;
 
 const ease = (t: number) => 1 - (1 - t) ** 3;
@@ -70,11 +71,11 @@ function standInFor(line: SVGPathElement): SVGPathElement {
 }
 
 function flush(): void {
-  const requests = pending;
-  pending = [];
+  const requests = [...pending];
+  pending.clear();
   if (requests.length > MAX_AT_ONCE) return;
   const now = performance.now();
-  for (const { line, from: asked, toD } of requests) {
+  for (const [line, { from: asked, toD }] of requests) {
     if (!line.isConnected) continue;
     const from = typeof asked === 'string' ? samplesOf(asked) : asked;
     const to = samplesOf(toD);
@@ -101,6 +102,13 @@ function flush(): void {
 export function morphRoute(line: SVGPathElement, fromD: string, toD: string): void {
   // A page nobody is looking at runs no frames: the line would wait, hidden, for the tab to come back.
   if (prefersReducedMotion() || typeof requestAnimationFrame !== 'function' || document.hidden) return;
+  // One change can be drawn in two steps, the second before the first has begun to move: the line
+  // still leaves from where it was, for where it has ended up.
+  const waiting = pending.get(line);
+  if (waiting) {
+    waiting.toD = toD;
+    return;
+  }
   // A line already on its way carries on from where it has got to, not from the route it left.
   const moving = active.get(line);
   let from: DraftPoint[] | string = fromD;
@@ -112,12 +120,13 @@ export function morphRoute(line: SVGPathElement, fromD: string, toD: string): vo
     }));
     finish(line, moving);
   }
-  if (pending.length === 0) queueMicrotask(flush);
-  pending.push({ line, from, toD });
+  if (pending.size === 0) queueMicrotask(flush);
+  pending.set(line, { from, toD });
 }
 
 /** Stops a line's motion at once: a gesture draws every frame itself, and a line leaving is gone. */
 export function settleRoute(line: SVGPathElement): void {
+  pending.delete(line);
   const moving = active.get(line);
   if (moving) finish(line, moving);
 }

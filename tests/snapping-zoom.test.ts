@@ -138,10 +138,12 @@ describe('the frame-by-frame snapping the canvas runs', () => {
       expect(result.guides).toEqual([]);
     });
 
-    it('still commits the rect its last live frame showed, with the bypass held', () => {
+    it('still commits the rect its last live frame asked for, with the bypass held and nothing drawn since', () => {
       const finish: NodeChange<DraftRfNode>[] = [{ type: 'dimensions', id: 'resizing', dimensions: { width: 1234, height: 60 }, resizing: false }];
-      const result = snapResizeChanges(finish, rfLookup, [neighbour], byId, { zoom: 1, bypass: true });
-      expect(widthOf(result)).toBe(700);
+      const shown = { x: 0, y: 500, width: 820, height: 60 };
+      expect(widthOf(snapResizeChanges(finish, rfLookup, [neighbour], byId, { zoom: 1, bypass: true }, shown))).toBe(820);
+      // A grip pressed and let go without moving: the size the shape has.
+      expect(widthOf(snapResizeChanges(finish, rfLookup, [neighbour], byId, { zoom: 1, bypass: true }))).toBe(700);
     });
   });
 });

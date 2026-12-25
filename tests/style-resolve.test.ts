@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { createEdge, createNode } from '../src/document/factory';
-import { HAND_PRESETS } from '../src/document/style';
+import { HAND_PRESETS, type DocumentStyle } from '../src/document/style';
 import { NODE_TYPES } from '../src/document/types';
 import { describeEdge } from '../src/edges/describe';
 import { describeContext, describeNode, sizingContext } from '../src/nodes/describe';
 import { PERSONALITY_PROFILES } from '../src/render/roughness/presets';
-import { builtinStyle, styleFrom } from '../src/render/style/resolve';
+import { builtinStyle, resolveStyle, styleFrom } from '../src/render/style/resolve';
 import { StaticTextMeasurer } from '../src/render/text/measure';
 import { DARK, LIGHT } from '../src/render/theme/tokens';
 import { PERSONALITY_PRESETS } from '../src/theme/usePersonality';
@@ -58,6 +58,30 @@ describe('a renderer given a style', () => {
     }
     // A style wins over a preset named beside it.
     expect(describeEdge(edge, nodes, { ...base, style: builtinStyle('sketch'), preset: 'clean' })).toEqual(describeEdge(edge, nodes, { ...base, preset: 'sketch' }));
+  });
+});
+
+describe('an API in a style from when an API was a box', () => {
+  const styled = (w: number, h: number): DocumentStyle => ({
+    v: 1,
+    hand: { base: 'clean' },
+    shapes: { 'service:api': { art: 'a00000001' }, 'service:generic': { art: 'a00000001' } },
+    assets: [{ id: 'a00000001', w, h, paths: [{ d: `M0 0L${w} 0L${w} ${h}L0 ${h}Z`, fill: 'fill' }] }],
+  });
+  const api = createNode({ id: 'api', type: 'service', serviceKind: 'api', x: 0, y: 0, text: 'Orders API' });
+  const service = createNode({ id: 'service', type: 'service', x: 0, y: 0, text: 'Orders' });
+
+  it('is drawn as the app draws one, not on the card every gallery pack had for it', () => {
+    const packed = resolveStyle(styled(348, 132));
+    expect(packed.shape(api).art).toBeUndefined();
+    expect(describeNode(api, describeContext(LIGHT, packed))).toEqual(describeNode(api, describeContext(LIGHT)));
+    // The card is still what a plain Service, which is a box, is drawn on.
+    expect(packed.shape(service).art).toBeDefined();
+  });
+
+  it('is drawn with any other picture a style gives it', () => {
+    expect(resolveStyle(styled(136, 104)).shape(api).art).toBeDefined();
+    expect(resolveStyle(styled(400, 100)).shape(api).art).toBeDefined();
   });
 });
 

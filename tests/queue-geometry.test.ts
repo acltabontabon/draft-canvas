@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createNode } from '../src/document/factory';
-import { anchorBandOf, queueTubeSpan } from '../src/document/queueGeometry';
+import { anchorBandOf, bandOf, queueTubeOf, queueTubeSpan } from '../src/document/queueGeometry';
 import { anchorPoint, rectOf } from '../src/edges/routing';
 import { describeContext, describeNode } from '../src/nodes/describe';
 import { LIGHT } from '../src/render/theme/tokens';
@@ -12,13 +12,37 @@ describe('queue tube geometry', () => {
     expect(queueTubeSpan(72)).toEqual({ top: 0.75, bottom: 32.75 });
   });
 
+  // Typing a name, or taking it away, must not move the tube or a line that ends on it.
+  it('stands a Queue with no name where it will stand once it has one', () => {
+    const named = createNode({ type: 'queue', x: 0, y: 0, width: 140, height: 72, text: 'Orders' });
+    expect(queueTubeOf({ ...named, text: '' })).toEqual(queueTubeOf(named));
+    // In a box made taller there is no name to leave room for: the tube takes it.
+    const tall = { ...named, height: 160 };
+    expect(queueTubeOf({ ...tall, text: '' }).bottom).toBeGreaterThan(queueTubeOf(tall).bottom);
+  });
+
+  it('keeps a shape\'s band with it, and works it out again when anything it is made from changes', () => {
+    const store = createNode({ type: 'database', x: 40, y: 60, text: 'Orders' });
+    const band = bandOf(store);
+    expect(bandOf(store)).toBe(band);
+    expect(band).toEqual(anchorBandOf(store));
+    // Changed where it is, as a layout moves the shapes it is placing.
+    store.x += 200;
+    expect(bandOf(store)).toEqual(anchorBandOf(store));
+    expect(bandOf(store)!.left).toBe(band!.left! + 200);
+    store.height = 260;
+    expect(bandOf(store)).toEqual(anchorBandOf(store));
+    store.description = 'Every order, its lines and what was paid for each of them';
+    expect(bandOf(store)).toEqual(anchorBandOf(store));
+  });
+
   it('grows and centres a resized tube while keeping anchors on its visible outline', () => {
     const span = queueTubeSpan(150, 280);
     expect(span.top).toBeGreaterThan(0.75);
     expect(span.bottom - span.top).toBeGreaterThan(80);
     const band = anchorBandOf({ type: 'queue', x: 10, y: 20, width: 280, height: 150 })!;
     expect(band).toEqual({ top: 20 + span.top, bottom: 20 + span.bottom, glyphTop: 20 + span.top });
-    const node = createNode({ type: 'queue', x: 10, y: 20, width: 280, height: 150 });
+    const node = createNode({ type: 'queue', x: 10, y: 20, width: 280, height: 150, text: 'Orders' });
     const rect = rectOf(node);
     expect(anchorPoint(rect, 'top').y).toBe(20 + span.top);
     expect(anchorPoint(rect, 'left').y).toBe(20 + (span.top + span.bottom) / 2);

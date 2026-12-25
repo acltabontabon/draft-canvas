@@ -20,6 +20,11 @@ import { ContextMenu } from '../../canvas/ContextMenu';
 import { EdgeInspectorPopover } from '../../canvas/EdgeInspectorPopover';
 import { ElementInspectorPopover } from '../../canvas/ElementInspectorPopover';
 import { canvasBounds, canvasCenter } from '../../canvas/canvasFrame';
+import { DRAG_THRESHOLD_PX } from '../../canvas/gestureThresholds';
+import { slideIntoView } from '../../canvas/keepInView';
+import { sameView } from '../../camera/view';
+import { cameraNow } from '../../canvas/liveCamera';
+import { inkOf } from '../../document/ink';
 import type { DraftNode, DraftViewport } from '../../document/types';
 import { fitPadding } from '../../lib/fitPadding';
 import { loadFailureNotice } from '../../lib/staleChunk';
@@ -33,16 +38,23 @@ import { contextMenuCommandsFor } from '../../commands/contextMenu';
 import { openPointTargetsOf, readSafeMenu, starterCommands } from '../../commands/registry';
 import type { Command } from '../../commands/types';
 import { useCommandContext } from '../../commands/useCommandContext';
-import { chordOf } from '../../commands/chords';
-import { commandForChord, hasChosenKeys, isReleased } from '../../commands/keymap';
+import { chordOf, namedKey } from '../../commands/chords';
+import { insertMermaidText, namesOfCopied, pasteHeld } from '../../commands/pasting';
+import { looksLikeMermaid } from '../../import/mermaid/sniff';
+import { deleteSelected } from '../../commands/deleting';
+import { groupSelected } from '../../commands/grouping';
+import { turnSelectedInto } from '../../commands/turning';
+import { builtInKeyStands, commandForChord, hasChosenKeys, isReleased } from '../../commands/keymap';
 import { runCommandById } from '../../commands/run';
-import { defaultSizeFor } from '../../document/factory';
+import { createNode, defaultSizeFor } from '../../document/factory';
 import { technologyStart } from '../../document/technologyKind';
 import { DEFAULTS } from '../../document/limits';
 import { pathKey } from '../../depth/tree';
 import { boundsOf, placeNewShape } from '../../document/operations';
-import { naturalCodeSize, describeContext } from '../../nodes/describe';
-import { isActivatableTarget, isEditableTarget, isInOwnKeyboardRegion, isTextChord } from '../../lib/isEditableTarget';
+import type { Rect } from '../../edges/routing';
+import { isActivatableTarget, isEditableTarget, isImeKeyEvent, isInOwnKeyboardRegion, isTextChord, runsOver, takesWords } from '../../lib/isEditableTarget';
+import { leaveField } from '../../lib/leaveField';
+import { MOD_SYMBOL } from '../../lib/platform';
 import { followJunction, junctionKey, type JunctionKeyAction } from '../../commands/junctions';
 import { drawingKey, lookInsideFrom, placeInHandAtCentre } from '../../commands/appearances';
 import { JunctionPeek } from '../../canvas/JunctionPeek';
@@ -51,17 +63,18 @@ import { CameFrom } from './CameFrom';
 import { usePendingFocus } from './usePendingFocus';
 import { sourceDropOf, takeSourceDrop } from './sourceDrop';
 import { handleSequenceKey } from '../../canvas/sequence/sequenceKeys';
+import { presetInput } from '../../store/presetInput';
+import { onSettle } from '../../store/settle';
 import { sequenceActions, sequenceSeatAt } from '../../store/sequenceActions';
 import { isLinkable } from '../../document/sequenceLinks';
 import { displayNameFor as nameOfShape } from '../../document/factory';
 import type { SeqParticipant } from '../../document/types';
 import { centerOf } from '../../lib/math';
 import { logDiagnostic } from '../../lib/diagnostics';
-import { flowFitViewNodes, hasSomethingToFit, lensFlow, roomFor, useEditorStore, viewLevel } from '../../store/editorStore';
+import { CUT_SHORT, flowFitViewNodes, hasSomethingToFit, lensFlow, roomFor, useEditorStore, viewLevel } from '../../store/editorStore';
 import { pointer, pointerFlow, useUiStore, viewingIn, type ContextMenuTarget } from '../../store/uiStore';
 import { authoringNow } from '../../store/authoring';
-import { installExperience, onSettle } from '../../commands/experience';
-import { shapeStartFields } from '../../store/styleStore';
+import { installExperience } from '../../commands/experience';
 import { useCollabStore } from '../../store/collabStore';
 import { END_MESSAGES } from '../collab/collabCopy';
 import { PresenceDock } from '../collab/PresenceDock';
@@ -97,13 +110,15 @@ import { Timeline } from './history/Timeline';
 import { useEvolutionStore } from '../../store/evolution/evolutionStore';
 import { LayoutBusyBar } from './LayoutBusyBar';
 import { FlowLensIndicator } from './FlowLensIndicator';
-import { dragCarriesImport, importDroppedFile, insertMermaidText, looksLikeMermaid } from './importIntoEditor';
+import { importSeveral } from '../common/importFiles';
+import { dragCarriesImport, importDroppedFile } from './importIntoEditor';
 import { CommandPalette } from './CommandPalette';
 import { ContinuationAnnouncer } from './ContinuationAnnouncer';
 import { Inspector } from './Inspector';
 import { StatusBar } from './StatusBar';
 import { presentable } from '../../presentation/presentable';
 import { Toolbar } from './Toolbar';
+import { useSaveKey } from './useSaveKey';
 import { Button } from '../common/Button';
 import { ClipboardPermissionDialog } from '../common/ClipboardPermissionDialog';
 import { ErrorBoundary } from '../common/ErrorBoundary';
@@ -167,11 +182,6 @@ function keyboardFocusIsOnControl(): boolean {
   if (!active || active === document.body) return false;
   return !focusPlacedByPointer(active);
 }
-
-/** Sample content for a fresh code card, so it is never a blank grey box. */
-const CODE_SAMPLES: Record<string, string> = {
-  json: '{\n  "accountId": "123",\n  "status": "CANCELLED"\n}',
-};
 
 /** The editor as the app shell mounts it: React Flow's provider travels with the editor's own
  *  chunk, so the Library never loads React Flow at all. */
@@ -311,14 +321,12 @@ function EditorScreen({ session }: { session: DocumentSession }) {
   // local component state the crashed instance was carrying.
   const [canvasInstanceKey, setCanvasInstanceKey] = useState(0);
 
+  /**
+   * Puts the picked shape on the canvas: at a point, at its own size, or exactly in `box` when it was
+   * drawn by dragging.
+   */
   const createAt = useCallback(
-    (preset: Preset, position: { x: number; y: number }, autoEdit = true, spliceEdgeId?: string) => {
-      const code = preset.type === 'code' ? (CODE_SAMPLES[preset.language ?? ''] ?? '') : undefined;
-      const size =
-        preset.type === 'code' && code
-          ? naturalCodeSize(code, describeContext(theme))
-          : undefined;
-
+    (preset: Preset, position: { x: number; y: number }, autoEdit = true, spliceEdgeId?: string, box?: Rect) => {
       // A piece of architecture put down on a sequence joins it: a participant of that kind, where
       // the pointer is. The same whichever way it was put
       // down — a tool from the toolbar, a key over the canvas, the palette, the right-click menu.
@@ -336,42 +344,23 @@ function EditorScreen({ session }: { session: DocumentSession }) {
       }
       // Refused past the node cap, with a toast — the store's `addNode` itself stays unconditional.
       if (!roomFor(1, 0)) return null;
+      // Asking for a shape puts the Pencil down: kept, the next press on that shape drew over it.
+      if (useUiStore.getState().pencil) useUiStore.getState().setPencil(null);
+      const input = presetInput(preset, theme);
+      const natural = defaultSizeFor(preset.type, input.serviceKind ?? input.componentKind);
       // Every caller hands the top-left a default 176×68 shape centred on the point would have
       // (`point - 88,34`); centred by its own size instead, a Junction lands under the cursor rather
       // than beside it, and a Boundary or code card doesn't hang off below and to the right.
-      // How this person's shapes of this type start ("Save as my default Service"), unless the
-      // shape was picked by a name of its own, which already says what it is.
-      const mine = preset.start || preset.technology ? {} : shapeStartFields(preset.type);
-      const { width, height } =
-        size ??
-        defaultSizeFor(
-          preset.type,
-          preset.technology ? technologyStart(preset.type, preset.technology).serviceKind : (preset.start?.serviceKind ?? mine.serviceKind ?? mine.componentKind),
-        );
+      const at = box ?? {
+        x: Math.round(position.x + 88 - (input.width ?? natural.width) / 2),
+        y: Math.round(position.y + 34 - (input.height ?? natural.height) / 2),
+      };
       // Placed onto a connector: made and put into its middle as one undo step.
       const editor = useEditorStore.getState();
       const startSequence = autoEdit && preset.type === 'sequence';
       if (startSequence) editor.beginInteraction('Add sequence');
       if (spliceEdgeId) editor.beginInteraction('Insert into connector');
-      const node = editor.addNode({
-        type: preset.type,
-        x: Math.round(position.x + 88 - width / 2),
-        y: Math.round(position.y + 34 - height / 2),
-        width: size?.width,
-        height: size?.height,
-        text: preset.text,
-        ...mine,
-        // A preset that names its own colour or kind keeps it.
-        ...(preset.accent ? { accent: preset.accent } : {}),
-        ...(preset.noteKind ? { noteKind: preset.noteKind } : {}),
-        language: preset.language,
-        code,
-        // Picked by one of its names ("load balancer" in the shape picker): it arrives as that kind.
-        ...preset.start,
-        // Picked as a technology ("kafka" in the shape picker): it arrives as that technology, with
-        // the kind it implies.
-        ...(preset.technology ? technologyStart(preset.type, preset.technology) : {}),
-      });
+      const node = editor.addNode({ ...input, ...at });
       if (spliceEdgeId) {
         editor.spliceIntoEdge(node.id, spliceEdgeId);
         useEditorStore.getState().endInteraction('Insert into connector');
@@ -498,28 +487,45 @@ function EditorScreen({ session }: { session: DocumentSession }) {
    * `placeNear` — the same collision-avoiding companion search Intent Continuation and
    * drag-to-attach's "detach" already use — means a keyboard-created run of elements fans out
    * sensibly instead, the same way related elements already do everywhere else in the app.
+   *
+   * A pointer that has not moved since it said where the last shape goes says nothing about this
+   * one: a run of keys goes each beside the one before (never beside a Boundary, which is there to
+   * be put into). By then the view may have slid under it to show the last one. A view the person
+   * has moved since is another matter: what is under the pointer now is what they brought there.
    */
+  const pointedAt = useRef<{ x: number; y: number; view: DraftViewport | undefined } | null>(null);
   const createAtPointer = useCallback(
     (preset: Preset) => {
       const state = useEditorStore.getState();
       const { nodes: selectedNodes } = state.selection;
       const host = selectedNodes.length === 1 ? state.document.nodes.find((n) => n.id === selectedNodes[0]) : undefined;
-      const size = defaultSizeFor(preset.type);
+      // As it will be drawn: a Load Balancer is not the size of a Service, nor is its anchor where a
+      // Service's is.
+      const shape = createNode({ ...presetInput(preset, theme), x: 0, y: 0 });
       // Under the pointer, near the selection or in the middle of the view, and never on top of a
       // shape already there (`placeNewShape`).
-      const spot = placeNewShape(state.document, size, {
-        pointer: pointer.known ? pointerFlow() : undefined,
+      const last = pointedAt.current;
+      const view = cameraNow()?.camera;
+      const unmoved = last?.view && view && sameView(last.view, view) && Math.hypot(pointer.screenX - last.x, pointer.screenY - last.y) <= DRAG_THRESHOLD_PX;
+      const pointed = pointer.known && !(unmoved && host && host.type !== 'group');
+      const spot = placeNewShape(state.document, shape, {
+        pointer: pointed ? pointerFlow() : undefined,
         host,
         middle: screenToFlowPosition(canvasCenter()),
       });
       // That is a top-left for the real size; `createAt` takes the default-centred one.
-      const position = { x: spot.x - 88 + size.width / 2, y: spot.y - 34 + size.height / 2 };
+      const position = { x: spot.x - 88 + shape.width / 2, y: spot.y - 34 + shape.height / 2 };
       // Both of this function's own call sites (the bare-letter shortcut, the palette's "Add
       // <type>") are keyboard/command-driven, never a mouse gesture — so unlike `createAt` itself,
       // this one always opens the new element ready to name.
-      return createAt(preset, position, true);
+      const made = createAt(preset, position, true);
+      // Opening its name brings a shape into view (`useNamedInView`); one with no name to type is
+      // brought into view here.
+      if (made && !hasNameToType(made.type)) slideIntoView(made, setViewport);
+      if (pointer.known) pointedAt.current = { x: pointer.screenX, y: pointer.screenY, view: cameraNow()?.camera };
+      return made;
     },
-    [createAt, screenToFlowPosition],
+    [createAt, screenToFlowPosition, setViewport, theme],
   );
 
   // The one way to start presenting — the toolbar's Present button, the ⌘Enter chord, the palette
@@ -616,6 +622,7 @@ function EditorScreen({ session }: { session: DocumentSession }) {
   const drawingKeys = useRef<DrawingKeys>({ inside: (id) => void lookInside(id), place: () => false });
   const runChosenKey = useRef<(commandId: string) => void>(() => {});
   useKeyboard({ createAtPointer, onPresent, playback, junctionKeys, drawingKeys, runChosenKey });
+  useSaveKey(session.retrySave, session.durable);
   useSelectionAnnouncements();
 
   // A file or flowchart text dropped onto the canvas. The browser's default for a dropped file is
@@ -639,9 +646,10 @@ function EditorScreen({ session }: { session: DocumentSession }) {
         void takeSourceDrop(source, (file) => void importDroppedFile(file, session));
         return;
       }
-      const file = event.dataTransfer?.files[0];
-      if (file) {
-        void importDroppedFile(file, session);
+      const files = [...(event.dataTransfer?.files ?? [])];
+      if (files[0]) {
+        // One is a diagram to look at; several are filed, and the diagram being drawn stays.
+        void (files.length === 1 ? importDroppedFile(files[0], session) : importSeveral(files, session));
         return;
       }
       const text = event.dataTransfer?.getData('text/plain');
@@ -773,6 +781,10 @@ function EditorScreen({ session }: { session: DocumentSession }) {
       if (armed) createAt(armed, position, true, spliceEdgeId);
     },
     [armed, createAt],
+  );
+  const onDrawShape = useCallback(
+    (preset: Preset, box: Rect) => void createAt(preset, { x: box.x + box.width / 2 - 88, y: box.y + box.height / 2 - 34 }, true, undefined, box),
+    [createAt],
   );
   const onFollowJunction = useCallback((nodeId: string) => void followJunction(buildCommandContext(), nodeId), [buildCommandContext]);
   const onQuickConnectMenu = useCallback<NonNullable<CanvasProps['onQuickConnectMenu']>>(
@@ -906,6 +918,7 @@ function EditorScreen({ session }: { session: DocumentSession }) {
           >
             <Canvas
               onCreateAt={onCanvasCreateAt}
+              onDrawShape={onDrawShape}
               onQuickConnectMenu={onQuickConnectMenu}
               onEmptyCanvasMenu={onEmptyCanvasMenu}
               onFollowJunction={onFollowJunction}
@@ -983,7 +996,7 @@ function EditorScreen({ session }: { session: DocumentSession }) {
           <PresentationCalloutLayer />
           {/* Resting on a shape tells its notes and code; the editing popover stays a click away. */}
           {!presenting && !tracing && !walkingOutage && <AttachmentPeekLayer />}
-          <EmptyState onAddStarter={addStarter} />
+          <EmptyState onAddStarter={addStarter} onPlace={createAtPointer} />
           {!presenting && <ContinuationAnnouncer />}
           {!presenting && !tracing && !walkingOutage && !readOnly && <Inspector />}
           {!presenting && !tracing && <FlowPanel onPresent={onPresent} />}
@@ -1117,6 +1130,28 @@ const PLAIN_ARROWS: ReadonlySet<string> = new Set(['ArrowUp', 'ArrowDown', 'Arro
 export interface DrawingKeys {
   inside: (id: string) => void;
   place: () => boolean;
+}
+
+const ZOOM_KEYS = { '+': 'zoom-in', '-': 'zoom-out', '0': 'zoom-reset' } as const;
+
+/** The zoom key a press is (`⌘+`, `⌘−`, `⌘0`), or null: also when it has been given to something else. */
+function zoomKeyOf(event: KeyboardEvent): keyof typeof ZOOM_KEYS | null {
+  if (!(event.metaKey || event.ctrlKey) || event.altKey || isImeKeyEvent(event)) return null;
+  const named = namedKey(event);
+  const key = named === '=' ? '+' : named;
+  return (key === '+' || key === '-' || key === '0') && builtInKeyStands(ZOOM_KEYS[key]) ? key : null;
+}
+
+/** ⌘D, ⌘G and ⇧⌘G as they are in a field: they finish what is being typed and then do what they do
+ *  on the canvas, or inside a sequence to the message that was being typed. Null for any other key,
+ *  and for ⌃D on a Mac, which deletes the next letter. */
+function canvasChordOf(event: KeyboardEvent): (() => void) | null {
+  if ((MOD_SYMBOL === '⌘' ? !event.metaKey : !event.ctrlKey) || event.altKey || isImeKeyEvent(event)) return null;
+  const letter = namedKey(event).toLowerCase();
+  const does = (id: string, run: () => void) => (builtInKeyStands(id) ? () => { leaveField(); if (!handleSequenceKey(event)) run(); } : null);
+  if (letter === 'd' && !event.shiftKey) return does('duplicate', () => useEditorStore.getState().duplicateSelection());
+  if (letter !== 'g') return null;
+  return event.shiftKey ? does('ungroup', () => useEditorStore.getState().ungroupSelection()) : does('group', groupSelected);
 }
 
 // oxlint-disable-next-line react/only-export-components -- see above
@@ -1260,12 +1295,24 @@ export function useKeyboard({
 
   // Cmd/Ctrl+V is a real OS paste gesture, so the browser fires a native `paste` event carrying
   // `clipboardData` synchronously — reading that needs no `navigator.clipboard` permission at all,
-  // unlike `syncClipboardFromSystem()`'s async Clipboard API read. This is why plain ⌘V never
+  // unlike the async Clipboard API's read. This is why plain ⌘V never
   // triggers a permission prompt; only the context-menu/palette "Paste" commands do (they have no
   // real `ClipboardEvent` to read from — see `requestClipboardRead` in `lib/clipboardPermission.ts`).
   useEffect(() => {
     const onPaste = (event: ClipboardEvent) => {
-      if (isEditableTarget(event.target)) return;
+      if (isEditableTarget(event.target)) {
+        // Copied shapes travel as text only this app reads. Pasted into a name, they are their names;
+        // into code, that text may be just what was wanted.
+        const inCode = event.target instanceof Element && event.target.matches('.dc-node-editor-code, .dc-attachment-editor-code');
+        const pasted = event.clipboardData?.getData('text/plain') ?? '';
+        const names = inCode ? null : namesOfCopied(pasted);
+        // A field that stops at a length drops the rest of a paste without a word.
+        if (runsOver(event.target, names ?? pasted)) useUiStore.getState().notify(CUT_SHORT);
+        if (names === null) return;
+        event.preventDefault();
+        window.document.execCommand('insertText', false, names);
+        return;
+      }
       if (useUiStore.getState().commandPaletteOpen) return;
       if (useUiStore.getState().contextMenu) return;
       // Nothing lands behind a dialog, and a presentation is read-only.
@@ -1273,28 +1320,13 @@ export function useKeyboard({
       // Nor mid-drag: it would fold into the gesture's own undo step.
       if (useUiStore.getState().interactionActive) return;
       event.preventDefault();
-      // Best-effort adoption of whatever the OS clipboard actually handed us — foreign text, or
-      // none at all (e.g. a blocked/failed clipboard write elsewhere), is not an error. `paste()`
-      // always runs regardless, same as the old keydown handler did after its own best-effort
-      // sync: same-tab paste must keep working off the in-memory clipboard even when nothing came
-      // through here.
-      const text = event.clipboardData?.getData('text/plain');
-      // Text that isn't shapes was copied after this tab's last copy, so the shapes still held in
-      // memory are not what the person means to paste — pasting them anyway dropped a stale copy.
-      if (text && !useEditorStore.getState().applyExternalClipboardText(text)) {
-        // Foreign text that reads as a Mermaid flowchart is drawn, in this room, as one undo step
-        // (`importIntoEditor.ts`); any other text is still nothing to paste.
-        if (looksLikeMermaid(text)) {
-          void insertMermaidText(text);
-          return;
-        }
-        useUiStore.getState().notify('Nothing to paste — the clipboard holds text, not shapes.');
-        return;
-      }
-      const target = pointer.known
-        ? pointerFlow()
-        : screenToFlowPosition(canvasCenter());
-      useEditorStore.getState().paste(target);
+      // Nothing at all (a blocked or failed clipboard write elsewhere) is not an error: the copy this
+      // tab holds in memory is pasted then.
+      const data = event.clipboardData;
+      pasteHeld(
+        { text: data?.getData('text/plain'), picture: Boolean(data && Array.from(data.items ?? []).some((item) => item.type.startsWith('image/'))) },
+        pointer.known ? pointerFlow() : screenToFlowPosition(canvasCenter()),
+      );
     };
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
@@ -1349,15 +1381,45 @@ export function useKeyboard({
       if (uiState.continuation?.trigger !== 'select') return;
       if (uiState.quickConnect || uiState.contextMenu || uiState.commandPaletteOpen) return;
       // A panel open on the selected node's popover (colour, typography, a type dropdown, an
-      // attachment card) closes first. Those listen on `window` in the capture phase too, where
-      // `stopPropagation` can't hold them back, so one Escape would otherwise do both.
-      if (uiState.openAttachmentDetail || document.querySelector('.dc-popover-panel, .dc-inspector-select-menu')) return;
+      // attachment card) closes first, and so does Zoom or History in the canvas's corners. Those
+      // listen on `window` in the capture phase too, where `stopPropagation` can't hold them back, so
+      // one Escape would otherwise do both. (The corner's own keyboard region is no answer: Safari
+      // leaves the keyboard with the page when one of its buttons is pressed.)
+      if (uiState.openAttachmentDetail || document.querySelector('.dc-popover-panel, .dc-inspector-select-menu, .dc-ambient-popover')) return;
       event.preventDefault();
       event.stopPropagation();
       uiState.dismissContinuation();
     };
     window.addEventListener('keydown', onEscapeCapture, true);
     return () => window.removeEventListener('keydown', onEscapeCapture, true);
+  }, []);
+
+  // Typing on the canvas, some ⌘ keys are still the canvas's: no field has a use for them, and left to
+  // the browser ⌘+ blew up the whole page, ⌘D asked to bookmark it and ⌘G searched it. In the capture
+  // phase, since a field keeps its keys to itself.
+  useEffect(() => {
+    const onCanvasKey = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || !isEditableTarget(event.target) || !(event.target instanceof Element) || !event.target.closest('.dc-canvas')) return;
+      const zoom = zoomKeyOf(event);
+      const act = zoom ? () => void (zoom === '0' ? zoomTo(1) : zoom === '-' ? zoomOut() : zoomIn()) : canvasChordOf(event);
+      if (!act) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat || zoom) act();
+    };
+    window.addEventListener('keydown', onCanvasKey, true);
+    return () => window.removeEventListener('keydown', onCanvasKey, true);
+  }, [zoomIn, zoomOut, zoomTo]);
+
+  // A browser may read a Backspace nobody claims as Back (WebKit does, where that is switched on), and
+  // pressed with an arrow in hand, in a menu, while presenting or in the viewer it left the diagram for
+  // Home. In the capture phase, since a menu keeps the bare keys to itself.
+  useEffect(() => {
+    const claimBackspace = (event: KeyboardEvent) => {
+      if (event.key === 'Backspace' && !takesWords(event.target)) event.preventDefault();
+    };
+    window.addEventListener('keydown', claimBackspace, true);
+    return () => window.removeEventListener('keydown', claimBackspace, true);
   }, []);
 
   // The bare keys below ask how focus reached a control (`keyboardFocusIsOnControl`), so how it
@@ -1401,14 +1463,15 @@ export function useKeyboard({
 
       const meta = event.metaKey || event.ctrlKey;
       const state = useEditorStore.getState();
+      const letter = namedKey(event).toLowerCase();
       // Presenting is read-only: the canvas already refuses pointer edits and the palette
       // offers present-only commands, so the keyboard must not be the one way to edit.
       const presenting = state.mode === 'present';
 
       // G follows the selected Junction to where it continues; ⇧G and ⌥G go back and forward along
       // that trail. Ahead of everything a presentation turns away: a presenter follows one too, and
-      // comes back the same way. By `event.code`: ⌥G types © on a Mac.
-      if (event.code === 'KeyG' && !meta && !event.repeat && !(!focusIsOnCanvas() && keyboardFocusIsOnControl())) {
+      // comes back the same way.
+      if (letter === 'g' && !meta && !event.repeat && !(!focusIsOnCanvas() && keyboardFocusIsOnControl())) {
         if (junctionKeys?.current(event.shiftKey ? 'back' : event.altKey ? 'forward' : 'follow')) {
           event.preventDefault();
           return;
@@ -1453,7 +1516,7 @@ export function useKeyboard({
       }
 
       if (meta) {
-        const key = event.key.toLowerCase();
+        const key = letter;
         if (presenting && ['z', 'y', 'x', 'd', 'a', 'g', 'b', 'i'].includes(key)) return;
         if ((key === 'c' || key === 'x' || key === 'a') && !event.shiftKey && isTextChord(event)) return;
         switch (key) {
@@ -1520,7 +1583,7 @@ export function useKeyboard({
             // Held down, each repeat wrapped the boundary just made in another one.
             if (event.repeat) return;
             if (event.shiftKey) state.ungroupSelection();
-            else state.groupSelection();
+            else groupSelected();
             return;
           case 'enter':
             event.preventDefault();
@@ -1589,7 +1652,7 @@ export function useKeyboard({
                 : undefined;
             if (only?.type !== 'text') return;
             event.preventDefault();
-            if (event.key.toLowerCase() === 'b') {
+            if (key === 'b') {
               state.updateNodeById(only.id, { textBold: !only.textBold }, 'Toggle bold');
             } else {
               state.updateNodeById(only.id, { textItalic: !only.textItalic }, 'Toggle italic');
@@ -1601,22 +1664,20 @@ export function useKeyboard({
         }
       }
 
-      // Matched by `event.code` (the physical key) rather than `event.key` (the character a
-      // layout produces for Shift+Digit1/Shift+Slash) — on a layout where Shift+1 doesn't type
-      // '!', or Shift+/ doesn't type '?', matching the produced character would silently never
-      // fire. Pulled out of the switch below since `switch (event.key)` can't express this.
-      if (event.shiftKey && event.code === 'Slash') {
+      // Wherever a keyboard has its "?" (⇧ß in German, ⇧, in French), and where it is on a US one for
+      // a layout that types something else there. Ahead of ⇧ and a letter below: on a French
+      // keyboard the key that types "?" is where a US one has M.
+      if (!event.altKey && (event.key === '?' || (event.shiftKey && event.code === 'Slash' && !/^[a-z]$/.test(letter)))) {
         // Otherwise the "?" that opened the sheet types itself into the sheet's own filter.
         event.preventDefault();
         setShortcutsOpen(true);
         return;
       }
 
-      // Alt+O: the Outline. By `event.code` for the same reason as above — on macOS, Option+O
-      // produces "ø", so the character can never match. Ahead of the keyboard-region check so the
+      // Alt+O: the Outline. Ahead of the keyboard-region check so the
       // chord that opened the panel also closes it from inside; dead while presenting, where the
       // panel is not shown.
-      if (event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey && event.code === 'KeyO') {
+      if (event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey && letter === 'o') {
         if (presenting || modalIsOpen()) return;
         event.preventDefault();
         const ui = useUiStore.getState();
@@ -1629,6 +1690,7 @@ export function useKeyboard({
       // Backspace delete the selection. ⌘ chords above still reach the canvas.
       if (isInOwnKeyboardRegion(event.target) || modalIsOpen()) return;
 
+      // By where the key is: ⇧1 types something else on every layout.
       if (event.shiftKey && event.code === 'Digit1') {
         // Dead while presenting, like the bare keys below: a plain fit ignores the presentation's
         // insets and leaves guided framing on, so the next step would snap the camera back. The
@@ -1644,7 +1706,7 @@ export function useKeyboard({
       // Enter and Space belong to a focused button, menu item or tab — they activate it.
       if ((event.key === 'Enter' || event.key === ' ') && isActivatableTarget(event.target)) return;
 
-      switch (event.key) {
+      switch (event.key.length === 1 ? letter : event.key) {
         case 'Backspace':
         case 'Delete':
           // The same guard as the letters below: Tabbed onto Share or a status-bar chip, Backspace is
@@ -1654,8 +1716,7 @@ export function useKeyboard({
           if (!focusIsOnCanvas() && keyboardFocusIsOnControl()) return;
           event.preventDefault();
           // ⌥⌫ takes a shape out of the middle of a line and joins the line back up.
-          if (event.altKey) state.deleteSelectionKeepingLines();
-          else state.deleteSelection();
+          deleteSelected({ keepLines: event.altKey });
           return;
         case 'Escape': {
           if (useUiStore.getState().recoveryConnect) {
@@ -1774,7 +1835,6 @@ export function useKeyboard({
           event.preventDefault();
           openContextMenuFromKeyboard();
           return;
-        case 'I': // Caps Lock on, same as F below
         case 'i': {
           // Raise an open point about the selection — the same request the palette's and the context
           // menu's `open-point-add` make. Nothing selected means nothing to be about, so the key
@@ -1789,7 +1849,6 @@ export function useKeyboard({
           useUiStore.getState().setOpenPointPopover({ anchor: targets[0]!, targets, creating: true });
           return;
         }
-        case 'F': // Caps Lock on (Shift+F is turned away just below)
         case 'f':
           // Plain F only — Cmd/Ctrl+F already returned above via the `meta`
           // branch; Shift+F falls through unhandled rather than toggling.
@@ -1911,10 +1970,10 @@ export function useKeyboard({
       }
 
       // ⇧ + a shape's letter turns the selected shapes into that shape (⇧Q → Queue, ⇧D → Data
-      // Store…), keeping their connectors. By `event.code`, so Caps Lock's capital letter — which
-      // arrives without Shift — still drops a shape rather than converting one.
-      if (event.shiftKey && !event.altKey && !meta && event.code.startsWith('Key')) {
-        const target = presetForShortcut(event.code.slice(3));
+      // Store…), keeping their connectors. Shift has to be down: Caps Lock's capital letter still
+      // drops a shape rather than converting one.
+      if (event.shiftKey && !event.altKey && !meta) {
+        const target = presetForShortcut(letter);
         const convertible =
           target !== undefined &&
           isConvertibleType(target.type) &&
@@ -1924,7 +1983,8 @@ export function useKeyboard({
           });
         if (convertible && !playback.active && !state.focus.active && !(!focusIsOnCanvas() && keyboardFocusIsOnControl())) {
           event.preventDefault();
-          if (!event.repeat) state.convertSelection(target.type as ConvertibleType);
+          // Said, with a way back: a name typed over a selected shape starts with ⇧ and a letter too.
+          if (!event.repeat) turnSelectedInto(target.type as ConvertibleType);
           return;
         }
       }
@@ -1933,12 +1993,14 @@ export function useKeyboard({
       // The Pencil: P picks it up to sketch, H highlights, E erases. Each key is one tool: pressed
       // again, it keeps the tool it already has in hand.
       // Read-only canvases and presentations returned above; a view-only collaborator draws nothing.
-      if (['p', 'h', 'e'].includes(event.key.toLowerCase()) && !(!focusIsOnCanvas() && keyboardFocusIsOnControl())) {
+      if (['p', 'h', 'e'].includes(letter) && !(!focusIsOnCanvas() && keyboardFocusIsOnControl())) {
         if (useUiStore.getState().readOnly) return;
         event.preventDefault();
         if (event.repeat) return;
-        const key = event.key.toLowerCase();
-        useUiStore.getState().setPencil(key === 'p' ? 'pen' : key === 'h' ? 'highlighter' : 'eraser');
+        // With nothing sketched there is nothing to erase, and an eraser in hand is a canvas that
+        // has stopped answering.
+        if (letter === 'e' && useUiStore.getState().pencil === null && inkOf(state.document).length === 0) return;
+        useUiStore.getState().setPencil(letter === 'p' ? 'pen' : letter === 'h' ? 'highlighter' : 'eraser');
         return;
       }
       // Not while someone is working a control from the keyboard — Tabbed onto a toolbar, panel or
@@ -1946,7 +2008,7 @@ export function useKeyboard({
       // behind their back is the last thing it means. A button that merely kept focus after a click
       // doesn't count: click Service, press S, and a shape still arrives.
       if (!focusIsOnCanvas() && keyboardFocusIsOnControl()) return;
-      const preset = presetForShortcut(event.key);
+      const preset = presetForShortcut(letter);
       if (preset) {
         event.preventDefault();
         if (event.repeat) return;

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { namedKey } from '../commands/chords';
 import { createDocument } from '../document/factory';
 import { realRepairs } from '../document/validate';
 import { deserializeDocument, serializeDocument } from '../export/project';
@@ -6,6 +7,7 @@ import { logDiagnostic } from '../lib/diagnostics';
 import { isEditableTarget } from '../lib/isEditableTarget';
 import { useUiStore } from '../store/uiStore';
 import type { DocumentSession } from '../store/useDocumentSession';
+import { onWordsHeld, withWordsInHand } from '../store/wordsInHand';
 import type { HostChannel } from './channel';
 import type { CommandMessage, LoadMessage, ToHostMessage } from './embeddedHost';
 import { watchTyping } from '../lib/recentTyping';
@@ -95,12 +97,16 @@ export function useHostDocument(session: DocumentSession, channel?: HostChannel 
     let closeRequests = 0;
 
     const post = (message: ToHostMessage) => host.post(message);
+    // Words still being typed go into the working copy as they are typed (`store/wordsInHand.ts`).
+    const stopWords = onWordsHeld(() => {
+      if (opened && !loading) armChange();
+    });
 
     const postChange = async () => {
       pending = 0;
       if (invalid) return;
       const { useEditorStore, fileWithLiveViewport } = await import('../store/editorStore');
-      const text = serializeDocument(fileWithLiveViewport(useEditorStore.getState()));
+      const text = serializeDocument(fileWithLiveViewport(withWordsInHand(useEditorStore.getState())));
       if (text === hostText) return;
       hostText = text;
       const baseSeq = shownSeq.current;
@@ -110,6 +116,12 @@ export function useHostDocument(session: DocumentSession, channel?: HostChannel 
     const sendChange = () => {
       lastChange = postChange().catch((error: unknown) => logDiagnostic(error, { operation: 'host-change' }));
       return lastChange;
+    };
+
+    // Armed once and not pushed back by later edits, so a long drag or a held arrow key still reaches
+    // the host every `CHANGE_POST_MS`.
+    const armChange = () => {
+      pending ||= window.setTimeout(() => void sendChange(), CHANGE_POST_MS);
     };
 
     /** Posts the waiting edits now rather than when their timer comes round. */
@@ -135,9 +147,7 @@ export function useHostDocument(session: DocumentSession, channel?: HostChannel 
         // Revisions only: panning alone moves the viewport, and a file shouldn't turn dirty for that.
         // Nor does opening a document count as an edit of it.
         if (loading || current.revision === previous.revision) return;
-        // Armed once and not pushed back by later edits, so a long drag or a held arrow key still
-        // reaches the host every `CHANGE_POST_MS`.
-        pending ||= window.setTimeout(() => void sendChange(), CHANGE_POST_MS);
+        armChange();
       });
       await repository.save(document);
       const closes = closeRequests;
@@ -254,7 +264,7 @@ export function useHostDocument(session: DocumentSession, channel?: HostChannel 
     };
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.key.toLowerCase() !== 's') return;
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || namedKey(event).toLowerCase() !== 's') return;
       event.preventDefault();
       void flush()
         .then(() => post({ type: 'draft-canvas:save', saveAs: event.shiftKey }))
@@ -291,6 +301,7 @@ export function useHostDocument(session: DocumentSession, channel?: HostChannel 
       window.removeEventListener('auxclick', onLinkClick, true);
       window.clearTimeout(pending);
       unsubscribe?.();
+      stopWords();
     };
   }, [ready, repository, openDocument, host]);
 

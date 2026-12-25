@@ -1,5 +1,6 @@
 import {
   STYLE_KINDS,
+  isOldApiCard,
   shapeKey,
   shapeKindOf,
   type DocumentStyle,
@@ -140,7 +141,8 @@ function shapeOf(style: DocumentStyle, assets: Map<string, StyleAsset>, type: Dr
   const shadow = own.shadow ?? family.shadow ?? general.shadow ?? true;
   // A kind that says "built-in" keeps its drawing even when the whole type has one.
   const source = own.art !== undefined || own.builtin ? own : family;
-  const art = source.art === undefined ? undefined : assets.get(source.art);
+  const kept = source.art === undefined ? undefined : assets.get(source.art);
+  const art = kept && !isOldApiCard(type, kind, kept) ? kept : undefined;
   if (weight === 1 && corners === 'soft' && shadow && !art) return PLAIN_SHAPE;
   return { weight, corners, shadow, ...(art ? { art, ...(source.fit ? { fit: source.fit } : {}) } : {}), plain: false };
 }

@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { useReactFlow, useViewportStore } from '@xyflow/react';
+import { namedKey } from '../../commands/chords';
 import { effectiveConnectorText } from '../../document/edgeSemantics';
 import { displayNameFor } from '../../document/factory';
 import { linkLabel, webAddress } from '../../document/partContext';
@@ -332,11 +333,8 @@ export function Viewer({ session, playback, top, below, fitOnOpen, following, bu
       if (isEditableTarget(event.target) || event.metaKey || event.ctrlKey || event.altKey) return;
       // The window's key, taken with a control focused too: a letter is not a button's, and the
       // press that made the walkthrough the whole screen leaves the focus on its button.
-      if ((event.key === 'f' || event.key === 'F') && !event.shiftKey && !menuOpen && guided && fullScreen !== null) { event.preventDefault(); toggleScreen(); return; }
+      if (namedKey(event).toLowerCase() === 'f' && !event.shiftKey && !menuOpen && guided && fullScreen !== null) { event.preventDefault(); toggleScreen(); return; }
       if (isActivatableTarget(event.target)) return;
-      // The key that deletes in the editor does nothing here, and must not be left to the browser:
-      // some take Backspace as Back, and the reader would lose the diagram for a slip of the hand.
-      if (event.key === 'Backspace') { event.preventDefault(); return; }
       if (event.key === 'ArrowRight' && chosen) { event.preventDefault(); next(); }
       else if (event.key === 'ArrowLeft' && playback.active) { event.preventDefault(); previous(); }
       else if (event.key === ' ' && chosen) { event.preventDefault(); next(); }

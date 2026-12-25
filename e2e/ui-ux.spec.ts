@@ -36,6 +36,11 @@ test('panning and zooming stay inside the canvas without scrolling the page or c
   await cameraAtRest(page);
   await expect.poll(pageIsContained).toBe(true);
 
+  // Panned clean off everything drawn, the corner says how to get back to it instead of a number.
+  await page.getByRole('button', { name: 'Back to the drawing' }).click();
+  await cameraAtRest(page);
+  await expect(page.getByRole('button', { name: 'Back to the drawing' })).toHaveCount(0);
+
   const beforeZoom = await transform();
   await page.locator('.dc-zoom-value').click();
   await page.getByRole('button', { name: 'Zoom in', exact: true }).click();

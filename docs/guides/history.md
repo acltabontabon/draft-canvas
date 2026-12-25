@@ -6,7 +6,8 @@ up. Browse it, compare versions, restore one, or explore an alternative design.
 ## Recording
 
 A revision is added after 30 seconds without changes, and at least every 2 minutes while you keep
-drawing; change either in [Settings](#settings). If a diagram is open in two browser tabs, only one
+drawing; change either in [Settings](#settings). When three or more shapes go in one step, the
+diagram as it was just before is kept too. If a diagram is open in two browser tabs, only one
 records its history.
 
 The clock in the canvas's bottom-left corner opens a short journal of the diagram: the current

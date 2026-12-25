@@ -14,6 +14,7 @@ import { searchAllowed } from '../src/edges/edgeRoutes';
 import { endpointPlan, type EndpointPlan } from '../src/edges/endpoints';
 import { labelGroupPlan } from '../src/edges/labelGroups';
 import { replyLabelPlan } from '../src/edges/replyLabels';
+import { wordsPlan } from '../src/edges/wordsPlan';
 import { rectOf } from '../src/edges/routing';
 import { PLAN_REACH, sameNodeGeometry, sameNodeGeometryAround, sameRouteGeometryAround } from '../src/edges/sameGeometry';
 import { separationPlan } from '../src/edges/separation';
@@ -321,6 +322,7 @@ function everyPlan(nodes: readonly DraftNode[], edges: readonly DraftEdge[], sco
   const crossings = crossingPlan(nodes, shown, nodes, scope);
   const groups = labelGroupPlan(nodes, shown, scope);
   const replies = replyLabelPlan(nodes, shown, scope);
+  const words = wordsPlan(nodes, shown, scope);
   return {
     crowded: endpoints.crowded,
     skipped: separation.skipped,
@@ -333,6 +335,7 @@ function everyPlan(nodes: readonly DraftNode[], edges: readonly DraftEdge[], sco
       crossings: crossings.crossingsFor(edge.id),
       label: groups.groupFor(edge.id) ?? null,
       reply: replies.shiftFor(edge.id) ?? null,
+      words: words.spotFor(edge.id) ?? null,
       routes: connectorRoutes(edge, doc, scope, byId),
     })),
   };
@@ -371,7 +374,8 @@ function reword(nodes: readonly DraftNode[], random: () => number): DraftNode[] 
 describe('every plan the canvas hands a connector equals one built from nothing', () => {
   const files = startersUnder(STARTERS);
 
-  /** `edits` edits down a chain, each made by `change`, every plan checked against a fresh one after each. */
+  /** `edits` edits down a chain, each made by `change`, every plan checked against a fresh one after
+   *  each: the canvas's own, and what a suggestion asks between one of those and the next. */
   function chain(
     nodes: DraftNode[],
     edges: readonly DraftEdge[],
@@ -383,9 +387,15 @@ describe('every plan the canvas hands a connector equals one built from nothing'
     everyPlan(nodes, edges, 'canvas');
     for (let i = 0; i < edits; i += 1) {
       nodes = change(nodes, random);
-      const got = everyPlan(nodes, edges, 'canvas');
-      const reference = fresh(nodes, edges);
-      expect(got, `edit ${i} of seed ${seed}`).toEqual(everyPlan(reference.nodes, reference.edges, 'transient'));
+      const check = (shapes: readonly DraftNode[], lines: readonly DraftEdge[], scope: 'canvas' | 'transient') => {
+        const got = everyPlan(shapes, lines, scope);
+        const reference = fresh(shapes, lines);
+        expect(got, `edit ${i} of seed ${seed}, ${scope}`).toEqual(everyPlan(reference.nodes, reference.edges, 'transient'));
+      };
+      check(nodes, edges, 'canvas');
+      const from = nodes[(seed + i * 7) % nodes.length]!;
+      const offered = createNode({ id: 'offered', type: 'service', x: from.x + from.width + 90, y: from.y });
+      check([...nodes, offered], [...edges, createEdge({ id: 'offer', source: from.id, target: offered.id, label: 'hands over to' })], 'transient');
     }
   }
 
@@ -462,12 +472,15 @@ describe('a shape that keeps its box but not where its connectors meet it', () =
 
   it('keeps every plan for a rename that leaves each glyph where it stood', () => {
     const store = createNode({ id: 'db', type: 'database', x: 0, y: 0, width: 200, height: 170, text: 'Ledger' });
-    const { nodes, edges } = crossed(store, service('b', 640, 40));
-    const before = crossingPlan(nodes, edges);
+    const { nodes, edges: plain } = crossed(store, service('b', 640, 40));
+    const edges = plain.map((edge) => ({ ...edge, label: 'asks for it', hasResponse: true, response: 'OK' }));
+    const [before, replies, words] = [crossingPlan(nodes, edges), replyLabelPlan(nodes, edges), wordsPlan(nodes, edges)];
     // A card has no glyph at all, and a short name leaves a Data Store's glyph where it stood.
     const renamed = nodes.map((node) => (node.id === 'b' ? { ...node, text: 'Payments' } : node.id === 'db' ? { ...node, text: 'Book' } : node));
     expect(rectOf(renamed[0]!).anchorBand).toEqual(rectOf(store).anchorBand);
     expect(sameNodeGeometry(nodes, renamed)).toBe(true);
     expect(crossingPlan(renamed, edges)).toBe(before);
+    expect(replyLabelPlan(renamed, edges)).toBe(replies);
+    expect(wordsPlan(renamed, edges)).toBe(words);
   });
 });

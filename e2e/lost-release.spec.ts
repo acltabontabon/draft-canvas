@@ -1,11 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
+import { armTool, cameraAtRest, newCanvas } from './canvas';
 import { frames, nestedScene, pullFromHandle } from './nested';
 
 /**
  * A press whose release this page never sees: let go over another window or the browser's own
  * chrome, or swallowed on the way. React Flow goes on waiting for the button to come up, so the
  * gesture stayed open until the next click anywhere, the keyboard held off all the while. The first
- * mouse move with no button down now ends it, with nothing changed.
+ * mouse move with no button down now ends it, with nothing changed. A resize has the same ways out as
+ * a drag, Escape and the window losing focus among them.
  */
 
 async function open(page: Page) {
@@ -35,9 +37,9 @@ const state = (page: Page) =>
   page.evaluate(async () => {
     const [{ useEditorStore }, { useUiStore }] = await Promise.all([import('/src/store/editorStore.ts'), import('/src/store/uiStore.ts')]);
     const editor = useEditorStore.getState();
-    const node = (editor.document.nodes as { id: string; x: number; y: number }[]).find((candidate) => candidate.id === 'o2')!;
+    const node = (editor.document.nodes as { id: string; x: number; y: number; width: number; height: number }[]).find((candidate) => candidate.id === 'o2')!;
     return {
-      at: `${node.x},${node.y}`,
+      at: `${node.x},${node.y} ${node.width}x${node.height}`,
       connectors: editor.document.edges.length as number,
       undo: editor.history.past.length as number,
       held: useUiStore.getState().interactionActive as boolean,
@@ -74,6 +76,114 @@ test('a shape drag whose release never arrives is given up at the next move, and
   expect((await state(page)).held).toBe(false);
 });
 
+for (const [way, giveUp] of [
+  ['is given up on Escape', async (page: Page) => page.keyboard.press('Escape')],
+  ['is given up when the window loses focus', async (page: Page) => page.evaluate(() => window.dispatchEvent(new Event('blur')))],
+  ['is given up at the next move when its release never arrives', async (page: Page, at: { x: number; y: number }) => moveWithNoButton(page, at.x, at.y)],
+] as const) {
+  test(`a resize ${way}, and one that is let go is written where the pointer left it`, async ({ page }) => {
+    await open(page);
+    const shape = page.locator('.react-flow__node[data-id="o2"]');
+    await shape.click();
+    await frames(page, 2);
+    const before = await state(page);
+    const drawn = (await shape.boundingBox())!;
+    const box = (await page.locator('.dc-resize-handle.bottom.right').boundingBox())!;
+    const grip = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    await page.mouse.move(grip.x, grip.y);
+    await page.mouse.down();
+    await page.mouse.move(grip.x + 60, grip.y + 40, { steps: 4 });
+    expect((await state(page)).held).toBe(true);
+    expect((await shape.boundingBox())!.width).toBeGreaterThan(drawn.width + 40);
+
+    await giveUp(page, { x: grip.x + 90, y: grip.y + 60 });
+    // A release that never came is supplied, so the keyboard answers at once. The other two wait for
+    // the real one: the button is still down, and React Flow goes on sending frames.
+    expect((await state(page)).held).toBe(!way.includes('never arrives'));
+    await page.mouse.move(grip.x + 120, grip.y + 80, { steps: 3 });
+    await frames(page, 2);
+    expect(await shape.boundingBox()).toEqual(drawn);
+    await page.mouse.up();
+    await frames(page, 2);
+    expect(await state(page)).toEqual(before);
+
+    // The release comes in the same breath as the last moves, before any of them is drawn. At half
+    // zoom, 80 by 50 on screen is 160 by 100 on the canvas.
+    await page.mouse.move(grip.x, grip.y);
+    await page.mouse.down();
+    await page.evaluate(
+      ([x, y]) => {
+        for (let step = 1; step <= 10; step += 1) {
+          window.dispatchEvent(new MouseEvent('mousemove', { view: window, bubbles: true, cancelable: true, clientX: x! + step * 8, clientY: y! + step * 5, buttons: 1, altKey: true }));
+        }
+        window.dispatchEvent(new MouseEvent('mouseup', { view: window, bubbles: true, cancelable: true, clientX: x! + 80, clientY: y! + 50 }));
+      },
+      [grip.x, grip.y] as const,
+    );
+    await page.mouse.up();
+    await expect.poll(async () => (await state(page)).undo).toBe(before.undo + 1);
+    const [width, height] = (await state(page)).at.split(' ')[1]!.split('x').map(Number);
+    expect(width).toBeGreaterThan(170 + 150);
+    expect(height).toBeGreaterThan(64 + 90);
+  });
+}
+
+// Was: the menu opened over the drawing, the shape was made all the same, and the two took each other's keys.
+test('another button, or the window losing focus, gives up a shape being drawn or carried', async ({ page }) => {
+  await newCanvas(page, 'Given up part way');
+  const drawn = page.locator('.dc-being-drawn');
+  const menu = page.locator('.dc-context-menu');
+  const shapes = page.locator('.react-flow__node');
+  const pane = (await page.locator('.react-flow__pane').boundingBox())!;
+  const from = { x: pane.x + 300, y: pane.y + 260 };
+  const draw = async () => {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 220, from.y + 140, { steps: 6 });
+    await expect(drawn).toHaveCount(1);
+  };
+  const secondButton = async () => {
+    await page.mouse.down({ button: 'right' });
+    await page.mouse.up({ button: 'right' });
+  };
+  const service = page.getByRole('toolbar', { name: 'Create' }).getByRole('button', { name: 'Service', exact: true });
+
+  await armTool(page, 'Service');
+  for (const giveUp of [secondButton, () => page.evaluate(() => void window.dispatchEvent(new Event('blur')))]) {
+    await draw();
+    await giveUp();
+    await expect(drawn).toHaveCount(0);
+    await page.mouse.up();
+    await frames(page, 2);
+    expect(await shapes.count()).toBe(0);
+    await expect(menu).toHaveCount(0);
+    // The drawing is what is given up; the tool is still in hand for another try.
+    await expect(service).toHaveAttribute('aria-pressed', 'true');
+  }
+
+  await page.keyboard.press('Escape');
+  await service.hover();
+  await page.mouse.down();
+  await page.mouse.move(from.x, from.y, { steps: 8 });
+  await expect(drawn).toHaveCount(1);
+  await secondButton();
+  await expect(drawn).toHaveCount(0);
+  await page.mouse.up();
+  await frames(page, 2);
+  expect(await shapes.count()).toBe(0);
+  await expect(menu).toHaveCount(0);
+
+  // And one drawn and let go is made, with the next right-click a menu again.
+  await armTool(page, 'Service');
+  await draw();
+  await page.mouse.up();
+  await expect(shapes).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await cameraAtRest(page);
+  await page.mouse.click(from.x + 20, from.y + 20, { button: 'right' });
+  await expect(menu).toHaveCount(1);
+});
+
 test('a connector being drawn whose release never arrives is dropped at the next move, and connects nothing', async ({ page }) => {
   await open(page);
   const before = await state(page);
@@ -97,4 +207,40 @@ test('a connector being drawn whose release never arrives is dropped at the next
   await frames(page, 1);
   await page.mouse.up();
   await expect.poll(async () => (await state(page)).connectors).toBe(before.connectors + 1);
+});
+
+// Was: Backspace deleted the shape the line was being drawn from, a letter put down another one, a
+// right-click opened two menus, and letting go over the toolbar offered a shape to put under it.
+test('with a connector in hand the keys wait, and another button, or letting go off the canvas or on its own shape, draws nothing', async ({ page }) => {
+  await open(page);
+  const before = await state(page);
+  const shapes = await page.locator('.dc-node').count();
+  const own = (await page.locator('.react-flow__node[data-id="o2"]').boundingBox())!;
+  const toolbar = (await page.getByRole('toolbar', { name: 'Create' }).boundingBox())!;
+  const middle = (box: { x: number; y: number; width: number; height: number }) => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
+  const pull = async (to: { x: number; y: number }) => {
+    expect(await pullFromHandle(page, 'o2')).toEqual({ outcome: 'started' });
+    await page.mouse.move(to.x, to.y, { steps: 6 });
+    expect((await state(page)).connecting).toBe(true);
+  };
+  const nothingDrawn = async () => {
+    await page.mouse.up();
+    await frames(page, 2);
+    expect(await state(page)).toEqual(before);
+    await expect(page.locator('.dc-node')).toHaveCount(shapes);
+    await expect(page.locator('.dc-context-menu, .dc-quick-connect')).toHaveCount(0);
+  };
+
+  await pull({ x: own.x - 40, y: own.y - 40 });
+  for (const key of ['Backspace', 'Delete', 's']) await page.keyboard.press(key);
+  await page.mouse.move(middle(own).x, middle(own).y, { steps: 6 });
+  await nothingDrawn();
+
+  await pull({ x: own.x - 40, y: own.y - 40 });
+  await page.mouse.down({ button: 'right' });
+  await page.mouse.up({ button: 'right' });
+  await nothingDrawn();
+
+  await pull(middle(toolbar));
+  await nothingDrawn();
 });

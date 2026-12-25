@@ -10,9 +10,12 @@ Shortcuts use Mac keys. On Windows and Linux, use `Ctrl` for `⌘` and `Alt` for
 
 ## Line things up
 
-Shapes snap as you drag or resize: to where a connector runs straight, to their neighbours' edges
-and centres, and to equal gaps. Hold `⌥` to turn snapping off. With shapes selected, the bar at the
-bottom offers **Align**, **Distribute** (three or more), **Same width** and **Same height**.
+Shapes snap as you drag them: to where a connector runs straight, to their neighbours' edges and
+centres, and to equal gaps. The edges of one you resize, or draw by dragging, snap to the same
+edges and centres, and its width and height to a neighbour's, shown measured on both. Hold `⌥` to
+turn snapping off, and press `Esc` to take back a resize before you let go. With shapes selected,
+the bar at the bottom offers **Align**, **Distribute** (three or more), **Same width** and **Same
+height**.
 
 ## Make room
 
@@ -26,9 +29,9 @@ or back. A boundary the line crosses stretches with what it holds. The drag is o
 
 - It nudges a shape up to 32 pixels to straighten a small step in a connector.
 - It re-attaches a connector drawn through a shape so it goes round.
-- It clears a caption that a shape, another caption, another line or an arrowhead crowds: first by
-  moving the words along their own line, then by re-routing an automatic connector or nudging a
-  shape.
+- It clears words a shape, other words, another line or an arrowhead still crowds, after the
+  drawing has [moved what it could](shapes-and-connectors.md#connect-shapes): further along their
+  own line, or by re-routing an automatic connector or nudging a shape.
 
 Pinned ends, bends you drew and [locked shapes](#lock-position) stay as they are. A caption it
 can't clear is named in the bar, and Tidy up never calls the diagram tidy while one is left.

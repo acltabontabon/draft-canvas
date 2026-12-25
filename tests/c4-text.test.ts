@@ -12,6 +12,7 @@ import { renderDocumentSvg } from '../src/render/svg/document';
 import { createDocument } from '../src/document/factory';
 import { walkGraphs } from '../src/depth/tree';
 import { useEditorStore } from '../src/store/editorStore';
+import { useUiStore } from '../src/store/uiStore';
 
 const shape = (id: string, extra: Record<string, unknown> = {}) => ({ id, type: 'service', x: 0, y: 0, width: 176, height: 68, z: 0, text: id, ...extra });
 
@@ -147,16 +148,27 @@ describe('C4 text grows a shape only when growing shows it', () => {
 });
 
 describe('edited shape names fit without shortening', () => {
-  it('explicitly fits an existing small box without changing its name or position', () => {
+  it('explicitly fits an existing small box without changing its name or where its middle is', () => {
     const node = createNode({ type: 'service', x: 100, y: 200, text: 'LongArchitectureName'.repeat(8) });
     useEditorStore.setState({ document: { ...createDocument('Saved names'), nodes: [node] }, path: [], outer: null, history: { past: [], future: [] }, selection: { nodes: [node.id], edges: [] } });
     expect(describeNode(node, describeContext(LIGHT)).shapes.some((s) => s.t === 'text' && s.layout.truncated)).toBe(true);
     useEditorStore.getState().fitSelectedLabels();
     const grown = useEditorStore.getState().document.nodes[0]!;
-    expect(grown).toMatchObject({ text: node.text, x: node.x, y: node.y });
+    expect(grown.text).toBe(node.text);
+    expect(Math.abs(grown.x + grown.width / 2 - node.x - node.width / 2)).toBeLessThan(0.51);
+    expect(Math.abs(grown.y + grown.height / 2 - node.y - node.height / 2)).toBeLessThan(0.51);
     expect(describeNode(grown, describeContext(LIGHT)).shapes.every((s) => s.t !== 'text' || !s.layout.truncated)).toBe(true);
     useEditorStore.getState().undo();
     expect(useEditorStore.getState().document.nodes[0]).toEqual(node);
+  });
+
+  // Was: asked for by name where there was nothing to do, it did nothing and said nothing.
+  it('says so when there is nothing to fit', () => {
+    const node = createNode({ type: 'service', x: 0, y: 0, text: 'Orders' });
+    useEditorStore.setState({ document: { ...createDocument('Fits'), nodes: [node] }, path: [], outer: null, history: { past: [], future: [] }, selection: { nodes: [node.id], edges: [] } });
+    useEditorStore.getState().fitSelectedLabels();
+    expect(useEditorStore.getState().document.nodes[0]).toBe(node);
+    expect(useUiStore.getState().toasts.at(-1)?.message).toBe('This shape already shows all its words.');
   });
 
   for (const type of ['service', 'database', 'queue', 'actor', 'component', 'group'] as const) {

@@ -1,5 +1,6 @@
 import { CONNECTOR_STYLE, connectorStrokePath, styledConnectorPath } from '../render/connectorStyle';
 import type { DraftEdge, DraftNode, OpenPoint } from '../document/types';
+import { drawnOf, touching, type Drawn } from '../nodes/contact';
 import { MARKER_SIZE, describeMarker, type OccupiedRect } from '../openPoints/marker';
 import type { Shape } from '../render/displayList';
 import { builtinStyle, type ResolvedStyle } from '../render/style/resolve';
@@ -7,7 +8,7 @@ import { sketchArrowPath } from '../render/roughness/roughArrow';
 import { markerRef, originRef } from '../render/svg/markers';
 import type { Theme } from '../render/theme/tokens';
 import { FONTS, LINE_HEIGHTS } from '../render/text/fonts';
-import { layoutText, type TextLayout } from '../render/text/layout';
+import { layoutText } from '../render/text/layout';
 import type { TextMeasurer } from '../render/text/measure';
 import type { PersonalityPreset } from '../theme/usePersonality';
 import {
@@ -34,6 +35,7 @@ import { badgeCrowds, badgePoint } from './badgePoint';
 import { describeAttachmentChips } from './attachmentChips';
 import { connectorMarkRow, markRowAttachmentsWidth } from './connectorMarks';
 import { bridgePath } from './bridge';
+import { touchingLine } from './contact';
 import { computeEdgeRoutes, routedCaption, routedLabel, withCaptionAt, type EdgeRoutes } from './edgeRoutes';
 import { sequenceAnchorRect } from './sequenceAnchors';
 
@@ -46,6 +48,7 @@ import { connectorCaptionText } from './captionText';
 import { CAPTION_PADDING_X, CAPTION_PADDING_Y, LABEL_PADDING_X, LABEL_PADDING_Y, LABEL_STEP_GAP, LABEL_STEP_SIZE, LABEL_STEP_TEXT, RECOVERY_LABEL_GAP, fittedConnectorCaption, labelChipSize, layoutEdgeLabel, layoutEdgeResponse, layoutRecoveryLabel } from './labelLayout';
 import { compensationLabelParts } from './compensationMarker';
 import { captionAnchor } from './captionBox';
+import { CONDITION_PADDING_Y, conditionChipRect, conditionChipSize, edgeMetaText, layoutConditionChip } from './conditionChip';
 import { PORTAL_RING, portalName, portalOf, portalWordsRect, slotPoint } from './portal';
 import type { PortalSlots } from './portalPlan';
 import { compensationDisplayLabel } from '../document/compensation';
@@ -120,10 +123,6 @@ const BADGE_RADIUS = 8;
  */
 const LABEL_STEP_RING = 1.3;
 const LABEL_STEP_FONT = { ...FONTS.sequenceBadge, size: LABEL_STEP_TEXT };
-const CONDITION_PADDING_X = 6;
-const CONDITION_PADDING_Y = 2;
-/** How far below the label point a condition chip's top sits, in canvas units — `conditionTransform`'s 16px. */
-const CONDITION_OFFSET_Y = 16;
 
 /**
  * The label chip's top-left corner, anchored to whichever side of the line `route.labelSide`
@@ -147,40 +146,7 @@ export function labelChipRect(side: Side, x: number, y: number, w: number, h: nu
 
 /** The caption's box: one function for the canvas, the export and every readability check. */
 export { captionAnchor };
-
-/** The condition chip's one line, laid out once for both renderers. */
-function layoutConditionChip(text: string, measurer?: TextMeasurer): TextLayout {
-  return layoutText(text, {
-    font: FONTS.presetTag,
-    maxWidth: 220,
-    lineHeight: FONTS.presetTag.size * LINE_HEIGHTS.label,
-    maxLines: 1,
-    measurer,
-  });
-}
-
-/** The condition chip's box size, with its padding — `.dc-edge-meta`'s. */
-export function conditionChipSize(text: string, measurer?: TextMeasurer): { width: number; height: number } {
-  const layout = layoutConditionChip(text, measurer);
-  return { width: layout.width + CONDITION_PADDING_X * 2, height: layout.height + CONDITION_PADDING_Y * 2 };
-}
-
-/** Between a connector's words and the condition chip stacked under them. */
-const CONDITION_STACK_GAP = 2;
-
-/**
- * Where the condition chip sits: below the label point (beside the line for a vertical one), or — when
- * the connector's words already hang there (a label or caption under its line, or words beside an
- * upright run that reach that far down) — stacked just under them, never on them. Mirrors
- * `conditionTransform` in `DraftEdgeView.tsx`; `words` is the box both renderers draw the words in.
- */
-export function conditionChipRect(side: Side, x: number, y: number, w: number, h: number, words?: OccupiedRect): { left: number; top: number } {
-  const left = side === 'right' ? x + LABEL_LINE_GAP : side === 'left' ? x - LABEL_LINE_GAP - w : x - w / 2;
-  const top = y + CONDITION_OFFSET_Y;
-  const hits = words !== undefined
-    && left < words.left + words.width && words.left < left + w && top < words.top + words.height && words.top < top + h;
-  return { left, top: hits ? words.top + words.height + CONDITION_STACK_GAP : top };
-}
+export { conditionChipRect, conditionChipSize, edgeMetaText };
 
 export interface DescribedEdge {
   route: RoutedEdge;
@@ -233,6 +199,21 @@ function routesOf(edge: DraftEdge, nodes: Map<string, DraftNode>, ctx: EdgeDescr
   });
 }
 
+/** What a connector meets at each end (`nodes/contact.ts`), or `null` for an end already on its shape. */
+interface Met {
+  source: Drawn | null;
+  target: Drawn | null;
+}
+
+/** What `edge` meets at its two shapes. An end on one part of a sequence meets that part's own edge. */
+function metBy(edge: DraftEdge, nodes: Map<string, DraftNode>, style: ResolvedStyle): Met {
+  const at = (id: string, participant: string | undefined) => {
+    const node = participant ? undefined : nodes.get(id);
+    return node ? drawnOf(node, rectOf(node), style) : null;
+  };
+  return { source: at(edge.source, edge.sourceAnchor?.participantId), target: at(edge.target, edge.targetAnchor?.participantId) };
+}
+
 /** Padding round a portal's words: `.dc-edge-portal-label`'s own (`canvas.css`). */
 const PORTAL_PADDING_X = 6;
 const PORTAL_PADDING_Y = 2;
@@ -243,13 +224,16 @@ const PORTAL_PADDING_Y = 2;
  * marks are not drawn — the label rides in the leaving stub's words, and there is no line to hang
  * the rest on.
  */
-function describePortal(edge: DraftEdge, nodes: Map<string, DraftNode>, route: RoutedEdge, color: string, ctx: EdgeDescribeContext, lineWidth: number): DescribedEdge {
+function describePortal(edge: DraftEdge, nodes: Map<string, DraftNode>, route: RoutedEdge, color: string, ctx: EdgeDescribeContext, lineWidth: number, met: Met): DescribedEdge {
   const source = nodes.get(edge.source);
   const target = nodes.get(edge.target);
   // The same seats the canvas gives them (`portalPlan.ts`), from the same shapes and connectors.
   const slots = source && target ? ctx.portalSlots?.(edge.id) : undefined;
   const ends = slots && source && target ? { source: slotPoint(rectOf(source), slots.source), target: slotPoint(rectOf(target), slots.target) } : route;
-  const portal = portalOf(ends, edge, { source: portalName(source), target: portalName(target) });
+  const portal = portalOf(ends, edge, { source: portalName(source), target: portalName(target) }, {
+    source: touching(ends.source, met.source),
+    target: touching(ends.target, met.target),
+  });
   const stroke = { color, width: lineWidth, linecap: 'round' as const, dash: dashForEdge(edge) };
   const ring = (at: { x: number; y: number }): Shape => ({
     t: 'ellipse',
@@ -317,14 +301,17 @@ export function describeEdge(
   const style = ctx.style ?? builtinStyle(ctx.preset ?? 'clean');
   const { lineWidth, head } = style.connector;
   const color = resolveEdgeColor(edge, nodes.get(edge.source), ctx.theme, style.connector.colour);
-  if (edge.portal) return describePortal(edge, nodes, route, color, ctx, lineWidth);
+  const met = metBy(edge, nodes, style);
+  if (edge.portal) return describePortal(edge, nodes, route, color, ctx, lineWidth, met);
 
   // Geometry (`route`, `labelX`/`labelY`/every overlay below) always reads
   // from the unperturbed `route` object — only the drawn stroke wobbles, so
   // label placement, direction, and attachment points stay exactly as legible
   // as Clean at every preset, and topology/routing never changes.
+  // The stroke alone also runs on to touch what its shapes are drawn as (`edges/contact.ts`).
   const profile = style.hand;
-  const styledPath = styledConnectorPath(route.d, edge);
+  const drawnLine = touchingLine(route, met.source, met.target);
+  const styledPath = styledConnectorPath(drawnLine.d, edge);
   // A path held in reserve is a hairline down a pale lane (`edges/reserve.ts`). Mirrors `DraftEdgeView.tsx`.
   const reserve = heldInReserve(edge);
   const strokeBase = { color, width: reserve ? reserveLine(lineWidth) : lineWidth, linecap: 'round' as const, dash: dashForEdge(edge) };
@@ -372,7 +359,7 @@ export function describeEdge(
           {
             t: 'path',
             d: sketchArrowPath(
-              route.target,
+              drawnLine.target,
               endTangent(route, edge.routing, 'target'),
               arrowSeed(edge.id, ctx.spine),
               profile.arrowJitter,
@@ -406,7 +393,8 @@ export function describeEdge(
       // which meant the reply line stayed perfectly crisp in every export while the live canvas
       // (`DraftEdgeView.tsx`) already wobbled it; fixed to match, using the same shared seed
       // suffix so the two renderers can't quietly disagree on it again.
-      const responseD = connectorStrokePath(styledConnectorPath(responseRoute.d, edge), `${seed}${RESPONSE_SEED_SUFFIX}`, profile);
+      const drawnReply = touchingLine(responseRoute, met.target, met.source);
+      const responseD = connectorStrokePath(styledConnectorPath(drawnReply.d, edge), `${seed}${RESPONSE_SEED_SUFFIX}`, profile);
       const responseHandDrawnArrow = edge.directed && profile.arrowStyle === 'per-edge-hand';
       responseLine = [
         {
@@ -422,7 +410,7 @@ export function describeEdge(
               {
                 t: 'path',
                 d: sketchArrowPath(
-                  responseRoute.target,
+                  drawnReply.target,
                   endTangent(responseRoute, edge.routing, 'target'),
                   `${edge.id}:response-head`,
                   profile.arrowJitter,
@@ -544,7 +532,7 @@ export function describeEdge(
       const captionLayout = fittedConnectorCaption(text, ctx.measurer, collapsed ? route.trunkLabelRoom : route.labelRoom);
       if (captionLayout && !(badgeAt !== null && badgeCrowds(badgeAt, captionAt))) {
         const captionSide = collapsed ? (route.trunkLabelSide ?? route.labelSide) : route.labelSide;
-        const caption = captionAnchor(captionSide, captionAt.x, captionAt.y, captionLayout, collapsed ? responseAway : captionAwayForLane(ctx.lane ?? 0, responseAway));
+        const caption = captionAnchor(captionSide, captionAt.x, captionAt.y, captionLayout, captionAwayForLane(collapsed ? 0 : (ctx.lane ?? 0), responseAway, route.captionAway));
         const captionLeft = caption.align === 'start' ? caption.x : caption.align === 'end' ? caption.x - captionLayout.width : caption.x - captionLayout.width / 2;
         // Mirrors `.dc-edge-caption`: the label's quiet canvas-toned mask, close around the text, so a
         // line running under the words is erased there instead of striking through them.
@@ -729,8 +717,7 @@ export function describeEdge(
   let conditionBox: Rect | undefined;
   if (meta) {
     const layout = layoutConditionChip(meta, ctx.measurer);
-    const w = layout.width + CONDITION_PADDING_X * 2;
-    const h = layout.height + CONDITION_PADDING_Y * 2;
+    const { width: w, height: h } = conditionChipSize(meta, ctx.measurer);
     const { left, top } = conditionChipRect(labelSide, labelX, labelY, w, h, markerOccupied);
     conditionBox = boxOf(left, top, w, h);
     boxes.words.push(conditionBox);
@@ -791,12 +778,4 @@ export function describeEdge(
   }
 
   return { route, line, responseLine, overlay, color, boxes };
-}
-
-
-/** The secondary chip under a connector's caption: its condition in brackets, then its cadence —
- *  one string for both renderers, so the canvas and an export can't word it differently. */
-export function edgeMetaText(edge: Pick<DraftEdge, 'condition' | 'cadence'>): string | null {
-  const parts = [edge.condition ? `[${edge.condition}]` : null, edge.cadence ?? null].filter(Boolean);
-  return parts.length > 0 ? parts.join(' · ') : null;
 }

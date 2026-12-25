@@ -153,6 +153,22 @@ describe('popoverPlacement with a screen-fixed (identity) anchor', () => {
   });
 });
 
+// Was: a popover beside its shape was centred on all of it, so opening the colours under its rows moved
+// the rows up, and the second press on the swatch hit another button.
+describe('a section opened in a popover beside its shape', () => {
+  it('hangs below the rows, which stay where they were', () => {
+    setViewport(1200, 900);
+    const anchors = anchorsForRect({ x: 400, y: 400, width: 100, height: 60 });
+    const topOf = (size: { width: number; height: number; opened?: number }) => {
+      const [, , y] = /translate\(([-\d.]+)px, ([-\d.]+)px\)$/.exec(placementTransform('right', anchors, size, clearances, identity, identity))!;
+      return Number(y) - size.height / 2;
+    };
+    const rows = topOf({ width: 220, height: 80 });
+    expect(topOf({ width: 220, height: 220, opened: 140 })).toBe(rows);
+    expect(topOf({ width: 220, height: 220 })).toBeLessThan(rows);
+  });
+});
+
 describe('clampCenterX', () => {
   beforeEach(() => setViewport(1000, 800));
   afterEach(() => setViewport(originalInnerWidth, originalInnerHeight));

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { createEdge, createNode } from '../src/document/factory';
 import { describeEdge, type EdgeDescribeContext } from '../src/edges/describe';
+import { rectOf } from '../src/edges/routing';
+import { drawnOf, touching } from '../src/nodes/contact';
+import { builtinStyle } from '../src/render/style/resolve';
 import { DARK } from '../src/render/theme/tokens';
 import { StaticTextMeasurer } from '../src/render/text/measure';
 
@@ -67,12 +70,16 @@ describe('Intentional Roughness — connectors never trade legibility for person
     expect(arrow.fill).not.toBe('none');
   });
 
-  it('the inline arrowhead\'s tip is fixed exactly at the routed target point, regardless of amplitude', () => {
+  it('the inline arrowhead\'s tip is fixed exactly where the line meets its target, regardless of amplitude', () => {
     const { edge, nodes } = fixture();
     const sketch = describeEdge(edge, nodes, ctx('sketch'))!;
     const arrow = sketch.line[2] as { d: string };
     const tip = arrow.d.match(/-?\d*\.?\d+/g)!.slice(0, 2).map(Number);
-    expect(tip).toEqual([sketch.route.target.x, sketch.route.target.y]);
+    // The Data Store is a glyph: the route ends at its side, and the drawn line runs on to touch it.
+    const target = nodes.get(edge.target)!;
+    const met = touching(sketch.route.target, drawnOf(target, rectOf(target), builtinStyle('sketch')));
+    expect(met.x).not.toBe(sketch.route.target.x);
+    expect(tip).toEqual([met.x, sketch.route.target.y]);
   });
 
   it('the inline arrowhead is deterministic per edge id', () => {

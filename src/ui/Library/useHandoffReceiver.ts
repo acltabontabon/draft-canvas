@@ -32,16 +32,20 @@ export function useHandoffReceiver(session: DocumentSession): void {
         return;
       }
       if (outcome.kind !== 'received') return;
-      const { restored, renamed, skipped } = outcome.result;
+      const { restored, renamed, already, skipped, unsaved, repaired } = outcome.result;
+      // Already here: `receiveDiagrams` loaded it to read what arrived.
+      const { alreadyHere, restoreTroubles } = await import('../../storage/backup');
+      const troubles = restoreTroubles(outcome.result, 'send them again from the old address');
       await latest.current.refreshProjects().catch(() => {});
       await latest.current.refreshLibrary().catch(() => {});
       if (restored === 0) {
-        notify(skipped.length ? 'None of your diagrams could be read here. Back up at the old address and use Restore instead.' : 'Welcome to the new home. There were no diagrams to bring over.', skipped.length ? 'error' : 'info');
+        const none = unsaved ? `Your diagrams couldn’t be moved in.${troubles}` : skipped.length && !already ? 'None of your diagrams could be read here. Back up at the old address and use Restore instead.' : null;
+        notify(none ?? `Welcome to the new home. ${already ? 'Your diagrams are already here.' : 'There were no diagrams to bring over.'}`, none ? 'error' : 'info');
         return;
       }
       const copies = renamed ? ` (${renamed} as ${renamed === 1 ? 'a copy' : 'copies'})` : '';
       const unread = skipped.length ? ` ${count(skipped.length, 'file')} couldn’t be read.` : '';
-      notify(`Welcome to the new home — ${count(restored, 'diagram')} moved in${copies}.${unread}`);
+      notify(`Welcome to the new home — ${count(restored, 'diagram')} moved in${copies}.${alreadyHere(outcome.result)}${unread}${troubles}`, unsaved || repaired ? 'error' : 'info');
     });
     return () => {
       cancelled = true;

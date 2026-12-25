@@ -74,6 +74,9 @@
       "ellipse": {
         "art": "a14t44cw0vkywxv"
       },
+      "service": {
+        "builtin": true
+      },
       "service:generic": {
         "art": "a1hzptl70patvfc"
       },

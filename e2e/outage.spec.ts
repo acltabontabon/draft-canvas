@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { clickEdge } from './canvas';
+import { cameraAtRest, clickEdge } from './canvas';
 import { notesOnlyDocument, storeDocument, storeWithFlows, type OutageDocument } from './fixtures/outage';
 
 async function importDocument(page: Page, document: OutageDocument, fileName: string) {
@@ -43,6 +43,44 @@ test.describe('Outage walk', () => {
     await expect(headline(page)).toContainText('Pick a service, queue, data store, boundary or connector to take down.');
     await expect(page.locator('.dc-node[data-outage]')).toHaveCount(0);
     await expect(page.getByRole('complementary', { name: 'Outage' })).toHaveCount(0);
+  });
+
+  test('gives back the view its notes moved, but not one the person has moved since', async ({ page }) => {
+    await importDocument(page, storeDocument(), 'store.draftcanvas');
+    await cameraAtRest(page);
+    const camera = () => page.locator('.react-flow__viewport').evaluate((element) => {
+      const { a, e, f } = new DOMMatrix(getComputedStyle(element).transform);
+      return [a.toFixed(2), Math.round(e), Math.round(f)].join(' ');
+    });
+    // Close in on one shape, so the notes have to ask for room.
+    await page.keyboard.press('ControlOrMeta+=');
+    await page.keyboard.press('ControlOrMeta+=');
+    await cameraAtRest(page);
+    const before = await camera();
+    const walk = async () => {
+      await page.locator('.dc-status-outage').click();
+      await takeDown(page, 'payments');
+      await expect.poll(camera).not.toBe(before);
+      await cameraAtRest(page);
+    };
+    const leave = async () => {
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Escape');
+      await expect(page.locator('.dc-canvas')).not.toHaveAttribute('data-outage', 'on');
+      await cameraAtRest(page);
+    };
+    await walk();
+    await leave();
+    expect(await camera()).toBe(before);
+
+    await walk();
+    const pane = (await page.locator('.react-flow__pane').boundingBox())!;
+    await page.mouse.move(pane.x + pane.width / 2, pane.y + pane.height / 2);
+    await page.mouse.wheel(0, 60);
+    await cameraAtRest(page);
+    const mine = await camera();
+    await leave();
+    expect(await camera()).toBe(mine);
   });
 
   test('follows a failing dependency through the queue to the dead-letter queue', async ({ page }) => {

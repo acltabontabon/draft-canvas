@@ -1,7 +1,7 @@
 import { ReactFlowProvider } from '@xyflow/react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createDocument } from '../src/document/factory';
+import { createDocument, createNode } from '../src/document/factory';
 import { useEditorStore } from '../src/store/editorStore';
 import { StatusBar, type SaveFailureActions } from '../src/ui/Editor/StatusBar';
 import { saveFailureMessage } from '../src/storage/saveFailure';
@@ -13,6 +13,10 @@ vi.mock('../src/lib/preferences', () => ({
   readPreference: (key: string) => preferences.get(key) ?? null,
   writePreference: (key: string, value: string) => void preferences.set(key, value),
 }));
+
+// A finger or a mouse, which only the browser's own media query knows.
+const pointer = vi.hoisted(() => ({ coarse: false }));
+vi.mock('../src/lib/pointer', async (original) => ({ ...(await original<typeof import('../src/lib/pointer')>()), coarsePointer: () => pointer.coarse }));
 
 function mount(presenting: boolean, onResolveConflict = vi.fn(), onSaveFailure?: SaveFailureActions) {
   return render(
@@ -66,6 +70,23 @@ describe('StatusBar while editing', () => {
     expect(screen.getByRole('button', { name: 'Zoom, 100%' })).toHaveTextContent('100%');
     expect(screen.queryByRole('button', { name: 'Zoom in' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Zoom out' })).toBeNull();
+  });
+
+  // Was: scrolled away from everything, an empty canvas and "100%", with nothing to say where it went.
+  it('offers the way back in place of the percentage when nothing drawn is on screen', () => {
+    const at = (x: number) => {
+      useEditorStore.setState({ document: { ...createDocument('Away'), nodes: [createNode({ id: 'a', type: 'service', x, y: 100, text: 'Orders' })] } });
+      return render(
+        <ReactFlowProvider initialWidth={1200} initialHeight={800}>
+          <StatusBar durable presenting={false} onResolveConflict={() => {}} />
+        </ReactFlowProvider>,
+      );
+    };
+    const near = at(100);
+    expect(screen.queryByRole('button', { name: /Back to the drawing/ })).toBeNull();
+    near.unmount();
+    at(4000);
+    expect(screen.getByRole('button', { name: /Back to the drawing/ })).toBeTruthy();
   });
 
   it('opens the zoom as a small dialog, and Escape gives focus back to the percentage', () => {
@@ -195,9 +216,35 @@ describe('StatusBar controls say what they do', () => {
   });
 
   it('leaves undo and redo to the keyboard and ⌘K, keeping the bar to one history control', () => {
+    act(() => void useEditorStore.getState().addNode({ type: 'service', x: 0, y: 0 }));
     mount(false);
     expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Redo' })).not.toBeInTheDocument();
+  });
+
+  // Was: with no keyboard to press ⌘Z on, the one way back was a long press on empty canvas.
+  it('has them for a finger, once there is something to take back', () => {
+    pointer.coarse = true;
+    try {
+      useEditorStore.setState({ history: { past: [], future: [] } });
+      const { unmount } = mount(false);
+      expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+      act(() => void useEditorStore.getState().addNode({ type: 'service', x: 0, y: 0 }));
+      const [undo, redo] = [screen.getByRole('button', { name: 'Undo' }), screen.getByRole('button', { name: 'Redo' })];
+      expect(redo).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(undo);
+      expect(useEditorStore.getState().document.nodes).toHaveLength(0);
+      // Still there, with nothing more to give: the arrow under the finger does not move away.
+      expect(undo).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(undo);
+      fireEvent.click(redo);
+      expect(useEditorStore.getState().document.nodes).toHaveLength(1);
+      unmount();
+      mount(true);
+      expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    } finally {
+      pointer.coarse = false;
+    }
   });
 });
 

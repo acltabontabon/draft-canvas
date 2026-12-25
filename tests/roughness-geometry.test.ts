@@ -87,6 +87,27 @@ describe('roughenPath — bow fixes straight-routed connectors never wobbling', 
   });
 });
 
+describe('roughenPath — an outline that ends in Z', () => {
+  const lastPoint = (d: string) => (d.match(/-?\d*\.?\d+/g) ?? []).map(Number).slice(-2);
+
+  it('draws the side it closes with, back to where it started', () => {
+    // A lozenge and a triangle leave their last side to the `Z`, and were drawn with it missing.
+    const triangle = roughenPath('M10 0L20 20L0 20Z', 'n1', 0, 2);
+    expect(lastPoint(triangle)).toEqual([10, 0]);
+    expect(triangle.match(/[LQ]/g)).toHaveLength(3);
+  });
+
+  it('adds nothing to an outline that is already back at its start', () => {
+    expect(roughenPath('M10 0L20 20L0 20L10 0Z', 'n1', 0, 2)).toBe(roughenPath('M10 0L20 20L0 20L10 0', 'n1', 0, 2));
+  });
+
+  it('closes each part of a drawing on its own start', () => {
+    const two = roughenPath('M0 0L10 0L10 10ZM50 50L60 50L60 60Z', 'n1', 0, 2);
+    expect(lastPoint(two)).toEqual([50, 50]);
+    expect(two.match(/[LQ]/g)).toHaveLength(6);
+  });
+});
+
 describe('sketchArrowPath — hand-drawn arrowhead', () => {
   const tip = { x: 100, y: 50 };
   const dir = { x: 1, y: 0 };

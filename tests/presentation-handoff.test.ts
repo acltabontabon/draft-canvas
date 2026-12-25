@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DraftEdge, DraftFlow, DraftNode } from '../src/document/types';
-import { describeFlowStep, routeOf, wayOf, type StepVoice } from '../src/presentation/flowChrome';
+import { describeFlowStep, routeOf, wayOf, type RouteStop, type StepVoice } from '../src/presentation/flowChrome';
 import { resolveFlowSteps } from '../src/presentation/steps';
 
 /**
@@ -26,6 +26,10 @@ function told(nodes: DraftNode[], edges: DraftEdge[], ids: string[], elsewhere?:
   return { steps, byId, voice };
 }
 
+const namesOf = (route: RouteStop[]) => route.map((stop) => stop.name);
+/** The route as the opening line shows it. */
+const lineOf = (route: RouteStop[]) => route.map(({ name, joined }, index) => (index === 0 ? name : `${joined ? '→' : '·'} ${name}`)).join(' ');
+
 const nodes = [shape('client', 'Client'), shape('orders', 'Order Service'), junction('a1', 'j_1'), junction('a2', 'j_1'), shape('partner', 'Partner Adapter'), shape('billing', 'Billing')];
 const edges = [edge('client', 'orders'), edge('orders', 'a1'), edge('a2', 'partner'), edge('a2', 'billing')];
 
@@ -33,9 +37,9 @@ describe('a flow across a linked pair', () => {
   const { steps, byId, voice } = told(nodes, edges, ['client>orders', 'orders>a1', 'a2>partner']);
 
   it('names the route by its shapes: the pair is the way between two of them, not two stops', () => {
-    expect(routeOf(steps, byId, voice)).toEqual(['Client', 'Order Service', 'Partner Adapter']);
+    expect(namesOf(routeOf(steps, byId, voice))).toEqual(['Client', 'Order Service', 'Partner Adapter']);
     // Without a voice it is read as it is labelled, as it always was.
-    expect(routeOf(steps, byId)).toEqual(['Client', 'Order Service', 'A', 'A', 'Partner Adapter']);
+    expect(namesOf(routeOf(steps, byId))).toEqual(['Client', 'Order Service', 'A', 'A', 'Partner Adapter']);
   });
 
   it('tells the step into the Junction by where the flow goes next', () => {
@@ -72,7 +76,7 @@ describe('a Junction whose far side cannot be named', () => {
     expect(story.via).toBeUndefined();
     expect(wayOf(story)).toBe('Continues from A to 2 shapes');
     // The end of what is told here is still a stop on the route, once.
-    expect(routeOf(steps, byId, voice)).toEqual(['Client', 'Order Service', 'A']);
+    expect(namesOf(routeOf(steps, byId, voice))).toEqual(['Client', 'Order Service', 'A']);
   });
 
   it('says where a counterpart in another view is, and never names a shape for it', () => {
@@ -107,6 +111,32 @@ describe('a plain Junction the flow passes through', () => {
   it('is read through the same way', () => {
     expect(describeFlowStep(steps[0]!, byId, voice).headline).toBe('Order Service to Partner Adapter');
     expect(describeFlowStep(steps[1]!, byId, voice).headline).toBe('Order Service to Partner Adapter');
-    expect(routeOf(steps, byId, voice)).toEqual(['Order Service', 'Partner Adapter']);
+    expect(namesOf(routeOf(steps, byId, voice))).toEqual(['Order Service', 'Partner Adapter']);
+  });
+});
+
+describe('the line a flow opens and closes on', () => {
+  const line = (shapes: DraftNode[], edges: DraftEdge[], ids: string[]) => {
+    const { steps, byId, voice } = told(shapes, edges, ids);
+    return lineOf(routeOf(steps, byId, voice));
+  };
+
+  it('has an arrow only where a step goes from the one to the other', () => {
+    const shapes = [shape('shop', 'Shop'), shape('orders', 'Orders'), shape('stock', 'Stock'), shape('mail', 'Mail')];
+    const out = [edge('shop', 'orders'), edge('orders', 'stock'), edge('orders', 'mail')];
+    // Orders asks Stock and then Mail: Stock has nothing to do with Mail.
+    expect(line(shapes, out, ['shop>orders', 'orders>stock', 'orders>mail'])).toBe('Shop → Orders → Stock · Mail');
+  });
+
+  it('follows a pair of Junctions, and a plain one, from the shape before to the shape after', () => {
+    expect(line(nodes, edges, ['client>orders', 'orders>a1', 'a2>partner'])).toBe('Client → Order Service → Partner Adapter');
+    const plain = [shape('orders', 'Orders'), junction('j'), shape('partner', 'Partner')];
+    expect(line(plain, [edge('orders', 'j'), edge('j', 'partner')], ['orders>j', 'j>partner'])).toBe('Orders → Partner');
+  });
+
+  it('never takes a connector drawn the other way for one that leads on', () => {
+    const shapes = [shape('worker', 'Worker'), shape('queue', 'Queue'), shape('store', 'Store')];
+    // Told from the queue to the worker, then the store calls the worker.
+    expect(line(shapes, [edge('queue', 'worker'), edge('store', 'worker')], ['queue>worker', 'store>worker'])).toBe('Queue → Worker · Store');
   });
 });

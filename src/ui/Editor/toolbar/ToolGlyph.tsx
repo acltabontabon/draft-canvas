@@ -40,6 +40,13 @@ const GLYPHS: Record<string, ReactElement> = {
       <path d="M11.4 16.5h5.8" />
     </>
   ),
+  // An arrow as the canvas draws one: out of a shape's edge, round a corner, into another's.
+  arrow: (
+    <>
+      <path d="M3.5 14.5h4.6a2 2 0 0 0 2-2V8.2a2 2 0 0 1 2-2h4" />
+      <path d="M13.4 3.4 16.4 6.2l-3 2.8" />
+    </>
+  ),
   text: (
     <>
       <path d="M4.5 5.5V4h11v1.5" />
@@ -161,6 +168,68 @@ const GLYPHS: Record<string, ReactElement> = {
       <circle cx="7" cy="13.6" r="0.9" />
       <circle cx="10" cy="13.6" r="0.9" />
       <circle cx="13" cy="13.6" r="0.9" fill="currentColor" />
+    </>
+  ),
+  // An API: a service, and the ways in it offers.
+  api: (
+    <>
+      <rect x="9.2" y="3.4" width="7.9" height="13.2" rx="1.9" />
+      <path d="M5.7 5.7h3.5M5.7 10h3.5M5.7 14.3h3.5" />
+      <circle cx="4" cy="5.7" r="1.7" fill="currentColor" />
+      <circle cx="4" cy="10" r="1.7" />
+      <circle cx="4" cy="14.3" r="1.7" />
+    </>
+  ),
+  // The internet: a cloud, and the machines joined up inside it.
+  internet: (
+    <>
+      <path d="M5.4 16.2a3.6 3.6 0 0 1-.6-7.1 5.1 5.1 0 0 1 9.5-1.9 3.7 3.7 0 0 1 2.5 5.1 2.6 2.6 0 0 1-2.3 3.9Z" />
+      <path d="M7.4 13 9.9 9.6l3.2 2.6" strokeWidth="1.1" />
+      <circle cx="7.4" cy="13" r="0.9" fill="currentColor" />
+      <circle cx="9.9" cy="9.6" r="0.9" fill="currentColor" />
+      <circle cx="13.1" cy="12.2" r="0.9" fill="currentColor" />
+    </>
+  ),
+  // A web app: the window it is used in, and somebody pointing at it.
+  'web-app': (
+    <>
+      <rect x="2.6" y="3.4" width="14.8" height="13.2" rx="2.2" />
+      <path d="M2.6 7h14.8" />
+      <path d="M5 5.2h.01M7 5.2h.01" strokeWidth="1.6" />
+      <path d="M9 9.2v4.9l1.4-1.2 1 2.1 1-.5-1-2 1.8-.2Z" fill="currentColor" strokeWidth="0.7" />
+    </>
+  ),
+  // A mobile app: the same, on a phone.
+  'mobile-app': (
+    <>
+      <rect x="5.6" y="2.6" width="8.8" height="14.8" rx="2.2" />
+      <path d="M5.6 6h8.8M8 8.7h4M8 11.1h2.6" />
+      <path d="M8.6 14.3h2.8" strokeWidth="2.4" />
+    </>
+  ),
+  // A function: a lambda, in the one hexagon of the family.
+  function: (
+    <>
+      <path d="M6.9 3.4h6.2a1 1 0 0 1 .8.5l3.2 5.6a1 1 0 0 1 0 1l-3.2 5.6a1 1 0 0 1-.8.5H6.9a1 1 0 0 1-.8-.5L2.9 10.5a1 1 0 0 1 0-1l3.2-5.6a1 1 0 0 1 .8-.5Z" />
+      <path d="M8.1 6.6h1l2.9 6.8h.9M10 9l-2.1 4.4" />
+    </>
+  ),
+  // A firewall: a wall, and the fire held at it.
+  firewall: (
+    <>
+      <rect x="2.6" y="3.8" width="14.8" height="12.4" rx="1.6" />
+      <path d="M2.6 7.9h4.6M12.8 7.9h4.6M2.6 12.1h3.6M13.8 12.1h3.6M10 3.8v1.6M5 7.9v4.2M15 7.9v4.2M7 3.8v4.1M13 3.8v4.1" strokeWidth="1.1" />
+      <path d="M10.1 6.9c.3 1.7 2.6 2.6 2.6 4.8a2.7 2.7 0 0 1-5.4 0c0-1 .5-1.7 1-2.2.1.7.4 1.1.8 1.4-.2-1.4.1-3 1-4Z" fill="currentColor" strokeWidth="0.6" />
+    </>
+  ),
+  // A server: three units in a rack, each with its light on.
+  server: (
+    <>
+      <rect x="3" y="2.9" width="14" height="4.1" rx="1.2" />
+      <rect x="3" y="7.95" width="14" height="4.1" rx="1.2" />
+      <rect x="3" y="13" width="14" height="4.1" rx="1.2" />
+      <path d="M5.8 4.95h.01M5.8 10h.01M5.8 15.05h.01" strokeWidth="1.9" />
+      <path d="M12.2 4.95h2M12.2 10h2M12.2 15.05h2" strokeWidth="1.2" />
     </>
   ),
   // An external system: a system inside a boundary that is not yours.

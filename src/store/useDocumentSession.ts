@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { cloneDocumentAsNew, createDocument } from '../document/factory';
+import { cloneDocumentAsNew, createDocument, isUntouched } from '../document/factory';
 import { DEFAULT_TITLE, titleWithSuffix } from '../document/sanitize';
 import { createId } from '../document/ids';
 import { realRepairs } from '../document/validate';
@@ -17,12 +17,14 @@ import { Autosave } from '../storage/autosave';
 import { storageFailureNotice } from '../storage/saveFailure';
 import { getRepository, reconcileMetadata, type DraftRepository } from '../storage';
 import { IndexedDbRepository, onStorageSuperseded } from '../storage/IndexedDbRepository';
-import { onLibraryChanged, readDeletedIds } from '../storage/libraryStore';
-import { lastOpened, launchChoice, rememberOpened } from '../lib/launch';
+import { onLibraryChanged, patchLibrary, readDeletedIds } from '../storage/libraryStore';
+import { forgetOpened, lastOpened, launchChoice, rememberOpened } from '../lib/launch';
 import { useCollabStore } from './collabStore';
 import { useUiStore } from './uiStore';
 import { veilCovers } from './openingCover';
+import { putInHand } from './settle';
 import { deviceStyle } from './styleStore';
+import { onWordsHeld, saveWordsNow, withWordsInHand } from './wordsInHand';
 
 type EditorStoreModule = typeof import('./editorStore');
 
@@ -173,6 +175,9 @@ export interface DocumentSession {
   /** `projectId`: made from a project's view, the canvas belongs to that project. */
   newDocument: (title?: string, starter?: 'example' | DraftDocument, projectId?: string) => Promise<void>;
   adoptDocument: (document: DraftDocument, options?: { fresh?: boolean }) => Promise<void>;
+  /** Puts diagrams from outside in the Library and opens none: several files brought in at once.
+   *  Resolves how many it now holds, and why the others could not be stored. */
+  keepDocuments: (documents: readonly DraftDocument[]) => Promise<{ kept: number; error?: unknown }>;
   /**
    * Shows a diagram that arrived by share link (`src/share/`): read-only (`uiStore.readOnly`), never
    * saved, never autosaved — it is not in the library until `makeEditableCopy` puts a copy there.
@@ -200,7 +205,7 @@ export interface DocumentSession {
    * `discard` reloads the stored copy, or closes the canvas when it was deleted.
    */
   resolveConflict: (choice: ConflictChoice) => Promise<void>;
-  /** After a failed save: writes what is waiting again. Resolves whether it reached storage. */
+  /** Writes what is waiting now: after a failed save, or asked for (`⌘S`). Resolves whether it reached storage. */
   retrySave: () => Promise<boolean>;
   /**
    * After a failed save: downloads the diagram on screen as a `.draftcanvas` file — the live copy,
@@ -260,6 +265,18 @@ export function useDocumentSession(): DocumentSession {
   // open", cleared the address, and (a reload keeps `history.state`) stepped Back to the Library.
   // Firefox users landed on the Library on every refresh.
   /**
+   * True while the open canvas came from a share link. A ref, like `openIdRef`: the autosave effect
+   * below reads it to stay away from a diagram that is nobody's file, and every path that puts a
+   * real, stored document on screen clears it through `leaveShared`.
+   */
+  const sharedRef = useRef(false);
+
+  /** What is being typed (or nudged) is part of the canvas being left, whichever way it is left: put in it first. */
+  const settleEditor = useCallback(() => {
+    if (openIdRef.current !== null) editorStoreModule?.settling(putInHand);
+  }, []);
+
+  /**
    * Raises the opening veil for `document` and waits until it covers what is on screen, so the
    * screen being left fades out under it and is never cut away (`openingCover.ts`). Called last
    * before the block that puts a document into the editor, with nothing awaited after it.
@@ -280,6 +297,10 @@ export function useDocumentSession(): DocumentSession {
   }, []);
 
   const setOpenId = useCallback((id: string | null) => {
+    const left = openIdRef.current;
+    // Only now that something else is on screen. Let go as it was asked for, a diagram that then would
+    // not open left this one taking edits into Recently deleted, and calling them saved.
+    if (left !== null && (left !== id || sharedRef.current)) autosave.current?.leave(left);
     openIdRef.current = id;
     setOpenIdState(id);
     // Closing the canvas you are sharing (Home, Back, deleting it) ends the session. Left running, it
@@ -290,12 +311,6 @@ export function useDocumentSession(): DocumentSession {
     }
   }, []);
   const notify = useUiStore((state) => state.notify);
-  /**
-   * True while the open canvas came from a share link. A ref, like `openIdRef`: the autosave effect
-   * below reads it to stay away from a diagram that is nobody's file, and every path that puts a
-   * real, stored document on screen clears it through `leaveShared`.
-   */
-  const sharedRef = useRef(false);
   const [protectedShareHash, setProtectedShareHash] = useState<string | null>(() =>
     !hostKind() && shareLinkIsProtected(window.location.hash) ? window.location.hash : null,
   );
@@ -405,7 +420,7 @@ export function useDocumentSession(): DocumentSession {
       onConflict: (_id, kind) =>
         notify(
           kind === 'deleted'
-            ? 'This diagram was deleted in another tab. Your changes here aren’t saved — keep them from the status bar, or export.'
+            ? 'This diagram was deleted in another tab. Nothing you change here is saved unless you choose “Keep this diagram” in the status bar.'
             : 'This diagram was changed in another tab. Choose which copy to keep from the status bar.',
           'error',
         ),
@@ -426,6 +441,7 @@ export function useDocumentSession(): DocumentSession {
     // A shared diagram is read-only and has no row to save into: nothing to track, nothing to schedule.
     if (!openId || sharedRef.current) return;
     let unsubscribe: (() => void) | undefined;
+    let stopWords: (() => void) | undefined;
     let cancelled = false;
     // Already loaded — `openId` is only ever set after the document went into the store — so this
     // subscribes a microtask later, before any edit can happen.
@@ -469,7 +485,13 @@ export function useDocumentSession(): DocumentSession {
         if (state.navigation !== previous.navigation) return;
         if (state.document.metadata.id !== openId) return;
         // No new revision means the camera is all that moved: remembered, but not a content change.
-        autosave.current?.schedule(fileWithLiveViewport(state), { cameraOnly: state.revision === previous.revision });
+        autosave.current?.schedule(fileWithLiveViewport(withWordsInHand(state)), { cameraOnly: state.revision === previous.revision });
+      });
+      // Words still being typed are saved as they go: they reach the diagram only when their field is left.
+      stopWords = onWordsHeld(() => {
+        const state = useEditorStore.getState();
+        if (sharedRef.current || state.document.metadata.id !== openId) return;
+        autosave.current?.schedule(fileWithLiveViewport(withWordsInHand(state)));
       });
       // Canvas Evolution records this copy's history in the background (`store/evolution/`).
       void import('./evolution/bridge').then((history) => {
@@ -479,6 +501,7 @@ export function useDocumentSession(): DocumentSession {
     return () => {
       cancelled = true;
       unsubscribe?.();
+      stopWords?.();
       autosave.current?.untrack(openId);
       void import('./evolution/bridge').then((history) => history.detachHistoryFor(openId));
     };
@@ -488,9 +511,12 @@ export function useDocumentSession(): DocumentSession {
   // `beforeunload` is avoided deliberately: it disables the back/forward cache.
   useEffect(() => {
     const flush = () => {
-      if (document.visibilityState === 'hidden') void autosave.current?.flush();
+      if (document.visibilityState !== 'hidden') return;
+      saveWordsNow();
+      void autosave.current?.flush();
     };
     const flushNow = () => {
+      settleEditor();
       const controller = autosave.current;
       // The flush is a hope, not a promise: the unload aborts any IndexedDB transaction still open,
       // queued requests included — or doesn't, and the write lands. The stash is what a refresh
@@ -515,7 +541,7 @@ export function useDocumentSession(): DocumentSession {
       window.removeEventListener('visibilitychange', flush);
       window.removeEventListener('pagehide', flushNow);
     };
-  }, [repository]);
+  }, [repository, settleEditor]);
 
   const refreshLibrary = useCallback(async () => {
     if (!repository) return;
@@ -523,19 +549,35 @@ export function useDocumentSession(): DocumentSession {
   }, [repository]);
 
   // A diagram moved to or out of Recently deleted (here or in another tab) leaves or rejoins the
-  // list. Other library changes (a pin, a collection) leave it as it is.
+  // list. Other library changes (a pin, a collection) leave it as it is. The one on screen went on
+  // taking edits and saying "Saved locally", into a diagram that is deleted for good in a month.
   useEffect(() => {
     if (!repository || hostKind()) return;
-    let shown = '';
-    void readDeletedIds().then((ids) => (shown = [...ids].sort().join('|')));
-    return onLibraryChanged(() => {
-      void readDeletedIds().then((ids) => {
-        const now = [...ids].sort().join('|');
-        if (now === shown) return;
-        shown = now;
-        void refreshLibrary().catch((error: unknown) => logDiagnostic(error, { operation: 'refresh-library' }));
-      });
-    });
+    let shown: string | null = null;
+    const look = async () => {
+      const ids = await readDeletedIds();
+      const open = sharedRef.current ? null : openIdRef.current;
+      if (open !== null) {
+        // Out of Recently deleted because it was deleted for good is not taken out of it.
+        if (ids.has(open) || (await repository.has(open).catch(() => true))) autosave.current?.setDeletedElsewhere(open, ids.has(open));
+        else if (openIdRef.current === open) autosave.current?.setGoneElsewhere(open);
+      }
+      const now = [...ids].sort().join('|');
+      const changed = shown !== null && now !== shown;
+      shown = now;
+      if (changed) await refreshLibrary().catch((error: unknown) => logDiagnostic(error, { operation: 'refresh-library' }));
+    };
+    void look();
+    // A tab in the background, or kept by the back/forward cache, may have been told nothing.
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void look();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    const stop = onLibraryChanged(() => void look());
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      stop();
+    };
   }, [repository, refreshLibrary]);
 
   /**
@@ -547,8 +589,10 @@ export function useDocumentSession(): DocumentSession {
    */
   const mayLeaveCurrent = useCallback(
     async (nextId: string | null): Promise<boolean> => {
-      if (sharedRef.current || openIdRef.current === null || openIdRef.current === nextId) return true;
-      if ((await autosave.current?.flush()) ?? true) return true;
+      if (openIdRef.current === null || openIdRef.current === nextId) return true;
+      settleEditor();
+      if (sharedRef.current) return true;
+      if ((await autosave.current?.flushToLeave()) ?? true) return true;
       const conflict = editorStoreModule?.useEditorStore.getState().save.conflict;
       notify(
         conflict
@@ -558,7 +602,7 @@ export function useDocumentSession(): DocumentSession {
       );
       return false;
     },
-    [notify],
+    [notify, settleEditor],
   );
 
   const openDocument = useCallback(
@@ -799,11 +843,9 @@ export function useDocumentSession(): DocumentSession {
     if (openIdRef.current && !sharedRef.current) replaceDocUrl(openIdRef.current);
   }, []);
 
-  const adoptDocument = useCallback(
-    async (incoming: DraftDocument, options?: { fresh?: boolean }) => {
-      if (!repository) return;
-      const request = (navigation.current += 1);
-      if (!(await mayLeaveCurrent(null)) || request !== navigation.current) return;
+  /** Stores a diagram that came from outside, as what it is here: the stored copy. */
+  const storeIncoming = useCallback(
+    async (store: DraftRepository, incoming: DraftDocument): Promise<DraftDocument> => {
       // A `projectId` from a document authored in a different browser
       // profile (or whose project was deleted here) would make the canvas
       // invisible in the Library — excluded from Unorganized, with no
@@ -817,18 +859,49 @@ export function useDocumentSession(): DocumentSession {
         delete metadata.projectId;
         document = { ...incoming, metadata };
       }
+      // An imported file keeps the id it was exported with, so re-importing an
+      // older export of a canvas that still lives here would `put` straight
+      // over the newer local copy. Keep both instead: the import becomes a new
+      // canvas. An unreadable existing row counts as taken, never as free — so this asks whether
+      // anything is stored under the id, not whether it can be read.
+      const taken = await store.has(document.metadata.id).catch(() => true);
+      // Taken by one in Recently deleted, it is still a new canvas, but nothing in sight shares its
+      // name, so it keeps its own.
+      const outOfSight = taken && !hostKind() && (await readDeletedIds()).has(document.metadata.id);
+      if (taken) document = cloneDocumentAsNew(document, outOfSight ? document.metadata.title : titleWithSuffix(document.metadata.title, ' copy'));
+      await store.save(document);
+      return document;
+    },
+    [projects],
+  );
+
+  const keepDocuments = useCallback(
+    async (documents: readonly DraftDocument[]) => {
+      if (!repository) return { kept: 0 };
+      let kept = 0;
+      let failed: { error: unknown } | null = null;
+      for (const document of documents) {
+        try {
+          await storeIncoming(repository, document);
+          kept += 1;
+        } catch (error) {
+          logDiagnostic(error, { operation: 'keep-document', documentId: document.metadata.id });
+          failed = { error };
+        }
+      }
+      await refreshLibrary().catch((error: unknown) => logDiagnostic(error, { operation: 'refresh-library' }));
+      return { kept, ...failed };
+    },
+    [refreshLibrary, repository, storeIncoming],
+  );
+
+  const adoptDocument = useCallback(
+    async (incoming: DraftDocument, options?: { fresh?: boolean }) => {
+      if (!repository) return;
+      const request = (navigation.current += 1);
+      if (!(await mayLeaveCurrent(null)) || request !== navigation.current) return;
       try {
-        // An imported file keeps the id it was exported with, so re-importing an
-        // older export of a canvas that still lives here would `put` straight
-        // over the newer local copy. Keep both instead: the import becomes a new
-        // canvas. An unreadable existing row counts as taken, never as free — so this asks whether
-        // anything is stored under the id, not whether it can be read.
-        const taken = await repository.has(document.metadata.id).catch(() => true);
-        // Taken by one in Recently deleted, it is still a new canvas, but nothing in sight shares its
-        // name, so it keeps its own.
-        const outOfSight = taken && !hostKind() && (await readDeletedIds()).has(document.metadata.id);
-        if (taken) document = cloneDocumentAsNew(document, outOfSight ? document.metadata.title : titleWithSuffix(document.metadata.title, ' copy'));
-        await repository.save(document);
+        const document = await storeIncoming(repository, incoming);
         const { useEditorStore } = await loadEditorStore();
         // Saved either way — it's in the Library — but only the latest open/create takes the editor.
         if (request === navigation.current && (await coverFor(document, request))) {
@@ -838,7 +911,7 @@ export function useDocumentSession(): DocumentSession {
           setOpenId(document.metadata.id);
         }
       } catch (error) {
-        logDiagnostic(error, { operation: 'adopt-document', documentId: document.metadata.id });
+        logDiagnostic(error, { operation: 'adopt-document', documentId: incoming.metadata.id });
         notify(storageFailureNotice('save that diagram', error), 'error');
         return;
       }
@@ -846,7 +919,7 @@ export function useDocumentSession(): DocumentSession {
       // failed re-read said "Could not save" about a diagram that was saved.
       await refreshLibrary().catch((error: unknown) => logDiagnostic(error, { operation: 'refresh-library' }));
     },
-    [coverFor, leaveShared, mayLeaveCurrent, notify, projects, refreshLibrary, repository, setOpenId],
+    [coverFor, leaveShared, mayLeaveCurrent, notify, refreshLibrary, repository, setOpenId, storeIncoming],
   );
 
   const makeEditableCopy = useCallback(async () => {
@@ -857,6 +930,40 @@ export function useDocumentSession(): DocumentSession {
     // effect, and the shared copy was never tracked — the copy has to arrive the way any new canvas does.
     await adoptDocument(cloneDocumentAsNew(file, file.metadata.title));
   }, [adoptDocument]);
+
+  /** Blank canvases made in this run and not left yet, and the ones that were left just as blank. */
+  const blanks = useRef(new Set<string>());
+  const swept = useRef(new Set<string>());
+
+  /**
+   * A blank canvas left with nothing put on it leaves nothing behind, as in the desktop app: someone
+   * looking around came home to a row of empty "Untitled draft" tiles. Only ones made here a moment
+   * ago, filed nowhere, and only while the stored copy is still exactly as it was made: never named,
+   * drawn on or changed, in this tab or another. One a search leads back to (`uiStore.cameFrom`) is
+   * kept while that way back is offered, and goes on the way home with the offer.
+   */
+  const sweepBlanks = useCallback(
+    async (open: string | null) => {
+      if (!repository || hostKind()) return;
+      const waiting = open === null ? undefined : useUiStore.getState().cameFrom?.documentId;
+      for (const id of [...blanks.current].filter((blank) => blank !== open && blank !== waiting)) {
+        blanks.current.delete(id);
+        const stored = await repository.load(id).catch(() => null);
+        if (!stored || !isUntouched(stored)) continue;
+        await repository.remove(id).catch((error: unknown) => logDiagnostic(error, { operation: 'delete-document', documentId: id }));
+        swept.current.add(id);
+        forgetOpened(id);
+        const ui = useUiStore.getState();
+        if (ui.cameFrom?.documentId === id) ui.setCameFrom(null);
+      }
+    },
+    [repository],
+  );
+
+  // Left for another diagram; leaving for Home does it on the way (`closeDocument`), before Home lists.
+  useEffect(() => {
+    if (openId) void sweepBlanks(openId);
+  }, [openId, sweepBlanks]);
 
   const newDocument = useCallback(
     /** A blank canvas, or one already holding the bundled example or a gallery starter's diagram. */
@@ -870,6 +977,7 @@ export function useDocumentSession(): DocumentSession {
         // Its own look from the first moment, so it never changes with whoever opens it later.
         const created = started.style ? started : { ...started, style: deviceStyle() };
         const document = projectId ? { ...created, metadata: { ...created.metadata, projectId } } : created;
+        blanks.current.add(document.metadata.id);
         await adoptDocument(document, { fresh: true });
         if (starter === 'example') {
           const { useEditorStore } = await loadEditorStore();
@@ -885,6 +993,7 @@ export function useDocumentSession(): DocumentSession {
   );
 
   const closeDocument = useCallback(async () => {
+    settleEditor();
     // A shared diagram has nothing to flush and nothing stored to prune: it simply leaves the screen.
     if (sharedRef.current) {
       navigation.current += 1;
@@ -899,7 +1008,7 @@ export function useDocumentSession(): DocumentSession {
     // afterwards, and an open asked for while this is still saving is the newer of the two and wins.
     // Numbered only after the awaits, as it first was, this close cancelled that newer open.
     const request = (navigation.current += 1);
-    const saved = (await autosave.current?.flush()) ?? true;
+    const saved = (await autosave.current?.flushToLeave()) ?? true;
     // Superseded: the newer navigation owns the screen now, and says so itself if it cannot leave.
     if (request !== navigation.current) return true;
     if (!saved) {
@@ -916,10 +1025,11 @@ export function useDocumentSession(): DocumentSession {
       return false;
     }
     setOpenId(null);
+    await sweepBlanks(null);
     // Home is already showing; a list that can't be re-read just stays as it was.
     await refreshLibrary().catch((error: unknown) => logDiagnostic(error, { operation: 'refresh-library' }));
     return true;
-  }, [leaveShared, notify, refreshLibrary, setOpenId]);
+  }, [leaveShared, notify, refreshLibrary, setOpenId, settleEditor, sweepBlanks]);
 
   const replaceWithNew = useCallback(
     async (starter?: 'example' | DraftDocument) => {
@@ -1045,6 +1155,11 @@ export function useDocumentSession(): DocumentSession {
         if (id !== null) navigation.current += 1;
         return;
       }
+      // Forward onto a blank canvas that was left blank: there is nothing there to go back to.
+      if (id && swept.current.has(id)) {
+        replaceDocUrl(open);
+        return;
+      }
       if (id) {
         // Back or Forward onto a diagram since moved to Recently deleted: stay where this is.
         void deletedNow().then((deleted) => {
@@ -1062,7 +1177,7 @@ export function useDocumentSession(): DocumentSession {
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, [closeDocument, openDocument, openFromShareHash, urlRouting]);
+  }, [closeDocument, notify, openDocument, openFromShareHash, urlRouting]);
 
   const resolveConflict = useCallback(
     async (choice: ConflictChoice) => {
@@ -1093,7 +1208,14 @@ export function useDocumentSession(): DocumentSession {
         await refreshLibrary().catch((error: unknown) => logDiagnostic(error, { operation: 'refresh-library' }));
         return;
       }
+      const deleted = useEditorStore.getState().save.conflict === 'deleted';
       if (choice === 'keep') {
+        if (deleted) {
+          // Kept, it comes out of Recently deleted. One that has left there for good is written again,
+          // though this tab may not have been told yet: it said "Saved locally" and wrote nothing.
+          const back = await patchLibrary([{ op: 'undelete', ids: [openId] }]);
+          if (!back?.has(openId) && !(await repository?.has(openId).catch(() => true))) controller.setGoneElsewhere(openId);
+        }
         const saved = await controller.resolveConflict('keep', fileWithLiveViewport(useEditorStore.getState()));
         if (!saved) notify('Your changes still couldn’t be saved to this browser. Export the diagram to keep a copy.', 'error');
         return;
@@ -1109,7 +1231,7 @@ export function useDocumentSession(): DocumentSession {
       await controller.resolveConflict('discard');
       // Turned down: a stash of the same edits must not bring them back on the reopen below.
       discardReloadStash(openId);
-      const stillStored = await repository?.has(openId).catch(() => false);
+      const stillStored = !deleted && (await repository?.has(openId).catch(() => false));
       if (stillStored) {
         await openDocument(openId);
         return;
@@ -1121,6 +1243,7 @@ export function useDocumentSession(): DocumentSession {
   );
 
   const retrySave = useCallback(async () => {
+    saveWordsNow();
     const saved = (await autosave.current?.flush()) ?? true;
     if (!saved) notify('Still couldn’t save to this browser. Export the diagram to keep a copy.', 'error');
     return saved;
@@ -1319,6 +1442,7 @@ export function useDocumentSession(): DocumentSession {
     openDocument,
     newDocument,
     adoptDocument,
+    keepDocuments,
     openShared,
     openCollaborative,
     makeEditableCopy,

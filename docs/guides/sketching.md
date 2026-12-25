@@ -3,13 +3,13 @@
 Draw over a diagram with the Pencil: circle a service, underline a risk, highlight a name.
 
 Pick up the Pencil beside **Select** in the toolbar, or press `P`. Its tools replace the shapes in
-the toolbar until you put it down with **Select** or `Esc`.
+the toolbar until you put it down with **Select** or `Esc`, or by adding a shape.
 
 | Tool | For | Key |
 | --- | --- | --- |
 | **Sketch** | Freehand ink that stays exactly as drawn | `P` |
 | **Highlight** | A broad, see-through marker | `H` |
-| **Erase** | Drag across a stroke to take it away | `E` |
+| **Erase** | Drag across a stroke to take it away, once there is one | `E` |
 
 Choose an ink and a width beside them. `Esc` mid-stroke takes back that stroke.
 

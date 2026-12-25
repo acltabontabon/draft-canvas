@@ -1,5 +1,5 @@
 import { categoryOf } from '../document/connectorSemantics';
-import { anchorBandOf, BAND_WORD_FIELDS, type AnchorBand } from '../document/queueGeometry';
+import { bandOf, BAND_WORD_FIELDS, sameBand } from '../document/queueGeometry';
 import type { DraftEdge, DraftNode } from '../document/types';
 import { sequenceAnchorRect } from './sequenceAnchors';
 import { OBSTACLE_REACH, rectOf } from './routing';
@@ -49,11 +49,8 @@ function sameEnds(x: DraftNode, y: DraftNode): boolean {
   if (categoryOf(x) !== categoryOf(y)) return false;
   // What of a shape stands its glyph, and so its connectors' ends, field by field (`bandWords`).
   if (BAND_WORD_FIELDS.every((field) => x[field] === y[field])) return true;
-  return sameBand(anchorBandOf(x), anchorBandOf(y));
+  return sameBand(bandOf(x), bandOf(y));
 }
-
-const sameBand = (a: AnchorBand | undefined, b: AnchorBand | undefined) =>
-  a === b || (a !== undefined && b !== undefined && a.top === b.top && a.bottom === b.bottom && a.left === b.left && a.right === b.right && a.glyphTop === b.glyphTop);
 
 const participantEdges = new WeakMap<readonly DraftEdge[], readonly DraftEdge[]>();
 

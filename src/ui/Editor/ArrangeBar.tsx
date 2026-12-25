@@ -13,6 +13,7 @@ import { Button } from '../common/Button';
 import { Icon } from '../common/Icon';
 import { SegmentedControl } from '../common/SegmentedControl';
 import { startArrange } from '../../commands/arrange';
+import { latestStep, noticeWithUndo } from '../../commands/undoNotice';
 import { CAMERA_MS as CAMERA_MOVES } from '../../camera/moves';
 import { crossingsNote, directionNote, fixesNote, layoutNotes, movesNote, readsAs } from './arrangeSummary';
 
@@ -313,22 +314,14 @@ function unionBounds(a: DraftDocument, b: DraftDocument) {
 function applyArrange(preview: ArrangePreview): boolean {
   const ui = useUiStore.getState();
   const editor = useEditorStore.getState();
-  const before = editor.history.past.at(-1);
+  const before = latestStep();
   const applied = editor.commitArrange(preview);
   ui.setArrangePreview(null);
   if (!applied) {
     ui.notify(`The diagram changed. Choose ${preview.scoped ? 'Arrange selection' : 'Arrange diagram'} again.`);
     return false;
   }
-  const entry = useEditorStore.getState().history.past.at(-1);
-  if (!entry || entry === before) return true;
-  ui.notify('Arranged.', 'info', {
-    label: 'Undo',
-    // Only while this is still the latest step: after anything else, Undo here would undo that.
-    run: () => {
-      const latest = useEditorStore.getState();
-      if (latest.history.past.at(-1) === entry) latest.undo();
-    },
-  });
+  const step = latestStep();
+  if (step && step !== before) noticeWithUndo('Arranged.', step);
   return true;
 }

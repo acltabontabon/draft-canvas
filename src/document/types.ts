@@ -16,7 +16,7 @@ export type NodeKept = 'kind' | 'name' | 'presence' | 'technology';
 export type EdgeKept = 'meaning' | 'presence';
 
 /** Bump when the on-disk shape changes, and add a migration in `migrate.ts`. */
-export const CURRENT_VERSION = 42;
+export const CURRENT_VERSION = 43;
 
 export type DraftFormat = typeof DRAFT_FORMAT;
 
@@ -138,7 +138,27 @@ export type GridMode = (typeof GRID_MODES)[number];
 
 /** Sub-kinds of the developer presets. Purely a labelling convenience — the
  *  base type's silhouette and accent always dominate; see `nodes/describe.ts`. */
-export const SERVICE_KINDS = ['generic', 'api', 'worker', 'external', 'scheduler', 'gateway', 'load-balancer', 'proxy'] as const;
+export const SERVICE_KINDS = [
+  'generic',
+  'api',
+  'worker',
+  'external',
+  'scheduler',
+  'gateway',
+  'load-balancer',
+  'proxy',
+  /** Stands in the path and lets some of what arrives through. A web application firewall too. */
+  'firewall',
+  /** Runs once for each thing that sets it off, with no server of its own to point at. */
+  'function',
+  /** A machine, real or virtual, when the machine is what the diagram is about. */
+  'server',
+  /** Runs in a person's browser, and on a person's phone: used by them, not called. */
+  'web-app',
+  'mobile-app',
+  /** The network between one side and the other, drawn as the cloud everybody draws it as. */
+  'internet',
+] as const;
 export type ServiceKind = (typeof SERVICE_KINDS)[number];
 
 export const DATABASE_KINDS = [

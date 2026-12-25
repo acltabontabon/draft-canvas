@@ -2,9 +2,11 @@ import type { NodeCategory } from '../document/connectorSemantics';
 import type { DraftEdge } from '../document/types';
 import type { TextAlign } from '../render/displayList';
 import { baselineOf, type TextLayout } from '../render/text/layout';
-import type { TextMeasurer } from '../render/text/measure';
+import { getMeasurer, type TextMeasurer } from '../render/text/measure';
 import { connectorCaptionText } from './captionText';
 import { compensationLabelParts } from './compensationMarker';
+import { conditionChipRect, conditionChipSize, edgeMetaText } from './conditionChip';
+import { connectorMarkRow, markRowAttachmentsWidth } from './connectorMarks';
 import { routedLabel, type EdgeRoutes } from './edgeRoutes';
 import { labelChipBox, type LabelGroup } from './labelGroups';
 import { CAPTION_PADDING_X, CAPTION_PADDING_Y, fittedConnectorCaption, labelChipSize, layoutEdgeLabel, layoutRecoveryLabel } from './labelLayout';
@@ -100,11 +102,50 @@ export function connectorWords(edge: DraftEdge, routes: EdgeRoutes, ctx: WordsCo
   const layout = fittedConnectorCaption(caption.text, ctx.measurer, collapsed ? route.trunkLabelRoom : route.labelRoom);
   if (!layout) return null;
   const side = collapsed ? (route.trunkLabelSide ?? route.labelSide) : route.labelSide;
-  const anchor = captionAnchor(side, at.x, at.y, layout, collapsed ? responseAway : captionAwayForLane(ctx.lane, responseAway));
+  const anchor = captionAnchor(side, at.x, at.y, layout, captionAwayForLane(collapsed ? 0 : ctx.lane, responseAway, route.captionAway));
   const left = anchor.align === 'start' ? anchor.x : anchor.align === 'end' ? anchor.x - layout.width : anchor.x - layout.width / 2;
   return {
     box: { x: left - CAPTION_PADDING_X, y: anchor.y - CAPTION_PADDING_Y, width: layout.width + CAPTION_PADDING_X * 2, height: layout.height + CAPTION_PADDING_Y * 2 },
     label: false,
     collapsed,
   };
+}
+
+/** Everything a connector shows at its label point, which goes where its words go. */
+export interface ConnectorStack {
+  words: ConnectorWords | null;
+  /** One box each for the words, the condition under them and the chips of what is attached. A caption
+   *  on a shared trunk stands at the trunk's point, so it is not among its members' own. */
+  boxes: Rect[];
+}
+
+/** The connector's words with what is stacked on them, at rest as `connectorWords` has them. Its
+ *  open-point tab is left out: those belong to the file, not to the connector (`openPoints/`). */
+export function connectorStack(edge: DraftEdge, routes: EdgeRoutes, ctx: WordsContext, ends: { source: Rect; target: Rect }): ConnectorStack {
+  const words = connectorWords(edge, routes, ctx);
+  const own = words && !words.collapsed ? words.box : undefined;
+  const meta = edgeMetaText(edge);
+  if (!meta && !edge.attachments?.length) return { words, boxes: own ? [own] : [] };
+  const route = routes.request;
+  const nudge = labelLaneOffset(route.source.side, route.target.side, ctx.lane);
+  const point = { x: route.labelX + nudge.x, y: route.labelY + nudge.y };
+  const side = labelChipSide(route.labelSide, responseAwayAt(route, routes.response, ctx.lane));
+  let condition: Rect | undefined;
+  if (meta) {
+    const size = conditionChipSize(meta, ctx.measurer);
+    const { left, top } = conditionChipRect(side, point.x, point.y, size.width, size.height, own && { left: own.x, top: own.y, width: own.width, height: own.height });
+    condition = { x: left, y: top, ...size };
+  }
+  const row = connectorMarkRow({
+    point,
+    upright: route.labelSide === 'left' || route.labelSide === 'right',
+    side,
+    ...(own ? { words: own } : {}),
+    ...(condition ? { condition } : {}),
+    attachmentsWidth: markRowAttachmentsWidth(edge.attachments, ctx.measurer ?? getMeasurer()),
+    openPoint: false,
+    source: ends.source,
+    target: ends.target,
+  });
+  return { words, boxes: [own, condition, row?.box].filter((box): box is Rect => box !== undefined) };
 }

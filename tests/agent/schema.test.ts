@@ -83,7 +83,8 @@ describe('MCP tool definitions', () => {
     // 18,800 until an agent could say what stands in for what (2026-12-12): the names of the fields a
     // shape, a boundary and a relationship take for it, one composed op (standIn), one read option and
     // one topic, about 230 bytes. What each means is in the `resilience` topic, not here.
-    expect(Buffer.byteLength(JSON.stringify(TOOLS))).toBeLessThanOrEqual(19_000);
+    // 19,000 until six more kinds of service had a drawing of their own: their names, about 60 bytes.
+    expect(Buffer.byteLength(JSON.stringify(TOOLS))).toBeLessThanOrEqual(19_050);
   });
 
   it('name the documented tools, each with an object input schema and annotations', () => {

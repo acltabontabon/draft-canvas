@@ -117,15 +117,25 @@ describe('a connector and its own shape\'s words', () => {
     // of the line between the two, and the agent moved the provider elsewhere to avoid that.
     const api = shape({ id: 'glyph', serviceKind: 'api', text: 'Order API', description: 'Takes orders, checks stock and charges the card.' }, { width: 180, height: 142 });
     const db = shape({ id: 'db', type: 'database', text: 'Orders', x: api.x + api.width + 143, y: api.y }, { width: 220, height: 126 });
-    const pay = shape({ id: 'pay', serviceKind: 'external', text: 'Payment provider', x: db.x + 22, y: api.y + 180 }, { width: 176, height: 68 });
     const edge: DraftEdge = { id: 'u2', source: 'glyph', target: 'pay', directed: true, routing: 'smoothstep', label: 'Charges card', sourceAnchor: { side: 'right', offset: 0.75 }, targetAnchor: { side: 'left', offset: 0.25 } };
-    const { request } = connectorRoutes(edge, { nodes: [api, db, pay], edges: [edge] }, 'transient')!;
-    expect(request.status).toBe('clear');
-    expect(throughWords(request.d, api)).toBe(false);
-    const points = flattenPath(request.d);
-    const down = points.findIndex((p) => p.y > points[0]!.y + 1);
-    expect(points[down]!.x).toBeGreaterThan(api.x + api.width);
-    expect(points[down]!.x).toBeLessThan(api.x + api.width + 32);
+    const turn = (x: number) => {
+      const pay = shape({ id: 'pay', serviceKind: 'external', text: 'Payment provider', x, y: api.y + 180 }, { width: 176, height: 68 });
+      const { request } = connectorRoutes(edge, { nodes: [api, db, pay], edges: [edge] }, 'transient')!;
+      expect(request.status).toBe('clear');
+      expect(throughWords(request.d, api)).toBe(false);
+      const points = flattenPath(request.d);
+      const down = points.find((p) => p.y > points[0]!.y + 1)!;
+      expect(down.x).toBeGreaterThan(api.x + api.width);
+      return { past: down.x - api.x - api.width, bends: request.d.split('Q').length - 1 };
+    };
+    // With the provider past the store, a line that turned halfway would run through the store.
+    const under = turn(db.x + 200);
+    expect(under.bends).toBe(4);
+    expect(under.past).toBeLessThan(32);
+    // Right below the store it has the gap between the two to go down in, and needs no detour.
+    const between = turn(db.x + 22);
+    expect(between.bends).toBe(2);
+    expect(between.past).toBeLessThan(db.x - api.x - api.width - 32);
   });
 
   it.each([

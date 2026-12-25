@@ -1,4 +1,4 @@
-import { categoryOf } from './connectorSemantics';
+import { baseCategory, categoryOf } from './connectorSemantics';
 import { boundsOf } from './geometry';
 import { SHAPE_VERSION, type DraftEdge, type DraftNode, type LibraryShape, type ShapeKind } from './types';
 import { isFiniteNumber } from '../lib/math';
@@ -35,13 +35,12 @@ export function shapeKindOf(node: DraftNode): ShapeKind | null {
   // connector semantics that is right (a boundary takes no arrows), for a
   // silhouette it is the most recognisable stroke on the canvas.
   if (node.type === 'group') return 'boundary';
-  switch (categoryOf(node)) {
+  switch (baseCategory(categoryOf(node))) {
     case 'service':
     case 'worker':
     case 'scheduler':
     case 'gateway':
-    case 'loadBalancer':
-    case 'proxy':
+    case 'internet':
       return 'service';
     case 'external':
       return 'external';

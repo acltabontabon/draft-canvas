@@ -51,6 +51,8 @@ export interface EvolutionState {
   altName: string | null;
   tip: Oid | null;
   tipAt: number | null;
+  /** The newest version is also the first: while it is what is on screen, there is no earlier one. */
+  tipIsFirst: boolean;
   /** Revisions on this alternative, as far as is known (for the status line). */
   revisions: number;
   capture: CaptureState;
@@ -159,6 +161,7 @@ export const INITIAL_EVOLUTION: EvolutionState = {
   altName: null,
   tip: null,
   tipAt: null,
+  tipIsFirst: false,
   revisions: 0,
   capture: { kind: 'off', reason: 'device' },
   remote: { kind: 'none' },

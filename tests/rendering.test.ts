@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { createAttachment, createDocument, createEdge, createNode, minSizeFor } from '../src/document/factory';
 import { addEdges, addNodes } from '../src/document/operations';
 import { addFlow, addStepToFlow, createFlow } from '../src/document/flow';
-import { ACCENTS, BOUNDARY_PRESETS, EDGE_ROUTINGS, NODE_TYPES, SERVICE_KINDS, type EdgeRouting, type ServiceKind } from '../src/document/types';
+import { ACCENTS, ACTOR_KINDS, ARTIFACT_KINDS, BOUNDARY_PRESETS, COMPONENT_KINDS, DATABASE_KINDS, EDGE_ROUTINGS, NODE_TYPES, QUEUE_KINDS, SERVICE_KINDS, type DraftNode, type EdgeRouting, type ServiceKind } from '../src/document/types';
+import { minResizeSizeFor } from '../src/canvas/resizeSnap';
 import { describeContext, describeNode } from '../src/nodes/describe';
 import type { Shape } from '../src/render/displayList';
 import { renderDocumentSvg } from '../src/render/svg/document';
@@ -17,6 +18,11 @@ import { describeAttachmentTab } from '../src/edges/attachmentChips';
 import { routeBetween, chooseSides, rectOf } from '../src/edges/routing';
 
 const measurer = new StaticTextMeasurer();
+
+/** Every run of words in a shape, however deep a group holds it. */
+function textsIn(shape: Shape): Array<Extract<Shape, { t: 'text' }>> {
+  return shape.t === 'group' ? shape.children.flatMap(textsIn) : shape.t === 'text' ? [shape] : [];
+}
 
 function parseSvg(svg: string): Document {
   return new DOMParser().parseFromString(svg, 'image/svg+xml');
@@ -918,10 +924,11 @@ describe('live resize', () => {
 
   it('draws Generic and External as cards and every other Service kind as its own glyph', () => {
     const ctx = describeContext(LIGHT);
-    const drawn = (serviceKind: ServiceKind) => {
-      const node = createNode({ type: 'service', x: 0, y: 0, text: 'Orders', serviceKind });
+    const drawn = (serviceKind: ServiceKind, text = 'Orders') => {
+      const node = createNode({ type: 'service', x: 0, y: 0, text, serviceKind });
       return { node, shapes: describeNode(node, ctx).shapes };
     };
+    const wordsOf = (shapes: Shape[]) => shapes.filter((s) => s.t === 'text').map((s) => (s.t === 'text' ? s.layout.lines.map((line) => line.text).join(' ') : ''));
     const flat = (shapes: Shape[]): Shape[] => shapes.flatMap((s) => (s.t === 'group' ? flat(s.children) : [s]));
 
     // A card fills its box: its outline starts at the box's own corner.
@@ -935,10 +942,13 @@ describe('live resize', () => {
     for (const kind of glyphKinds) {
       const { node, shapes } = drawn(kind);
       for (const shape of flat(shapes)) if (shape.t === 'rect') expect(shape.w, kind).toBeLessThan(node.width * 0.6);
-      const words = shapes.filter((s) => s.t === 'text').map((s) => (s.t === 'text' ? s.layout.lines.map((line) => line.text).join(' ') : ''));
+      const words = wordsOf(shapes);
       expect(words, kind).toContain('Orders');
-      expect(words.some((word) => word === word.toUpperCase() && word.length >= 3), kind).toBe(true);
+      // The Internet's name is its kind ("Internet", "INTERNET" under it), so it is said once.
+      expect(words.some((word) => word === word.toUpperCase() && word.length >= 3), kind).toBe(kind !== 'internet');
     }
+    const unnamed = drawn('internet');
+    expect(wordsOf(describeNode({ ...unnamed.node, text: '' }, ctx).shapes)).toEqual(['INTERNET']);
 
     // No two kinds share a drawing.
     const signatures = SERVICE_KINDS.map((kind) => JSON.stringify(drawn(kind).shapes.filter((s) => s.t !== 'text')));
@@ -996,6 +1006,34 @@ describe('live resize', () => {
       expect(() => describeNode(node, ctx)).not.toThrow();
       const display = describeNode(node, ctx);
       expect(display.shapes.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('keeps every word inside the box, down to the smallest a resize allows', () => {
+    // The kind under a name (QUEUE, SQL, API) used to hang below a shape made a little smaller, or
+    // be struck through by its frame. It says what the drawing says, so it is the word to go.
+    const ctx = describeContext(LIGHT);
+    const kinds: Array<Partial<DraftNode> & { type: DraftNode['type'] }> = [
+      ...SERVICE_KINDS.map((serviceKind) => ({ type: 'service' as const, serviceKind })),
+      ...COMPONENT_KINDS.map((componentKind) => ({ type: 'component' as const, componentKind })),
+      ...DATABASE_KINDS.map((databaseKind) => ({ type: 'database' as const, databaseKind })),
+      ...ARTIFACT_KINDS.map((artifactKind) => ({ type: 'artifact' as const, artifactKind })),
+      ...QUEUE_KINDS.map((queueKind) => ({ type: 'queue' as const, queueKind })),
+      ...ACTOR_KINDS.map((actorKind) => ({ type: 'actor' as const, actorKind })),
+    ];
+    const wordsOf = (node: DraftNode) => describeNode(node, ctx).shapes.flatMap(textsIn);
+    for (const kind of kinds) {
+      const made = createNode({ ...kind, x: 0, y: 0, text: 'Orders' });
+      const min = minResizeSizeFor(made);
+      for (let height = min.height; height <= made.height; height += 2) {
+        const words = wordsOf({ ...made, width: min.width, height });
+        const where = `${kind.type} ${JSON.stringify(kind)} at ${min.width}×${height}`;
+        for (const word of words) expect(word.y + baselineOf(word.layout, word.layout.lines.length - 1), where).toBeLessThanOrEqual(height);
+        // The name is never what goes.
+        expect(words.map((word) => word.layout.lines[0]?.text), where).toContain('Orders');
+      }
+      // At the size it is given with a name (a Queue is made for its tube alone), it says all it ever says.
+      expect(wordsOf({ ...made, height: Math.max(made.height, 72) })).toHaveLength(wordsOf({ ...made, height: made.height * 2 }).length);
     }
   });
 });

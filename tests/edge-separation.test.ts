@@ -121,6 +121,73 @@ describe('separating connectors that share a corridor', () => {
     expect(plan.tracksFor('a')).toBeUndefined();
   });
 
+  /** How far two lines lie on top of each other. */
+  const shared = (one: readonly { x: number; y: number }[], other: readonly { x: number; y: number }[]) => {
+    let total = 0;
+    for (let i = 1; i < one.length; i += 1) for (let j = 1; j < other.length; j += 1) {
+      const [p, q, r, t] = [one[i - 1]!, one[i]!, other[j - 1]!, other[j]!];
+      for (const [along, across] of [['x', 'y'], ['y', 'x']] as const) {
+        if (Math.abs(p[across] - q[across]) > 0.5 || Math.abs(r[across] - t[across]) > 0.5 || Math.abs(p[across] - r[across]) > 4) continue;
+        total += Math.max(0, Math.min(Math.max(p[along], q[along]), Math.max(r[along], t[along])) - Math.max(Math.min(p[along], q[along]), Math.min(r[along], t[along])));
+      }
+    }
+    return total;
+  };
+
+  describe('two arrows that come at each other along one row', () => {
+    const service = (id: string, x: number, y: number) => createNode({ id, type: 'service', x, y, width: 176, height: 68, text: id });
+    /** a goes down to b along c's row; c goes along that same row and down to d. */
+    const meeting = (b: number) => ({
+      nodes: [service('a', 60, 60), service('c', 320, 200), service('b', b, 200), service('d', b, 340)],
+      edges: [edge('ab', 'a', 'b'), edge('cd', 'c', 'd')],
+    });
+    // They were drawn as one line between C and B, which nothing joins.
+    it.each([840, 1000])('turns each off the row before they meet (the second pair at %i)', (b) => {
+      const { nodes, edges } = meeting(b);
+      const [ab, cd] = lines(nodes, edges);
+      expect(shared(ab!.raw, cd!.raw)).toBeGreaterThan(20);
+      expect(shared(ab!.drawn, cd!.drawn)).toBe(0);
+      // Neither end moved: only where each line turns.
+      for (const { drawn, raw } of [ab!, cd!]) expect([drawn[0], drawn[drawn.length - 1]]).toEqual([raw[0], raw[raw.length - 1]]);
+    });
+
+    // A crossing under the stretch they shared was there all along: showing it is not adding one.
+    it('parts them though they then cross where it can be seen', () => {
+      const nodes = [service('a', 60, 340), service('c', 320, 200), service('b', 840, 200), service('d', 840, 60)];
+      const edges = [edge('ab', 'a', 'b'), edge('cd', 'c', 'd')];
+      const [ab, cd] = lines(nodes, edges);
+      expect(shared(ab!.raw, cd!.raw)).toBeGreaterThan(20);
+      expect(shared(ab!.drawn, cd!.drawn)).toBe(0);
+    });
+  });
+
+  // Judged one run at a time, neither was a crossing under what the two share: they come together
+  // before a corner and part after it, or both.
+  it('parts a request from its own reply all the way round a shape between them', () => {
+    const nodes = [
+      createNode({ id: 'archive', type: 'database', x: 600, y: 0, width: 120, height: 114, text: 'Archive' }),
+      createNode({ id: 'buyer', type: 'actor', x: 0, y: 400, width: 120, height: 92, text: 'Buyer' }),
+      createNode({ id: 'basket', type: 'database', x: 300, y: 400, width: 120, height: 114, text: 'Basket' }),
+      createNode({ id: 'orders', type: 'database', x: 600, y: 400, width: 120, height: 114, text: 'Orders' }),
+    ];
+    const edges = [edge('there', 'buyer', 'orders', { hasResponse: true }), edge('b', 'basket', 'archive')];
+    const { request, response } = connectorRoutes(edges[0]!, { nodes, edges }, 'transient')!;
+    expect(shared(stepPolyline(request.d), stepPolyline(response!.d))).toBeLessThan(20);
+  });
+
+  it('parts two connectors though one of them then lies along a third for a little', () => {
+    const nodes = [
+      createNode({ id: 'customer', type: 'actor', x: 300, y: 0, width: 120, height: 92, text: 'Customer' }),
+      createNode({ id: 'agent', type: 'actor', actorKind: 'agent', x: 300, y: 200, width: 120, height: 92, text: 'Agent' }),
+      createNode({ id: 'proxy', type: 'service', serviceKind: 'proxy', x: 600, y: 200, width: 120, height: 114, text: 'Proxy' }),
+      createNode({ id: 'jobs', type: 'queue', x: 600, y: 400, width: 140, height: 72, text: 'Jobs' }),
+    ];
+    const edges = [edge('answers', 'proxy', 'customer'), edge('works', 'jobs', 'agent'), edge('asks', 'proxy', 'agent'), edge('uses', 'customer', 'proxy')];
+    const [answers, , , uses] = lines(nodes, edges);
+    expect(shared(answers!.raw, uses!.raw)).toBeGreaterThan(100);
+    expect(shared(answers!.drawn, uses!.drawn)).toBeLessThan(20);
+  });
+
   it('hands back the same tracks object while nothing it depends on changes', () => {
     const { nodes, edges } = corridor();
     const first = separationPlan(nodes, edges).tracksFor('a');

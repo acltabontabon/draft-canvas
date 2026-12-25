@@ -39,7 +39,7 @@ With a flow chosen, **Flows** edits it. Each change is one undo step.
 | **Remove step** | Remove a step |
 | **Trace more steps** | Carry on clicking connectors to extend the flow |
 | **Add this view** | Add a step that shows what is on screen now, with nothing singled out |
-| **Add selection** | Add a step that lights the selected shapes and connectors |
+| **Add selection** | Add a step that lights the selected shapes and connectors. Take the last one off it and the step keeps its words, told over the whole view |
 | **Build up** | Bring the picture in as it is told ([build up](#build-up)) |
 | **New flow** (+) | Start another flow on the same diagram |
 | **Rename** (`F2`) / **Delete** | Manage a flow |
@@ -160,7 +160,8 @@ order you took, as one undo step.
 
 ### What a step shows
 
-A presentation opens on the whole view, as drawn and with nothing dimmed, and names the flow. Each
+A presentation opens on the whole view, as drawn and with nothing dimmed, and names the flow and
+the shapes it passes, with an arrow between two only where a step goes from one to the other. Each
 step then lights one interaction and quietens the rest. The camera moves only when the step would
 not otherwise be in view, and the end gives the whole view back.
 

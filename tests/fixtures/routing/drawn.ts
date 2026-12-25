@@ -14,6 +14,7 @@ import { edgeRoutes } from '../../../src/edges/edgeRoutes';
 import { LABEL_PADDING_X, LABEL_PADDING_Y, layoutEdgeLabel } from '../../../src/edges/labelLayout';
 import { labelChipBox, labelGroupPlan } from '../../../src/edges/labelGroups';
 import { replyLabelPlan } from '../../../src/edges/replyLabels';
+import { withWords, wordsPlan } from '../../../src/edges/wordsPlan';
 import { labelChipSide, labelLaneOffset, laneIndex, responseAwayAt, type Rect, type Side } from '../../../src/edges/routing';
 
 export interface DrawnLine {
@@ -49,6 +50,7 @@ export function drawnConnectors(
   const plan = routingPlan(nodes, edges, 'transient');
   const groups = labelGroupPlan(nodes, edges, 'transient');
   const replies = replyLabelPlan(nodes, edges, 'transient');
+  const words = wordsPlan(nodes, edges, 'transient');
   const out: DrawnConnector[] = [];
   for (const edge of edges) {
     const lane = lanes.get(edge.id)?.offset ?? 0;
@@ -56,7 +58,7 @@ export function drawnConnectors(
     const inputs = connectorRouteInputs(edge, { nodes, edges }, 'transient', byId);
     if (!inputs) continue;
     if (options.spread === false) delete inputs.spread;
-    const routes = edgeRoutes(inputs, 'transient');
+    const routes = withWords(edgeRoutes(inputs, 'transient'), options.spread === false ? undefined : words.spotFor(edge.id));
     const request = routes.request;
     const group = groups.groupFor(edge.id);
     let chip: Rect | null = null;

@@ -18,6 +18,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -44,6 +45,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -70,6 +72,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -96,6 +99,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -122,6 +126,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -148,6 +153,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -174,6 +180,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -200,6 +207,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -226,6 +234,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -252,6 +261,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -278,6 +288,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -304,6 +315,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -315,7 +327,7 @@
     "obstruction": 0,
     "overlap": 0,
     "crossings": 0,
-    "cost": 740,
+    "cost": 944,
     "violations": {
       "endpoint": 0,
       "continuity": 0,
@@ -330,6 +342,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -356,6 +369,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -382,6 +396,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 1,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -408,6 +423,7 @@
     },
     "labels": {
       "shape": 1,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -434,6 +450,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -460,6 +477,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -470,8 +488,8 @@
   "case/shared-corridor": {
     "obstruction": 0,
     "overlap": 0,
-    "crossings": 0,
-    "cost": 5197,
+    "crossings": 1,
+    "cost": 5431,
     "violations": {
       "endpoint": 0,
       "continuity": 0,
@@ -486,6 +504,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -512,6 +531,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -523,7 +543,7 @@
     "obstruction": 0,
     "overlap": 0,
     "crossings": 0,
-    "cost": 2087,
+    "cost": 1970,
     "violations": {
       "endpoint": 0,
       "continuity": 0,
@@ -538,6 +558,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -549,7 +570,7 @@
     "obstruction": 0,
     "overlap": 0,
     "crossings": 0,
-    "cost": 465,
+    "cost": 495,
     "violations": {
       "endpoint": 0,
       "continuity": 0,
@@ -564,6 +585,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -590,6 +612,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -616,6 +639,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -642,6 +666,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -668,6 +693,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -694,6 +720,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -702,7 +729,7 @@
     }
   },
   "gallery/07-long-labels-unicode": {
-    "obstruction": 1,
+    "obstruction": 0,
     "overlap": 0,
     "crossings": 0,
     "cost": 1393,
@@ -720,10 +747,11 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
-      "words": 1,
+      "words": 0,
       "marks": 0
     }
   },
@@ -731,7 +759,7 @@
     "obstruction": 0,
     "overlap": 0,
     "crossings": 0,
-    "cost": 1095,
+    "cost": 978,
     "violations": {
       "endpoint": 0,
       "continuity": 0,
@@ -746,6 +774,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -768,10 +797,11 @@
       "blocked": 0,
       "budget": 0,
       "crowded": 0,
-      "skipped": 0
+      "skipped": 1
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -794,10 +824,11 @@
       "blocked": 0,
       "budget": 0,
       "crowded": 0,
-      "skipped": 0
+      "skipped": 4
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -809,7 +840,7 @@
     "obstruction": 0,
     "overlap": 0,
     "crossings": 0,
-    "cost": 1919,
+    "cost": 1929,
     "violations": {
       "endpoint": 0,
       "continuity": 0,
@@ -824,6 +855,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -850,6 +882,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -861,7 +894,7 @@
     "obstruction": 0,
     "overlap": 0,
     "crossings": 0,
-    "cost": 1390,
+    "cost": 1430,
     "violations": {
       "endpoint": 0,
       "continuity": 0,
@@ -876,6 +909,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -902,6 +936,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -913,7 +948,7 @@
     "obstruction": 0,
     "overlap": 0,
     "crossings": 0,
-    "cost": 1364,
+    "cost": 1346,
     "violations": {
       "endpoint": 0,
       "continuity": 0,
@@ -928,6 +963,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 1,
       "corner": 0,
       "junction": 0,
@@ -939,7 +975,7 @@
     "obstruction": 0,
     "overlap": 0,
     "crossings": 0,
-    "cost": 692,
+    "cost": 690,
     "violations": {
       "endpoint": 0,
       "continuity": 0,
@@ -954,6 +990,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -965,7 +1002,7 @@
     "obstruction": 0,
     "overlap": 0,
     "crossings": 0,
-    "cost": 3424,
+    "cost": 3335,
     "violations": {
       "endpoint": 0,
       "continuity": 0,
@@ -980,6 +1017,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -988,10 +1026,10 @@
     }
   },
   "gallery/17-retry-main-path": {
-    "obstruction": 1,
+    "obstruction": 0,
     "overlap": 0,
     "crossings": 0,
-    "cost": 1581,
+    "cost": 1355,
     "violations": {
       "endpoint": 0,
       "continuity": 0,
@@ -1006,10 +1044,11 @@
     },
     "labels": {
       "shape": 0,
+      "line": 1,
       "arrowhead": 0,
       "corner": 2,
       "junction": 0,
-      "words": 1,
+      "words": 0,
       "marks": 0
     }
   },
@@ -1017,7 +1056,7 @@
     "obstruction": 0,
     "overlap": 0,
     "crossings": 0,
-    "cost": 1544,
+    "cost": 1446,
     "violations": {
       "endpoint": 0,
       "continuity": 0,
@@ -1028,10 +1067,11 @@
       "blocked": 0,
       "budget": 0,
       "crowded": 0,
-      "skipped": 0
+      "skipped": 1
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -1043,7 +1083,7 @@
     "obstruction": 0,
     "overlap": 0,
     "crossings": 0,
-    "cost": 3568,
+    "cost": 3588,
     "violations": {
       "endpoint": 0,
       "continuity": 0,
@@ -1058,6 +1098,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -1084,6 +1125,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -1095,7 +1137,7 @@
     "obstruction": 0,
     "overlap": 0,
     "crossings": 3,
-    "cost": 17559,
+    "cost": 17628,
     "violations": {
       "endpoint": 0,
       "continuity": 0,
@@ -1106,10 +1148,11 @@
       "blocked": 0,
       "budget": 0,
       "crowded": 0,
-      "skipped": 0
+      "skipped": 1
     },
     "labels": {
       "shape": 0,
+      "line": 1,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -1118,10 +1161,10 @@
     }
   },
   "gallery/22-credit-card-batch": {
-    "obstruction": 1,
+    "obstruction": 0,
     "overlap": 611,
     "crossings": 2,
-    "cost": 16764,
+    "cost": 16701,
     "violations": {
       "endpoint": 0,
       "continuity": 0,
@@ -1136,10 +1179,11 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
-      "words": 1,
+      "words": 0,
       "marks": 0
     }
   },
@@ -1147,7 +1191,7 @@
     "obstruction": 0,
     "overlap": 0,
     "crossings": 0,
-    "cost": 7046,
+    "cost": 6855,
     "violations": {
       "endpoint": 0,
       "continuity": 0,
@@ -1162,6 +1206,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -1173,7 +1218,7 @@
     "obstruction": 0,
     "overlap": 0,
     "crossings": 0,
-    "cost": 794,
+    "cost": 834,
     "violations": {
       "endpoint": 0,
       "continuity": 0,
@@ -1188,6 +1233,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -1199,7 +1245,7 @@
     "obstruction": 0,
     "overlap": 0,
     "crossings": 0,
-    "cost": 4641,
+    "cost": 4593,
     "violations": {
       "endpoint": 0,
       "continuity": 0,
@@ -1214,6 +1260,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 1,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -1240,6 +1287,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -1251,7 +1299,7 @@
     "obstruction": 0,
     "overlap": 0,
     "crossings": 0,
-    "cost": 3785,
+    "cost": 3974,
     "violations": {
       "endpoint": 0,
       "continuity": 0,
@@ -1266,6 +1314,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -1276,8 +1325,8 @@
   "gallery/25-readme-architecture/app": {
     "obstruction": 0,
     "overlap": 0,
-    "crossings": 2,
-    "cost": 4635,
+    "crossings": 1,
+    "cost": 4641,
     "violations": {
       "endpoint": 0,
       "continuity": 0,
@@ -1292,6 +1341,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -1303,7 +1353,7 @@
     "obstruction": 0,
     "overlap": 0,
     "crossings": 0,
-    "cost": 2899,
+    "cost": 2904,
     "violations": {
       "endpoint": 0,
       "continuity": 0,
@@ -1318,6 +1368,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -1329,7 +1380,7 @@
     "obstruction": 0,
     "overlap": 0,
     "crossings": 0,
-    "cost": 259,
+    "cost": 299,
     "violations": {
       "endpoint": 0,
       "continuity": 0,
@@ -1344,6 +1395,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -1353,9 +1405,9 @@
   },
   "gallery/26-shared-fan-out/system": {
     "obstruction": 0,
-    "overlap": 2748,
-    "crossings": 22,
-    "cost": 19055,
+    "overlap": 2060,
+    "crossings": 23,
+    "cost": 19095,
     "violations": {
       "endpoint": 0,
       "continuity": 0,
@@ -1366,10 +1418,11 @@
       "blocked": 0,
       "budget": 0,
       "crowded": 0,
-      "skipped": 4
+      "skipped": 16
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -1378,10 +1431,10 @@
     }
   },
   "scatter/14-shapes-45": {
-    "obstruction": 1,
+    "obstruction": 0,
     "overlap": 0,
-    "crossings": 5,
-    "cost": 7436,
+    "crossings": 6,
+    "cost": 7387,
     "violations": {
       "endpoint": 0,
       "continuity": 0,
@@ -1396,10 +1449,11 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
-      "words": 1,
+      "words": 0,
       "marks": 0
     }
   },
@@ -1407,7 +1461,7 @@
     "obstruction": 0,
     "overlap": 0,
     "crossings": 0,
-    "cost": 5388,
+    "cost": 5435,
     "violations": {
       "endpoint": 0,
       "continuity": 0,
@@ -1422,6 +1476,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -1433,7 +1488,7 @@
     "obstruction": 0,
     "overlap": 0,
     "crossings": 1,
-    "cost": 2979,
+    "cost": 3009,
     "violations": {
       "endpoint": 0,
       "continuity": 0,
@@ -1448,6 +1503,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -1458,8 +1514,8 @@
   "scatter/6-shapes-8": {
     "obstruction": 0,
     "overlap": 0,
-    "crossings": 3,
-    "cost": 2883,
+    "crossings": 2,
+    "cost": 3127,
     "violations": {
       "endpoint": 0,
       "continuity": 0,
@@ -1474,6 +1530,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -1483,9 +1540,9 @@
   },
   "scatter/9-shapes-14": {
     "obstruction": 0,
-    "overlap": 196,
+    "overlap": 0,
     "crossings": 8,
-    "cost": 7176,
+    "cost": 7232,
     "violations": {
       "endpoint": 0,
       "continuity": 0,
@@ -1495,11 +1552,12 @@
     "unresolved": {
       "blocked": 0,
       "budget": 0,
-      "crowded": 1,
-      "skipped": 1
+      "crowded": 0,
+      "skipped": 0
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -1511,7 +1569,7 @@
     "obstruction": 0,
     "overlap": 0,
     "crossings": 4,
-    "cost": 5185,
+    "cost": 5225,
     "violations": {
       "endpoint": 0,
       "continuity": 0,
@@ -1526,6 +1584,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 1,
       "arrowhead": 1,
       "corner": 0,
       "junction": 0,
@@ -1536,8 +1595,8 @@
   "scatter/9-shapes-25": {
     "obstruction": 0,
     "overlap": 0,
-    "crossings": 5,
-    "cost": 6433,
+    "crossings": 4,
+    "cost": 6208,
     "violations": {
       "endpoint": 0,
       "continuity": 0,
@@ -1552,6 +1611,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -1563,7 +1623,7 @@
     "obstruction": 0,
     "overlap": 0,
     "crossings": 14,
-    "cost": 8644,
+    "cost": 8417,
     "violations": {
       "endpoint": 0,
       "continuity": 0,
@@ -1578,6 +1638,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -1588,8 +1649,8 @@
   "scatter/9-shapes-47": {
     "obstruction": 0,
     "overlap": 0,
-    "crossings": 8,
-    "cost": 7280,
+    "crossings": 5,
+    "cost": 7202,
     "violations": {
       "endpoint": 0,
       "continuity": 0,
@@ -1604,6 +1665,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -1615,7 +1677,7 @@
     "obstruction": 0,
     "overlap": 0,
     "crossings": 14,
-    "cost": 8248,
+    "cost": 8773,
     "violations": {
       "endpoint": 0,
       "continuity": 0,
@@ -1630,6 +1692,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -1656,6 +1719,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -1682,6 +1746,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -1693,7 +1758,7 @@
     "obstruction": 0,
     "overlap": 0,
     "crossings": 0,
-    "cost": 2672,
+    "cost": 2654,
     "violations": {
       "endpoint": 0,
       "continuity": 0,
@@ -1708,6 +1773,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 1,
       "corner": 0,
       "junction": 0,
@@ -1719,7 +1785,7 @@
     "obstruction": 0,
     "overlap": 0,
     "crossings": 0,
-    "cost": 1160,
+    "cost": 1142,
     "violations": {
       "endpoint": 0,
       "continuity": 0,
@@ -1734,6 +1800,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 1,
       "corner": 0,
       "junction": 0,
@@ -1745,7 +1812,7 @@
     "obstruction": 0,
     "overlap": 0,
     "crossings": 0,
-    "cost": 2208,
+    "cost": 2184,
     "violations": {
       "endpoint": 0,
       "continuity": 0,
@@ -1760,6 +1827,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -1786,6 +1854,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -1812,6 +1881,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -1838,6 +1908,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -1864,6 +1935,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -1872,10 +1944,10 @@
     }
   },
   "starter/monolith": {
-    "obstruction": 2,
+    "obstruction": 0,
     "overlap": 0,
     "crossings": 0,
-    "cost": 493,
+    "cost": 423,
     "violations": {
       "endpoint": 0,
       "continuity": 0,
@@ -1883,13 +1955,14 @@
       "pins": 0
     },
     "unresolved": {
-      "blocked": 1,
+      "blocked": 0,
       "budget": 0,
       "crowded": 0,
       "skipped": 0
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -1916,6 +1989,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -1942,6 +2016,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 1,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -1968,6 +2043,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 0,
       "arrowhead": 0,
       "corner": 0,
       "junction": 0,
@@ -1979,7 +2055,7 @@
     "obstruction": 0,
     "overlap": 0,
     "crossings": 67,
-    "cost": 214307,
+    "cost": 213410,
     "violations": {
       "endpoint": 0,
       "continuity": 0,
@@ -1994,6 +2070,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 9,
       "arrowhead": 16,
       "corner": 0,
       "junction": 0,
@@ -2005,7 +2082,7 @@
     "obstruction": 0,
     "overlap": 0,
     "crossings": 9,
-    "cost": 36877,
+    "cost": 36711,
     "violations": {
       "endpoint": 0,
       "continuity": 0,
@@ -2020,6 +2097,7 @@
     },
     "labels": {
       "shape": 0,
+      "line": 1,
       "arrowhead": 4,
       "corner": 0,
       "junction": 0,

@@ -150,21 +150,32 @@ function nodeStepsOf(steps: readonly DraftFlowStep[], edges: readonly DraftEdge[
 }
 
 /**
- * Whether a step has anything left to show: a connector, a shape, a view of its own, or a shape to
- * go inside. The one rule for "is this still a step", shared by validation, pruning and the
- * resolver (`presentation/steps.ts`), which asks it of what still exists.
+ * Whether a step has anything left to show: a connector, a shape, a view of its own, a shape to go
+ * inside, or one to take down. A step that loses all of it to a deletion goes with what it was
+ * about, its words included (`pruneFlowSteps`).
  */
 export function stepShowsSomething(step: DraftFlowStep): boolean {
   return Boolean(
-    step.edgeId || step.extraEdgeIds?.length || step.extraNodeIds?.length || step.viewport || step.frame || step.enter,
+    step.edgeId || step.extraEdgeIds?.length || step.extraNodeIds?.length || step.viewport || step.frame || step.enter || step.down?.length,
   );
+}
+
+/**
+ * Whether a step names nothing and still has something to say: a caption, or a presenter's note. It
+ * is told over the diagram as it stands. Taking the last shape off a step leaves one, and it used
+ * to be in the panel until the diagram was opened again, then gone with what was written in it.
+ */
+export function stepIsOnlyWords(step: DraftFlowStep): boolean {
+  return !stepShowsSomething(step) && Boolean(step.caption?.trim() || step.note?.trim());
 }
 
 /** Whether presenting the flow would show at least one step — `flowHasMembers`, or a step that
  *  shows a view of its own (a scene with nothing but a `frame`, or an older pinned `viewport`,
- *  still plays). Mirrors `resolveFlowStep`'s non-null rule in `presentation/steps.ts`. */
+ *  still plays), takes something down, or is only words. Mirrors `resolveFlowStep`'s non-null rule
+ *  in `presentation/steps.ts`. */
 export function flowIsPlayable(doc: DraftDocument, flow: DraftFlow): boolean {
-  return flowHasMembers(doc, flow) || flow.steps.some((step) => step.viewport !== undefined || step.frame !== undefined);
+  return flowHasMembers(doc, flow) || flow.steps.some((step) =>
+    step.viewport !== undefined || step.frame !== undefined || stepIsOnlyWords(step) || Boolean(step.down?.some((id) => idsOf(doc.nodes).has(id))));
 }
 
 /**

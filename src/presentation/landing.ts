@@ -57,7 +57,11 @@ export function stepLanding(step: FlowPlaybackStep, room: Room, flow: DraftFlow,
     return { camera: fitFrame(step.frame, view, insets, captionFootprint(step)), focus: composed?.bounds ?? null, ...AT_REST };
   }
   if (step.viewport) return { camera: step.viewport, focus: null, ...AT_REST };
-  if (!composed) return null;
+  if (!composed) {
+    // Words with nothing lit, or an outage of its own: the room as it stands, as at an opening.
+    const whole = roomContentBounds(room.nodes);
+    return whole ? { camera: frameEstablishing(whole, view, establishInsets(view)), focus: null, ...AT_REST } : null;
+  }
   const whole = flowOverviewBounds(room.nodes as DraftNode[], room.edges as DraftEdge[], flow);
   const centred = whole ? frameOverview(whole, view, insets) : null;
   const camera = centred && frameStep(composed.bounds, centred, view, insets).kind === 'stay' ? centred : composeStep(composed.bounds, view, insets);

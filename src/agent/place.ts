@@ -15,7 +15,7 @@ import { createFlow, setFlowVariantOf } from '../document/flow';
 import { DEFAULTS } from '../document/limits';
 import type { Attachment, DraftDocument, DraftEdge, DraftFlow, DraftFlowStep, DraftNode, DraftNodeType, Side, ViewLevel } from '../document/types';
 import { hasAttachmentRoom } from '../document/operations';
-import { anchorBandOf, bandSpan, middlePointsOnly } from '../document/queueGeometry';
+import { anchorBandOf, bandOf, bandPoint, bandSpan, middlePointsOnly } from '../document/queueGeometry';
 import { roomOf } from '../depth/tree';
 import { mayTakeDown } from '../traffic/outage';
 import { layoutGraph, LayoutError, type Direction, type LayoutEdge } from '../layout/layered';
@@ -420,8 +420,7 @@ export function edgeLabelSize(edge: DraftEdge, source: DraftNode, target: DraftN
 
 /** Where a connector meets a shape along one side: the side's axis coordinate (y for left/right). */
 function anchorCoordinate(node: DraftNode, side: 'left' | 'right' | 'top' | 'bottom', offset: number): number {
-  const span = bandSpan(node, anchorBandOf(node), side);
-  return span.start + offset * span.length;
+  return bandPoint(node, bandOf(node), side, offset);
 }
 
 /** Past this, two ends are meant to be at different heights; under it, the difference is a jog. A
@@ -513,7 +512,7 @@ export function snapLevelJogs(edges: DraftEdge[], elements: Map<string, DraftNod
 /** A node as anchor assignment sees it: its box, plus the band a queue's or Data Store's connectors use. */
 /** Where a connector meets `node` squarely: the middle of its tube or glyph, else of its box. */
 export function lineOf(node: DraftNode): { x: number; y: number } {
-  const band = anchorBandOf(node);
+  const band = bandOf(node);
   return {
     x: band?.left !== undefined && band.right !== undefined ? (band.left + band.right) / 2 : node.x + node.width / 2,
     y: band ? (band.top + band.bottom) / 2 : node.y + node.height / 2,
@@ -521,12 +520,13 @@ export function lineOf(node: DraftNode): { x: number; y: number } {
 }
 
 export function anchorRectOf(node: DraftNode): AnchorRect {
-  const band = anchorBandOf(node);
+  const band = bandOf(node);
   const across = bandSpan(node, band, 'top');
   return {
     x: node.x, y: node.y, width: node.width, height: node.height,
     ...(band ? { bandTop: band.top, bandBottom: band.bottom } : {}),
     ...(across.length !== node.width ? { bandLeft: across.start, bandRight: across.start + across.length } : {}),
+    ...(band?.reach ? { reach: band.reach } : {}),
     ...(middlePointsOnly(node.type) ? { middleOnly: true } : {}),
   };
 }
@@ -928,8 +928,56 @@ export function linkVariants(flows: DraftFlow[], specs: readonly FlowSpec[], adv
   return doc.flows;
 }
 
+// A sequence is laid out by its own rules and is not part of the graph being arranged: like a note,
+// it keeps its size and is set down beside the shapes.
+export const isNoteLike = (n: DraftNode) => n.type === 'note' || n.type === 'text' || n.type === 'code' || n.type === 'sequence';
+
 /** Clear space kept around a placed block. */
 const BLOCK_MARGIN = 28;
+/** The least room left between a new part and the shape it connects to. */
+const LEAST_GAP = 72;
+/** Room past the words on a connector: its arrowhead, and air at both ends. */
+const WORDS_AIR = 40;
+
+/**
+ * How far from its host a new part is set for the words on the connectors between them to sit clear:
+ * their width where the connector runs across, their height where it runs down.
+ */
+export function gapForWords(words: readonly { width: number; height: number }[]): { x: number; y: number } {
+  return {
+    x: Math.max(LEAST_GAP, ...words.map((size) => size.width + WORDS_AIR)),
+    y: Math.max(LEAST_GAP, ...words.map((size) => size.height + WORDS_AIR)),
+  };
+}
+
+/** Whether a block of `size` stands clear at a point: of every shape and boundary but the one it
+ *  belongs in (`intoGroup`) and those around that, and of `lines`. */
+function clearIn(
+  view: DraftDocument,
+  size: { width: number; height: number },
+  intoGroup: string | undefined,
+  lines: readonly { x: number; y: number }[][] = [],
+): (x: number, y: number) => boolean {
+  const allowed = new Set<string>();
+  let at = intoGroup;
+  while (at && !allowed.has(at)) {
+    allowed.add(at);
+    at = view.nodes.find((n) => n.id === at)?.parentId;
+  }
+  const blocked = view.nodes.filter((n) => !allowed.has(n.id));
+  return (x, y) => {
+    const box = { x: x - BLOCK_MARGIN / 2, y: y - BLOCK_MARGIN / 2, width: size.width + BLOCK_MARGIN, height: size.height + BLOCK_MARGIN };
+    return (
+      blocked.every(
+        (n) =>
+          x + size.width + BLOCK_MARGIN <= n.x ||
+          n.x + n.width + BLOCK_MARGIN <= x ||
+          y + size.height + BLOCK_MARGIN <= n.y ||
+          n.y + n.height + BLOCK_MARGIN <= y,
+      ) && lines.every((line) => line.every((point, k) => k === 0 || !segmentHitsBox(line[k - 1]!, point, box)))
+    );
+  };
+}
 
 /**
  * Where a block of new elements goes: beside `host`, in the reading direction first, then the other
@@ -944,7 +992,8 @@ export function placeBlock(
   size: { width: number; height: number },
   direction: 'right' | 'down',
   intoGroup: string | undefined,
-  firstGap = 72,
+  /** How far from the host the first ring stands: beside it (`x`), and above or below it (`y`). */
+  firstGap: number | { x: number; y: number } = LEAST_GAP,
   upstream = false,
   /** Connector paths to keep clear of, as polylines — a note must not land on a line. */
   lines: readonly { x: number; y: number }[][] = [],
@@ -959,25 +1008,8 @@ export function placeBlock(
    */
   order: 'slide' | 'square' | 'ahead' = 'slide',
 ): { x: number; y: number } | undefined {
-  const allowed = new Set<string>();
-  let at = intoGroup;
-  while (at && !allowed.has(at)) {
-    allowed.add(at);
-    at = view.nodes.find((n) => n.id === at)?.parentId;
-  }
-  const blocked = view.nodes.filter((n) => !allowed.has(n.id));
-  const free = (x: number, y: number) => {
-    const box = { x: x - BLOCK_MARGIN / 2, y: y - BLOCK_MARGIN / 2, width: size.width + BLOCK_MARGIN, height: size.height + BLOCK_MARGIN };
-    return (
-      blocked.every(
-        (n) =>
-          x + size.width + BLOCK_MARGIN <= n.x ||
-          n.x + n.width + BLOCK_MARGIN <= x ||
-          y + size.height + BLOCK_MARGIN <= n.y ||
-          n.y + n.height + BLOCK_MARGIN <= y,
-      ) && lines.every((line) => line.every((point, k) => k === 0 || !segmentHitsBox(line[k - 1]!, point, box)))
-    );
-  };
+  const free = clearIn(view, size, intoGroup, lines);
+  const first = typeof firstGap === 'number' ? { x: firstGap, y: firstGap } : firstGap;
   const line = lineOf(host);
   const cx = line.x - (lead ? lead.x - size.width / 2 : 0);
   const cy = line.y - (lead ? lead.y - size.height / 2 : 0);
@@ -1009,8 +1041,8 @@ export function placeBlock(
           : sides.flatMap((side) => slides.map((slide) => ({ side, slide })));
   // `ahead` is the first ring only: a ring further out is the far side of whatever took the first.
   for (let ring = 0; ring < (order === 'ahead' ? 1 : 8); ring += 1) {
-    const gap = firstGap + ring * 48;
     for (const { side, slide } of spots) {
+      const gap = (side === 'right' || side === 'left' ? first.x : first.y) + ring * 48;
       // Along the side, centred on the host first, then sliding either way.
       const step = slide * (side === 'right' || side === 'left' ? size.height / 2 + 24 : size.width / 2 + 24);
       const x = side === 'right' ? host.x + host.width + gap : side === 'left' ? host.x - gap - size.width : cx - size.width / 2 + step;
@@ -1019,6 +1051,51 @@ export function placeBlock(
     }
   }
   return undefined;
+}
+
+/** How far a new part moves to stand level with a row: towards what it is connected to, and away. */
+const LEVEL_NEARER = 24;
+const LEVEL_FURTHER = 56;
+/** How far across the reading direction a shape may be and still be of the same row. */
+const LEVEL_ACROSS = 400;
+
+/**
+ * `spot` (`placeBlock`'s, ahead of `host` or behind it) moved straight along the reading direction
+ * until the block stands level with the nearest shape of the row it joins. A row stands as far from the
+ * one before it as its longest words need, and a new part was set down by its own words alone: a
+ * store added under a service stood a little lower than the stores beside it. `lead` is where, from the
+ * block's top-left, its own line is. A spot with no row near it, or none it can stand level with
+ * clear of everything, stays where it is: levelled with an unrelated shape at the other end of the
+ * view, a new part only lost the room its words needed.
+ */
+export function levelWithRow(
+  view: DraftDocument,
+  host: DraftNode,
+  size: { width: number; height: number },
+  direction: 'right' | 'down',
+  spot: { x: number; y: number },
+  lead: { x: number; y: number },
+  intoGroup: string | undefined,
+): { x: number; y: number } {
+  const axis = direction === 'right' ? 'x' : 'y';
+  const side = direction === 'right' ? 'width' : 'height';
+  const ahead = spot[axis] >= host[axis] + host[side];
+  if (!ahead && spot[axis] + size[side] > host[axis]) return spot;
+  const away = ahead ? 1 : -1;
+  const at = spot[axis] + lead[axis];
+  const free = clearIn(view, size, intoGroup);
+  const [across, breadth] = direction === 'right' ? (['y', 'height'] as const) : (['x', 'width'] as const);
+  const beside = (n: DraftNode) => n[across] - (spot[across] + size[breadth]) <= LEVEL_ACROSS && spot[across] - (n[across] + n[breadth]) <= LEVEL_ACROSS;
+  const steps = view.nodes
+    .filter((n) => n.id !== host.id && n.type !== 'group' && !isNoteLike(n) && beside(n))
+    .map((n) => Math.round(lineOf(n)[axis] - at))
+    .filter((by) => by * away >= -LEVEL_NEARER && by * away <= LEVEL_FURTHER)
+    .sort((a, b) => Math.abs(a) - Math.abs(b));
+  for (const by of steps) {
+    const level = { ...spot, [axis]: spot[axis] + by };
+    if (free(level.x, level.y)) return level;
+  }
+  return spot;
 }
 
 /**

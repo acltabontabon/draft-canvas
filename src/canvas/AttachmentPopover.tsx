@@ -1,5 +1,6 @@
 import { sequenceLayoutFor, sizingContext } from '../nodes/describe';
 import { sequenceAttachmentChips } from '../nodes/sequence';
+import { updateAttachment as putAttachment } from '../document/operations';
 import { sequenceActions } from '../store/sequenceActions';
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
@@ -23,6 +24,7 @@ import { useToolbarHeight } from './useToolbarHeight';
 import { isImeKeyEvent, overlayAboveCanvasIsOpen } from '../lib/isEditableTarget';
 import { rightClearance } from './canvasFrame';
 import { usePopoverKeyboard } from './usePopoverKeyboard';
+import { useCanvasFocusReturn } from './canvasFocus';
 
 /** Must match the `dc-attachment-card-in`/`-out` keyframe duration in `canvas.css`. */
 const POPOVER_EXIT_MS = 120;
@@ -101,6 +103,8 @@ function AttachmentPopoverBody({ detail, closing, listening, editable }: { detai
   // (and `Inspector`'s own strip) — shared so all four toolbars can't drift apart in how they
   // respond to the keyboard. This popover's `role="toolbar"` had gone without it until now.
   usePopoverKeyboard(panelRef);
+  // Closed from inside it (Escape, ⌘Enter in a card), the keyboard goes back to the canvas.
+  useCanvasFocusReturn(panelRef, closing);
 
   // The last live host and its position, kept for the panel to keep rendering *something*
   // coherent while it fades out, instead of going blank a frame early.
@@ -199,6 +203,7 @@ function AttachmentPopoverBody({ detail, closing, listening, editable }: { detai
     remove: (attachmentId) => removeAttachment(displayHost.id, attachmentId),
     detach: (attachmentId) => detachAttachment(displayHost.id, attachmentId),
     reorder: (attachmentId, direction) => reorderAttachment(displayHost.id, attachmentId, direction),
+    put: (room, attachmentId, patch) => putAttachment(room, displayHost.id, attachmentId, patch),
   };
   // A dropdown/card should open away from the node, mirroring whichever side the popover itself
   // placed on — 'left'/'right' placement has no above/below relationship to the node at all, so

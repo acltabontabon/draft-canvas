@@ -8,6 +8,12 @@
   "gateway": "gateway",
   "load-balancer": "loadBalancer",
   "proxy": "proxy",
+  "firewall": "firewall",
+  "web-app": "webApp",
+  "mobile-app": "mobileApp",
+  "function": "function",
+  "server": "service",
+  "internet": "internet",
   "external-system": "external",
   "database": "database",
   "sql-database": "database",
@@ -44,11 +50,9 @@
   "application": "service",
   "app": "service",
   "backend": "service",
-  "web-app": "service",
-  "frontend": "service",
-  "spa": "service",
-  "lambda": "worker",
-  "function": "worker",
+  "frontend": "webApp",
+  "spa": "webApp",
+  "lambda": "function",
   "consumer": "worker",
   "job": "scheduler",
   "cron": "scheduler",
@@ -56,7 +60,7 @@
   "reverse-proxy": "proxy",
   "forward-proxy": "proxy",
   "cdn": "proxy",
-  "waf": "proxy",
+  "waf": "firewall",
   "sidecar": "proxy",
   "ingress": "gateway",
   "artifact": "artifact",
@@ -115,15 +119,25 @@
   "bot": "agent",
   "chatbot": "agent",
   "llm": "agent",
-  "mobile": "service",
-  "web": "service",
-  "website": "service",
+  "mobile": "mobileApp",
+  "ios": "mobileApp",
+  "ios-app": "mobileApp",
+  "android": "mobileApp",
+  "android-app": "mobileApp",
+  "web": "webApp",
+  "website": "webApp",
+  "browser": "webApp",
+  "ui": "webApp",
+  "portal": "webApp",
   "client": "service",
-  "browser": "service",
-  "ui": "service",
-  "server": "service",
   "monolith": "service",
-  "serverless": "worker",
+  "serverless": "function",
+  "cloud": "internet",
+  "vm": "service",
+  "virtual-machine": "service",
+  "virtual-server": "service",
+  "physical-server": "service",
+  "host": "service",
   "pubsub": "topic",
   "event-bus": "topic",
   "storage": "objectStorage",
@@ -141,6 +155,12 @@
   "gateway",
   "load-balancer",
   "proxy",
+  "firewall",
+  "web-app",
+  "mobile-app",
+  "function",
+  "server",
+  "internet",
   "external-system",
   "component",
   "module",
@@ -149,11 +169,9 @@
   "application",
   "app",
   "backend",
-  "web-app",
   "frontend",
   "spa",
   "lambda",
-  "function",
   "consumer",
   "job",
   "cron",
@@ -170,14 +188,24 @@
   "software-system",
   "system",
   "mobile",
+  "ios",
+  "ios-app",
+  "android",
+  "android-app",
   "web",
   "website",
-  "client",
   "browser",
   "ui",
-  "server",
+  "portal",
+  "client",
   "monolith",
   "serverless",
+  "cloud",
+  "vm",
+  "virtual-machine",
+  "virtual-server",
+  "physical-server",
+  "host",
   "identity-provider",
   "idp"
  ],
@@ -223,6 +251,18 @@
    "command",
    "query"
   ],
+  "actor>firewall": [
+   "calls",
+   "http",
+   "command",
+   "query"
+  ],
+  "actor>function": [
+   "calls",
+   "http",
+   "command",
+   "query"
+  ],
   "actor>gateway": [
    "calls",
    "http",
@@ -234,6 +274,10 @@
    "http",
    "command",
    "query"
+  ],
+  "actor>mobileApp": [
+   "uses",
+   "calls"
   ],
   "actor>model": [
    "writes",
@@ -277,6 +321,11 @@
    "http",
    "command",
    "query"
+  ],
+  "actor>webApp": [
+   "uses",
+   "calls",
+   "http"
   ],
   "actor>worker": [
    "calls",
@@ -330,6 +379,18 @@
    "command",
    "query"
   ],
+  "agent>firewall": [
+   "calls",
+   "http",
+   "command",
+   "query"
+  ],
+  "agent>function": [
+   "calls",
+   "http",
+   "command",
+   "query"
+  ],
   "agent>gateway": [
    "calls",
    "http",
@@ -341,6 +402,10 @@
    "http",
    "command",
    "query"
+  ],
+  "agent>mobileApp": [
+   "uses",
+   "calls"
   ],
   "agent>model": [
    "writes",
@@ -389,6 +454,11 @@
    "command",
    "query"
   ],
+  "agent>webApp": [
+   "uses",
+   "calls",
+   "http"
+  ],
   "agent>worker": [
    "calls",
    "http",
@@ -403,11 +473,23 @@
    "reads",
    "dependsOn"
   ],
+  "artifact>firewall": [
+   "reads",
+   "dependsOn"
+  ],
+  "artifact>function": [
+   "reads",
+   "dependsOn"
+  ],
   "artifact>gateway": [
    "reads",
    "dependsOn"
   ],
   "artifact>loadBalancer": [
+   "reads",
+   "dependsOn"
+  ],
+  "artifact>mobileApp": [
    "reads",
    "dependsOn"
   ],
@@ -423,6 +505,10 @@
    "reads",
    "dependsOn"
   ],
+  "artifact>webApp": [
+   "reads",
+   "dependsOn"
+  ],
   "artifact>worker": [
    "reads",
    "dependsOn"
@@ -433,10 +519,19 @@
   "cache>external": [
    "reads"
   ],
+  "cache>firewall": [
+   "reads"
+  ],
+  "cache>function": [
+   "reads"
+  ],
   "cache>gateway": [
    "reads"
   ],
   "cache>loadBalancer": [
+   "reads"
+  ],
+  "cache>mobileApp": [
    "reads"
   ],
   "cache>proxy": [
@@ -446,6 +541,9 @@
    "reads"
   ],
   "cache>service": [
+   "reads"
+  ],
+  "cache>webApp": [
    "reads"
   ],
   "cache>worker": [
@@ -459,11 +557,23 @@
    "reads",
    "dependsOn"
   ],
+  "certificate>firewall": [
+   "reads",
+   "dependsOn"
+  ],
+  "certificate>function": [
+   "reads",
+   "dependsOn"
+  ],
   "certificate>gateway": [
    "reads",
    "dependsOn"
   ],
   "certificate>loadBalancer": [
+   "reads",
+   "dependsOn"
+  ],
+  "certificate>mobileApp": [
    "reads",
    "dependsOn"
   ],
@@ -476,6 +586,10 @@
    "dependsOn"
   ],
   "certificate>service": [
+   "reads",
+   "dependsOn"
+  ],
+  "certificate>webApp": [
    "reads",
    "dependsOn"
   ],
@@ -556,6 +670,26 @@
    "watches",
    "dependsOn"
   ],
+  "component>firewall": [
+   "calls",
+   "http",
+   "grpc",
+   "command",
+   "query",
+   "event",
+   "compensates",
+   "dependsOn"
+  ],
+  "component>function": [
+   "calls",
+   "http",
+   "grpc",
+   "command",
+   "query",
+   "event",
+   "compensates",
+   "dependsOn"
+  ],
   "component>gateway": [
    "calls",
    "http",
@@ -575,6 +709,11 @@
    "event",
    "compensates",
    "dependsOn"
+  ],
+  "component>mobileApp": [
+   "notifies",
+   "event",
+   "calls"
   ],
   "component>model": [
    "reads",
@@ -676,6 +815,16 @@
    "event",
    "dependsOn"
   ],
+  "component>webApp": [
+   "calls",
+   "http",
+   "grpc",
+   "command",
+   "query",
+   "event",
+   "compensates",
+   "dependsOn"
+  ],
   "component>worker": [
    "calls",
    "http",
@@ -694,11 +843,23 @@
    "reads",
    "dependsOn"
   ],
+  "config>firewall": [
+   "reads",
+   "dependsOn"
+  ],
+  "config>function": [
+   "reads",
+   "dependsOn"
+  ],
   "config>gateway": [
    "reads",
    "dependsOn"
   ],
   "config>loadBalancer": [
+   "reads",
+   "dependsOn"
+  ],
+  "config>mobileApp": [
    "reads",
    "dependsOn"
   ],
@@ -711,6 +872,10 @@
    "dependsOn"
   ],
   "config>service": [
+   "reads",
+   "dependsOn"
+  ],
+  "config>webApp": [
    "reads",
    "dependsOn"
   ],
@@ -735,12 +900,27 @@
    "query",
    "cdc"
   ],
+  "database>firewall": [
+   "reads",
+   "query",
+   "cdc"
+  ],
+  "database>function": [
+   "reads",
+   "query",
+   "cdc"
+  ],
   "database>gateway": [
    "reads",
    "query",
    "cdc"
   ],
   "database>loadBalancer": [
+   "reads",
+   "query",
+   "cdc"
+  ],
+  "database>mobileApp": [
    "reads",
    "query",
    "cdc"
@@ -756,6 +936,11 @@
    "cdc"
   ],
   "database>service": [
+   "reads",
+   "query",
+   "cdc"
+  ],
+  "database>webApp": [
    "reads",
    "query",
    "cdc"
@@ -777,6 +962,18 @@
    "command",
    "event"
   ],
+  "deadLetter>firewall": [
+   "consumes",
+   "deliversTo",
+   "command",
+   "event"
+  ],
+  "deadLetter>function": [
+   "consumes",
+   "deliversTo",
+   "command",
+   "event"
+  ],
   "deadLetter>gateway": [
    "consumes",
    "deliversTo",
@@ -784,6 +981,12 @@
    "event"
   ],
   "deadLetter>loadBalancer": [
+   "consumes",
+   "deliversTo",
+   "command",
+   "event"
+  ],
+  "deadLetter>mobileApp": [
    "consumes",
    "deliversTo",
    "command",
@@ -813,6 +1016,12 @@
   ],
   "deadLetter>topic": [
    "dependsOn",
+   "event"
+  ],
+  "deadLetter>webApp": [
+   "consumes",
+   "deliversTo",
+   "command",
    "event"
   ],
   "deadLetter>worker": [
@@ -864,6 +1073,18 @@
    "command",
    "query"
   ],
+  "device>firewall": [
+   "calls",
+   "http",
+   "command",
+   "query"
+  ],
+  "device>function": [
+   "calls",
+   "http",
+   "command",
+   "query"
+  ],
   "device>gateway": [
    "calls",
    "http",
@@ -875,6 +1096,10 @@
    "http",
    "command",
    "query"
+  ],
+  "device>mobileApp": [
+   "uses",
+   "calls"
   ],
   "device>model": [
    "writes",
@@ -931,6 +1156,11 @@
   "device>topic": [
    "publishes",
    "event"
+  ],
+  "device>webApp": [
+   "uses",
+   "calls",
+   "http"
   ],
   "device>worker": [
    "calls",
@@ -1016,6 +1246,26 @@
    "watches",
    "dependsOn"
   ],
+  "external>firewall": [
+   "calls",
+   "http",
+   "grpc",
+   "command",
+   "query",
+   "event",
+   "compensates",
+   "dependsOn"
+  ],
+  "external>function": [
+   "calls",
+   "http",
+   "grpc",
+   "command",
+   "query",
+   "event",
+   "compensates",
+   "dependsOn"
+  ],
   "external>gateway": [
    "calls",
    "http",
@@ -1035,6 +1285,11 @@
    "event",
    "compensates",
    "dependsOn"
+  ],
+  "external>mobileApp": [
+   "notifies",
+   "event",
+   "calls"
   ],
   "external>model": [
    "reads",
@@ -1135,6 +1390,16 @@
    "event",
    "dependsOn"
   ],
+  "external>webApp": [
+   "calls",
+   "http",
+   "grpc",
+   "command",
+   "query",
+   "event",
+   "compensates",
+   "dependsOn"
+  ],
   "external>worker": [
    "calls",
    "http",
@@ -1151,10 +1416,19 @@
   "fileSystem>external": [
    "reads"
   ],
+  "fileSystem>firewall": [
+   "reads"
+  ],
+  "fileSystem>function": [
+   "reads"
+  ],
   "fileSystem>gateway": [
    "reads"
   ],
   "fileSystem>loadBalancer": [
+   "reads"
+  ],
+  "fileSystem>mobileApp": [
    "reads"
   ],
   "fileSystem>proxy": [
@@ -1166,8 +1440,427 @@
   "fileSystem>service": [
    "reads"
   ],
+  "fileSystem>webApp": [
+   "reads"
+  ],
   "fileSystem>worker": [
    "reads"
+  ],
+  "firewall>actor": [
+   "notifies",
+   "event"
+  ],
+  "firewall>agent": [
+   "triggers",
+   "notifies",
+   "calls"
+  ],
+  "firewall>artifact": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
+  "firewall>cache": [
+   "routes",
+   "dependsOn"
+  ],
+  "firewall>certificate": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
+  "firewall>component": [
+   "routes",
+   "calls",
+   "dependsOn"
+  ],
+  "firewall>config": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
+  "firewall>database": [
+   "routes",
+   "dependsOn"
+  ],
+  "firewall>deadLetter": [
+   "routes",
+   "dependsOn"
+  ],
+  "firewall>device": [
+   "notifies",
+   "event"
+  ],
+  "firewall>external": [
+   "calls",
+   "http",
+   "grpc",
+   "command",
+   "event",
+   "compensates",
+   "dependsOn"
+  ],
+  "firewall>fileSystem": [
+   "routes",
+   "dependsOn"
+  ],
+  "firewall>firewall": [
+   "routes",
+   "calls",
+   "dependsOn"
+  ],
+  "firewall>function": [
+   "routes",
+   "calls",
+   "dependsOn"
+  ],
+  "firewall>gateway": [
+   "routes",
+   "calls",
+   "dependsOn"
+  ],
+  "firewall>loadBalancer": [
+   "routes",
+   "calls",
+   "dependsOn"
+  ],
+  "firewall>mobileApp": [
+   "notifies",
+   "event",
+   "calls"
+  ],
+  "firewall>model": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
+  "firewall>objectStorage": [
+   "routes",
+   "dependsOn"
+  ],
+  "firewall>package": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
+  "firewall>policy": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
+  "firewall>port": [
+   "calls",
+   "implements",
+   "dependsOn"
+  ],
+  "firewall>proxy": [
+   "routes",
+   "calls",
+   "dependsOn"
+  ],
+  "firewall>queue": [
+   "routes",
+   "dependsOn"
+  ],
+  "firewall>scheduler": [
+   "routes",
+   "calls",
+   "dependsOn"
+  ],
+  "firewall>schema": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
+  "firewall>searchIndex": [
+   "routes",
+   "dependsOn"
+  ],
+  "firewall>secret": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
+  "firewall>service": [
+   "routes",
+   "calls",
+   "dependsOn"
+  ],
+  "firewall>stream": [
+   "routes",
+   "dependsOn"
+  ],
+  "firewall>topic": [
+   "routes",
+   "dependsOn"
+  ],
+  "firewall>webApp": [
+   "routes",
+   "calls",
+   "dependsOn"
+  ],
+  "firewall>worker": [
+   "routes",
+   "calls",
+   "dependsOn"
+  ],
+  "function>actor": [
+   "notifies",
+   "event"
+  ],
+  "function>agent": [
+   "triggers",
+   "notifies",
+   "calls"
+  ],
+  "function>artifact": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
+  "function>cache": [
+   "reads",
+   "writes",
+   "readsWrites",
+   "invalidates",
+   "dependsOn"
+  ],
+  "function>certificate": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
+  "function>component": [
+   "calls",
+   "http",
+   "grpc",
+   "command",
+   "query",
+   "event",
+   "compensates",
+   "dependsOn"
+  ],
+  "function>config": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
+  "function>database": [
+   "readsWrites",
+   "writes",
+   "reads",
+   "query",
+   "dependsOn"
+  ],
+  "function>deadLetter": [
+   "publishes",
+   "deadLetters"
+  ],
+  "function>device": [
+   "notifies",
+   "event"
+  ],
+  "function>external": [
+   "calls",
+   "http",
+   "grpc",
+   "command",
+   "event",
+   "compensates",
+   "dependsOn"
+  ],
+  "function>fileSystem": [
+   "reads",
+   "writes",
+   "readsWrites",
+   "watches",
+   "dependsOn"
+  ],
+  "function>firewall": [
+   "calls",
+   "http",
+   "grpc",
+   "command",
+   "query",
+   "event",
+   "compensates",
+   "dependsOn"
+  ],
+  "function>function": [
+   "calls",
+   "http",
+   "grpc",
+   "command",
+   "query",
+   "event",
+   "compensates",
+   "dependsOn"
+  ],
+  "function>gateway": [
+   "calls",
+   "http",
+   "grpc",
+   "command",
+   "query",
+   "event",
+   "compensates",
+   "dependsOn"
+  ],
+  "function>loadBalancer": [
+   "calls",
+   "http",
+   "grpc",
+   "command",
+   "query",
+   "event",
+   "compensates",
+   "dependsOn"
+  ],
+  "function>mobileApp": [
+   "notifies",
+   "event",
+   "calls"
+  ],
+  "function>model": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
+  "function>objectStorage": [
+   "reads",
+   "writes",
+   "readsWrites",
+   "dependsOn"
+  ],
+  "function>package": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
+  "function>policy": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
+  "function>port": [
+   "calls",
+   "implements",
+   "dependsOn"
+  ],
+  "function>proxy": [
+   "calls",
+   "http",
+   "grpc",
+   "command",
+   "query",
+   "event",
+   "compensates",
+   "dependsOn"
+  ],
+  "function>queue": [
+   "command",
+   "publishes",
+   "consumes",
+   "event",
+   "dependsOn"
+  ],
+  "function>scheduler": [
+   "calls",
+   "http",
+   "grpc",
+   "command",
+   "query",
+   "event",
+   "compensates",
+   "dependsOn"
+  ],
+  "function>schema": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
+  "function>searchIndex": [
+   "searches",
+   "indexes",
+   "dependsOn"
+  ],
+  "function>secret": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
+  "function>service": [
+   "calls",
+   "http",
+   "grpc",
+   "command",
+   "query",
+   "event",
+   "compensates",
+   "dependsOn"
+  ],
+  "function>stream": [
+   "publishes",
+   "consumes",
+   "event",
+   "dependsOn"
+  ],
+  "function>topic": [
+   "publishes",
+   "event",
+   "dependsOn"
+  ],
+  "function>webApp": [
+   "calls",
+   "http",
+   "grpc",
+   "command",
+   "query",
+   "event",
+   "compensates",
+   "dependsOn"
+  ],
+  "function>worker": [
+   "calls",
+   "http",
+   "grpc",
+   "command",
+   "query",
+   "event",
+   "compensates",
+   "dependsOn"
   ],
   "gateway>actor": [
    "notifies",
@@ -1239,6 +1932,16 @@
    "writes",
    "watches"
   ],
+  "gateway>firewall": [
+   "routes",
+   "calls",
+   "dependsOn"
+  ],
+  "gateway>function": [
+   "routes",
+   "calls",
+   "dependsOn"
+  ],
   "gateway>gateway": [
    "routes",
    "calls",
@@ -1248,6 +1951,11 @@
    "routes",
    "calls",
    "dependsOn"
+  ],
+  "gateway>mobileApp": [
+   "notifies",
+   "event",
+   "calls"
   ],
   "gateway>model": [
    "reads",
@@ -1332,6 +2040,11 @@
    "event",
    "dependsOn"
   ],
+  "gateway>webApp": [
+   "routes",
+   "calls",
+   "dependsOn"
+  ],
   "gateway>worker": [
    "routes",
    "calls",
@@ -1407,6 +2120,16 @@
    "writes",
    "watches"
   ],
+  "loadBalancer>firewall": [
+   "routes",
+   "calls",
+   "dependsOn"
+  ],
+  "loadBalancer>function": [
+   "routes",
+   "calls",
+   "dependsOn"
+  ],
   "loadBalancer>gateway": [
    "routes",
    "calls",
@@ -1416,6 +2139,11 @@
    "routes",
    "calls",
    "dependsOn"
+  ],
+  "loadBalancer>mobileApp": [
+   "notifies",
+   "event",
+   "calls"
   ],
   "loadBalancer>model": [
    "reads",
@@ -1500,9 +2228,256 @@
    "event",
    "dependsOn"
   ],
+  "loadBalancer>webApp": [
+   "routes",
+   "calls",
+   "dependsOn"
+  ],
   "loadBalancer>worker": [
    "routes",
    "calls",
+   "dependsOn"
+  ],
+  "mobileApp>actor": [
+   "notifies",
+   "event"
+  ],
+  "mobileApp>agent": [
+   "triggers",
+   "notifies",
+   "calls"
+  ],
+  "mobileApp>artifact": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
+  "mobileApp>cache": [
+   "reads",
+   "writes",
+   "readsWrites",
+   "invalidates",
+   "dependsOn"
+  ],
+  "mobileApp>certificate": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
+  "mobileApp>component": [
+   "calls",
+   "http",
+   "grpc",
+   "command",
+   "query",
+   "event",
+   "compensates",
+   "dependsOn"
+  ],
+  "mobileApp>config": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
+  "mobileApp>database": [
+   "readsWrites",
+   "writes",
+   "reads",
+   "query",
+   "dependsOn"
+  ],
+  "mobileApp>deadLetter": [
+   "publishes",
+   "deadLetters"
+  ],
+  "mobileApp>device": [
+   "notifies",
+   "event"
+  ],
+  "mobileApp>external": [
+   "calls",
+   "http",
+   "grpc",
+   "command",
+   "event",
+   "compensates",
+   "dependsOn"
+  ],
+  "mobileApp>fileSystem": [
+   "reads",
+   "writes",
+   "readsWrites",
+   "watches",
+   "dependsOn"
+  ],
+  "mobileApp>firewall": [
+   "calls",
+   "http",
+   "grpc",
+   "command",
+   "query",
+   "event",
+   "compensates",
+   "dependsOn"
+  ],
+  "mobileApp>function": [
+   "calls",
+   "http",
+   "grpc",
+   "command",
+   "query",
+   "event",
+   "compensates",
+   "dependsOn"
+  ],
+  "mobileApp>gateway": [
+   "calls",
+   "http",
+   "grpc",
+   "command",
+   "query",
+   "event",
+   "compensates",
+   "dependsOn"
+  ],
+  "mobileApp>loadBalancer": [
+   "calls",
+   "http",
+   "grpc",
+   "command",
+   "query",
+   "event",
+   "compensates",
+   "dependsOn"
+  ],
+  "mobileApp>mobileApp": [
+   "notifies",
+   "event",
+   "calls"
+  ],
+  "mobileApp>model": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
+  "mobileApp>objectStorage": [
+   "reads",
+   "writes",
+   "readsWrites",
+   "dependsOn"
+  ],
+  "mobileApp>package": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
+  "mobileApp>policy": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
+  "mobileApp>port": [
+   "calls",
+   "implements",
+   "dependsOn"
+  ],
+  "mobileApp>proxy": [
+   "calls",
+   "http",
+   "grpc",
+   "command",
+   "query",
+   "event",
+   "compensates",
+   "dependsOn"
+  ],
+  "mobileApp>queue": [
+   "command",
+   "publishes",
+   "consumes",
+   "event",
+   "dependsOn"
+  ],
+  "mobileApp>scheduler": [
+   "calls",
+   "http",
+   "grpc",
+   "command",
+   "query",
+   "event",
+   "compensates",
+   "dependsOn"
+  ],
+  "mobileApp>schema": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
+  "mobileApp>searchIndex": [
+   "searches",
+   "indexes",
+   "dependsOn"
+  ],
+  "mobileApp>secret": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
+  "mobileApp>service": [
+   "calls",
+   "http",
+   "grpc",
+   "command",
+   "query",
+   "event",
+   "compensates",
+   "dependsOn"
+  ],
+  "mobileApp>stream": [
+   "publishes",
+   "consumes",
+   "event",
+   "dependsOn"
+  ],
+  "mobileApp>topic": [
+   "publishes",
+   "event",
+   "dependsOn"
+  ],
+  "mobileApp>webApp": [
+   "calls",
+   "http",
+   "grpc",
+   "command",
+   "query",
+   "event",
+   "compensates",
+   "dependsOn"
+  ],
+  "mobileApp>worker": [
+   "calls",
+   "http",
+   "grpc",
+   "command",
+   "query",
+   "event",
+   "compensates",
    "dependsOn"
   ],
   "model>component": [
@@ -1513,11 +2488,23 @@
    "reads",
    "dependsOn"
   ],
+  "model>firewall": [
+   "reads",
+   "dependsOn"
+  ],
+  "model>function": [
+   "reads",
+   "dependsOn"
+  ],
   "model>gateway": [
    "reads",
    "dependsOn"
   ],
   "model>loadBalancer": [
+   "reads",
+   "dependsOn"
+  ],
+  "model>mobileApp": [
    "reads",
    "dependsOn"
   ],
@@ -1530,6 +2517,10 @@
    "dependsOn"
   ],
   "model>service": [
+   "reads",
+   "dependsOn"
+  ],
+  "model>webApp": [
    "reads",
    "dependsOn"
   ],
@@ -1551,10 +2542,21 @@
   "objectStorage>external": [
    "reads"
   ],
+  "objectStorage>firewall": [
+   "reads"
+  ],
+  "objectStorage>function": [
+   "triggers",
+   "reads",
+   "event"
+  ],
   "objectStorage>gateway": [
    "reads"
   ],
   "objectStorage>loadBalancer": [
+   "reads"
+  ],
+  "objectStorage>mobileApp": [
    "reads"
   ],
   "objectStorage>proxy": [
@@ -1578,6 +2580,9 @@
    "publishes",
    "event"
   ],
+  "objectStorage>webApp": [
+   "reads"
+  ],
   "objectStorage>worker": [
    "reads"
   ],
@@ -1589,11 +2594,23 @@
    "reads",
    "dependsOn"
   ],
+  "package>firewall": [
+   "reads",
+   "dependsOn"
+  ],
+  "package>function": [
+   "reads",
+   "dependsOn"
+  ],
   "package>gateway": [
    "reads",
    "dependsOn"
   ],
   "package>loadBalancer": [
+   "reads",
+   "dependsOn"
+  ],
+  "package>mobileApp": [
    "reads",
    "dependsOn"
   ],
@@ -1609,6 +2626,10 @@
    "reads",
    "dependsOn"
   ],
+  "package>webApp": [
+   "reads",
+   "dependsOn"
+  ],
   "package>worker": [
    "reads",
    "dependsOn"
@@ -1621,11 +2642,23 @@
    "reads",
    "dependsOn"
   ],
+  "policy>firewall": [
+   "reads",
+   "dependsOn"
+  ],
+  "policy>function": [
+   "reads",
+   "dependsOn"
+  ],
   "policy>gateway": [
    "reads",
    "dependsOn"
   ],
   "policy>loadBalancer": [
+   "reads",
+   "dependsOn"
+  ],
+  "policy>mobileApp": [
    "reads",
    "dependsOn"
   ],
@@ -1638,6 +2671,10 @@
    "dependsOn"
   ],
   "policy>service": [
+   "reads",
+   "dependsOn"
+  ],
+  "policy>webApp": [
    "reads",
    "dependsOn"
   ],
@@ -1654,10 +2691,19 @@
   "port>external": [
    "implementedBy"
   ],
+  "port>firewall": [
+   "implementedBy"
+  ],
+  "port>function": [
+   "implementedBy"
+  ],
   "port>gateway": [
    "implementedBy"
   ],
   "port>loadBalancer": [
+   "implementedBy"
+  ],
+  "port>mobileApp": [
    "implementedBy"
   ],
   "port>proxy": [
@@ -1667,6 +2713,9 @@
    "implementedBy"
   ],
   "port>service": [
+   "implementedBy"
+  ],
+  "port>webApp": [
    "implementedBy"
   ],
   "port>worker": [
@@ -1740,6 +2789,16 @@
    "reads",
    "dependsOn"
   ],
+  "proxy>firewall": [
+   "routes",
+   "calls",
+   "dependsOn"
+  ],
+  "proxy>function": [
+   "routes",
+   "calls",
+   "dependsOn"
+  ],
   "proxy>gateway": [
    "routes",
    "calls",
@@ -1749,6 +2808,11 @@
    "routes",
    "calls",
    "dependsOn"
+  ],
+  "proxy>mobileApp": [
+   "notifies",
+   "event",
+   "calls"
   ],
   "proxy>model": [
    "reads",
@@ -1832,6 +2896,11 @@
    "event",
    "dependsOn"
   ],
+  "proxy>webApp": [
+   "routes",
+   "calls",
+   "dependsOn"
+  ],
   "proxy>worker": [
    "routes",
    "calls",
@@ -1852,6 +2921,18 @@
    "command",
    "event"
   ],
+  "queue>firewall": [
+   "consumes",
+   "deliversTo",
+   "command",
+   "event"
+  ],
+  "queue>function": [
+   "consumes",
+   "deliversTo",
+   "command",
+   "event"
+  ],
   "queue>gateway": [
    "consumes",
    "deliversTo",
@@ -1859,6 +2940,12 @@
    "event"
   ],
   "queue>loadBalancer": [
+   "consumes",
+   "deliversTo",
+   "command",
+   "event"
+  ],
+  "queue>mobileApp": [
    "consumes",
    "deliversTo",
    "command",
@@ -1888,6 +2975,12 @@
   ],
   "queue>topic": [
    "dependsOn",
+   "event"
+  ],
+  "queue>webApp": [
+   "consumes",
+   "deliversTo",
+   "command",
    "event"
   ],
   "queue>worker": [
@@ -1969,6 +3062,16 @@
    "watches",
    "dependsOn"
   ],
+  "scheduler>firewall": [
+   "triggers",
+   "calls",
+   "dependsOn"
+  ],
+  "scheduler>function": [
+   "triggers",
+   "calls",
+   "dependsOn"
+  ],
   "scheduler>gateway": [
    "triggers",
    "calls",
@@ -1978,6 +3081,11 @@
    "triggers",
    "calls",
    "dependsOn"
+  ],
+  "scheduler>mobileApp": [
+   "notifies",
+   "event",
+   "calls"
   ],
   "scheduler>model": [
    "reads",
@@ -2063,6 +3171,11 @@
    "event",
    "dependsOn"
   ],
+  "scheduler>webApp": [
+   "triggers",
+   "calls",
+   "dependsOn"
+  ],
   "scheduler>worker": [
    "triggers",
    "calls",
@@ -2076,11 +3189,23 @@
    "reads",
    "dependsOn"
   ],
+  "schema>firewall": [
+   "reads",
+   "dependsOn"
+  ],
+  "schema>function": [
+   "reads",
+   "dependsOn"
+  ],
   "schema>gateway": [
    "reads",
    "dependsOn"
   ],
   "schema>loadBalancer": [
+   "reads",
+   "dependsOn"
+  ],
+  "schema>mobileApp": [
    "reads",
    "dependsOn"
   ],
@@ -2096,6 +3221,10 @@
    "reads",
    "dependsOn"
   ],
+  "schema>webApp": [
+   "reads",
+   "dependsOn"
+  ],
   "schema>worker": [
    "reads",
    "dependsOn"
@@ -2108,11 +3237,23 @@
    "reads",
    "dependsOn"
   ],
+  "secret>firewall": [
+   "reads",
+   "dependsOn"
+  ],
+  "secret>function": [
+   "reads",
+   "dependsOn"
+  ],
   "secret>gateway": [
    "reads",
    "dependsOn"
   ],
   "secret>loadBalancer": [
+   "reads",
+   "dependsOn"
+  ],
+  "secret>mobileApp": [
    "reads",
    "dependsOn"
   ],
@@ -2125,6 +3266,10 @@
    "dependsOn"
   ],
   "secret>service": [
+   "reads",
+   "dependsOn"
+  ],
+  "secret>webApp": [
    "reads",
    "dependsOn"
   ],
@@ -2210,6 +3355,26 @@
    "watches",
    "dependsOn"
   ],
+  "service>firewall": [
+   "calls",
+   "http",
+   "grpc",
+   "command",
+   "query",
+   "event",
+   "compensates",
+   "dependsOn"
+  ],
+  "service>function": [
+   "calls",
+   "http",
+   "grpc",
+   "command",
+   "query",
+   "event",
+   "compensates",
+   "dependsOn"
+  ],
   "service>gateway": [
    "calls",
    "http",
@@ -2229,6 +3394,11 @@
    "event",
    "compensates",
    "dependsOn"
+  ],
+  "service>mobileApp": [
+   "notifies",
+   "event",
+   "calls"
   ],
   "service>model": [
    "reads",
@@ -2329,6 +3499,16 @@
    "event",
    "dependsOn"
   ],
+  "service>webApp": [
+   "calls",
+   "http",
+   "grpc",
+   "command",
+   "query",
+   "event",
+   "compensates",
+   "dependsOn"
+  ],
   "service>worker": [
    "calls",
    "http",
@@ -2353,11 +3533,23 @@
    "consumes",
    "event"
   ],
+  "stream>firewall": [
+   "consumes",
+   "event"
+  ],
+  "stream>function": [
+   "consumes",
+   "event"
+  ],
   "stream>gateway": [
    "consumes",
    "event"
   ],
   "stream>loadBalancer": [
+   "consumes",
+   "event"
+  ],
+  "stream>mobileApp": [
    "consumes",
    "event"
   ],
@@ -2381,6 +3573,10 @@
    "consumes",
    "event"
   ],
+  "stream>webApp": [
+   "consumes",
+   "event"
+  ],
   "stream>worker": [
    "consumes",
    "event"
@@ -2397,10 +3593,19 @@
   "topic>external": [
    "deliversTo"
   ],
+  "topic>firewall": [
+   "deliversTo"
+  ],
+  "topic>function": [
+   "deliversTo"
+  ],
   "topic>gateway": [
    "deliversTo"
   ],
   "topic>loadBalancer": [
+   "deliversTo"
+  ],
+  "topic>mobileApp": [
    "deliversTo"
   ],
   "topic>proxy": [
@@ -2420,8 +3625,253 @@
   "topic>service": [
    "deliversTo"
   ],
+  "topic>webApp": [
+   "deliversTo"
+  ],
   "topic>worker": [
    "deliversTo"
+  ],
+  "webApp>actor": [
+   "notifies",
+   "event"
+  ],
+  "webApp>agent": [
+   "triggers",
+   "notifies",
+   "calls"
+  ],
+  "webApp>artifact": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
+  "webApp>cache": [
+   "reads",
+   "writes",
+   "readsWrites",
+   "invalidates",
+   "dependsOn"
+  ],
+  "webApp>certificate": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
+  "webApp>component": [
+   "calls",
+   "http",
+   "grpc",
+   "command",
+   "query",
+   "event",
+   "compensates",
+   "dependsOn"
+  ],
+  "webApp>config": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
+  "webApp>database": [
+   "readsWrites",
+   "writes",
+   "reads",
+   "query",
+   "dependsOn"
+  ],
+  "webApp>deadLetter": [
+   "publishes",
+   "deadLetters"
+  ],
+  "webApp>device": [
+   "notifies",
+   "event"
+  ],
+  "webApp>external": [
+   "calls",
+   "http",
+   "grpc",
+   "command",
+   "event",
+   "compensates",
+   "dependsOn"
+  ],
+  "webApp>fileSystem": [
+   "reads",
+   "writes",
+   "readsWrites",
+   "watches",
+   "dependsOn"
+  ],
+  "webApp>firewall": [
+   "calls",
+   "http",
+   "grpc",
+   "command",
+   "query",
+   "event",
+   "compensates",
+   "dependsOn"
+  ],
+  "webApp>function": [
+   "calls",
+   "http",
+   "grpc",
+   "command",
+   "query",
+   "event",
+   "compensates",
+   "dependsOn"
+  ],
+  "webApp>gateway": [
+   "calls",
+   "http",
+   "grpc",
+   "command",
+   "query",
+   "event",
+   "compensates",
+   "dependsOn"
+  ],
+  "webApp>loadBalancer": [
+   "calls",
+   "http",
+   "grpc",
+   "command",
+   "query",
+   "event",
+   "compensates",
+   "dependsOn"
+  ],
+  "webApp>mobileApp": [
+   "notifies",
+   "event",
+   "calls"
+  ],
+  "webApp>model": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
+  "webApp>objectStorage": [
+   "reads",
+   "writes",
+   "readsWrites",
+   "dependsOn"
+  ],
+  "webApp>package": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
+  "webApp>policy": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
+  "webApp>port": [
+   "calls",
+   "implements",
+   "dependsOn"
+  ],
+  "webApp>proxy": [
+   "calls",
+   "http",
+   "grpc",
+   "command",
+   "query",
+   "event",
+   "compensates",
+   "dependsOn"
+  ],
+  "webApp>queue": [
+   "command",
+   "publishes",
+   "consumes",
+   "event",
+   "dependsOn"
+  ],
+  "webApp>scheduler": [
+   "calls",
+   "http",
+   "grpc",
+   "command",
+   "query",
+   "event",
+   "compensates",
+   "dependsOn"
+  ],
+  "webApp>schema": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
+  "webApp>searchIndex": [
+   "searches",
+   "indexes",
+   "dependsOn"
+  ],
+  "webApp>secret": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
+  "webApp>service": [
+   "calls",
+   "http",
+   "grpc",
+   "command",
+   "query",
+   "event",
+   "compensates",
+   "dependsOn"
+  ],
+  "webApp>stream": [
+   "publishes",
+   "consumes",
+   "event",
+   "dependsOn"
+  ],
+  "webApp>topic": [
+   "publishes",
+   "event",
+   "dependsOn"
+  ],
+  "webApp>webApp": [
+   "calls",
+   "http",
+   "grpc",
+   "command",
+   "query",
+   "event",
+   "compensates",
+   "dependsOn"
+  ],
+  "webApp>worker": [
+   "calls",
+   "http",
+   "grpc",
+   "command",
+   "query",
+   "event",
+   "compensates",
+   "dependsOn"
   ],
   "worker>actor": [
    "notifies",
@@ -2501,6 +3951,26 @@
    "watches",
    "dependsOn"
   ],
+  "worker>firewall": [
+   "calls",
+   "http",
+   "grpc",
+   "command",
+   "query",
+   "event",
+   "compensates",
+   "dependsOn"
+  ],
+  "worker>function": [
+   "calls",
+   "http",
+   "grpc",
+   "command",
+   "query",
+   "event",
+   "compensates",
+   "dependsOn"
+  ],
   "worker>gateway": [
    "calls",
    "http",
@@ -2520,6 +3990,11 @@
    "event",
    "compensates",
    "dependsOn"
+  ],
+  "worker>mobileApp": [
+   "notifies",
+   "event",
+   "calls"
   ],
   "worker>model": [
    "reads",
@@ -2618,6 +4093,16 @@
   "worker>topic": [
    "publishes",
    "event",
+   "dependsOn"
+  ],
+  "worker>webApp": [
+   "calls",
+   "http",
+   "grpc",
+   "command",
+   "query",
+   "event",
+   "compensates",
    "dependsOn"
   ],
   "worker>worker": [

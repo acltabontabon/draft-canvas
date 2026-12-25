@@ -50,7 +50,12 @@ const SERVICE_KINDS: readonly [RegExp, string][] = [
   [/\b(worker|consumer)$/i, 'worker'],
   [/\b(scheduler|cron( job)?)$/i, 'scheduler'],
   [/\bload balancer$/i, 'load-balancer'],
-  [/\b(proxy|cdn|waf)$/i, 'proxy'],
+  [/\b(proxy|cdn)$/i, 'proxy'],
+  [/\b(firewall|waf)$/i, 'firewall'],
+  [/\b(lambda|function)$/i, 'function'],
+  [/\b(web ?app|web ?site|web portal|front ?end|spa)$/i, 'web-app'],
+  [/\b(mobile|ios|android|iphone) app$/i, 'mobile-app'],
+  [/^(the )?internet$/i, 'internet'],
 ];
 /** …or something that is not a service at all, which has to be added again as what it is. */
 const OTHER_KINDS: readonly [RegExp, string][] = [
@@ -67,8 +72,8 @@ const OTHER_KINDS: readonly [RegExp, string][] = [
 /**
  * Plain services whose own names say they are something more particular.
  *
- * Every kind has its own drawing: an API's ports, a gateway's fan, a worker's belt, a store's
- * cylinder, a queue's tube. They are how a reader tells the parts of an architecture apart before
+ * Every kind has its own drawing: an API's ports, a gateway's fan, a worker's belt, a web app's
+ * window, a store's cylinder, a queue's tube. They are how a reader tells the parts of an architecture apart before
  * reading a word, and how the layout knows a store hangs off its service. An agent that sends
  * everything as `service` gets a diagram of identical boxes with the differences written inside
  * them. A kind of service is one update away; anything else is a different shape, and an element

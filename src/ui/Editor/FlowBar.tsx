@@ -7,6 +7,7 @@ import { announce } from '../../lib/announce';
 import { fullscreenAvailable, isFullscreen, onFullscreenChange, syncFullscreen, toggleFullscreen } from '../../lib/fullscreen';
 import { motionMs } from '../../lib/motion';
 import type { DraftNode } from '../../document/types';
+import { namedKey } from '../../commands/chords';
 import { betweenRooms, stepGoesInside } from '../../commands/presentation';
 import { ownerAt } from '../../depth/tree';
 import { displayNameFor } from '../../document/factory';
@@ -208,6 +209,7 @@ function FlowBarChrome({ playback, follower = false }: { playback: FlowPlaybackC
       // focus somewhere else can't step the walkthrough behind it either.
       if (overlayAboveCanvasIsOpen()) return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const letter = namedKey(event).toLowerCase();
       // Space on a focused bar button (Previous, Exit…) is that button's click, not "next".
       if (event.key === ' ' && isActivatableTarget(event.target)) return;
       // Arrows and Space on a focused, scrollable callout code block scroll it.
@@ -221,7 +223,7 @@ function FlowBarChrome({ playback, follower = false }: { playback: FlowPlaybackC
         } else if (event.key === 'ArrowLeft') {
           event.preventDefault();
           playback.previousFlow();
-        } else if (event.key === 'F' || event.key === 'f') {
+        } else if (letter === 'f') {
           // Not bare `F`: that is the editor's Flows panel while editing, and full screen here
           // (below; `EditorScreen.tsx` keeps its own bare keys out of a presentation on purpose).
           // With Shift it is the presentation's way to the flows, which is what someone who knows
@@ -230,7 +232,7 @@ function FlowBarChrome({ playback, follower = false }: { playback: FlowPlaybackC
           // A walk of a diagram with no flows has nothing to pick: an empty menu would take the
           // keys and leave Escape ending the presentation.
           if (playback.flows.length > 0) openPicker(playback.flow?.id ?? null);
-        } else if (event.key === 'R' || event.key === 'r') {
+        } else if (letter === 'r') {
           // Beside bare `R`, which hands the camera back: the same step, told once more.
           event.preventDefault();
           playback.replayStep();
@@ -239,7 +241,7 @@ function FlowBarChrome({ playback, follower = false }: { playback: FlowPlaybackC
       }
       // The arrows on a focused scrubber are the scrubber's own (`isEditableTarget` knows a range
       // input); everything below is for the rest of the screen.
-      switch (event.key) {
+      switch (/^[a-z]$/.test(letter) ? letter : event.key) {
         case 'ArrowRight':
         case ' ':
           event.preventDefault();
@@ -258,32 +260,26 @@ function FlowBarChrome({ playback, follower = false }: { playback: FlowPlaybackC
           playback.last();
           return;
         case 'o':
-        case 'O':
           event.preventDefault();
           toggleOverview();
           return;
         case 'r':
-        case 'R':
           event.preventDefault();
           playback.resumeFraming();
           return;
         case 'p':
-        case 'P':
           event.preventDefault();
           togglePointer();
           return;
         case 'n':
-        case 'N':
           event.preventDefault();
           toggleNotes();
           return;
         case 'm':
-        case 'M':
           event.preventDefault();
           cycleFocus();
           return;
-        case 'd':
-        case 'D': {
+        case 'd': {
           // The code the step's connector carries: shown when asked for, never by itself.
           const told = playback.current;
           if (!playback.flow || !told?.edge?.details?.code.trim()) return;
@@ -294,13 +290,11 @@ function FlowBarChrome({ playback, follower = false }: { playback: FlowPlaybackC
           return;
         }
         case 'f':
-        case 'F':
           // Bare `F` is the Flows panel while editing, and free while presenting.
           event.preventDefault();
           toggleScreen();
           return;
         case 'k':
-        case 'K':
           if (!canKeep) return;
           event.preventDefault();
           keep();

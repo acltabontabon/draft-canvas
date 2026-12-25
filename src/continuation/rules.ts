@@ -181,7 +181,8 @@ const GATEWAY_ROUTE: ContinuationRule = {
   // What the ghost's box says: the fragment is an API, and a label that names another shape than the
   // one drawn is how a preview stops being believable.
   label: 'API',
-  reason: "This gateway doesn’t route to anything yet.",
+  // Said of a Load Balancer, a Proxy and a Firewall too, so it doesn't call any of them a gateway.
+  reason: "This doesn’t pass anything on yet.",
   silentAt: NOT_IN_AN_OVERVIEW,
   when: (nb, trigger) => baseCategory(nb.category) === 'gateway' && (isExplicit(trigger) || (nb.in.length > 0 && nb.out.length === 0)),
   fragment: () => ({
@@ -230,7 +231,8 @@ const SCHEDULER_TRIGGER = defineFanOut(
  * leaves yet" evidence the Topic fan-out above uses, reused via `defineFanOut`. Inbound reads or a
  * structural dependency do not demonstrate an upload and must not trigger this suggestion. There
  * is no Worker target here — Object Storage has no `worker` row in the matrix, so
- * `fragmentIsValid` would reject one anyway; it is simply never offered as a target.
+ * `fragmentIsValid` would reject one anyway; it is simply never offered as a target. A Function has
+ * one (`objectStorage>function`, `triggers`): being run for each new file is what it is there for.
  */
 const OBJECT_STORAGE_FAN_OUT = defineFanOut(
   ['objectStorage'],
@@ -249,6 +251,13 @@ const OBJECT_STORAGE_FAN_OUT = defineFanOut(
       label: 'Topic',
       reason: 'Multiple subscribers can watch this bucket through a topic instead.',
       node: { type: 'queue', queueKind: 'topic' },
+    },
+    {
+      id: 'object-storage-function',
+      tier: 'secondary',
+      label: 'Function',
+      reason: 'Or code that runs for each new file.',
+      node: { type: 'service', serviceKind: 'function' },
     },
   ],
   { branches: true, silentAt: NOT_IN_AN_OVERVIEW },
@@ -358,7 +367,7 @@ const WORKER_INDEXES = defineFanOut(
 );
 
 /**
- * Where a Service (or Worker) could go next — offered only when asked (`surfaces: 'invoke'`), never
+ * Where a Service (or a Worker, or a Function) could go next — offered only when asked (`surfaces: 'invoke'`), never
  * unprompted and never in the Quick Connect menu, whose presets already cover these shapes. There
  * is no evidence check because there is no quiet case: this is the list `]` cycles through. What
  * leads it depends on what points at the anchor — a Service behind a gateway leads with its own
@@ -375,7 +384,7 @@ const WORKER_INDEXES = defineFanOut(
  * — another system, and a system someone else runs — are the answer at that altitude.
  */
 const SERVICE_NEXT = defineFanOut(
-  ['service', 'worker'],
+  ['service', 'worker', 'function'],
   () => false,
   [
     {
@@ -481,17 +490,59 @@ const ACTOR_NEXT = defineFanOut(
       silentAt: NOT_IN_AN_OVERVIEW,
     },
     {
-      // A plain Service named for what it is, like `person-system` below: a Web App is a role, not a
-      // runtime primitive, so it is a label and never a new `serviceKind`.
       id: 'actor-web-app',
       tier: 'secondary',
       label: 'Web App',
       reason: 'Or the app they use, which then calls the system.',
-      node: { type: 'service', text: 'Web App' },
+      node: { type: 'service', serviceKind: 'web-app' },
       silentAt: NOT_IN_AN_OVERVIEW,
     },
   ],
   { surfaces: 'invoke' },
+);
+
+/**
+ * What an app gets what it shows from: an API, or the gateway several of them sit behind. It runs in
+ * somebody's browser or on their phone, so `service>service` calls is the matrix row, and one that
+ * people already use and that calls nothing is as unfinished as a gateway with nothing behind it.
+ */
+const APP_NEXT = defineFanOut(
+  ['webApp', 'mobileApp'],
+  (nb) => hasInboundEvidence(nb) && nb.out.length === 0,
+  [
+    {
+      id: 'app-api',
+      tier: 'secondary',
+      label: 'API',
+      reason: "This app doesn’t call anything yet.",
+      node: { type: 'service', serviceKind: 'api' },
+    },
+    {
+      id: 'app-gateway',
+      tier: 'secondary',
+      label: 'Gateway',
+      reason: 'Or the gateway its calls come in through.',
+      node: { type: 'service', serviceKind: 'gateway' },
+    },
+  ],
+  { silentAt: NOT_IN_AN_OVERVIEW },
+);
+
+/** A web app whose pages are made on a server has its own data. One on a phone reaches it through an API. */
+const WEB_APP_DATA_STORE = defineFanOut(
+  ['webApp'],
+  () => false,
+  [
+    {
+      id: 'web-app-data-store',
+      tier: 'secondary',
+      label: 'Data Store',
+      reason: 'Or its own data, when its pages are made on a server.',
+      node: conventionalStore,
+      basis: conventionBasis,
+    },
+  ],
+  { surfaces: 'invoke', silentAt: NOT_IN_AN_OVERVIEW },
 );
 
 /**
@@ -626,6 +677,8 @@ export const RULES: readonly ContinuationRule[] = [
   SERVICE_QUEUE_WORKER,
   SERVICE_SEARCH_INDEX,
   ...WORKER_INDEXES,
+  ...APP_NEXT,
+  ...WEB_APP_DATA_STORE,
   ...ACTOR_NEXT,
   ...CONTEXT_NEXT,
   ...COMPONENT_NEXT,

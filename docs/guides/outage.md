@@ -10,20 +10,22 @@ than guesses. It changes nothing by itself, and nothing about it is saved, share
 
 ## Take something down
 
-**Outage** appears in the canvas's bottom-right corner once the view has a runtime connector: a
-service calling a service, reading or writing a data store, or publishing to or consuming from a
-queue. Then:
+**Try an outage** appears in the canvas's bottom-right corner once the view has a runtime
+connector: a service calling a service, reading or writing a data store, or publishing to or
+consuming from a queue. Then:
 
 - Right-click a Service, Queue or Data Store → **Take down**, a Boundary → **Take everything inside
   down**, or a connector → **Take this connection down**.
-- Or select one and click **Outage**, or run **Take down** from `⌘K`.
-- Click **Outage** with nothing selected to [see every outage at once](#see-every-outage-at-once).
+- Or select one and click **Try an outage**, or run **Take down** from `⌘K`.
+- Click **Try an outage** with nothing selected to
+  [see every outage at once](#see-every-outage-at-once).
 
 While it is open, click another shape or connector to take that down instead. The card at the
 bottom left says what the outage does to [your flows](#what-it-does-to-your-flows) and what the
 colours mean.
 
-To end it, press `Esc`, click **Outage** again or choose **Bring it back up**. Opening another
+To end it, press `Esc`, click **Try an outage** again or choose **Bring it back up**. The view
+goes back to where it was, unless you moved it or changed the diagram meanwhile. Opening another
 diagram or turning on a spotlight also ends it.
 
 Press **Present** while it is open and the outage stays on screen, with the editor out of the way:
@@ -50,8 +52,8 @@ A note beside each affected shape says what happens to it. Click a note, or `Tab
 
 ## See every outage at once
 
-With nothing selected, **Outage** lists everything whose loss would change something drawn, under
-**If it goes down**:
+With nothing selected, **Try an outage** lists everything whose loss would change something drawn,
+under **If it goes down**:
 
 - **Fails together**: each Boundary you said is a zone, a region or another
   [failure domain](shapes-and-connectors.md#what-fails-together), lost whole.
@@ -92,6 +94,8 @@ Neither is offered where the diagram can't be edited: a read-only copy, a past r
 | A Cache | Its readers are degraded, not failed, and it asks whether they fall through to the store |
 | A Data Store nothing writes to any more | Goes stale for whoever still reads it |
 | An External system | Its callers fail, and recovery isn't yours to speed up |
+| The Internet | It is on the way and nothing more: a failure behind it reaches whoever sends over it. Where it leads to several places, only some of what they send fails, and the drawing doesn't say whose. Taken down itself, everyone who goes through it fails |
+| A bucket that sets off a Function | What was put in it is kept. The bucket waits for nothing, and it asks what becomes of what arrives while the Function is down |
 
 A walk reads what exists. A part [marked as proposed](shapes-and-connectors.md#proposed-changes),
 and every connector to or from it, is left out, unless the part is drawn as existing in another
@@ -113,7 +117,8 @@ A Service drawn with several instances (`Fulfilment ×3`) loses one first: the r
 nothing else changes, though the drawing can't say whether they can take all the work. To lose them
 all, switch to **All 3** in the card at the bottom left, or choose **Take all 3 instances down** from
 the shape's menu. A Service drawn as a single instance that something depends on asks whether it
-should run more than one; **Run two instances** answers it.
+should run more than one; **Run two instances** answers it. The Internet, a Mobile App and a Function
+are never asked: nobody runs a number of those.
 
 ![One of two Checkout instances down: a single stroke, "1 of 2 still running", and the One instance / All 2 switch.](../media/guides/outage-instances.png)
 

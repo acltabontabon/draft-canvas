@@ -173,6 +173,12 @@ const SERVICE_KIND_NAMES: Record<ServiceKind, string> = {
   gateway: 'Gateway',
   'load-balancer': 'Load Balancer',
   proxy: 'Proxy',
+  internet: 'Internet',
+  'web-app': 'Web App',
+  'mobile-app': 'Mobile App',
+  function: 'Function',
+  firewall: 'Firewall',
+  server: 'Server',
 };
 const DATABASE_KIND_NAMES: Partial<Record<DatabaseKind, string>> = {
   sql: 'SQL data store',
@@ -470,6 +476,12 @@ export function createDocument(title = DEFAULT_TITLE): DraftDocument {
     flows: [],
     openPoints: [],
   };
+}
+
+/** Whether a diagram is still just as `createDocument` made it: never named or filed, never drawn on or changed. */
+export function isUntouched({ metadata, nodes, edges, flows, openPoints, ink }: DraftDocument): boolean {
+  return metadata.title === DEFAULT_TITLE && metadata.updatedAt === metadata.createdAt && !metadata.projectId &&
+    nodes.length + edges.length + flows.length + (openPoints?.length ?? 0) + (ink?.length ?? 0) === 0;
 }
 
 /**

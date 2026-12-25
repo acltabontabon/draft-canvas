@@ -303,7 +303,11 @@ test.describe('Intent Continuation', () => {
     await page.locator('.dc-zoom-value').click();
     const zoomOut = page.getByRole('button', { name: 'Zoom out' });
     for (let i = 0; i < 6; i++) await zoomOut.click();
+    // With the keyboard left to the page (a press on the heading here, on any of its buttons in Safari),
+    // Escape closes this and no more: the suggestion used to be waved away with it.
+    await page.locator('.dc-zoom-popover .dc-ambient-heading').click();
     await page.keyboard.press('Escape');
+    await expect(page.locator('.dc-zoom-popover')).toHaveCount(0);
     // Each step is an eased camera move. The two boxes below are read one after the other, so read
     // them mid-move and the node and its ghost are caught at different zooms (Firefox, in CI).
     await cameraAtRest(page);

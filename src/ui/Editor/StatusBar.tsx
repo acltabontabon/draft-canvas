@@ -21,6 +21,7 @@ import { toggleOutage } from '../../commands/outage';
 import type { SaveFailure } from '../../storage/saveFailure';
 import type { ConflictChoice } from '../../store/useDocumentSession';
 import { HistoryStatus } from './history/HistoryStatus';
+import { UndoButtons } from './ambient/UndoButtons';
 import { ZoomControl } from './ambient/ZoomControl';
 import { useRecede } from './ambient/useRecede';
 import './ambient/ambient.css';
@@ -236,10 +237,11 @@ function LiveStatus({ role }: { role: 'host' | 'guest' }) {
  * toolbar; only the two small groups take pointer events, so the paper between them stays the
  * canvas's to pan, select and double-click.
  *
- * - **Left, the diagram's state.** At rest one mark, history. The rest arrives only while it is
- *   true and leaves when it stops being: work on its way to storage, a save that failed or a copy
- *   to choose, a live session, a connected source with something to review, an agent with access.
- *   They share one group, in that order of importance, so several at once still read as one line.
+ * - **Left, the diagram's state.** At rest one mark, history (and, for a finger, undo and redo). The
+ *   rest arrives only while it is true and leaves when it stops being: work on its way to storage, a
+ *   save that failed or a copy to choose, a live session, a connected source with something to
+ *   review, an agent with access. They share one group, in that order of importance, so several at
+ *   once still read as one line.
  * - **Right, the canvas's own controls.** What applies to this drawing (connector options with no
  *   room, Outage, Checks, Sources, Open points, the level), then the zoom, Appearance and Help.
  *
@@ -285,6 +287,7 @@ export function StatusBar({ durable, presenting = false, onResolveConflict, onSa
   return (
     <footer className="dc-status">
       <div className="dc-status-left" role="group" aria-label="Diagram status">
+        <UndoButtons />
         {collab === 'guest' ? (
           <LiveStatus role="guest" />
         ) : leftCopy ? (
@@ -388,7 +391,8 @@ function OutageChip() {
         {(tip) => (
           <button type="button" className="dc-status-outage" aria-pressed={active} onClick={toggleOutage} {...tip}>
             <span className="dc-status-outage-glyph" aria-hidden="true" />
-            Outage
+            {/* Something to do, never a bare noun: "Outage" alone in the corner of an app reads as news. */}
+            Try an outage
           </button>
         )}
       </Tooltip>
@@ -412,12 +416,13 @@ function ChecksChip() {
   const panelOpen = useUiStore((state) => state.checksPanelOpen);
   const total = checks.findings.length;
   if (total === 0 && !panelOpen) return null;
-  // Always a count of notes, never a call to act: what the drawing says is a fact to look at, and
-  // the list's own words tell a loop from a loose end.
-  const label = count(total, 'note');
+  // Always a count, never a call to act: what the drawing says is a fact to look at, and the list's
+  // own words tell a loop from a loose end. "Findings", as the list calls them: it said "2 notes" on
+  // a diagram with no Note in it, and a Note is a shape here.
+  const label = count(total, 'finding');
   return (
     <>
-      <Tooltip content={{ title: 'Checks', description: total === 0 ? 'Nothing found in the drawing.' : `${count(total, 'finding')} in the drawing. Open the list to go to each one.` }}>
+      <Tooltip content={{ title: 'Checks', description: total === 0 ? 'Nothing found in the drawing.' : `${label} in the drawing. Open the list to go to each one.` }}>
         {(tip) => (
           <button
             type="button"

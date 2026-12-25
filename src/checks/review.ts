@@ -16,7 +16,7 @@
  * Pure and deterministic, with no React, store or DOM: it runs on the agent worker with `read.ts`.
  */
 
-import { categoryOf, type NodeCategory } from '../document/connectorSemantics';
+import { baseCategory, categoryOf, type NodeCategory } from '../document/connectorSemantics';
 import { MESSAGING_CATEGORIES, STORE_CATEGORIES } from '../document/edgeSemantics';
 import type { DraftDocument, DraftEdge, DraftNode, EdgeSemantic, ViewLevel } from '../document/types';
 import { effectiveLevel } from '../depth/level';
@@ -55,11 +55,12 @@ export const REVIEW_LIMIT = 8;
 /** Most important first: the order findings are listed in, and cut in. */
 const ORDER: readonly ReviewCode[] = ['call-cycle', 'shared-database', 'no-consumer', 'no-dead-letter', 'dead-letter-source', 'no-producer', 'cache-not-written', 'unconnected'];
 
+// Each of these is asked of a shape's `baseCategory`, so a finer kind of service or gateway is one here.
 /** Shapes that do something — call, publish, consume, read, write. */
-const ACTING: ReadonlySet<NodeCategory> = new Set(['actor', 'agent', 'device', 'service', 'external', 'worker', 'scheduler', 'gateway', 'loadBalancer', 'proxy', 'component', 'port']);
+const ACTING: ReadonlySet<NodeCategory> = new Set(['actor', 'agent', 'device', 'service', 'external', 'worker', 'scheduler', 'gateway', 'component', 'port']);
 /** Deployable services, the ones a shared database couples. Components share a process. */
 const DEPLOYABLE: ReadonlySet<NodeCategory> = new Set(['service', 'worker', 'scheduler']);
-const CALLERS: ReadonlySet<NodeCategory> = new Set(['service', 'external', 'worker', 'scheduler', 'gateway', 'loadBalancer', 'proxy', 'component']);
+const CALLERS: ReadonlySet<NodeCategory> = new Set(['service', 'external', 'worker', 'scheduler', 'gateway', 'component']);
 const CALLS: ReadonlySet<EdgeSemantic> = new Set(['calls', 'http', 'grpc', 'query', 'uses', 'dependsOn']);
 /** Behaviours that make a connector something other than a call: a callback answers one. */
 const NOT_A_CALL = new Set(['async', 'event', 'callback', 'failure', 'fallback', 'failover']);
@@ -83,7 +84,7 @@ export function statedSemantic(edge: DraftEdge): EdgeSemantic | undefined {
 
 export function reviewView(nodes: readonly DraftNode[], edges: readonly DraftEdge[], options: ReviewOptions = {}): ReviewFinding[] {
   const byId = new Map(nodes.map((n) => [n.id, n]));
-  const category = new Map(nodes.map((n) => [n.id, categoryOf(n)]));
+  const category = new Map(nodes.map((n) => [n.id, baseCategory(categoryOf(n))]));
   const live = edges.filter((e) => e.source !== e.target && byId.has(e.source) && byId.has(e.target));
   const touching = new Map<string, DraftEdge[]>();
   for (const edge of live) {

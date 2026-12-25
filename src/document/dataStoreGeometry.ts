@@ -49,8 +49,9 @@ type Sized = { width: number; height: number; type?: string };
 type Kinded = { type?: string; serviceKind?: string; componentKind?: string };
 
 /**
- * The glyphs drawn narrower than the box they share: a Scheduler's page, a Module's block and its
- * lugs, a Port's plate and ball. `nodes/describe.ts` draws them from these numbers.
+ * The glyphs drawn narrower than the box they share: a Scheduler's page, a Server's rack, a phone
+ * with a Mobile App on it, a Module's block and its lugs, a Port's plate and ball.
+ * `nodes/describe.ts` draws them from these numbers.
  *
  * Every glyph used to be given the full box's width here, on the grounds that a connector a pixel or
  * two off a narrower one reads as touching. That holds for a pixel or two. A Port is seven short on
@@ -58,6 +59,8 @@ type Kinded = { type?: string; serviceKind?: string; componentKind?: string };
  * every line into it stopping the same distance away.
  */
 export const SCHEDULER_GLYPH_WIDTH = 44;
+export const SERVER_GLYPH_WIDTH = 48;
+export const PHONE_GLYPH_WIDTH = 28.5;
 export const MODULE_GLYPH_WIDTH = 46;
 export const PORT_GLYPH_WIDTH = 40;
 
@@ -71,9 +74,53 @@ export function glyphHeadroom(node: Sized & Kinded & Worded): number {
   return node.type === 'component' && node.componentKind === 'adapter' ? ADAPTER_BODY_INSET * dataStoreScale(node) : 0;
 }
 
-/** How wide a shape's glyph is drawn at its normal size: the box's width, but for the three above. */
+/** The radius of a Load Balancer's ring, of a Port's ball, and of the cup in an Adapter that holds one. */
+export const BALANCER_RING = 7;
+export const PORT_BALL = 7.5;
+export const ADAPTER_CUP = PORT_BALL + 1;
+/** The side of the square an Adapter plugs in with, and how wide a Proxy's two plates stand together. */
+export const ADAPTER_PLUG = 14;
+export const PROXY_PLATE = 8;
+export const PROXY_GAP = 5;
+/** How far in from each end of a Function's hexagon its flat top starts. */
+export const FUNCTION_CUT = 14;
+
+/** A stretch of one side, from its middle, at the glyph's normal size. */
+interface GlyphReach {
+  left?: number;
+  right?: number;
+  top?: number;
+}
+
+/**
+ * The sides of a glyph where only the middle is drawn, and how far either way of it: a Load
+ * Balancer's one way in is a ring, a Port offers a ball, an Adapter a cup and a plug, and a Proxy is
+ * two plates with air on both sides of them. A Function and the Internet fall away at their
+ * shoulders, where a line from above would land beside the ones from the side: its flat top and its
+ * crown are where such a line belongs.
+ *
+ * Every side's points used to be spread down the whole glyph, so a second and third line into a Load
+ * Balancer ended above and below the ring, on nothing. An end now stays on the part that is there
+ * (`anchorBandOf`): the lines gather on the ring, which is what a Load Balancer is, one address.
+ */
+const GLYPH_REACHES: Record<string, GlyphReach> = {
+  'service:load-balancer': { left: BALANCER_RING * 0.9 },
+  'service:proxy': { top: PROXY_PLATE + PROXY_GAP / 2 - 1.5 },
+  'service:function': { top: DS_GLYPH_WIDTH / 2 - FUNCTION_CUT - 1.6 },
+  'service:internet': { top: 11.4 },
+  'component:port': { right: PORT_BALL * 0.9 },
+  'component:adapter': { left: ADAPTER_CUP * 0.8, right: ADAPTER_PLUG / 2 - 0.5 },
+};
+
+export function glyphReachOf(node: Kinded): GlyphReach | undefined {
+  return GLYPH_REACHES[`${node.type}:${familyKindOf(node)}`];
+}
+
+/** How wide a shape's glyph is drawn at its normal size: the box's width, but for the ones above. */
 function glyphUnitWidth(node: Kinded): number {
   if (node.type === 'service' && node.serviceKind === 'scheduler') return SCHEDULER_GLYPH_WIDTH;
+  if (node.type === 'service' && node.serviceKind === 'server') return SERVER_GLYPH_WIDTH;
+  if (node.type === 'service' && node.serviceKind === 'mobile-app') return PHONE_GLYPH_WIDTH;
   if (node.type === 'component' && node.componentKind === 'module') return MODULE_GLYPH_WIDTH;
   if (node.type === 'component' && node.componentKind === 'port') return PORT_GLYPH_WIDTH;
   return DS_GLYPH_WIDTH;
@@ -110,7 +157,7 @@ type Worded = { text?: string; technology?: string; description?: string; databa
 
 /** The line heights the words under a glyph are set at (`render/text/fonts.ts`: 14, 9, 10 and 11
  *  point, each at the label ratio of 1.35), and the gaps `nodes/describe.ts` puts between them. */
-const NAME_LINE = 14 * 1.35;
+export const NAME_LINE = 14 * 1.35;
 const KIND_LINE = 9 * 1.35;
 const TECHNOLOGY_LINE = 10 * 1.35;
 const DESCRIPTION_LINE = 11 * 1.35;
@@ -119,18 +166,46 @@ const WORDS_BOTTOM = 4;
 
 /** Counts the lines a name or a description is set in across a width. */
 export type WordsMeasure = (text: string, width: number, part: 'name' | 'description') => number;
+/** Whether a shape's technology is written under it, rather than shown as a logo beside it. */
+export type TechnologyWriting = (node: Kinded & Worded) => boolean;
 
 let measureWords: WordsMeasure | null = null;
+let writesTechnology: TechnologyWriting | null = null;
+let measures = 0;
 const measured = new Map<string, number>();
 
 /**
  * Gives this module a way to count lines. Nothing in `document/` can measure a font, so the module
  * that lays the words out (`nodes/describe.ts`) hands over the count it would arrive at itself;
  * without one (a migration, a test of the geometry alone) every count is rounded up instead.
+ *
+ * It hands over which technologies it writes at all, for the same reason. One with a logo is drawn
+ * as the logo and takes no line. Counted here as if it did, a Worker on Kafka in a box somebody had
+ * made bigger was drawn up to twenty pixels below its own connection points, and every arrow into
+ * it stopped that far above where it should.
  */
-export function setWordsMeasure(measure: WordsMeasure | null): void {
+export function setWordsMeasure(measure: WordsMeasure | null, writes: TechnologyWriting | null = null): void {
   measureWords = measure;
+  writesTechnology = writes;
+  measures += 1;
   measured.clear();
+}
+
+/** Goes up whenever words are measured another way: whatever keeps an answer made from them asks it. */
+export const wordsMeasured = (): number => measures;
+
+/** The height a shape's technology takes under it: a line when it is written there, else nothing. */
+function technologyLine(node: Kinded & Worded): number {
+  if (!node.technology?.trim()) return 0;
+  if (!writesTechnology) return TECHNOLOGY_LINE;
+  const key = `technology${node.type ?? ''}\u0000${node.text ?? ''}\u0000${node.technology}`;
+  let lines = measured.get(key);
+  if (lines === undefined) {
+    lines = writesTechnology(node) ? 1 : 0;
+    if (measured.size >= 4096) measured.clear();
+    measured.set(key, lines);
+  }
+  return lines * TECHNOLOGY_LINE;
 }
 
 /**
@@ -164,12 +239,16 @@ function linesOf(text: string | undefined, width: number, advance: number, part:
   return lines;
 }
 
-/** Whether a shape's kind is written under its name: every glyph Service and Component, and the Data
- *  Stores and Artifacts that are something more particular than the family's plain one. */
-function hasKindWord(node: Kinded & Worded): boolean {
+/**
+ * Whether a shape's kind is written under its name: every glyph Service and Component, and the Data
+ * Stores and Artifacts that are something more particular than the family's plain one. The Internet
+ * says it only while it has no name: there is one of it, so its name is nearly always the same word,
+ * and a cloud somebody called "Partner network" is not helped by it either.
+ */
+export function hasKindWord(node: Kinded & Worded): boolean {
   if (node.type === 'database') return node.databaseKind !== undefined && node.databaseKind !== 'generic';
   if (node.type === 'artifact') return node.artifactKind !== undefined && node.artifactKind !== 'file';
-  return true;
+  return node.serviceKind !== 'internet' || !node.text?.trim();
 }
 
 /**
@@ -177,17 +256,21 @@ function hasKindWord(node: Kinded & Worded): boolean {
  * kind, a technology and a description, at the line heights they are set in. Never less than they
  * really take (`linesOf`): the glyph is only ever given what the words leave.
  */
-function wordsAtMost(node: Sized & Kinded & Worded, nameLines?: number): number {
+function wordsAtMost(node: Sized & Kinded & Worded): number {
+  return wordsUnder(node, WORDS_TOP);
+}
+
+/** The same count for any shape set out like one: the words, `gap` under whatever is drawn. */
+export function wordsUnder(node: Sized & Kinded & Worded, gap: number): number {
   const across = Math.max(16, node.width - DS_GLYPH_MARGIN * 2);
   // A shape with no name yet keeps a name's room: it stands where it will once it has one, and a
   // box asked about before its shape exists (a suggestion's, a turned shape's) is asked the same.
-  const lines = nameLines ?? Math.max(1, linesOf(node.text, across, 14, 'name'));
-  const name = lines * NAME_LINE;
-  const kind = hasKindWord(node) ? (lines ? 2 : 0) + KIND_LINE : 0;
-  const technology = node.technology?.trim() ? TECHNOLOGY_LINE : 0;
+  const name = Math.max(1, linesOf(node.text, across, 14, 'name')) * NAME_LINE;
+  const kind = hasKindWord(node) ? 2 + KIND_LINE : 0;
+  const technology = technologyLine(node);
   const description = linesOf(node.description, across, 11, 'description') * DESCRIPTION_LINE;
   const detail = technology || description ? 3 + technology + (technology && description ? 2 : 0) + description : 0;
-  return WORDS_TOP + name + kind + detail + WORDS_BOTTOM;
+  return gap + name + kind + detail + WORDS_BOTTOM;
 }
 
 /** The room a default box leaves under a one-line name, with or without a kind beneath it: what is

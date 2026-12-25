@@ -91,6 +91,20 @@ export interface ServiceDeps {
   lock?: LockRunner;
 }
 
+/** What a revision is to say of the changes it records: why it was made, and which agents' they are. */
+interface Said {
+  initiator: Initiator;
+  agents: Set<string>;
+}
+
+const nothingSaid = (): Said => ({ initiator: 'auto', agents: new Set() });
+
+/** Two sets of changes recorded as one after all. */
+const joined = (earlier: Said, later: Said): Said => ({
+  initiator: later.initiator === 'auto' ? earlier.initiator : later.initiator,
+  agents: new Set([...earlier.agents, ...later.agents]),
+});
+
 interface Session {
   readonly token: number;
   readonly copyId: string;
@@ -112,8 +126,10 @@ interface Session {
   paused: boolean;
   /** An interrupted switch waits for the person: until they answer, nothing is recorded on either alternative. */
   held: boolean;
-  initiator: Initiator;
-  agents: Set<string>;
+  /** Of what no capture has begun on yet. A capture takes it along, so what comes meanwhile is the next one's. */
+  said: Said;
+  /** What the next capture records in place of what is on screen (`keepFromBefore`). */
+  before?: { file: DraftDocument; generation: number; said: Said };
 }
 
 let tokens = 0;
@@ -182,8 +198,7 @@ export class HistoryService {
       readOnly: options.readOnly === true,
       paused: false,
       held: false,
-      initiator: 'auto',
-      agents: new Set(),
+      said: nothingSaid(),
     };
     this.session = session;
     useEvolutionStore.setState({ ...INITIAL_EVOLUTION, copyId, firstUse: !this.deps.firstUseSeen(), changes: useEvolutionStore.getState().changes + 1 });
@@ -281,7 +296,7 @@ export class HistoryService {
       session.tipBlob = parsed.blobId;
       session.tipDocument = parsed.document;
       const commit = await store.readCommit(tip);
-      if (this.session === session) useEvolutionStore.setState({ tipAt: commit.committer.timestamp * 1000 });
+      if (this.session === session) useEvolutionStore.setState({ tipAt: commit.committer.timestamp * 1000, tipIsFirst: commit.parents.length === 0 });
     }
     this.publishTip(session);
   }
@@ -327,7 +342,7 @@ export class HistoryService {
     const session = this.session;
     if (!session) return;
     if (options.capture && isPending(session.schedule) && session.schedule.inFlight === null && this.deps.editor.atBoundary()) {
-      await this.capture(session, 'auto').catch(() => undefined);
+      await this.capture(session).catch(() => undefined);
     }
     this.deps.clock.clearTimeout(session.timer);
     session.release?.();
@@ -342,7 +357,7 @@ export class HistoryService {
     const session = this.session;
     if (!session || session.readOnly || session.question) return;
     if (this.deps.editor.recordable && !this.deps.editor.recordable()) return;
-    if (agent) session.agents.add(agent);
+    if (agent) session.said.agents.add(agent);
     const now = this.deps.clock.now();
     const wasClean = session.schedule.dirtySince === null;
     this.dispatch(session, { kind: 'edit', at: now, generation: this.deps.editor.generation(), agent: agent !== undefined });
@@ -353,7 +368,7 @@ export class HistoryService {
   agentSettled(): void {
     const session = this.session;
     if (!session) return;
-    session.initiator = session.agents.size > 0 ? 'agent' : session.initiator;
+    if (session.said.agents.size > 0) session.said.initiator = 'agent';
     this.dispatch(session, { kind: 'agent-settled', at: this.deps.clock.now() });
   }
 
@@ -361,8 +376,28 @@ export class HistoryService {
   requestCapture(initiator: Initiator = 'manual'): void {
     const session = this.session;
     if (!session || session.readOnly) return;
-    session.initiator = initiator;
+    // An ordinary request says nothing new of what is already waiting to be recorded as something else.
+    if (initiator !== 'auto') session.said.initiator = initiator;
     this.dispatch(session, { kind: 'request', at: this.deps.clock.now() });
+  }
+
+  /**
+   * An edit has just taken a lot away. `before` is the file as it was at `generation`: recorded now,
+   * unless it already is, since what was drawn after the last version and deleted before the next was
+   * in no version at all, and undo ends when the diagram is left. With a capture under way it is
+   * the next one, and of two such edits close together the first had the most in it.
+   */
+  keepFromBefore(before: DraftDocument, generation: number): void {
+    const session = this.session;
+    if (!session || !this.records(session) || session.before) return;
+    // Everything said so far is of what was there; whoever took it away is about to be named.
+    session.before = { file: before, generation, said: session.said };
+    session.said = nothingSaid();
+    this.requestCapture('auto');
+  }
+
+  private records(session: Session): boolean {
+    return !session.readOnly && !session.question && !session.held && !session.meta?.paused && !session.paused && this.deps.enabled();
   }
 
   private dispatch(session: Session, event: SchedulerEvent): void {
@@ -381,7 +416,7 @@ export class HistoryService {
       session.timer = this.deps.clock.setTimeout(() => this.arm(session), Math.max(0, decision.until - now));
       return;
     }
-    void this.capture(session, session.initiator).catch(() => undefined);
+    void this.capture(session).catch(() => undefined);
   }
 
   /**
@@ -389,20 +424,22 @@ export class HistoryService {
    * if the editor moves on to another copy meanwhile, this still finishes into the history and
    * branch it began with, and touches no editor state.
    */
-  private async capture(session: Session, initiator: Initiator): Promise<void> {
-    if (session.readOnly || session.question || session.held || session.meta?.paused || session.paused) return;
-    if (!this.deps.enabled()) return;
-    const generation = this.deps.editor.generation();
-    const snapshot = this.deps.editor.file();
+  private async capture(session: Session): Promise<void> {
+    const before = session.before;
+    session.before = undefined;
+    if (!this.records(session)) return;
+    const generation = before?.generation ?? this.deps.editor.generation();
+    const snapshot = before?.file ?? this.deps.editor.file();
     // The editor may already hold another diagram (one opened as this one closed), or a copy that is
     // not this device's to record. Never record either into this copy's history: what this copy had
     // pending is safe in autosave and is recorded the next time it opens.
     if (snapshot.metadata.id !== session.documentId) return;
     if (this.deps.editor.recordable && !this.deps.editor.recordable()) return;
     session.schedule = step(session.schedule, { kind: 'started', at: this.deps.clock.now(), generation });
-    // The label the next capture was asked for when this one began: one asked for while this one
-    // runs (an outside change arriving mid-capture) is that next capture's, and survives this one.
-    const asked = session.initiator;
+    const { said } = before ?? session;
+    if (!before) session.said = nothingSaid();
+    // Asked for by name meanwhile, what is on screen is still to come, and not in half a minute.
+    else if (session.said.initiator !== 'auto') session.schedule = step(session.schedule, { kind: 'request', at: this.deps.clock.now() });
     this.setCapture(session, { kind: 'capturing' });
     try {
       const prepared = await this.deps.compute.prepare(snapshot);
@@ -417,15 +454,17 @@ export class HistoryService {
       const ref = branchOf(session.binding?.altId ?? null);
       const content = historyContent(snapshot);
       const description = await this.deps.compute.describe(session.tipDocument, content);
-      const attribution = this.deps.attribution?.(description.keys) ?? { contributors: [], agents: [] };
-      const agents = [...new Set([...attribution.agents, ...session.agents])];
+      // Who changed something last is all that is known, and may be who has taken it away since.
+      const since = before ? new Set((await this.deps.compute.describe(content, historyContent(this.deps.editor.file()))).keys) : null;
+      const attribution = this.deps.attribution?.(since ? description.keys.filter((key) => !since.has(key)) : description.keys) ?? { contributors: [], agents: [] };
+      const agents = [...new Set([...attribution.agents, ...said.agents])];
       const at = this.deps.clock.now();
       const signature = this.deps.signature(at);
       const message = formatMessage({
         summary: description.summary,
         body: description.body,
         trailers: {
-          initiator: agents.length > 0 && initiator === 'auto' ? 'agent' : initiator,
+          initiator: agents.length > 0 && said.initiator === 'auto' ? 'agent' : said.initiator,
           documentId: snapshot.metadata.id,
           ...(session.binding?.altId ? { alternative: session.binding.altId } : {}),
           categories: description.categories,
@@ -460,27 +499,36 @@ export class HistoryService {
       session.tip = oid;
       session.tipBlob = prepared.blobId;
       session.tipDocument = content;
-      // Reset unconditionally, this once relabelled the reloaded outside change as `auto` whenever it
-      // landed while the capture of the person's own edits was still being written.
-      if (session.initiator === asked) session.initiator = 'auto';
-      session.agents.clear();
       if (session.binding) {
         session.binding = { ...session.binding, lastSeen: oid, at };
         await this.writeBinding(session.copyId, session.binding).catch(() => undefined);
       }
-      if (this.session === session) useEvolutionStore.setState({ tipAt: at });
+      if (this.session === session) useEvolutionStore.setState({ tipAt: at, tipIsFirst: parent === null });
       this.publishTip(session, 1);
       this.recorded += 1;
       if (this.recorded % MAINTAIN_EVERY === 0) void store.maintain().catch(() => undefined);
       this.finish(session, true);
     } catch (error) {
       session.schedule = step(session.schedule, { kind: 'failed', at: this.deps.clock.now() });
+      this.owe(session, said, before);
       const quota = error instanceof HistoryError && error.code === 'quota';
       const gone = error instanceof HistoryError && error.code === 'not-found';
       this.setCapture(session, { kind: 'failed', message: messageOf(error), quota, retryAt: gone ? null : session.schedule.retryAt });
       // A branch that is gone does not come back by retrying: wait for the person instead.
       if (!gone) this.arm(session);
       throw error;
+    }
+  }
+
+  /** A capture failed: what it was to record is still to come, and still said to be whose it was. */
+  private owe(session: Session, said: Said, before: Session['before']): void {
+    const next = session.before;
+    if (before) {
+      if (next) session.said = joined(next.said, session.said);
+      session.before = before;
+    } else {
+      const now = next ?? session;
+      now.said = joined(said, now.said);
     }
   }
 
@@ -746,7 +794,9 @@ export class HistoryService {
       // One is running: wait for it by polling its end, briefly.
       for (let i = 0; i < 200 && session.schedule.inFlight !== null; i += 1) await new Promise((resolve) => setTimeout(resolve, 25));
     }
-    if (!session.store || isPending(session.schedule)) await this.capture(session, 'auto');
+    // What was there before a large loss first, and then what is on screen: both are pending.
+    if (session.before) await this.capture(session);
+    if (!session.store || isPending(session.schedule)) await this.capture(session);
     // Its binding too, for whoever reads it next from storage (a draft saved to a file moves it).
     await this.bindingWrites;
   }
@@ -758,6 +808,9 @@ export class HistoryService {
   async adopt(token: number, next: { tip: Oid | null; binding?: Binding; meta?: RepoMeta; store?: VersionStore }): Promise<void> {
     const session = this.session;
     if (!session || session.token !== token) return;
+    // The operation recorded what was there before it, on the alternative that had it. Kept, it would
+    // go on top of the one now adopted.
+    session.before = undefined;
     if (next.store) session.store = next.store;
     if (next.binding) session.binding = withPause(next.binding, session.paused);
     if (next.meta) session.meta = next.meta;
@@ -773,7 +826,7 @@ export class HistoryService {
     if (this.session !== session) return;
     const working = await this.deps.compute.prepare(this.deps.editor.file());
     this.restart(session, working.blobId !== session.tipBlob);
-    useEvolutionStore.setState({ tipAt: this.deps.clock.now() });
+    useEvolutionStore.setState({ tipAt: this.deps.clock.now(), tipIsFirst: false });
     this.publishTip(session, 1);
   }
 

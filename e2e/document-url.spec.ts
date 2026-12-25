@@ -1,4 +1,4 @@
-import { openGallery } from './library';
+import { leaveUntitledDraft, openGallery } from './library';
 import { expect, test } from '@playwright/test';
 
 /** The open canvas lives in the address (`#doc=<id>`): a refresh, Back and a bookmark all keep it. */
@@ -29,9 +29,11 @@ test('closing the canvas from inside the app clears the address', async ({ page 
   await page.getByRole('button', { name: 'Quick Draft' }).click();
   await expect(page).toHaveURL(/#doc=/);
   await page.getByRole('button', { name: 'Back to your diagrams' }).click();
-  await openGallery(page);
+  await expect(page.locator('.dc-home')).toBeVisible();
   await expect(page.locator('.dc-editor')).toHaveCount(0);
   await expect(page).not.toHaveURL(/#doc=/);
+  // Left as blank as it was opened, it is not kept: nothing to come home to.
+  await expect(page.locator('.dc-home-draft')).toHaveCount(0);
 });
 
 test('an address naming a canvas this browser does not have lands on the Library, and says so', async ({ page }) => {
@@ -43,10 +45,8 @@ test('an address naming a canvas this browser does not have lands on the Library
 
 test('an address naming a canvas in Recently deleted does not open it, by a bookmark or by Forward', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Quick Draft' }).click();
-  await expect(page).toHaveURL(/#doc=/);
-  const address = page.url();
-  await page.getByRole('button', { name: 'Back to your diagrams' }).click();
+  const address = await leaveUntitledDraft(page);
+  expect(address).toMatch(/#doc=/);
   await openGallery(page);
   await page.locator('.dc-ws-card').first().click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();

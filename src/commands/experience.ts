@@ -31,6 +31,7 @@ import { isEditableTarget } from '../lib/isEditableTarget';
 import { SETTLE_MS } from '../store/capabilityWatch';
 import { beginSettlement, isInteracting, putDownAuthoring, settling, useEditorStore } from '../store/editorStore';
 import { closeLens } from '../store/evolution/historyView';
+import { putInHand } from '../store/settle';
 import { desiredViewerIn, useUiStore } from '../store/uiStore';
 
 /** Pointers that are down, by id. A change to the viewer waits while there is one. */
@@ -57,18 +58,7 @@ function endScreenLeaving(): void {
   screenLeaving = null;
 }
 
-const settlers = new Set<() => void>();
 const cancellers = new Set<() => void>();
-
-/**
- * Registers what must be written before the editor is left: work a component holds outside the
- * store that leaving a field does not commit (a nudge waiting for its frame, an attachment card's
- * text). Called synchronously, inside a settlement. Returns the function that unregisters it.
- */
-export function onSettle(run: () => void): () => void {
-  settlers.add(run);
-  return () => void settlers.delete(run);
-}
 
 /**
  * Registers how a gesture the store cannot see is abandoned (a drag React Flow is tracking, a
@@ -84,15 +74,9 @@ function inFlight(): boolean {
   return pointers.size > 0 || isInteracting() || useUiStore.getState().interactionActive;
 }
 
-/** Commits the text in the field being left, and whatever else was registered, as the last edits of the editor. */
+/** Commits the text in the field being left, and whatever else was registered: in the store before the next line runs, and before any lock. */
 function settleNow(): void {
-  settling(() => {
-    const active = typeof document === 'undefined' ? null : document.activeElement;
-    // A field commits what was typed when it is left, inside this call: the write is in the store
-    // before the next line runs, and before any lock.
-    if (active instanceof HTMLElement && isEditableTarget(active)) active.blur();
-    for (const run of [...settlers]) run();
-  });
+  settling(putInHand);
 }
 
 /**

@@ -299,6 +299,34 @@ describe('in the editor', () => {
     expect(useUiStore.getState().sequenceFocus).toMatchObject({ nodeId, ids: [message] });
   });
 
+  // Was: one message only. With two selected, or a participant, ⌘D made a second whole sequence; and
+  // on a Cyrillic keyboard every one of these acted on the sequence, or picked up the Pencil.
+  it.each([['a US keyboard', { d: 'd', r: 'r', p: 'p' }], ['a Cyrillic one', { d: 'в', r: 'к', p: 'з' }]])('its own keys act on what is selected inside it, on %s', (_which, keys) => {
+    const [client, api] = ids();
+    const messages = () => messagesOf(sequenceIn(nodeId)!).map((entry) => entry.label);
+    const press = (key: 'd' | 'r' | 'p', init: KeyboardEventInit = {}) => handleSequenceKey(new KeyboardEvent('keydown', { key: keys[key], code: `Key${key.toUpperCase()}`, ...init }));
+    const made = ['GET /cart', 'GET /stock'].map((label, index) => sequenceActions.addMessage(nodeId, { from: client!, to: api!, label }, { operandId: null, index }, false)!);
+
+    sequenceActions.select(nodeId, 'item', made);
+    const steps = editor().history.past.length;
+    expect(press('d', { metaKey: true })).toBe(true);
+    expect(messages()).toEqual(['GET /cart', 'GET /stock', 'GET /cart', 'GET /stock']);
+    expect(editor().history.past.length).toBe(steps + 1);
+    // The copies are what is selected now, to be moved or taken away again.
+    expect(useUiStore.getState().sequenceFocus?.ids).toEqual(messagesOf(sequenceIn(nodeId)!).slice(2).map((entry) => entry.id));
+
+    sequenceActions.select(nodeId, 'item', [made[1]!]);
+    expect(press('r')).toBe(true);
+    expect(messagesOf(sequenceIn(nodeId)!).filter((entry) => entry.kind === 'reply')).toMatchObject([{ replyTo: made[1] }]);
+    sequenceActions.edit(nodeId, null);
+    expect(press('p')).toBe(true);
+    expect(sequenceIn(nodeId)!.participants).toHaveLength(4);
+
+    sequenceActions.select(nodeId, 'participant', [client!]);
+    expect(press('d', { metaKey: true })).toBe(true);
+    expect(editor().document.nodes).toHaveLength(1);
+  });
+
   it('undoing the thing that was selected lets go of it too', () => {
     const [client, api] = ids();
     const id = sequenceActions.addMessage(nodeId, { from: client!, to: api! }, { operandId: null, index: 0 }, false)!;

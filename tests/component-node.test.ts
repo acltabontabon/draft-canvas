@@ -3,6 +3,7 @@ import { capabilityFor, categoryOf } from '../src/document/connectorSemantics';
 import { relationshipCaptionLabel } from '../src/document/edgeSemantics';
 import { createDocument, createNode, defaultSizeFor, defaultTextFor, displayNameFor, minSizeFor } from '../src/document/factory';
 import { DEFAULTS } from '../src/document/limits';
+import { anchorOffsetY } from '../src/document/operations';
 import { anchorBandOf } from '../src/document/queueGeometry';
 import { deserializeDocument, serializeDocument } from '../src/export/project';
 import { describeContext, describeNode, naturalArchitectureSize } from '../src/nodes/describe';
@@ -130,14 +131,14 @@ describe('Component — changing kind', () => {
     expect(store.getState().document.edges[0]!.semantic).toBe('readsWrites');
   });
 
-  it('takes the box the new drawing needs when the kind moves between the card and a glyph, around the same centre', () => {
+  it('takes the box the new drawing needs when the kind moves between the card and a glyph, with its connection points where they were', () => {
     const node = store.getState().addNode({ type: 'component', x: 40, y: 60 });
-    const centre = { x: node.x + node.width / 2, y: node.y + node.height / 2 };
+    const [middle, level] = [node.x + node.width / 2, node.y + anchorOffsetY(node)];
     store.getState().updateNodeById(node.id, { componentKind: 'adapter' });
     const glyph = store.getState().document.nodes[0]!;
     expect({ width: glyph.width, height: glyph.height }).toEqual(defaultSizeFor('component', 'adapter'));
-    expect(glyph.x + glyph.width / 2).toBeCloseTo(centre.x, 0);
-    expect(glyph.y + glyph.height / 2).toBeCloseTo(centre.y, 0);
+    expect(glyph.x + glyph.width / 2).toBeCloseTo(middle, 0);
+    expect(glyph.y + anchorOffsetY(glyph)).toBeCloseTo(level, 0);
     store.getState().updateNodeById(node.id, { componentKind: 'generic' });
     const card = store.getState().document.nodes[0]!;
     expect({ width: card.width, height: card.height }).toEqual(defaultSizeFor('component'));

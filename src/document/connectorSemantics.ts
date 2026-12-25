@@ -48,6 +48,11 @@ export type NodeCategory =
   | 'gateway'
   | 'loadBalancer'
   | 'proxy'
+  | 'firewall'
+  | 'internet'
+  | 'webApp'
+  | 'mobileApp'
+  | 'function'
   | 'component'
   | 'port'
   | 'database'
@@ -103,6 +108,25 @@ export function categoryOf(node: CategorizableNode): NodeCategory {
           return 'loadBalancer';
         case 'proxy':
           return 'proxy';
+        // The same business again, with a caption of its own: a firewall filters what it passes on.
+        case 'firewall':
+          return 'firewall';
+        // The network in between calls nothing and is called by nothing. A category of its own, with
+        // no rows and no fold, so a line into or out of it says only what somebody writes on it.
+        case 'internet':
+          return 'internet';
+        // The part of a system a person has in front of them, and code run for each event: each a
+        // service in every pairing (`baseCategory`) but the few with a word of their own. A person
+        // uses an app where they would call an API, and an app on a phone is notified, not called.
+        case 'web-app':
+          return 'webApp';
+        case 'mobile-app':
+          return 'mobileApp';
+        case 'function':
+          return 'function';
+        // A server is a service seen as the machine it runs on: called, and calling, like any other.
+        case 'server':
+          return 'service';
         // A service acting as a Backend for Frontend *calls* the services it composes — it is not
         // a gateway that routes, so it takes the plain service rows rather than the gateway ones.
         default:
@@ -321,6 +345,9 @@ export const MATRIX: Record<string, ConnectionCapability> = {
   // Storage's own documented exception, not "storage can publish events."
   'objectStorage>queue': capability(['publishes', 'event'], 'publishes', [], 'event'),
   'objectStorage>topic': capability(['publishes', 'event'], 'publishes', [], 'event'),
+  // The same notification, with a function on the end of it rather than a queue: a file arrives and
+  // the code runs. A function that only reads the bucket is a pick away.
+  'objectStorage>function': capability(['triggers', 'reads', 'event'], 'triggers', [], 'event'),
   // A work queue carries commands: "do this, later, once" — a job for exactly one worker, which
   // is what makes it a queue and not a topic. So the relation says `command` and the behaviour is
   // `async` (a dashed line: handed off, not waited for), never `event`, which is a topic's word
@@ -372,6 +399,9 @@ export const MATRIX: Record<string, ConnectionCapability> = {
   // `command` and `query` because a person's request is one or the other more often than it's
   // neither — the two halves of CQRS, read straight off the client's own connectors.
   'actor>service': capability(['calls', 'http', 'command', 'query'], 'calls', []),
+  // An app is the one thing in a system a person does not call: they use it, and it does the calling.
+  'actor>webApp': capability(['uses', 'calls', 'http'], 'uses', []),
+  'actor>mobileApp': capability(['uses', 'calls'], 'uses', []),
   // Participants talking to participants. Between people the likely word is a request — a
   // customer asking support, a manager handing work to a team is a pick away. A person and an AI
   // agent read the same way round: you ask an assistant, or hand it a task outright. An agent
@@ -405,6 +435,9 @@ export const MATRIX: Record<string, ConnectionCapability> = {
     'calls',
     CALL_BEHAVIORS,
   ),
+  // Nothing calls an app on somebody's phone, which has no address to call: it is sent a push, by a
+  // service of the diagram's own or by the vendor's (`external` folds to `service` here).
+  'service>mobileApp': capability(['notifies', 'event', 'calls'], 'notifies', []),
   'service>topic': capability(['publishes', 'event', 'dependsOn'], 'publishes', [], 'event'),
   // A topic fans a message out to every subscriber rather than one worker pulling it off a
   // queue — 'deliversTo' (not 'consumes') is the default here for exactly that reason, unlike
@@ -540,6 +573,15 @@ export const MATRIX: Record<string, ConnectionCapability> = {
   // "serves from" (`relationLabel`). A Gateway or Load Balancer in front of a store keeps the nudge.
   'proxy>objectStorage': capability(['reads', 'dependsOn'], 'reads', []),
   'proxy>fileSystem': capability(['reads', 'dependsOn'], 'reads', []),
+  // A firewall stands in front of anything, a database as readily as a service, and does the same
+  // thing there: it neither reads nor publishes what it lets past, so none of the words for a
+  // service at a store or a broker are true of it, and none of these is a drawing to query.
+  ...Object.fromEntries(
+    ['database', 'cache', 'fileSystem', 'objectStorage', 'searchIndex', 'queue', 'topic', 'stream'].map((behind) => [
+      `firewall>${behind}`,
+      capability(['routes', 'dependsOn'], 'routes', []),
+    ]),
+  ),
 };
 
 /** `port` never folds — a contract is not a flavour of anything, and an unlisted pairing that touched
@@ -558,16 +600,18 @@ export const MATRIX: Record<string, ConnectionCapability> = {
  *  wrong — two Components talking to each other — has its own exact `component>component` row
  *  above instead, checked first by `capabilityFor` before this fallback is ever reached. */
 /**
- * The category whose rules a caption-only category follows. A Load Balancer and a Proxy are
- * gateways to every rule in this file and to everything that asks "does this route?"; every kind of
- * Artifact but the plain File (`ARTIFACT_KIND_CATEGORIES`) is an artifact. Anything that branches
- * on what a shape *does* asks about this; only wording (`edgeSemantics.ts`'s `relationLabel`) reads
- * the finer category.
+ * The category whose rules a finer category follows. A Load Balancer, a Proxy and a Firewall are
+ * gateways to every rule in this file and to everything that asks "does this route?"; an app and a
+ * function are services; every kind of Artifact but the plain File (`ARTIFACT_KIND_CATEGORIES`) is
+ * an artifact. Anything that branches on what a shape *does* asks about this; only wording
+ * (`edgeSemantics.ts`'s `relationLabel`) and the few rows of the matrix a finer category has of its
+ * own read the finer one.
  */
 const ARTIFACT_KIND_CATEGORIES: ReadonlySet<NodeCategory> = new Set(['config', 'secret', 'certificate', 'package', 'schema', 'policy', 'model']);
 
 export function baseCategory(category: NodeCategory): NodeCategory {
-  if (category === 'loadBalancer' || category === 'proxy') return 'gateway';
+  if (category === 'loadBalancer' || category === 'proxy' || category === 'firewall') return 'gateway';
+  if (category === 'webApp' || category === 'mobileApp' || category === 'function') return 'service';
   if (ARTIFACT_KIND_CATEGORIES.has(category)) return 'artifact';
   return category;
 }
@@ -598,14 +642,18 @@ export function capabilityFor(source: NodeCategory, target: NodeCategory): Conne
   // skipping past it to `service>queue`, and a Gateway reach `gateway>service` for a Worker target.
   // A dead-letter queue only folds with both sides at once: folding it alone as a *source* would
   // make DLQ → DLQ read as `queue>deadLetter`, a dead-letter path out of a dead-letter queue.
-  // Ahead of all of it, a caption-only category's own row, for the rare rule its base doesn't share.
+  // Ahead of all of it, a finer category's own row, for the rare rule its base doesn't share, with
+  // the other side folded as far as it goes: a Worker notifies a phone by the row a service does.
   const own = MATRIX[`${source}>${target}`];
   if (own) return own;
+  const finer = { source, target };
   source = baseCategory(source);
   target = baseCategory(target);
   const resolvedSource = resolved(source);
   const resolvedTarget = resolved(target);
   return (
+    (finer.target === target ? undefined : (MATRIX[`${source}>${finer.target}`] ?? MATRIX[`${resolvedSource}>${finer.target}`])) ??
+    (finer.source === source ? undefined : (MATRIX[`${finer.source}>${target}`] ?? MATRIX[`${finer.source}>${resolvedTarget}`])) ??
     MATRIX[`${source}>${target}`] ??
     (source === 'deadLetter' ? undefined : MATRIX[`${resolvedSource}>${target}`]) ??
     MATRIX[`${source}>${resolvedTarget}`] ??
@@ -677,10 +725,11 @@ export function isSyncPairing(source: NodeCategory, target: NodeCategory): boole
  * 'service')` staying `true` is correct, not an oversight. Component↔Component
  * is excluded for the same reason as Scheduler, checked before the `resolved()`
  * fold rather than after: its exact `component>component` matrix row defaults
- * to 'uses', not a call, so a reply line has nothing to be a reply *to*.
+ * to 'uses', not a call, so a reply line has nothing to be a reply *to*. Nor has a push to a phone
+ * (`service>mobileApp`).
  */
 export function defaultsToResponse(source: NodeCategory, target: NodeCategory): boolean {
-  if (source === 'scheduler') return false;
+  if (source === 'scheduler' || target === 'mobileApp') return false;
   if (source === 'component' && target === 'component') return false;
   return resolved(source) === 'service' && resolved(target) === 'service';
 }

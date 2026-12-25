@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { SAME_MARK, sameMarkPlace } from '../../src/canvas/sameMark';
+import { actorFigureBounds } from '../../src/document/actorGeometry';
 import { dataStoreGlyphBounds } from '../../src/document/dataStoreGeometry';
 import { createNode } from '../../src/document/factory';
 import { anchorBandOf, bandWords, queueTubeSpan } from '../../src/document/queueGeometry';
 import { ACTOR_KINDS, ARTIFACT_KINDS, COMPONENT_KINDS, DATABASE_KINDS, QUEUE_KINDS, SERVICE_KINDS, type DraftNode } from '../../src/document/types';
-import { actorFigureBox, sizingContext } from '../../src/nodes/describe';
+import '../../src/nodes/describe';
 
 const shape = (type: DraftNode['type'], extra: Partial<DraftNode> = {}): DraftNode => ({ ...createNode({ id: 'n', type, x: 400, y: 300, text: 'Orders' }), ...extra });
-const figureOf = (node: DraftNode) => () => actorFigureBox(node, sizingContext());
-const place = (node: DraftNode) => sameMarkPlace(node, figureOf(node));
+const place = (node: DraftNode) => sameMarkPlace(node);
 /** The glyph a shape is drawn as, from its own top-left corner. `undefined` for a card. */
 const glyphOf = (node: DraftNode) => anchorBandOf({ ...bandWords(node), type: node.type, x: 0, y: 0, width: node.width, height: node.height });
 
@@ -80,7 +80,7 @@ describe('where the mark of a shared drawing stands', () => {
 
   it.each(ACTOR_KINDS)('stands beside the figure of a borderless %s Actor, not at its box or under its name', (actorKind) => {
     const node = shape('actor', { actorKind, actorFrame: 'borderless' });
-    const figure = actorFigureBox(node, sizingContext());
+    const figure = actorFigureBounds({ ...node, x: 0, y: 0 });
     const at = place(node);
     expect(at.x + SAME_MARK.width).toBeLessThan(figure.left);
     expect(figure.left - (at.x + SAME_MARK.width)).toBeLessThanOrEqual(6);

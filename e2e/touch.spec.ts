@@ -170,6 +170,67 @@ test.describe('touch', () => {
     await expect.poll(() => zoomOf(page)).toBeGreaterThan(Math.min(before * 1.3, 3.99));
   });
 
+  // Was: the finger the pinch began with went on waiting to draw, so the next arrow made two; a touch
+  // the system took away left the line up and the keyboard dead; and a finger held still opened a menu.
+  test('one finger draws with the Arrow, and a pinch or a touch taken away leaves no line behind', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'raw touches are only dispatchable through CDP');
+    await newCanvas(page, 'Touch arrow');
+    await page.evaluate(async () => {
+      const { createNode } = await import('/src/document/factory.ts');
+      const { useEditorStore } = await import('/src/store/editorStore.ts');
+      const editor = useEditorStore.getState();
+      const nodes = [['web', 80, 200], ['orders', 480, 200], ['mail', 280, 420]].map(([id, x, y]) => createNode({ id: id as string, type: 'service', x: x as number, y: y as number, text: id as string }));
+      editor.setDocument({ ...editor.document, nodes, viewport: { x: 0, y: 0, zoom: 1 } });
+    });
+    await cameraAtRest(page);
+    const state = () => page.evaluate(async () => {
+      const [{ useEditorStore }, { useUiStore }] = await Promise.all([import('/src/store/editorStore.ts'), import('/src/store/uiStore.ts')]);
+      const { arrow, interactionActive } = useUiStore.getState();
+      return { edges: useEditorStore.getState().document.edges.map((e: { source: string; target: string }) => `${e.source} to ${e.target}`), arrow, held: interactionActive, line: document.querySelector('.react-flow__connection') !== null };
+    });
+    const middle = async (id: string) => {
+      const box = (await page.locator(`.react-flow__node[data-id="${id}"]`).boundingBox())!;
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    };
+    const cdp = await page.context().newCDPSession(page);
+    const nextFrame = () => page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+    const send = async (type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', ...touchPoints: { x: number; y: number; id: number }[]) => {
+      await cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+      await nextFrame();
+    };
+    const drag = async (from: { x: number; y: number }, to: { x: number; y: number }) => {
+      for (let step = 1; step <= 6; step += 1) await send('touchMove', { x: from.x + ((to.x - from.x) * step) / 6, y: from.y + ((to.y - from.y) * step) / 6, id: 0 });
+    };
+    await page.evaluate(async () => (await import('/src/commands/arrowTool.ts')).takeArrow());
+
+    // Held still, then joined by a second finger: the two are the camera's.
+    const web = await middle('web');
+    await send('touchStart', { ...web, id: 0 });
+    await page.waitForTimeout(650);
+    await expect(page.locator('.dc-context-menu')).toHaveCount(0);
+    const other = { x: web.x + 120, y: web.y + 420, id: 1 };
+    await send('touchStart', { ...web, id: 0 }, other);
+    for (let step = 1; step <= 5; step += 1) await send('touchMove', { x: web.x - step * 6, y: web.y, id: 0 }, { ...other, x: other.x + step * 6 });
+    await send('touchEnd');
+    expect(await state()).toEqual({ edges: [], arrow: { from: null }, held: false, line: false });
+
+    // Taken away with the line under way.
+    const [start, orders] = [await middle('web'), await middle('orders')];
+    await send('touchStart', { ...start, id: 0 });
+    await drag(start, orders);
+    expect(await state()).toMatchObject({ held: true, line: true });
+    await send('touchCancel');
+    expect(await state()).toEqual({ edges: [], arrow: { from: null }, held: false, line: false });
+
+    // And the next one is one arrow, from where it was drawn.
+    const mail = await middle('mail');
+    await send('touchStart', { ...mail, id: 0 });
+    await drag(mail, orders);
+    await send('touchEnd');
+    await expect.poll(state).toEqual({ edges: ['mail to orders'], arrow: null, held: false, line: false });
+    await cdp.detach();
+  });
+
   test("the create rail's chevron pages the tools that don't fit", async ({ page }) => {
     await newCanvas(page, 'Touch rail');
     // With a shape drawn Present arrives beside Share and the rail has its least room; an empty

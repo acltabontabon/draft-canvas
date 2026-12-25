@@ -101,7 +101,8 @@ export function Modal({ title, onClose, children, footer, width = 460, className
       // of reopening it.
       if (panel.current) trapTab(event, panel.current);
       // The compatibility Tab policy has already moved focus; Aria must not move it again.
-      if (event.defaultPrevented) event.stopPropagation();
+      // (Asked of Tab alone: the editor claims every Backspace before anyone hears it.)
+      if (event.key === 'Tab' && event.defaultPrevented) event.stopPropagation();
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);

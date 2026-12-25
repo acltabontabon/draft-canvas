@@ -1,7 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { openGallery, openStarter } from './library';
+import { leaveUntitledDraft, openGallery, openStarter } from './library';
 
 /** The dedicated web Home, browser projects and the full Canvas Gallery. */
 test.describe('Home screen', () => {
@@ -165,8 +165,7 @@ test.describe('Home screen', () => {
 
   test('deleting the last draft leaves an empty Home without search or tabs, and Recently deleted brings it back', async ({ page }) => {
     await page.goto('/');
-    await page.getByRole('button', { name: 'Quick Draft' }).click();
-    await page.getByRole('button', { name: 'Back to your diagrams' }).click();
+    await leaveUntitledDraft(page);
     await openGallery(page);
     await page.locator('.dc-ws-card').first().click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
@@ -204,8 +203,7 @@ test.describe('Home screen', () => {
 
   test('the Library names an untitled sketch, lists it among unfinished thoughts and keeps a search as a collection', async ({ page }) => {
     await page.goto('/');
-    await page.getByRole('button', { name: 'Quick Draft' }).click();
-    await page.getByRole('button', { name: 'Back to your diagrams' }).click();
+    await leaveUntitledDraft(page);
     await openGallery(page);
     // Nobody named it and it draws nothing nameable: "Untitled draft" and the day, said quietly.
     await expect(page.locator('.dc-ws-card-title[data-derived]')).toContainText(/^Untitled draft · \d{1,2} \w{3}$/);
@@ -331,8 +329,7 @@ test.describe('Home screen', () => {
 
   test('a diagram is renamed, duplicated and deleted from the Home shelf', async ({ page }) => {
     await page.goto('/');
-    await page.getByRole('button', { name: 'Quick Draft' }).click();
-    await page.getByRole('button', { name: 'Back to your diagrams' }).click();
+    await leaveUntitledDraft(page);
     const names = page.locator('.dc-home-draft-name');
     await page.locator('.dc-home-card').hover();
     await page.getByRole('button', { name: /^Rename Untitled/ }).click();

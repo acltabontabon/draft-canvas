@@ -422,7 +422,7 @@
               },
               "type": {
                 "type": "string",
-                "description": "What it is; each has its own drawing, so never service for everything: service, api, worker, scheduler, gateway, load-balancer, proxy, external-system, database, sql-database, nosql-database, cache, file-system, object-storage, search-index, table, queue, topic, stream, dead-letter-queue, person, user-group, external-actor, system-actor, device, ai-agent, component, module, adapter, port, file, config, secret, certificate, package, schema, policy, model, junction."
+                "description": "What it is; each has its own drawing, so never service for everything: service, api, worker, scheduler, gateway, load-balancer, proxy, firewall, web-app, mobile-app, function, server, internet, external-system, database, sql-database, nosql-database, cache, file-system, object-storage, search-index, table, queue, topic, stream, dead-letter-queue, person, user-group, external-actor, system-actor, device, ai-agent, component, module, adapter, port, file, config, secret, certificate, package, schema, policy, model, junction."
               },
               "label": {
                 "type": "string",

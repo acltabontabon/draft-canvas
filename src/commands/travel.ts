@@ -17,6 +17,7 @@
  */
 import { SCOPE_MS } from '../camera/moves';
 import { inView, type Insets, type View } from '../camera/view';
+import { editorInsets } from '../canvas/canvasFrame';
 import { landingCamera } from '../canvas/depthCamera';
 import { headingTo, settled } from '../canvas/liveCamera';
 import { canGoBack, canGoForward, currentStop, EMPTY_PLACES, keeping, peekStop, step, stepBackFrom, travel, withoutStop, type Step, type Stop } from '../depth/history';
@@ -33,11 +34,6 @@ import { navigateToRoom, roomLabel } from './depthNavigation';
 import { abandonTelling, hasTelling, keepTelling, resumeTelling, tellingOf } from './telling';
 import type { Command, CommandContext } from './types';
 
-/** Room the editor's own chrome needs: the toolbar above, the status bar and the trail below. */
-const EDIT_INSETS: Insets = { top: 64, right: 56, bottom: 88, left: 56 };
-/** `FlowPanel`'s footprint while it is open (`canvas/canvasFrame.ts`): 12 + 300 + 12. */
-const FLOW_PANEL = 324;
-
 /** How far into the journey the arrival ring starts, so it is opening as the camera settles. */
 const ARRIVAL_LEAD = 0.72;
 /** How long the arrival stays lit. Matches `dc-junction-arrive` in `canvas.css`. */
@@ -45,7 +41,7 @@ export const ARRIVAL_MS = 1100;
 
 function insetsFor(ctx: CommandContext): Insets {
   if (ctx.editor.mode === 'present') return PRESENTATION_INSETS;
-  return ctx.ui.flowPanelOpen ? { ...EDIT_INSETS, right: FLOW_PANEL } : EDIT_INSETS;
+  return editorInsets(ctx.ui.flowPanelOpen);
 }
 
 /** The context as it is now: a command's own `ctx` is a snapshot from before any room change. */

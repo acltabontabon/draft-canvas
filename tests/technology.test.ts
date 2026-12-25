@@ -54,6 +54,11 @@ describe('bundled technology recognition', () => {
     expect(technologySuggestions('post 16')[0]!.value).toBe('PostgreSQL 16');
     expect(technologySuggestions('mongo')[0]!.value).toBe('MongoDB');
     expect(technologySuggestions('InternalDB')).toEqual([]);
+    // Was: Softpedia, DS Automobiles and New Japan Pro-Wrestling, by letters in the middle of a word.
+    for (const word of ['FTP', 'Mobile', 'REST', 'ETL']) expect(technologySuggestions(word)).toEqual([]);
+    const names = (typed: string) => technologySuggestions(typed).map((suggestion) => suggestion.value);
+    expect(names('sql')).toEqual(expect.arrayContaining(['PostgreSQL', 'MySQL']));
+    expect([names('dns'), names('proxy')]).toEqual([['NextDNS'], expect.arrayContaining(['HAProxy', 'Envoy Proxy'])]);
     expect(technologySuggestions('Node.js / React')).toEqual([]);
     expect(technologySuggestions('')).toHaveLength(6);
     expect(technologySuggestions('rus 1.90')[0]!.value).toBe('Rust 1.90');

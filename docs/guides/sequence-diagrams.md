@@ -138,7 +138,7 @@ A [flow](flows-and-presentation.md#draw-a-flow-as-a-sequence) already has an ord
 | `Tab`, `]` / `[` | Add the offered message; offer another |
 | `P` | Add a participant after the selected one |
 | `R` | Add the reply to the selected call |
-| `⌘D` | Duplicate |
+| `⌘D` | Duplicate every selected message |
 | `⌘G` / `⌘⇧G` | Wrap messages or group participants / unwrap or ungroup |
 | `Delete` | Delete; on a frame, unwrap |
 
@@ -172,5 +172,5 @@ or destroys its receiver.
   condition at 6, a note at 16 and the title at 3, ending with "…". The diagram keeps the whole text.
 - When [collaborating live](collaborating.md), if two people change the same sequence at once, the
   later change wins.
-- A single message can be duplicated but not copied to the clipboard.
+- Messages can be duplicated, one or several at once, but not copied to the clipboard.
 - A flow step can light a whole sequence, not one of its messages.

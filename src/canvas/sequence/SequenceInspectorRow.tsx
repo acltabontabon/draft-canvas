@@ -363,6 +363,7 @@ function ItemRow({ node, sequence, focus, menuDirection, getMenuAvoidRect }: Row
             <Button variant="quiet" active={wrapping} aria-expanded={wrapping} onClick={() => setWrapping(!wrapping)}>
               Wrap in…
             </Button>
+            <Direct icon="copy" label="Duplicate" description="A copy of each, directly below." onClick={() => sequenceActions.duplicate(node.id, focus.ids)} />
             <Direct icon="trash" danger label="Delete" description="Remove what is selected." onClick={() => sequenceActions.removeItems(node.id, focus.ids)} />
           </TooltipGroup>
         </div>
@@ -378,7 +379,7 @@ function ItemRow({ node, sequence, focus, menuDirection, getMenuAvoidRect }: Row
         <span className="dc-popover-divider" aria-hidden="true" />
         <TooltipGroup>
           <Direct icon="pencil" label="Edit" description="Change what the note says." onClick={() => sequenceActions.edit(node.id, { kind: 'note', id: single.id })} />
-          <Direct icon="copy" label="Duplicate" description="A copy directly below." onClick={() => sequenceActions.duplicate(node.id, single.id)} />
+          <Direct icon="copy" label="Duplicate" description="A copy directly below." onClick={() => sequenceActions.duplicate(node.id, [single.id])} />
           <Direct icon="trash" danger label="Delete" description="Remove this note." onClick={() => sequenceActions.removeItems(node.id, [single.id])} />
         </TooltipGroup>
       </div>
@@ -423,7 +424,7 @@ function FragmentRow({
         />
         <span className="dc-popover-divider" aria-hidden="true" />
         <TooltipGroup>
-          <Direct icon="copy" label="Duplicate" description="A copy directly below, with everything in it." onClick={() => sequenceActions.duplicate(node.id, fragment.id)} />
+          <Direct icon="copy" label="Duplicate" description="A copy directly below, with everything in it." onClick={() => sequenceActions.duplicate(node.id, [fragment.id])} />
           <Direct
             icon="trash"
             danger
@@ -504,7 +505,7 @@ function MessageRow({
         <span className="dc-popover-divider" aria-hidden="true" />
         <TooltipGroup>
           <Direct icon="pencil" label="Edit" description="Change what the message says." onClick={() => sequenceActions.edit(node.id, { kind: 'message', id: message.id })} />
-          <Direct icon="copy" label="Duplicate" description="A copy directly below." onClick={() => sequenceActions.duplicate(node.id, message.id)} />
+          <Direct icon="copy" label="Duplicate" description="A copy directly below." onClick={() => sequenceActions.duplicate(node.id, [message.id])} />
           <Direct icon="trash" danger label="Delete" description="Remove this message." onClick={() => sequenceActions.removeItems(node.id, [message.id])} />
         </TooltipGroup>
       </div>

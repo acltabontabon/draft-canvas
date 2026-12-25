@@ -12,7 +12,7 @@ import {
 import { normalizeDocument } from '../src/document/validate';
 import { CURRENT_VERSION, DRAFT_FORMAT, type DraftPoint } from '../src/document/types';
 import { routingPlan } from '../src/edges/bundles';
-import { endTangent, routeBetween, type Rect } from '../src/edges/routing';
+import { endTangent, flattenPath, routeBetween, type Rect } from '../src/edges/routing';
 import {
   bendsOf,
   orthogonalThrough,
@@ -145,6 +145,14 @@ describe('routing through bends', () => {
     for (const bend of waypoints) expect(route.points!.some((p) => p.x === bend.x && p.y === bend.y)).toBe(true);
   });
 
+  it('keeps a stretch drawn straight into a shape straight when its point there is a few pixels off', () => {
+    // The bend was put at the height the connector met the shape then: 4 px from where it does now.
+    const waypoints = [{ x: 200, y: 34 }, { x: 200, y: 230 }];
+    expect(flattenPath(routeBetween(A, B, 'smoothstep', { waypoints }).d)[0]).toMatchObject({ x: 100, y: 34 });
+    // Pinned to the plain edge of a box, it stays on its point.
+    expect(flattenPath(routeBetween(A, B, 'smoothstep', { waypoints, anchors: { source: { side: 'right', offset: 0.5 } } }).d)[0]).toMatchObject({ x: 100, y: 30 });
+  });
+
   it('turns each end towards its nearest bend when no anchor was chosen', () => {
     // A bend above both shapes: the line leaves A's top and enters B's top.
     const route = routeBetween(A, B, 'smoothstep', { waypoints: [{ x: 50, y: -80 }, { x: 350, y: -80 }] });
@@ -230,6 +238,20 @@ describe('bends in the document', () => {
     expect(high.height).toBeGreaterThan(plain.height + 200);
   });
 
+  it('widens an export to hold a curve, which bows far past its bends', () => {
+    const { doc, edge } = bent();
+    const curved = { ...doc, edges: doc.edges.map((e) => (e.id === edge.id ? { ...e, routing: 'bezier' as const, sourceAnchor: { side: 'left' as const, offset: 0.5 }, waypoints: [{ x: -15, y: 477 }] } : e)) };
+    const { svg, width, height } = renderDocumentSvg(curved);
+    const [, dx, dy] = /<g transform="translate\((-?[\d.]+) (-?[\d.]+)\)">/.exec(svg)!.map(Number);
+    const line = /<path[^>]* d="(M[^"]*C[^"]*)"/.exec(svg.slice(svg.indexOf('</defs>')))![1]!;
+    for (const { x, y } of flattenPath(line)) {
+      expect(x + dx!).toBeGreaterThan(8);
+      expect(y + dy!).toBeGreaterThan(8);
+      expect(x + dx!).toBeLessThan(width - 8);
+      expect(y + dy!).toBeLessThan(height - 8);
+    }
+  });
+
   it('survives a save and load, and drops unreadable points', () => {
     const { doc } = bent();
     const raw = JSON.parse(JSON.stringify(doc));
@@ -265,5 +287,54 @@ describe('bend actions', () => {
     store.getState().redo();
     store.getState().tidyConnections();
     expect(store.getState().document.edges[0]!.waypoints).toBeUndefined();
+  });
+
+  // Was: the bends stayed whatever the connector was pointed at next. One that went over the top of a
+  // row came down through the shape it used to end at; one taken the other way set off backwards.
+  it('keeps bends on a connector pointed at another shape only while they still take it there', () => {
+    const rows: { name: string; at: Record<'a' | 'b' | 'c', [number, number]>; bends: DraftPoint[]; kept: boolean }[] = [
+      { name: 'the shape next door', at: { a: [0, 0], b: [500, 200], c: [500, 290] }, bends: [{ x: 400, y: 34 }, { x: 400, y: 234 }], kept: true },
+      { name: 'one behind the shape it ended at', at: { a: [0, 200], b: [560, 200], c: [560, 420] }, bends: [{ x: 88, y: 100 }, { x: 648, y: 100 }], kept: false },
+      { name: 'one on the other side', at: { a: [300, 0], b: [700, 200], c: [-100, 200] }, bends: [{ x: 600, y: 34 }, { x: 600, y: 234 }], kept: false },
+    ];
+    for (const { name, at, bends, kept } of rows) {
+      store.setState({ document: createDocument('Bends'), history: { past: [], future: [] } });
+      const [a, b, c] = (['a', 'b', 'c'] as const).map((key) => store.getState().addNode({ type: 'service', x: at[key][0], y: at[key][1] }));
+      const edge = store.getState().connect(a!.id, b!.id)!;
+      store.getState().setEdgeWaypoints(edge.id, bends);
+      // Another side of the same shape is a choice about the line as it was bent.
+      store.getState().reconnectEdge(edge.id, 'target', b!.id, 'bottom');
+      expect(store.getState().document.edges[0]!.waypoints, name).toEqual(bends);
+      const steps = store.getState().history.past.length;
+      store.getState().reconnectEdge(edge.id, 'target', c!.id, undefined);
+      expect(store.getState().document.edges[0]!.waypoints, name).toEqual(kept ? bends : undefined);
+      expect(store.getState().history.past, name).toHaveLength(steps + 1);
+      store.getState().undo();
+      expect(store.getState().document.edges[0]).toMatchObject({ target: b!.id, waypoints: bends });
+    }
+  });
+
+  it('carries bends when one end goes along inside a boundary, however the two are moved', () => {
+    // The arrow keys move the boundary and the shape beside it, then what the boundary holds: a line
+    // between that shape and one inside had each end moved in a different pass, and kept its bends
+    // where they were while both its shapes left them behind.
+    const outside = store.getState().addNode({ type: 'service', x: 0, y: 0 });
+    const boundary = store.getState().addNode({ type: 'group', x: 400, y: 100, width: 400, height: 300 });
+    const inside = store.getState().addNode({ type: 'service', x: 500, y: 200 });
+    store.getState().apply('Put inside', (doc) => ({ ...doc, nodes: doc.nodes.map((node) => (node.id === inside.id ? { ...node, parentId: boundary.id } : node)) }));
+    const edge = store.getState().connect(outside.id, inside.id)!;
+    store.getState().setEdgeWaypoints(edge.id, [{ x: 250, y: -40 }]);
+    const bends = () => store.getState().document.edges[0]!.waypoints;
+
+    store.getState().setSelection({ nodes: [outside.id, boundary.id], edges: [] });
+    store.getState().nudgeSelection(10, 20);
+    expect(bends()).toEqual([{ x: 260, y: -20 }]);
+    // Aligned apart, the two move by different amounts: the bends stay where the person put them.
+    store.getState().align('top');
+    expect(bends()).toEqual([{ x: 260, y: -20 }]);
+    // The boundary alone takes one end of the line, and the bends stay.
+    store.getState().setSelection({ nodes: [boundary.id], edges: [] });
+    store.getState().nudgeSelection(10, 0);
+    expect(bends()).toEqual([{ x: 260, y: -20 }]);
   });
 });

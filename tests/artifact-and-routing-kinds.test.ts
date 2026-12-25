@@ -285,8 +285,8 @@ describe('in the editor', () => {
   });
 });
 
-describe('a longer name on a glyph shape', () => {
-  it('grows the box down under its glyph, not out to the wide column', () => {
+describe('more words on a shape drawn as what it is', () => {
+  it('grows the box down under the drawing, and wider only by what the words need', () => {
     const ctx = describeContext(LIGHT);
     const bounds = { maxWidth: 640, maxHeight: 4096, maxNameLines: Number.POSITIVE_INFINITY };
     const variants = [
@@ -294,6 +294,8 @@ describe('a longer name on a glyph shape', () => {
       { type: 'service', serviceKind: 'worker' },
       { type: 'database' },
       { type: 'artifact' },
+      { type: 'actor' },
+      { type: 'queue' },
     ] as const;
     for (const variant of variants) {
       // Two lines at the default width: this sent a Gateway to 640 across, over its neighbours.
@@ -302,10 +304,23 @@ describe('a longer name on a glyph shape', () => {
       expect(grown.fits, variant.type).toBe(true);
       expect(grown.width, variant.type).toBe(node.width);
       expect(grown.height, variant.type).toBeGreaterThan(node.height);
-      // A pasted paragraph is not a name: it still takes the wide column.
-      const paragraph = createNode({ ...variant, x: 0, y: 0, text: 'A much longer name that somebody pasted in from a document somewhere else entirely' });
-      expect(naturalArchitectureSize(paragraph, ctx, bounds).width, variant.type).toBe(640);
+      // So does one with a sentence about it: a person given a description was 640 across too.
+      const described = naturalArchitectureSize({ ...node, text: 'Orders', description: 'Keeps every order a customer has placed.' }, ctx, bounds);
+      expect(described, variant.type).toMatchObject({ width: node.width, fits: true });
+      // A name too long for three lines takes a wider box, and still not one as wide as a boundary.
+      const long = naturalArchitectureSize({ ...node, text: 'A much longer name that somebody pasted in from a document somewhere else entirely' }, ctx, bounds);
+      expect(long.fits, variant.type).toBe(true);
+      expect(long.width, variant.type).toBeGreaterThan(node.width);
+      expect(long.width, variant.type).toBeLessThanOrEqual(320);
     }
+  });
+
+  it('grows round the drawing, so what was lined up with it still is', () => {
+    const node = useEditorStore.getState().addNode({ type: 'actor', x: 100, y: 0, text: 'Buyer' });
+    useEditorStore.getState().updateNodeById(node.id, { text: 'Somebody who buys on behalf of a company with several approvers' });
+    const now = useEditorStore.getState().document.nodes.find((n) => n.id === node.id)!;
+    expect(now.width).toBeGreaterThan(node.width);
+    expect(now.x + now.width / 2).toBeCloseTo(node.x + node.width / 2, 0);
   });
 });
 

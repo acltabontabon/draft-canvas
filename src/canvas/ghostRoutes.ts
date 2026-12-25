@@ -20,12 +20,13 @@ import { visibleEdges } from '../document/compensation';
 import { categoryOf } from '../document/connectorSemantics';
 import type { DraftEdge, DraftNode } from '../document/types';
 import { routingPlan, type RoutingPlan } from '../edges/bundles';
-import { routedCaption, routedLabel, withCaptionAt, type EdgeRouteInputs } from '../edges/edgeRoutes';
-import { endpointPlan, type EdgeSpread, type EndpointPlan } from '../edges/endpoints';
+import { routedCaption, routedLabel, withCaptionAt, withRouteMemo, type EdgeRouteInputs } from '../edges/edgeRoutes';
+import { endpointPlan, type EdgeSpread } from '../edges/endpoints';
 import { obstaclesForEdge } from '../edges/obstacles';
 import { laneIndex, rectOf, type EdgeSpine, type LaneAssignment, type Rect } from '../edges/routing';
-import { separationPlan, type EdgeTracks, type SeparationPlan } from '../edges/separation';
+import { separationPlan, type EdgeTracks } from '../edges/separation';
 import { sequenceAnchorRect } from '../edges/sequenceAnchors';
+import { wordsPlan, type WordsSpot } from '../edges/wordsPlan';
 
 /** One graph a set of ghost connectors routes through — the state they will be drawn in. */
 export interface GhostGraph {
@@ -33,11 +34,13 @@ export interface GhostGraph {
   byId: ReadonlyMap<string, DraftNode>;
   lanes: ReadonlyMap<string, LaneAssignment>;
   plan: RoutingPlan;
-  /** Where the plan spread a connector's automatic ends. Worked out on first use, as is
-   *  `tracksFor`: the whole diagram is planned, and a ghost that draws no connector pays nothing. */
+  /** Where the plan spread a connector's automatic ends. Worked out on first use, with what the next
+   *  two answer: the whole diagram is planned, and a ghost that draws no connector pays nothing. */
   spreadFor(edgeId: string): EdgeSpread | undefined;
   /** The tracks a connector's runs were moved onto. */
   tracksFor(edgeId: string): EdgeTracks | undefined;
+  /** Where its words go to be clear of the other connectors' lines. */
+  wordsFor(edgeId: string): WordsSpot | undefined;
 }
 
 /** What a ghost connector routes from, beyond the edge itself — every value stable while the graph
@@ -50,6 +53,8 @@ export interface GhostRoute {
   obstacles: readonly Rect[];
   spread?: EdgeSpread;
   tracks?: EdgeTracks;
+  /** Where its words go when another connector's line is in their way (`edges/wordsPlan.ts`). */
+  words?: WordsSpot;
   /** The relationship caption its words are placed for, when it shows one (`routedCaption`). */
   caption?: string;
 }
@@ -57,15 +62,21 @@ export interface GhostRoute {
 export function ghostGraph(nodes: readonly DraftNode[], edges: readonly DraftEdge[]): GhostGraph {
   // What the canvas plans from: a connector folded away into its parent is not routed.
   const shown = visibleEdges(edges);
-  let endpoints: EndpointPlan | undefined;
-  let separation: SeparationPlan | undefined;
+  // In one run, so that a route one of them worked out is there for the next.
+  const work = () => withRouteMemo(() => ({
+    ends: endpointPlan(nodes, shown, 'transient'),
+    separation: separationPlan(nodes, shown, 'transient'),
+    words: wordsPlan(nodes, shown, 'transient'),
+  }));
+  let worked: ReturnType<typeof work> | undefined;
   return {
     nodes,
     byId: new Map(nodes.map((node) => [node.id, node])),
     lanes: laneIndex(shown),
     plan: routingPlan(nodes, shown, 'transient'),
-    spreadFor: (edgeId) => (endpoints ??= endpointPlan(nodes, shown, 'transient')).spreadFor(edgeId),
-    tracksFor: (edgeId) => (separation ??= separationPlan(nodes, shown, 'transient')).tracksFor(edgeId),
+    spreadFor: (edgeId) => (worked ??= work()).ends.spreadFor(edgeId),
+    tracksFor: (edgeId) => (worked ??= work()).separation.tracksFor(edgeId),
+    wordsFor: (edgeId) => (worked ??= work()).words.spotFor(edgeId),
   };
 }
 
@@ -76,6 +87,7 @@ export function ghostRouteFor(graph: GhostGraph, edge: DraftEdge): GhostRoute | 
   if (!source || !target) return null;
   const spread = graph.spreadFor(edge.id);
   const tracks = graph.tracksFor(edge.id);
+  const words = graph.wordsFor(edge.id);
   const caption = routedCaption(edge, categoryOf(source), categoryOf(target));
   return {
     source,
@@ -85,6 +97,7 @@ export function ghostRouteFor(graph: GhostGraph, edge: DraftEdge): GhostRoute | 
     obstacles: obstaclesForEdge(graph.nodes, edge.source, edge.target, 'transient'),
     ...(spread ? { spread } : {}),
     ...(tracks ? { tracks } : {}),
+    ...(words ? { words } : {}),
     ...(caption ? { caption } : {}),
   };
 }

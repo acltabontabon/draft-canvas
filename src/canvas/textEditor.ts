@@ -1,4 +1,5 @@
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { namedKey } from '../commands/chords';
 import {
   continueOnEnter,
   indentLines,
@@ -61,17 +62,18 @@ export function handleMarkdownKey(event: ReactKeyboardEvent<HTMLTextAreaElement>
   const textarea = event.currentTarget;
   const selection = selectionOf(textarea);
   const mod = event.metaKey || event.ctrlKey;
+  const letter = namedKey(event).toLowerCase();
   // `event.code` for the digits: Shift turns `8` into `*` (and `7` into `&`) on most layouts.
   const digit = /^Digit(\d)$/.exec(event.code)?.[1];
   let edit: SourceEdit | null = null;
 
-  if (mod && !event.altKey && !event.shiftKey && INLINE_KEYS[event.key.toLowerCase()]) {
-    const format = INLINE_KEYS[event.key.toLowerCase()]!;
+  if (mod && !event.altKey && !event.shiftKey && INLINE_KEYS[letter]) {
+    const format = INLINE_KEYS[letter]!;
     if (format !== 'code' && selection.start === selection.end) return false;
     edit = toggleInline(selection, format);
-  } else if (mod && event.shiftKey && !event.altKey && SHIFT_INLINE_KEYS[event.key.toLowerCase()]) {
-    edit = toggleInline(selection, SHIFT_INLINE_KEYS[event.key.toLowerCase()]!);
-  } else if (mod && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'k') {
+  } else if (mod && event.shiftKey && !event.altKey && SHIFT_INLINE_KEYS[letter]) {
+    edit = toggleInline(selection, SHIFT_INLINE_KEYS[letter]!);
+  } else if (mod && !event.shiftKey && !event.altKey && letter === 'k') {
     edit = insertLink(selection);
   } else if (mod && event.shiftKey && !event.altKey && digit && LINE_KEYS[digit]) {
     edit = toggleLines(selection, LINE_KEYS[digit]!);

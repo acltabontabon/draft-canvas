@@ -1,9 +1,13 @@
 import { playbackFlowOf } from '../document/sequenceFlow';
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { NodeResizer, useUpdateNodeInternals, type NodeProps } from '@xyflow/react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
+import { flushSync } from 'react-dom';
+import { NodeResizer, useReactFlowStoreApi, useUpdateNodeInternals, type NodeProps, type OnResizeStart } from '@xyflow/react';
+import { namedKey } from '../commands/chords';
+import { builtInKeyStands } from '../commands/keymap';
 import { displayNameFor, maxSizeFor } from '../document/factory';
 import { lensNodeTier, nodeTierInPlayback, type ExplainTier } from '../document/flow';
 import { REVEAL_MOST_MS } from '../camera/moves';
+import { leaveField } from '../lib/leaveField';
 import { motionMs, prefersReducedMotion } from '../lib/motion';
 import { nodeBuildUp, nodeRevealWait, type RevealWait } from '../presentation/buildUp';
 import { stepContextOf } from '../presentation/stepContext';
@@ -11,14 +15,15 @@ import { arrivalFor, waitForArrival } from '../presentation/stepSignal';
 import { useHeldForLanding } from './buildUpArrival';
 import { selectionFlipped } from './bulkSelection';
 import { normalizeNoteText } from '../document/noteText';
-import { anchorBandOf, bandSpan, bandWords } from '../document/queueGeometry';
+import { updateNode } from '../document/operations';
+import { anchorBandOf, bandKey, bandWords } from '../document/queueGeometry';
+import { shapeKindOf } from '../document/style';
 import type { DraftNode } from '../document/types';
 import {
   CODE_LAYOUT,
   NOTE_ACCENTS,
   NOTE_AUTO_MAX_HEIGHT,
   TEXT_AUTO_MAX_HEIGHT,
-  actorFigureBox,
   boundaryTitleX,
   describeContext,
   describeNode,
@@ -31,17 +36,22 @@ import {
 import { SequenceOverlay } from './sequence/SequenceOverlay';
 import { SequenceStepLayer } from './sequence/SequenceStepLayer';
 import { activeTextEditor, handleMarkdownKey } from './textEditor';
+import { wordsFoot } from '../nodes/contact';
 import { nodeReading } from '../nodes/readings';
-import { HANDLE_ANCHORS, handleAnchorsOf } from '../edges/routing';
+import { handleAnchorsOf } from '../edges/routing';
 import { beginClipScope, emitDisplayList } from '../render/svg/emit';
 import { useSettle } from './useContinuation';
 import { DragCapsule } from './DragCapsule';
 import { DraftHandle } from './DraftHandle';
+import { handleLayout, measureNow, NO_HANDLES, remeasure } from './handlePlaces';
 import { useConnectingHandles } from './useConnectingHandles';
+import { holdStill } from './liveCamera';
+import { beginResize, cancelResize, endResize, resizeInHand } from './resizeGesture';
 import { minResizeSizeFor } from './resizeSnap';
 import { FONTS, LINE_HEIGHTS, cssFont } from '../render/text/fonts';
 import type { Shape } from '../render/displayList';
 import { isNodeFocused, lensFlow, useEditorStore, type EditorStore } from '../store/editorStore';
+import { holdWords, letGoOfWords } from '../store/wordsInHand';
 import { accentOf, type Theme } from '../render/theme/tokens';
 import { selectNode } from '../store/selectors';
 import { junctionPeerCount } from '../store/junctions';
@@ -145,6 +155,7 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
   const lensAccent = useEditorStore((state) => lensAccentFor(state, theme, id));
   const diagramStyle = useDiagramStyle();
   const updateNodeInternals = useUpdateNodeInternals();
+  const { optionsStore, nodesStore } = useReactFlowStoreApi();
   // A boolean, not the id itself: every node's selector runs on every drag
   // frame, so only the two nodes whose armed state actually flips re-render.
   const isAttachTarget = useUiStore((state) => state.attachArmedTarget === id);
@@ -187,6 +198,8 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
 
   const [editing, setEditing] = useState(false);
   const editorRef = useRef<HTMLTextAreaElement | null>(null);
+  /** Nothing has been typed since the field opened: ⌘Z has no typing to take back in it. */
+  const untouched = useRef(true);
   /**
    * A note grows as it is typed into. The grown height lives here, not in the store, until the
    * edit commits: writing the document on every keystroke would autosave and re-project the whole
@@ -199,9 +212,10 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
   // Stable, not inline: `NodeResizer` hands these to eight resize controls whose effects rebind
   // their drag handlers whenever a callback's identity changes — every drag or resize frame, since
   // a selected node re-renders on each one.
-  const onResizeStart = useCallback(() => {
+  const onResizeStart = useCallback<OnResizeStart>((event) => {
     useEditorStore.getState().beginInteraction('Resize');
     useUiStore.getState().setInteractionActive(true, [id]);
+    beginResize(id, 'touches' in event.sourceEvent);
     setResizing(true);
   }, [id]);
   const onResizeEnd = useCallback(() => {
@@ -209,6 +223,19 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
     useUiStore.getState().setInteractionActive(false);
     setResizing(false);
   }, []);
+  /**
+   * A grip is pressed, and the resize is about to start from the size React Flow last heard of. That
+   * is a frame behind any change, and behind the words still being typed, which a field gives only as
+   * it is left: after the press. A paragraph widened by its corner straight from the keyboard went
+   * back to the one line it had started as, cut off. The words go in first, then, and the box is
+   * measured as they leave it.
+   */
+  const onGripPress = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!(event.target instanceof Element) || !event.target.closest('.react-flow__resize-control')) return;
+    flushSync(leaveField);
+    holdStill();
+    measureNow(id, event.currentTarget, nodesStore, optionsStore);
+  }, [id, nodesStore, optionsStore]);
   const [copied, setCopied] = useState(false);
   const isCode = node?.type === 'code';
   const isNote = node?.type === 'note';
@@ -257,6 +284,7 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
 
   useLayoutEffect(() => {
     if (!editing) return;
+    untouched.current = true;
     const el = editorRef.current;
     if (!el) return;
     el.focus();
@@ -293,7 +321,9 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
     setEditing(false);
   }, []);
   useLayoutEffect(() => {
-    if (editing || !returnFocus.current) return;
+    // Left or taken away, its words are in the diagram or were taken back.
+    if (editing) return letGoOfWords;
+    if (!returnFocus.current) return;
     returnFocus.current = false;
     returnFocusToCanvas(null);
   }, [editing]);
@@ -312,6 +342,15 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
       setLiveHeight(null);
     };
   }, [editing, isText, id]);
+
+  // What stands round the box while it is typed into goes by how tall it is on screen.
+  useLayoutEffect(() => {
+    if (liveHeight === null) return;
+    useUiStore.getState().setGrownBox({ id, height: liveHeight });
+    return () => {
+      if (useUiStore.getState().grownBox?.id === id) useUiStore.getState().setGrownBox(null);
+    };
+  }, [id, liveHeight]);
 
   // `liveHeight` is kept until the committed document has caught up with it, so the box never
   // dips back to its old height for the frame between the commit and React Flow re-projecting.
@@ -340,38 +379,16 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
   const handleBand = liveNode
     ? anchorBandOf({ ...bandWords(liveNode), type: liveNode.type, x: 0, y: 0, width: effectiveWidth, height: effectiveHeight })
     : undefined;
-  // `DraftHandle` is memoized, so each keeps its style object until the band itself moves —
+  // `DraftHandle` is memoized, so each keeps its style object until something that places it changes:
   // twelve fresh objects per node render would re-render every handle every time.
-  const bandTop = handleBand?.top;
-  const bandBottom = handleBand?.bottom;
-  const bandLeft = handleBand?.left;
-  const bandRight = handleBand?.right;
-  const bandGlyphTop = handleBand?.glyphTop;
-  // Where the top and bottom handles are spread: across the glyph's reach, not the box (`bandSpan`).
-  const across = bandSpan({ x: 0, y: 0, width: effectiveWidth, height: effectiveHeight }, handleBand, 'top');
-  const acrossStart = across.length === effectiveWidth ? undefined : across.start;
-  const acrossLength = across.length;
-  const handleStyles = useMemo(
-    () =>
-      new Map(
-        HANDLE_ANCHORS.map((anchor) => {
-          const fallback = STATIC_HANDLE_STYLES.get(anchor.id)!;
-          if (anchor.side === 'top' || anchor.side === 'bottom') {
-            // The same columns the router lands on, top and bottom.
-            const column = acrossStart === undefined ? fallback : { left: `${acrossStart + acrossLength * anchor.offset}px` };
-            if (anchor.side === 'bottom' || bandGlyphTop === undefined) return [anchor.id, column] as const;
-            return [anchor.id, { ...column, top: `${bandGlyphTop}px` }] as const;
-          }
-          if (bandTop === undefined || bandBottom === undefined) return [anchor.id, fallback] as const;
-          const style: CSSProperties = { top: `${bandTop + (bandBottom - bandTop) * anchor.offset}px` };
-          if (anchor.side === 'left' && bandLeft !== undefined) style.left = `${bandLeft}px`;
-          // `right` is set as a distance from the box's right edge, which is what React Flow's own
-          // `right: 0` / `translate(50%)` centring for a right handle is relative to.
-          if (anchor.side === 'right' && bandRight !== undefined) style.right = `${effectiveWidth - bandRight}px`;
-          return [anchor.id, style] as const;
-        }),
-      ),
-    [bandTop, bandBottom, bandLeft, bandRight, bandGlyphTop, effectiveWidth, acrossStart, acrossLength],
+  // The words are one of those things under a drawing: the bottom dots stand below the last line.
+  const handleKey = liveNode ? `${liveNode.type}:${shapeKindOf(liveNode) ?? ''}:${effectiveWidth}x${effectiveHeight}:${bandKey(handleBand)}:${handleBand && liveNode.type !== 'ellipse' ? wordsFoot(liveNode) : ''}` : '';
+  const art = liveNode ? diagramStyle.shape(liveNode).art : undefined;
+  const { places: handleStyles, spare } = useMemo(
+    () => (liveNode ? handleLayout(liveNode, handleBand, diagramStyle) : NO_HANDLES),
+    // The shape and its style are read only through what is listed here.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+    [handleKey, art],
   );
 
   // Handles move with the node's size, so React Flow has to re-measure them — when the size changes,
@@ -390,9 +407,9 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
     if (!settledSize) return;
     const size = `${effectiveWidth}x${effectiveHeight}`;
     const last = measuredAs.current;
-    if (last !== null && (last.size !== size || last.styles !== handleStyles || last.count !== handleCount)) updateNodeInternals(id);
+    if (last !== null && (last.size !== size || last.styles !== handleStyles || last.count !== handleCount)) remeasure(id, optionsStore, updateNodeInternals);
     measuredAs.current = { size, styles: handleStyles, count: handleCount };
-  }, [id, effectiveWidth, effectiveHeight, handleStyles, handleCount, settledSize, updateNodeInternals]);
+  }, [id, effectiveWidth, effectiveHeight, handleStyles, handleCount, settledSize, optionsStore, updateNodeInternals]);
 
   /**
    * React Flow passes a fresh `positionAbsoluteX`/`positionAbsoluteY` prop into
@@ -423,9 +440,9 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
   // others, and only when the shape itself changes; handed to the stylesheet as two variables.
   const drawnAgain = samePeers > 0;
   const sameMark = useMemo(
-    () => (drawnAgain && liveNode ? sameMarkPlace(liveNode, () => actorFigureBox(liveNode, describeContext(theme, diagramStyle))) : null),
+    () => (drawnAgain && liveNode ? sameMarkPlace(liveNode) : null),
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- see the comment on `liveNode` above.
-    [drawnAgain, liveNode, theme, diagramStyle],
+    [drawnAgain, liveNode],
   );
   const shapes = useMemo(() => {
     if (!liveNode) return [];
@@ -506,11 +523,13 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
   // without its own `onResizeEnd` ever firing. Without this, the interaction bracket it opened
   // (`beginInteraction`/`setInteractionActive`) would stay open indefinitely — silently turning
   // every document edit the user makes next into more of the same "in progress" gesture, with no
-  // history entry created for any of them, until an unrelated resize happened to close it. This
-  // finishes the gesture the same way `onResizeEnd` would.
+  // history entry created for any of them, until an unrelated resize happened to close it.
   useEffect(() => {
     // A position lock takes the handles away the same way (`node.held`, below).
+    // Nobody chose the size it had then, so the shape goes back to the one it has.
     if ((readOnly || held) && resizing) {
+      cancelResize();
+      endResize();
       useEditorStore.getState().endInteraction();
       useUiStore.getState().setInteractionActive(false);
       setResizing(false);
@@ -521,16 +540,38 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
   useEffect(() => {
     if (!resizing) return;
     return () => {
+      if (resizeInHand()?.id === id) endResize();
       useEditorStore.getState().endInteraction();
       useUiStore.getState().setInteractionActive(false);
     };
-  }, [resizing]);
+  }, [resizing, id]);
 
   if (!node) return null;
 
   const beginEditing = () => {
     if (readOnly) return;
     setEditing(true);
+  };
+
+  /** What was typed so far, saved while the typing goes on (`store/wordsInHand.ts`). */
+  const keepWords = (value: string) => {
+    // A linked Junction's label is its group's, and is written on all of them or none.
+    if (node.link) return;
+    holdWords((room) => {
+      const now = room.nodes.find((n) => n.id === node.id);
+      // A Text with nothing in it yet is not there yet (`finishTextEdit`).
+      if (!now || (isText && value.trim() === '')) return room;
+      const context = describeContext(theme);
+      const text = isNote ? normalizeNoteText(value) : value;
+      const needed = isCode
+        ? naturalCodeSize(value, context).height
+        : isNote
+          ? naturalNoteHeight(now, text, context)
+          : isText
+            ? naturalTextHeight(now, value, context)
+            : 0;
+      return updateNode(room, node.id, { ...(isCode ? { code: value } : { text, textOrigin: 'explicit' as const }), height: Math.max(needed, now.height) });
+    }, useEditorStore.getState());
   };
 
   const commit = (value: string) => {
@@ -644,6 +685,7 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
           ...(sameMark ? { ['--dc-same-x']: `${sameMark.x}px`, ['--dc-same-y']: `${sameMark.y}px` } : {}),
         } as CSSProperties
       }
+      onPointerDownCapture={onGripPress}
       onDoubleClick={beginEditing}
       // A click that reaches the sequence itself was on none of its parts (they keep their own
       // clicks): it is the whole sequence that is meant now.
@@ -868,10 +910,15 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
           className={`dc-node-editor nodrag nowheel${isCode ? ' dc-node-editor-code' : ''}${isNote ? ' dc-node-editor-note' : ''}`}
           defaultValue={isCode ? (node.code ?? '') : (node.text ?? '')}
           aria-label={isCode ? 'Code' : isNote ? 'Note' : isText ? 'Text' : 'Label'}
+          data-own-undo=""
           placeholder={isNote ? 'Add a note…' : isText ? 'Type something… Markdown works: **bold**, - lists, ```code```' : undefined}
           spellCheck={false}
           style={editorStyle(node, effectiveHeight >= (isText ? TEXT_AUTO_MAX_HEIGHT : NOTE_AUTO_MAX_HEIGHT), editingLabel)}
-          onInput={isNote || isText ? (event) => growToFit(event.currentTarget) : undefined}
+          onInput={(event) => {
+            untouched.current = false;
+            if (isNote || isText) growToFit(event.currentTarget);
+            keepWords(event.currentTarget.value);
+          }}
           onBlur={(event) => {
             commit(event.currentTarget.value);
             stopEditing();
@@ -895,16 +942,24 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
               stopEditing();
               return;
             }
+            // A shape just put down opens its name for typing, and the first thing after a slip is
+            // ⌘Z: in a field with nothing to undo it did nothing, and the shape stayed.
+            if (untouched.current && (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && namedKey(event).toLowerCase() === 'z' && builtInKeyStands('undo')) {
+              event.preventDefault();
+              stopEditing();
+              useEditorStore.getState().undo();
+              return;
+            }
             // Markdown: format shortcuts on a selection, list continuation, Tab to nest.
             if (isText && handleMarkdownKey(event)) return;
             // With nothing selected, bold and italic stay whole-element toggles: they apply without
             // touching editing state or the caret.
-            if (isText && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'b') {
+            if (isText && (event.metaKey || event.ctrlKey) && namedKey(event).toLowerCase() === 'b') {
               event.preventDefault();
               useEditorStore.getState().updateNodeById(node.id, { textBold: !node.textBold }, 'Toggle bold');
               return;
             }
-            if (isText && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'i') {
+            if (isText && (event.metaKey || event.ctrlKey) && namedKey(event).toLowerCase() === 'i') {
               event.preventDefault();
               useEditorStore.getState().updateNodeById(node.id, { textItalic: !node.textItalic }, 'Toggle italic');
               return;
@@ -951,7 +1006,7 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
             nodeId={id}
             id={anchor.id}
             position={anchor.position}
-            className="dc-handle"
+            className={spare.has(anchor.id) ? 'dc-handle dc-handle-spare' : 'dc-handle'}
             style={handleStyles.get(anchor.id)}
             connectable={!readOnly}
             from={connecting.from === anchor.id}
@@ -1165,12 +1220,4 @@ function lensAccentFor(state: EditorStore, theme: Theme, id: string): string | u
   const isMember = lensNodeTier(flow, state.document.edges, id) === 'member';
   return isMember ? accentOf(theme, flow.accent).chip : undefined;
 }
-
-/** Handle positions that never depend on the node's own geometry, built once for every node. */
-const STATIC_HANDLE_STYLES: ReadonlyMap<string, CSSProperties> = new Map(
-  HANDLE_ANCHORS.map((anchor) => [
-    anchor.id,
-    anchor.side === 'top' || anchor.side === 'bottom' ? { left: `${anchor.offset * 100}%` } : { top: `${anchor.offset * 100}%` },
-  ]),
-);
 

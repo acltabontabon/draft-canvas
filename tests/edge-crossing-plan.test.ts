@@ -1,9 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createDocument, createEdge, createNode } from '../src/document/factory';
 import { addEdges, addNodes } from '../src/document/operations';
+import { bridgePath } from '../src/edges/bridge';
+import { connectorRoutes } from '../src/edges/connectorRoutes';
 import * as crossings from '../src/edges/crossings';
 import { crossingPlan, withoutMoving } from '../src/edges/crossings';
 import { routeEdge } from '../src/edges/routing';
+import { stepPolyline } from '../src/edges/waypoints';
+import { styledConnectorPath } from '../src/render/connectorStyle';
 import { renderDocumentSvg } from '../src/render/svg/document';
 import type { DraftEdge, DraftNode } from '../src/document/types';
 
@@ -120,13 +124,13 @@ describe('a connector crossing another', () => {
 describe('connectors that share a corridor rather than crossing', () => {
   /**
    * Four connectors between two columns, each source wired to a different target. Every stepped
-   * route turns at the same midway column, so all four run along one shared vertical corridor and
-   * peel off it at different heights.
+   * route turns at the same midway column, so all four want one vertical corridor and leave it at
+   * different heights. Each has a track of its own there (`separation.ts`).
    *
-   * Nothing here is a crossing: where one connector leaves the corridor, its rounded corner sits on
-   * top of the others, but a reader sees a line turning, not two lines meeting. Before the corridor
-   * was accounted for, this drew four humps decorating four corners — the busiest arrangement in
-   * the app getting the most decoration, for the least reason.
+   * Where one leaves the corridor its rounded corner sits on top of the next track, but a reader sees
+   * a line turning, not two lines meeting. Before the corridor was accounted for, this drew four humps
+   * decorating four corners — the busiest arrangement in the app getting the most decoration, for the
+   * least reason.
    */
   function corridor(): { nodes: DraftNode[]; edges: DraftEdge[] } {
     const nodes: DraftNode[] = [];
@@ -144,10 +148,16 @@ describe('connectors that share a corridor rather than crossing', () => {
     };
   }
 
-  it('draws no humps where connectors only share the corridor', () => {
+  it('draws no humps on the corners of connectors that turn off beside each other', () => {
     const { nodes, edges } = corridor();
     const plan = crossingPlan(nodes, edges);
-    for (const edge of edges) expect(plan.crossingsFor(edge.id)).toHaveLength(0);
+    const tracks = edges.map((edge) => {
+      const { d } = connectorRoutes(edge, { nodes, edges }, 'canvas')!.request;
+      const drawn = styledConnectorPath(d, edge);
+      expect(bridgePath(drawn, plan.crossingsFor(edge.id))).toBe(drawn);
+      return stepPolyline(d)![1]!.x;
+    });
+    expect(new Set(tracks).size).toBe(edges.length);
   });
 });
 

@@ -4,13 +4,13 @@ import { defaultSizeFor } from '../document/factory';
 import { bandWords } from '../document/queueGeometry';
 import type { DraftDocument, DraftEdge, DraftNode } from '../document/types';
 import { connectorCaptionText } from '../edges/captionText';
-import { connectorRoutes } from '../edges/connectorRoutes';
 import { routedLabel } from '../edges/edgeRoutes';
 import { labelGroupPlan } from '../edges/labelGroups';
+import { drawnRoutes } from '../edges/wordsPlan';
 import { fittedConnectorCaption, layoutEdgeLabel } from '../edges/labelLayout';
 import { nameLineCount, type DescribeContext } from '../nodes/describe';
 import { crowdedCaptions } from './captions';
-import { arrangedSize } from './place';
+import { arrangedSize, isNoteLike } from './place';
 import { checkFit, renderedBoundsOf, smallestFontPresent } from './quality';
 
 /**
@@ -48,8 +48,6 @@ export interface ProportionFinding {
 
 /** The screen a view is judged against when none is given: a laptop's (`compile.ts`'s `SCREEN`). */
 export const OVERVIEW_SCREEN: readonly [number, number] = [1440, 900];
-
-const isNoteLike = (node: DraftNode) => node.type === 'note' || node.type === 'text' || node.type === 'code' || node.type === 'sequence';
 
 /** How a shape is drawn, for comparing like with like: a card around its words, a glyph with its
  *  words beneath, a figure, a tube. Anything else (a note, a boundary, a junction) is not compared. */
@@ -154,7 +152,7 @@ export function proportionFindings(
     const source = byId.get(edge.source);
     const target = byId.get(edge.target);
     if (!source || !target) continue;
-    const route = connectorRoutes(edge, view, 'transient', byId)?.request;
+    const route = drawnRoutes(edge, view, 'transient', byId)?.request;
     // No room at all is a bundled member, whose caption is drawn once on the shared trunk.
     if (!route || route.labelRoom === 0) continue;
     // What its chip shows (`routedLabel`): a named recovery action's name is drawn as a label, on up

@@ -159,7 +159,7 @@ describe('document format 37, and 38 after it', () => {
     // Through a file, the same.
     const parsed = parseDocument(JSON.stringify({ ...JSON.parse(serializeDocument(createDocument('H'))), sources: hostile }));
     expect(parsed.ok && parsed.document.sources).toEqual(sources);
-    expect(normalizeSources('nope')).toEqual({ repairs: ['Dropped an unreadable list of connected sources.'] });
+    expect(normalizeSources('nope')).toEqual({ repairs: ['Left out a list of connected sources that couldn’t be read.'] });
     expect(normalizeSources({ __proto__: { length: 3 } }).sources).toBeUndefined();
     expect(normalizeSources(undefined)).toEqual({ repairs: [] });
   });

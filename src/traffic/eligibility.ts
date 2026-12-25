@@ -13,6 +13,8 @@ export function trafficRoleOf(node: DraftNode): TrafficRole {
     case 'worker':
     case 'scheduler':
     case 'gateway':
+    // Not something that computes, but it is on the way, and a request through it stops where it does.
+    case 'internet':
       return 'compute';
     case 'queue':
     case 'topic':

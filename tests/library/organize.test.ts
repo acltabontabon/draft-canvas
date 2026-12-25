@@ -66,6 +66,8 @@ describe('a name from the drawing', () => {
     const base = { updatedAt: 0, meta: {} };
     expect(displayTitle({ ...base, name: 'Checkout', facts: { suggestion: 'Other' } }, day)).toEqual({ text: 'Checkout', kind: 'authored' });
     expect(displayTitle({ ...base, name: 'Untitled diagram', meta: { manualTitle: 'Mine' }, facts: { suggestion: 'Other' } }, day).text).toBe('Mine');
+    // Renamed since a name was kept from its drawing: the later one stands.
+    expect(displayTitle({ ...base, name: 'Shop', meta: { manualTitle: 'Mine' } }, day)).toEqual({ text: 'Shop', kind: 'authored' });
     expect(displayTitle({ ...base, name: 'Untitled diagram', facts: { suggestion: 'Auth / Token' } }, day)).toMatchObject({ text: 'Auth / Token', kind: 'derived' });
     expect(displayTitle({ ...base, name: 'Quick Draft', meta: { dismissed: [titleKey('Auth / Token')] }, facts: { suggestion: 'Auth / Token' } }, day)).toEqual({ text: 'Untitled draft · 2 Dec', kind: 'fallback' });
     expect(isDefaultTitle('Untitled diagram copy 2')).toBe(true);

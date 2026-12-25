@@ -129,10 +129,11 @@ describe('restoreBackup', () => {
     await repository.saveProject({ id: 'p_shop', name: 'Shop (renamed)', createdAt: 1, updatedAt: 2 });
 
     const result = await restoreBackup(repository, bytes);
-    expect(result).toEqual({ restored: 2, renamed: 2, skipped: [] });
-    expect(describeRestore(result)).toBe('Restored 2 diagrams (2 renamed as copies).');
+    // Billing is here just as the backup has it, so there is nothing to bring back.
+    expect(result).toEqual({ restored: 1, renamed: 1, already: 1, skipped: [] });
+    expect(describeRestore(result)).toBe('Restored 1 diagram (1 renamed as a copy). 1 was already here.');
     const list = await repository.list();
-    expect(list).toHaveLength(4);
+    expect(list).toHaveLength(3);
     // The newer local copy is untouched; the restored one sits beside it, in the same project.
     expect((await repository.load(orders.metadata.id))!.nodes).toHaveLength(0);
     const copy = list.find((entry) => entry.title === 'Orders copy' && entry.id !== orders.metadata.id)!;
@@ -193,6 +194,34 @@ describe('restoreBackup', () => {
     expect((await fresh.list()).map((entry) => entry.title).sort()).toEqual(['A', 'B', 'C']);
   });
 
+  it('says what came back repaired, and tells a full disk from a damaged file', async () => {
+    const { zipFiles } = await import('../src/export/zip');
+    const { serializeDocument } = await import('../src/export/project');
+    const files = ['A', 'B', 'C'].map((title) => {
+      const document = documentWith(title);
+      const raw = JSON.parse(serializeDocument(document)) as { edges: unknown[] };
+      if (title === 'B') raw.edges = [{ id: 'e', source: 'gone', target: 'gone too' }];
+      return { name: `${title}-${document.metadata.id}.draftcanvas`, data: JSON.stringify(raw) };
+    });
+    const result = await restoreBackup(new MemoryRepository(), zipFiles(files));
+    expect(result.repaired).toEqual([{ title: 'B', repairs: [expect.stringMatching(/connector/i)] }]);
+    expect(describeRestore(result)).toMatch(/^Restored 3 diagrams\. “B” was repaired: .*connector/);
+
+    const full = new MemoryRepository();
+    let writes = 0;
+    const save = full.save.bind(full);
+    full.save = (document) => ((writes += 1) > 1 ? Promise.reject(new DOMException('Full.', 'QuotaExceededError')) : save(document));
+    const partly = await restoreBackup(full, zipFiles(files));
+    expect(partly).toMatchObject({ restored: 1, skipped: [], unsaved: { count: 2, why: 'full' } });
+    expect(describeRestore(partly)).toBe('Restored 1 diagram. 2 diagrams couldn’t be saved: this browser is out of storage space. Free some, then restore again.');
+  });
+
+  it('says a ZIP of something else has no diagrams in it', async () => {
+    const { zipFiles } = await import('../src/export/zip');
+    const result = await restoreBackup(new MemoryRepository(), zipFiles([{ name: 'holiday.png', data: 'x' }, { name: 'notes.txt', data: 'Buy milk' }]));
+    expect(describeRestore(result)).toBe('That archive has no Draft Canvas diagrams in it. Nothing was restored.');
+  });
+
   it('restores the rest of an archive when one entry is compressed or corrupt, and names it', async () => {
     const { repository } = await seeded();
     const { bytes } = await buildBackup(repository);
@@ -211,24 +240,57 @@ describe('restoreBackup', () => {
   });
 
   it('gives a diagram restored beside its twin a title that tells the two apart', async () => {
-    const { repository } = await seeded();
+    const { repository, orders, billing } = await seeded();
     const { bytes } = await buildBackup(repository);
+    for (const document of [orders, billing]) await repository.save({ ...document, nodes: [], edges: [] });
     const result = await restoreBackup(repository, bytes);
     expect(result.renamed).toBe(2);
     const titles = (await repository.list()).map((entry) => entry.title).sort();
     expect(titles).toEqual(['Billing', 'Billing copy', 'Orders', 'Orders copy']);
   });
 
-  it('reports one failing entry as skipped and still restores the rest', async () => {
+  it('brings only what is missing when it is run again, as it asks after running out of room', async () => {
+    const { repository, orders, billing } = await seeded();
+    const { bytes } = await buildBackup(repository);
+    const target = new MemoryRepository();
+    const save = target.save.bind(target);
+    const full = vi.spyOn(target, 'save').mockImplementation((document) => document.metadata.title === 'Billing' ? Promise.reject(new DOMException('Full', 'QuotaExceededError')) : save(document));
+    const first = await restoreBackup(target, bytes);
+    expect(describeRestore(first)).toBe('Restored 1 diagram. 1 diagram couldn’t be saved: this browser is out of storage space. Free some, then restore again.');
+    full.mockRestore();
+    // Looked at, and not changed: where the camera was left is no reason for a copy.
+    await target.save({ ...(await target.load(orders.metadata.id))!, viewport: { x: 40, y: 40, zoom: 2 } });
+
+    const second = await restoreBackup(target, bytes);
+    expect(describeRestore(second)).toBe('Restored 1 diagram. 1 was already here.');
+    expect((await target.list()).map((entry) => entry.id).sort()).toEqual([orders.metadata.id, billing.metadata.id].sort());
+    const third = await restoreBackup(target, bytes);
+    expect(describeRestore(third)).toBe('All 2 diagrams in that backup are already here.');
+    expect(await target.list()).toHaveLength(2);
+  });
+
+  it('puts a diagram back in a project that was gone, and leaves out one that was taken out of it', async () => {
+    const { repository, orders } = await seeded();
+    const { bytes } = await buildBackup(repository);
+    const projectOf = async () => (await repository.load(orders.metadata.id))!.metadata.projectId;
+    await repository.moveDocumentToProject(orders.metadata.id, undefined);
+    await restoreBackup(repository, bytes);
+    expect(await projectOf()).toBeUndefined();
+    await repository.deleteProject('p_shop');
+    await restoreBackup(repository, bytes);
+    expect(await projectOf()).toBe('p_shop');
+    expect(await repository.list()).toHaveLength(2);
+  });
+
+  it('reports one it could not store and still restores the rest', async () => {
     const { repository } = await seeded();
     const { bytes } = await buildBackup(repository);
     const fresh = new MemoryRepository();
     const save = fresh.save.bind(fresh);
     vi.spyOn(fresh, 'save').mockImplementation((document) => document.metadata.title === 'Billing' ? Promise.reject(new Error('Disk full')) : save(document));
     const result = await restoreBackup(fresh, bytes);
-    expect(result.restored).toBe(1);
-    expect(result.skipped).toHaveLength(1);
-    expect(result.skipped[0]).toMatch(/^billing-.*\.draftcanvas$/);
+    // It was read: the file is not what failed, so it is not told as one that couldn't be read.
+    expect(result).toMatchObject({ restored: 1, skipped: [], unsaved: { count: 1, why: 'other' } });
     expect((await fresh.list()).map((entry) => entry.title)).toEqual(['Orders']);
   });
 

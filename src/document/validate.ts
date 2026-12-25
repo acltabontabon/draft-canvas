@@ -90,6 +90,7 @@ import {
 } from './types';
 import { clamp } from '../lib/math';
 import { isRecord } from '../lib/isRecord';
+import { count } from '../lib/plural';
 import { normalizeOpenPointText, normalizeTargets, OPEN_POINT_ID_PREFIX, parseReplies } from './openPoints';
 import { cleanOwner, parseLinks } from './partContext';
 import { normalizeSequence } from './validateSequence';
@@ -106,8 +107,9 @@ export type NormalizeResult =
        *  but `migrate.ts`. */
       migratedFrom?: number;
     }
-  /** `reason: 'newer'` — written by a later version of Draft Canvas: nothing is wrong with the file. */
-  | { ok: false; error: string; reason?: 'newer' };
+  /** `reason: 'newer'` — written by a later version of Draft Canvas: nothing is wrong with the file.
+   *  `'foreign'` — it was never one of ours. */
+  | { ok: false; error: string; reason?: 'newer' | 'foreign' };
 
 /**
  * Whether `node`'s chain of boundaries ends within `LIMITS.maxGroupDepth` steps. Walked no further
@@ -287,13 +289,13 @@ function drainInsides(ctx: FileContext, repairs: string[]): void {
   }
 
   if (ctx.dropped.unreadable > 0) {
-    repairs.push(`Dropped what was inside ${ctx.dropped.unreadable} shape(s) — unreadable or empty.`);
+    repairs.push(`Left out what was inside ${count(ctx.dropped.unreadable, 'shape')}: it couldn’t be read, or was empty.`);
   }
   if (ctx.dropped.deep > 0) {
-    repairs.push(`Dropped what was inside ${ctx.dropped.deep} shape(s) — nested deeper than ${LIMITS.maxInsideDepth} levels.`);
+    repairs.push(`Left out what was inside ${count(ctx.dropped.deep, 'shape')}: nested deeper than ${LIMITS.maxInsideDepth} levels.`);
   }
   if (ctx.dropped.overBudget > 0) {
-    repairs.push(`Dropped what was inside ${ctx.dropped.overBudget} shape(s) — the canvas was already full.`);
+    repairs.push(`Left out what was inside ${count(ctx.dropped.overBudget, 'shape')}: the diagram was already full.`);
   }
 }
 
@@ -308,6 +310,9 @@ export function realRepairs(repairs: readonly string[]): string[] {
   return repairs.filter((line) => !line.startsWith(UPGRADED));
 }
 
+/** Said to the person holding the file, so in their words: what a diagram's file lacks is no help to them. */
+const NOT_A_DIAGRAM = { ok: false, error: 'That file isn’t a Draft Canvas diagram.', reason: 'foreign' } as const;
+
 /**
  * Parses a `.draftcanvas` payload. Accepts either a JSON string or an
  * already-parsed value so callers can reuse it for IndexedDB records.
@@ -319,22 +324,18 @@ export function parseDocument(input: unknown): NormalizeResult {
     if (input.length > LIMITS.maxFileBytes) {
       return { ok: false, error: 'That file is too large to open.' };
     }
+    if (!input.trim()) return { ok: false, error: 'That file is empty.' };
     try {
       raw = JSON.parse(input);
     } catch {
-      return { ok: false, error: 'That file is not valid JSON.' };
+      // One of ours, by how it starts, that stops short or was changed on the way.
+      return new RegExp(`"format"\\s*:\\s*"${DRAFT_FORMAT}"`).test(input.slice(0, 4096))
+        ? { ok: false, error: 'That file is damaged or cut short, so it can’t be opened. If it was sent or downloaded, get it again.' }
+        : NOT_A_DIAGRAM;
     }
   }
 
-  if (!isRecord(raw)) {
-    return { ok: false, error: 'That file does not contain a Draft Canvas document.' };
-  }
-  if (raw.format !== DRAFT_FORMAT) {
-    return {
-      ok: false,
-      error: 'That file is not a Draft Canvas document (missing "draft-canvas" format marker).',
-    };
-  }
+  if (!isRecord(raw) || raw.format !== DRAFT_FORMAT) return NOT_A_DIAGRAM;
 
   let migrated: Record<string, unknown>;
   let migratedFrom: number | undefined;
@@ -383,7 +384,7 @@ export function normalizeDocument(raw: unknown, repairs: string[] = [], parent?:
   const isRoot = parent === undefined;
   // The same function validates the document and every room in it, so anything it reports has to
   // say which one it is talking about; "Document had 800 nodes" about a room is a lie about the file.
-  const here = isRoot ? 'Document' : 'What was inside a shape';
+  const here = isRoot ? 'The diagram' : 'What was inside a shape';
 
   const meta = isRecord(raw.metadata) ? raw.metadata : {};
   const now = Date.now();
@@ -403,10 +404,10 @@ export function normalizeDocument(raw: unknown, repairs: string[] = [], parent?:
   const rawEdges = Array.isArray(raw.edges) ? raw.edges : [];
 
   if (isRoot && !Array.isArray(raw.nodes)) {
-    repairs.push('Document had no node list; started an empty canvas.');
+    repairs.push('The file lists no shapes, so it opened as an empty diagram.');
   }
   if (rawNodes.length > ctx.budget.nodes) {
-    repairs.push(`${here} had ${rawNodes.length} nodes; kept the first ${Math.max(0, ctx.budget.nodes)}.`);
+    repairs.push(`${here} had ${rawNodes.length} shapes; kept the first ${Math.max(0, ctx.budget.nodes)}.`);
   }
   if (rawEdges.length > ctx.budget.edges) {
     repairs.push(`${here} had ${rawEdges.length} connectors; kept the first ${Math.max(0, ctx.budget.edges)}.`);
@@ -417,6 +418,7 @@ export function normalizeDocument(raw: unknown, repairs: string[] = [], parent?:
   const seenNodeIds = ctx.nodeIds;
   const nodes: DraftNode[] = [];
   let droppedNodes = 0;
+  let unknownTypes = 0;
   let renamedNodes = 0;
   let droppedAttachments = 0;
   /** Ids given afresh because the file's were missing or repeated: nodes, connectors, flows, steps, attachments. */
@@ -448,6 +450,7 @@ export function normalizeDocument(raw: unknown, repairs: string[] = [], parent?:
     if (originalId && !nodeIdRemap.has(originalId)) nodeIdRemap.set(originalId, id);
 
     const type = oneOf<DraftNodeType>(candidate.type, NODE_TYPES, 'note');
+    if (type !== candidate.type) unknownTypes += 1;
     const fallbackSize = defaultSizeFor(type);
     const maxSize = type === 'sequence' ? LIMITS.maxSequenceNodeSize : LIMITS.maxNodeSize;
 
@@ -827,33 +830,34 @@ export function normalizeDocument(raw: unknown, repairs: string[] = [], parent?:
   }
   edges = repairCompensationLinks(edges);
 
-  if (droppedNodes > 0) repairs.push(`Dropped ${droppedNodes} unreadable node(s).`);
+  if (unknownTypes > 0) repairs.push(`Drew ${count(unknownTypes, 'shape')} of an unknown type as a note.`);
+  if (droppedNodes > 0) repairs.push(`Left out ${count(droppedNodes, 'shape')} that couldn’t be read.`);
   if (renamedNodes > 0) {
-    repairs.push(`Gave ${renamedNodes} node(s) new ids (missing or duplicate).`);
+    repairs.push(`Told apart ${count(renamedNodes, 'shape')} with a missing or repeated id.`);
   }
-  if (droppedParents > 0) repairs.push(`Removed ${droppedParents} invalid grouping link(s).`);
-  if (renamedAttachments > 0) repairs.push(`Gave ${renamedAttachments} attachment(s) new ids (missing or duplicate).`);
+  if (droppedParents > 0) repairs.push(`Took ${count(droppedParents, 'shape')} out of a boundary that is missing, nested too deep or inside itself.`);
+  if (renamedAttachments > 0) repairs.push(`Told apart ${count(renamedAttachments, 'attachment')} with a missing or repeated id.`);
   if (droppedAttachments > 0) {
-    repairs.push(`Dropped ${droppedAttachments} unreadable attachment(s).`);
+    repairs.push(`Left out ${count(droppedAttachments, 'attachment')} that couldn’t be read.`);
   }
   if (truncatedAttachments > 0) {
-    repairs.push(`A node had too many attachments; kept the first ${LIMITS.maxAttachmentsPerNode}.`);
+    repairs.push(`A shape had too many attachments; kept the first ${LIMITS.maxAttachmentsPerNode}.`);
   }
   if (droppedInsides > 0) {
-    repairs.push(`Dropped what was inside ${droppedInsides} shape(s) — shapes of that kind hold nothing.`);
+    repairs.push(`Left out what was inside ${count(droppedInsides, 'shape')}: shapes of that kind hold nothing.`);
   }
   if (droppedSequenceParts > 0) {
-    repairs.push(`Dropped ${droppedSequenceParts} part(s) of a sequence that could not be read.`);
+    repairs.push(`Left out ${count(droppedSequenceParts, 'part')} of a sequence that couldn’t be read.`);
   }
-  if (renamedEdges > 0) repairs.push(`Gave ${renamedEdges} connector(s) new ids (missing or duplicate).`);
+  if (renamedEdges > 0) repairs.push(`Told apart ${count(renamedEdges, 'connector')} with a missing or repeated id.`);
   if (droppedEdges > 0) {
-    repairs.push(`Dropped ${droppedEdges} connector(s) pointing at nodes that do not exist.`);
+    repairs.push(`Left out ${count(droppedEdges, 'connector')} with nothing at one end.`);
   }
   if (droppedSelfLoopEdges > 0) {
-    repairs.push(`Dropped ${droppedSelfLoopEdges} connector(s) that pointed a node at itself.`);
+    repairs.push(`Left out ${count(droppedSelfLoopEdges, 'connector')} from a shape to itself.`);
   }
   if (droppedEdgeAttachments > 0) {
-    repairs.push(`Dropped ${droppedEdgeAttachments} unreadable connector attachment(s).`);
+    repairs.push(`Left out ${count(droppedEdgeAttachments, 'attachment')} on a connector that couldn’t be read.`);
   }
   if (truncatedEdgeAttachments > 0) {
     repairs.push(`A connector had too many attachments; kept the first ${LIMITS.maxAttachmentsPerEdge}.`);
@@ -957,11 +961,28 @@ export function normalizeDocument(raw: unknown, repairs: string[] = [], parent?:
           ? { nodeId: enterNode.id, ...(safeId(rawEnter?.flowId) ? { flowId: safeId(rawEnter?.flowId)! } : {}) }
           : undefined;
 
-      // A step with nothing left to show at all — no primary, no extras, no
-      // view of its own, no shape to go inside — is the only case actually dropped.
-      if (!edgeId && extraEdgeIds.length === 0 && extraNodeIds.length === 0 && !viewport && !frame && !enter) {
-        droppedFlowSteps += 1;
-        continue;
+      // What the step takes down: shapes and Boundaries of this room, each once. One that is gone
+      // is dropped, and a step left with none is a step as it always was.
+      const rawDown = Array.isArray(candidateStep.down) ? candidateStep.down : [];
+      const down: string[] = [];
+      for (const raw of rawDown.slice(0, LIMITS.maxStepDown)) {
+        if (typeof raw !== 'string') continue;
+        const mapped = nodeIdRemap.get(raw);
+        if (mapped && byId.has(mapped) && !down.includes(mapped)) down.push(mapped);
+      }
+      const caption = text(candidateStep.caption, LIMITS.maxLabelLength)?.trim();
+      const note = text(candidateStep.note, LIMITS.maxStepNoteLength)?.trim();
+
+      // A step with nothing left to show at all — no primary, no extras, no view of its own, no
+      // shape to go inside or to take down — is the only case actually dropped. One that never named
+      // anything and has words of its own has lost nothing: it is told over the diagram as it stands
+      // (`stepIsOnlyWords`), and what was written in it stays.
+      if (!edgeId && extraEdgeIds.length === 0 && extraNodeIds.length === 0 && !viewport && !frame && !enter && down.length === 0) {
+        const named = rawEdgeId || rawExtraEdgeIds.length > 0 || rawExtraNodeIds.length > 0 || rawDown.length > 0 || rawViewport || candidateStep.frame || rawEnter;
+        if (named || !(caption || note)) {
+          droppedFlowSteps += 1;
+          continue;
+        }
       }
 
       let stepId = safeId(candidateStep.id);
@@ -980,20 +1001,10 @@ export function normalizeDocument(raw: unknown, repairs: string[] = [], parent?:
       if (frame) step.frame = frame;
       else if (viewport) step.viewport = viewport;
       if (enter) step.enter = enter;
-      const caption = text(candidateStep.caption, LIMITS.maxLabelLength)?.trim();
       if (caption) step.caption = caption;
-      const note = text(candidateStep.note, LIMITS.maxStepNoteLength)?.trim();
       if (note) step.note = note;
       const show = oneOfOptional<StepShow>(candidateStep.show, STEP_SHOWS);
       if (show) step.show = show;
-      // What the step takes down: shapes and Boundaries of this room, each once. One that is gone
-      // is dropped, and a step left with none is a step as it always was.
-      const down: string[] = [];
-      for (const raw of (Array.isArray(candidateStep.down) ? candidateStep.down : []).slice(0, LIMITS.maxStepDown)) {
-        if (typeof raw !== 'string') continue;
-        const mapped = nodeIdRemap.get(raw);
-        if (mapped && byId.has(mapped) && !down.includes(mapped)) down.push(mapped);
-      }
       if (down.length > 0) step.down = down;
       steps.push(step);
     }
@@ -1017,16 +1028,16 @@ export function normalizeDocument(raw: unknown, repairs: string[] = [], parent?:
     if (target && target.variantOf === undefined && !hasVariants) flowsById.get(flowId)!.variantOf = targetId;
     else droppedVariantOf += 1;
   }
-  if (droppedVariantOf > 0) repairs.push(`Dropped ${droppedVariantOf} flow variant link(s) that pointed at itself, at another variant, or at nothing.`);
+  if (droppedVariantOf > 0) repairs.push(`Left out ${count(droppedVariantOf, 'link')} from a flow to the one it varies: it pointed at itself, at another variant, or at nothing.`);
 
-  if (renamedFlows > 0) repairs.push(`Gave ${renamedFlows} flow(s) new ids (missing or duplicate).`);
-  if (renamedSteps > 0) repairs.push(`Gave ${renamedSteps} flow step(s) new ids (missing or duplicate).`);
-  if (droppedFlows > 0) repairs.push(`Dropped ${droppedFlows} unreadable flow(s).`);
+  if (renamedFlows > 0) repairs.push(`Told apart ${count(renamedFlows, 'flow')} with a missing or repeated id.`);
+  if (renamedSteps > 0) repairs.push(`Told apart ${count(renamedSteps, 'flow step')} with a missing or repeated id.`);
+  if (droppedFlows > 0) repairs.push(`Left out ${count(droppedFlows, 'flow')} that couldn’t be read.`);
   if (droppedFlowSteps > 0) {
-    repairs.push(`Dropped ${droppedFlowSteps} flow step(s) that were unreadable or had nothing left to show.`);
+    repairs.push(`Left out ${count(droppedFlowSteps, 'flow step')} that couldn’t be read or had nothing left to show.`);
   }
   if (truncatedFlowSteps > 0) {
-    repairs.push(`${truncatedFlowSteps} flow(s) had too many steps; kept the first ${LIMITS.maxStepsPerFlow} of each.`);
+    repairs.push(`${count(truncatedFlowSteps, 'flow')} had too many steps; kept the first ${LIMITS.maxStepsPerFlow} of each.`);
   }
 
   /* ----------------------------------------------------------------- ink -- */
@@ -1055,7 +1066,7 @@ export function normalizeDocument(raw: unknown, repairs: string[] = [], parent?:
       ctx.inkIds.add(stroke.id);
       ink.push(stroke);
     }
-    if (droppedInk > 0) repairs.push(`Dropped ${droppedInk} unreadable sketch stroke(s).`);
+    if (droppedInk > 0) repairs.push(`Left out ${count(droppedInk, 'sketch stroke')} that couldn’t be read.`);
   }
 
   /* --------------------------------------------------------- open points -- */
@@ -1072,7 +1083,7 @@ export function normalizeDocument(raw: unknown, repairs: string[] = [], parent?:
     let droppedPoints = 0;
     const seenPointIds = new Set<string>();
     if (rawPoints.length > LIMITS.maxOpenPoints) {
-      repairs.push(`Document had too many open points; kept the first ${LIMITS.maxOpenPoints}.`);
+      repairs.push(`The diagram had too many open points; kept the first ${LIMITS.maxOpenPoints}.`);
     }
     for (const candidate of rawPoints.slice(0, LIMITS.maxOpenPoints)) {
       if (!isRecord(candidate)) {
@@ -1113,7 +1124,7 @@ export function normalizeDocument(raw: unknown, repairs: string[] = [], parent?:
       openPoints.push(point);
     }
     if (droppedPoints > 0) {
-      repairs.push(`Dropped ${droppedPoints} open point(s) that were unreadable or attached to nothing.`);
+      repairs.push(`Left out ${count(droppedPoints, 'open point')} that couldn’t be read or had nothing to be about.`);
     }
   }
 
@@ -1205,7 +1216,7 @@ export function normalizeDocument(raw: unknown, repairs: string[] = [], parent?:
     if (survivingPoints.length !== document.openPoints.length) document.openPoints = survivingPoints;
     if (strandedTargets > 0) {
       repairs.push(
-        `${strandedTargets} open point attachment(s) pointed at something no longer here${orphanedPoints > 0 ? `; dropped ${orphanedPoints} point(s) left with nothing to be about` : ''}.`,
+        `Open points let go of ${count(strandedTargets, 'thing')} no longer here${orphanedPoints > 0 ? `; left out ${count(orphanedPoints, 'point')} with nothing left to be about` : ''}.`,
       );
     }
   }

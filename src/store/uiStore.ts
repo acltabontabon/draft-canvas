@@ -612,6 +612,11 @@ export interface UiStore {
 
   /** The preset a canvas click will place, or null for plain selection. */
   armed: Preset | null;
+  /**
+   * The pointer dragging the shape in hand off the toolbar (`canvas/CarriedShape.tsx`), or null when
+   * it was picked with a click and is waiting for one on the canvas. Only while `armed`. Transient.
+   */
+  carrying: number | null;
   /** The Pencil in hand, or null. Exclusive with `armed`: picking up one puts the other down. */
   pencil: PencilTool | null;
   setPencil: (tool: PencilTool | null) => void;
@@ -728,9 +733,7 @@ export interface UiStore {
    * True for the duration of a reconnect drag (dragging an existing
    * connector's endpoint) — distinct from `reconnectHoverTarget` (which node,
    * if any, it's currently over): this is "is one happening at all,"
-   * regardless of node, so every node's handles can reveal for it the same
-   * way they already do for React Flow's own `.react-flow.connecting` during
-   * a fresh connection drag. See `DraftEdgeView.tsx`'s `EdgeEndpointHandle`.
+   * regardless of node. See `DraftEdgeView.tsx`'s `EdgeEndpointHandle`.
    */
   reconnectDragActive: boolean;
   /**
@@ -853,6 +856,12 @@ export interface UiStore {
    */
   editingTextId: string | null;
   /**
+   * How tall the Note or Text being typed into has grown. The diagram hears of it only as the field
+   * is left, and until then whatever stands round the shape has to go by this: its toolbar stood over
+   * the words being typed, and near the foot of the window they went on out of sight.
+   */
+  grownBox: { id: string; height: number } | null;
+  /**
    * A connector selected by the app rather than picked by the person — the one a drag just drew, or
    * one an undo/redo selected — whose editing panel stays closed until it is clicked. Opening that
    * panel after every connection covered the shape just connected to and half the new line, on
@@ -961,6 +970,11 @@ export interface UiStore {
    * Transient: never saved, undone or exported.
    */
   makeRoom: { line: { axis: 'x' | 'y'; at: number; delta: number } | null } | null;
+  /**
+   * The Arrow tool in hand (`canvas/useArrowTool.ts`), and the shape clicked first when somebody
+   * clicks the two rather than dragging. `null` when put down. Transient: never saved, undone or exported.
+   */
+  arrow: { from: string | null } | null;
   /**
    * Whether the canvas shows the legend of line styles in use (`edges/legend.ts`), and an image
    * export carries it. A device preference, like the drawing style: never part of the file.
@@ -1120,6 +1134,9 @@ export interface UiStore {
   clipboardPermissionRequest: { resolve: (allowed: boolean) => void } | null;
 
   arm: (preset: Preset | null) => void;
+  setCarrying: (pointerId: number | null) => void;
+  /** Puts down what is about to go on the canvas. Not the Pencil, which only waits while nothing can be drawn. */
+  emptyHands: () => void;
   setShortcutsOpen: (open: boolean) => void;
   setFindReplaceOpen: (open: boolean) => void;
   requestFit: () => void;
@@ -1187,6 +1204,7 @@ export interface UiStore {
   requestRecovery: (edgeId: string | null, actionId?: string | null) => void;
   setRecoveryConnect: (gesture: UiStore['recoveryConnect']) => void;
   setEditingText: (id: string | null) => void;
+  setGrownBox: (box: { id: string; height: number } | null) => void;
   setQuietEdge: (id: string | null) => void;
   setConnectorOptions: (options: { edgeId: string; state: 'away' | 'expanded' } | null) => void;
   setConnectorMoreOpen: (open: boolean) => void;
@@ -1223,6 +1241,7 @@ export interface UiStore {
   setArrival: (arrival: UiStore['arrival']) => void;
   setTraceIds: (ids: ReadonlySet<string> | null) => void;
   setMakeRoom: (makeRoom: UiStore['makeRoom']) => void;
+  setArrow: (arrow: UiStore['arrow']) => void;
   setLegendShown: (shown: boolean) => void;
   /** Marks `documentId` as just arrived and awaiting its opening viewport fit. */
   requestOpenFit: (documentId: string) => void;
@@ -1292,6 +1311,18 @@ const MAX_TOASTS = 3;
 const toastTimers = new Map<number, { remaining: number; startedAt: number; handle: ReturnType<typeof setTimeout> | null }>();
 let toastsPaused = false;
 
+/** One thing is in hand at a time, and owns the pointer: taking anything puts down whatever else was. */
+const NOTHING_IN_HAND = {
+  armed: null,
+  carrying: null,
+  arrow: null,
+  pencil: null,
+  makeRoom: null,
+  junctionPlacing: null,
+  recoveryConnect: null,
+  spliceArmedEdgeTarget: null,
+} satisfies Partial<UiStore>;
+
 /** Set by `registerActivateUpdate`; kept outside the store's own state since
  *  it's a function reference, not something a component should re-render on. */
 let activateFn: (() => void) | null = null;
@@ -1360,15 +1391,9 @@ export const useUiStore = create<UiStore>((set, get) => ({
   // Tracing takes no edits (`editingLockedIn`): whatever was in hand to be placed is put down.
   setFlowTrace: (flowTrace) => set(flowTrace ? { flowTrace, junctionPlacing: null } : { flowTrace }),
   armed: null,
+  carrying: null,
   pencil: null,
-  setPencil: (pencil) =>
-    set((state) => ({
-      pencil,
-      armed: pencil ? null : state.armed,
-      makeRoom: pencil ? null : state.makeRoom,
-      spliceArmedEdgeTarget: pencil ? null : state.spliceArmedEdgeTarget,
-      junctionPlacing: pencil ? null : state.junctionPlacing,
-    })),
+  setPencil: (pencil) => set(pencil ? { ...NOTHING_IN_HAND, pencil } : { pencil }),
   inkPrefs: readInkPrefs(),
   setInkPrefs: (patch) =>
     set((state) => {
@@ -1441,6 +1466,7 @@ export const useUiStore = create<UiStore>((set, get) => ({
   recoveryRequestActionId: null,
   recoveryConnect: null,
   editingTextId: null,
+  grownBox: null,
   quietEdgeId: null,
   connectorOptions: null,
   connectorMoreOpen: false,
@@ -1460,6 +1486,7 @@ export const useUiStore = create<UiStore>((set, get) => ({
   arrival: null,
   traceIds: null,
   makeRoom: null,
+  arrow: null,
   legendShown: initialLegendShown(),
   openFitDocumentId: null,
   opening: null,
@@ -1502,14 +1529,10 @@ export const useUiStore = create<UiStore>((set, get) => ({
 
   // A connector a placed shape would have gone into is not one any more once the tool changes.
   // Picking up a shape tool puts the Pencil down; putting a shape tool down (`null`) leaves it be.
-  arm: (armed) =>
-    set((state) => ({
-      armed,
-      spliceArmedEdgeTarget: null,
-      pencil: armed ? null : state.pencil,
-      makeRoom: armed ? null : state.makeRoom,
-      junctionPlacing: armed ? null : state.junctionPlacing,
-    })),
+  // The Arrow is a tool of the same rail: whatever puts a shape tool down puts it down too.
+  arm: (armed) => set(armed ? { ...NOTHING_IN_HAND, armed } : { armed, carrying: null, arrow: null, spliceArmedEdgeTarget: null }),
+  setCarrying: (carrying) => set({ carrying }),
+  emptyHands: () => set((state) => ({ ...NOTHING_IN_HAND, pencil: state.pencil })),
   setShortcutsOpen: (shortcutsOpen) => set({ shortcutsOpen }),
   setFindReplaceOpen: (findReplaceOpen) => set({ findReplaceOpen }),
   requestFit: () => set((state) => ({ fitRequestId: state.fitRequestId + 1 })),
@@ -1644,8 +1667,9 @@ export const useUiStore = create<UiStore>((set, get) => ({
   setOutagePointer: (outagePointer) => set((state) => (state.outagePointer === outagePointer ? state : { outagePointer })),
   requestEdit: (editRequestId) => set({ editRequestId }),
   requestRecovery: (recoveryRequestEdgeId, recoveryRequestActionId = null) => set({ recoveryRequestEdgeId, recoveryRequestActionId }),
-  setRecoveryConnect: (recoveryConnect) => set({ recoveryConnect }),
+  setRecoveryConnect: (recoveryConnect) => set(recoveryConnect ? { ...NOTHING_IN_HAND, recoveryConnect } : { recoveryConnect }),
   setEditingText: (editingTextId) => set({ editingTextId }),
+  setGrownBox: (grownBox) => set({ grownBox }),
   setQuietEdge: (quietEdgeId) => set((state) => (state.quietEdgeId === quietEdgeId ? state : { quietEdgeId })),
   setConnectorOptions: (connectorOptions) =>
     set((state) =>
@@ -1725,8 +1749,7 @@ export const useUiStore = create<UiStore>((set, get) => ({
   setJunctionPeek: (junctionPeek) =>
     set((state) => (state.junctionPeek?.id === junctionPeek?.id && state.junctionPeek?.by === junctionPeek?.by ? state : { junctionPeek })),
   setJunctionPlacing: (junctionPlacing) =>
-    // One tool in hand at a time: placing a counterpart puts down the shape tool and the pencil.
-    set((state) => (junctionPlacing ? { junctionPlacing, armed: null, pencil: null, junctionPeek: null } : state.junctionPlacing ? { junctionPlacing } : state)),
+    set((state) => (junctionPlacing ? { ...NOTHING_IN_HAND, junctionPlacing, junctionPeek: null } : state.junctionPlacing ? { junctionPlacing } : state)),
   setJunctionPeerLink: (junctionPeerLink) => set((state) => (state.junctionPeerLink === junctionPeerLink ? state : { junctionPeerLink })),
   setPlaces: (places) => set({ places }),
   setArrival: (arrival) => set((state) => (state.arrival === arrival ? state : { arrival })),
@@ -1735,8 +1758,8 @@ export const useUiStore = create<UiStore>((set, get) => ({
     writePreference(LEGEND_PREFERENCE, legendShown ? 'on' : 'off');
     set({ legendShown });
   },
-  // Taking the tool up puts down whatever else was in hand: one tool owns the pointer at a time.
-  setMakeRoom: (makeRoom) => set((state) => (makeRoom && !state.makeRoom ? { makeRoom, armed: null, pencil: null, spliceArmedEdgeTarget: null } : { makeRoom })),
+  setMakeRoom: (makeRoom) => set((state) => (makeRoom && !state.makeRoom ? { ...NOTHING_IN_HAND, makeRoom } : { makeRoom })),
+  setArrow: (arrow) => set((state) => (arrow && !state.arrow ? { ...NOTHING_IN_HAND, arrow } : { arrow })),
   requestOpenFit: (documentId) => set({ openFitDocumentId: documentId }),
   clearOpenFit: (documentId) =>
     set((state) => (state.openFitDocumentId === documentId ? { openFitDocumentId: null } : state)),

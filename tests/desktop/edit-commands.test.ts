@@ -45,4 +45,23 @@ describe('the native Edit menu', () => {
     expect(document.execCommand).toHaveBeenNthCalledWith(1, 'undo');
     expect(document.execCommand).toHaveBeenNthCalledWith(2, 'selectAll');
   });
+
+  it('asks a field that answers Undo itself first', () => {
+    const input = document.createElement('input');
+    input.setAttribute('data-own-undo', '');
+    let takes = true;
+    input.addEventListener('keydown', (event) => {
+      event.stopPropagation();
+      if (takes) event.preventDefault();
+    });
+    document.body.appendChild(input);
+    input.focus();
+
+    dispatchEditCommand('undo');
+    expect(document.execCommand).not.toHaveBeenCalled();
+    // Something has been typed since: the typing is what Undo steps back through.
+    takes = false;
+    dispatchEditCommand('undo');
+    expect(document.execCommand).toHaveBeenCalledWith('undo');
+  });
 });

@@ -84,7 +84,7 @@ describe('reading ink from a file', () => {
     expect(ink[1]!.pressure).toBeUndefined();
     // The duplicate id is given a new one rather than dropped.
     expect(ink[2]!.id).not.toBe('k1');
-    expect(parsed.repairs.some((line) => /Dropped 5 unreadable sketch stroke/.test(line))).toBe(true);
+    expect(parsed.repairs.some((line) => /Left out 5 sketch strokes that couldn’t be read/.test(line))).toBe(true);
   });
 
   it('keeps an over-long stroke to its first points and the file to its stroke allowance', () => {

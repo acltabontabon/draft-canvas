@@ -20,6 +20,7 @@ import {
   boundaryHeaderRows,
   checkFit,
   checkQuality,
+  crossingLimit,
   denseCrossings,
   isBetterCandidate,
   isCleanCandidate,
@@ -33,7 +34,7 @@ import {
   type QualityIssue,
   type QualityReport,
 } from './quality';
-import { CAPTION_BACKSTOP_MS, pastDeadline, relaxLayoutAnchors, repairAnchors, withBudget, withDeadline, type KeptPin } from './route';
+import { CAPTION_BACKSTOP_MS, comparingArrangements, pastDeadline, relaxLayoutAnchors, repairAnchors, withBudget, withDeadline, type KeptPin } from './route';
 import { repairCaptions } from './captions';
 import { visibleEdges } from '../document/compensation';
 import { buildFromStarter, starterKeptIds, type AgentStarter } from './starter';
@@ -221,7 +222,11 @@ function planInsideViews(room: RoomSpec, layout: LayoutSpec, ctx: ReturnType<typ
   }
 }
 
-function chooseArrangement(
+function chooseArrangement(...asked: Parameters<typeof bestArrangement>): ReturnType<typeof bestArrangement> {
+  return comparingArrangements(() => bestArrangement(...asked));
+}
+
+function bestArrangement(
   room: RoomSpec,
   layout0: LayoutSpec,
   ctx: ReturnType<typeof measureContext>,
@@ -275,7 +280,9 @@ function chooseArrangement(
     const fit = layout.viewport ? checkFit(renderedBoundsOf(candidate.nodes, candidate.edges, ctx), smallestFontPresent(candidate.nodes, candidate.edges), layout.viewport) : undefined;
     return { placed: candidate, found, fit, layout, legibility: legibilityOf(candidate.nodes, candidate.edges, about) };
   };
+  const seen: Candidate[] = [];
   const keep = (candidate: Candidate) => {
+    seen.push(candidate);
     if (!best || isBetterArrangement(candidate, best, keepDirection ? layout0.direction : undefined)) best = candidate;
   };
   for (const layout of attempts) {
@@ -388,17 +395,35 @@ function chooseArrangement(
   // a locally cheaper crossing fix can make a less coherent arrangement win the layout comparison.
   if (!starter && !pastDeadline()) {
     const explicitRoutes = new Set(room.relationships.filter((r) => r.route).map((r) => r.id));
-    const edges = best.placed.edges.map((e) => ({ ...e }));
-    repairAnchors(edges.filter((e) => !explicitRoutes.has(e.id)), best.placed.nodes, captionSizer(best.placed.nodes, ctx), edges, true);
-    const placed = { ...best.placed, edges };
-    const polished: Candidate = {
-      ...best,
-      placed,
-      found: qualityOfEveryRoom(placed, ctx, explicit),
-      legibility: legibilityOf(placed.nodes, edges, about),
-      fit: best.layout.viewport ? checkFit(renderedBoundsOf(placed.nodes, edges, ctx), smallestFontPresent(placed.nodes, edges), best.layout.viewport) : undefined,
+    const polish = (from: Candidate): Candidate => {
+      const edges = from.placed.edges.map((e) => ({ ...e }));
+      repairAnchors(edges.filter((e) => !explicitRoutes.has(e.id)), from.placed.nodes, captionSizer(from.placed.nodes, ctx), edges, true);
+      const placed = { ...from.placed, edges };
+      return {
+        ...from,
+        placed,
+        found: qualityOfEveryRoom(placed, ctx, explicit),
+        legibility: legibilityOf(placed.nodes, edges, about),
+        fit: from.layout.viewport ? checkFit(renderedBoundsOf(placed.nodes, edges, ctx), smallestFontPresent(placed.nodes, edges), from.layout.viewport) : undefined,
+      };
     };
-    if (isBetterArrangement(polished, best, keepDirection ? layout0.direction : undefined)) best = polished;
+    const chosen = best as Candidate;
+    const polished = polish(chosen);
+    if (isBetterArrangement(polished, chosen, keepDirection ? layout0.direction : undefined)) best = polished;
+    // A view that crosses itself more than it can be read through, or that still draws one connector on
+    // top of another, is refused whole, however clean the rest of it is, and polishing one arrangement
+    // can stall where another comes undone. So where it is a near thing, the next best ones are
+    // polished too and the first that reads is taken.
+    if (isRefused(best) && tangledBy(best) <= NEARLY_READS) {
+      const others = seen.filter((candidate) => candidate !== chosen).sort((a, b) => (isBetterArrangement(a, b) ? -1 : isBetterArrangement(b, a) ? 1 : 0));
+      for (const other of others.slice(0, POLISHED_INSTEAD)) {
+        if (pastDeadline()) break;
+        const instead = polish(other);
+        if (isRefused(instead)) continue;
+        best = instead;
+        break;
+      }
+    }
   }
   return { candidate: best, repaired, outOfTime, lean: sizing !== ctx };
 }
@@ -440,6 +465,16 @@ interface Candidate {
   layout: LayoutSpec;
   legibility: Legibility;
 }
+
+/** An arrangement's crossings against what a view its size may have: over 1, it is refused for them
+ *  alone (`denseCrossings`). */
+const tangledBy = (candidate: Candidate): number => candidate.legibility.crossings / crossingLimit(visibleEdges(candidate.placed.edges).length);
+/** Whether a polished arrangement would be refused as it is: for its crossings, or for something hidden
+ *  in this view. (Words that crowd are said, not refused, and a view inside is laid out on its own.) */
+const isRefused = (candidate: Candidate): boolean => tangledBy(candidate) > 1 || candidate.found.errors.some((issue) => isStructural(issue) && !issue.view?.length);
+/** How far over the crossings may be for other arrangements to be worth polishing, and how many of them. */
+const NEARLY_READS = 1.4;
+const POLISHED_INSTEAD = 3;
 
 /** The other reading direction wins only when it costs at most this fraction of the default one… */
 const CLEARLY_BETTER = 0.8;
@@ -813,10 +848,10 @@ export function gateChange(before: DraftDocument, after: DraftDocument): void {
   };
   const now = repairsOf(after);
   if (now.length === 0) return;
-  // A repair is told apart by its words without their numbers, and weighed by its first number:
-  // "Gave 1 node(s) new ids" is less of what "Gave 2 node(s) new ids" was, which a change that made
-  // it smaller was refused for when the two were compared word for word.
-  const kindOf = (repair: string) => repair.replace(/\d+/g, '#');
+  // A repair is told apart by its words without their numbers and plurals, and weighed by its first
+  // number: "Left out 1 shape" is less of what "Left out 2 shapes" was, which a change that made it
+  // smaller was refused for when the two were compared word for word.
+  const kindOf = (repair: string) => repair.replace(/\d+/g, '#').replace(/\b(\w{3,}?)s\b/g, '$1');
   const tally = (repairs: readonly string[]) => {
     const counts = new Map<string, number>();
     for (const repair of repairs) counts.set(kindOf(repair), (counts.get(kindOf(repair)) ?? 0) + Number(/\d+/.exec(repair)?.[0] ?? 1));

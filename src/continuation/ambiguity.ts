@@ -37,9 +37,9 @@ export const AMBIGUOUS: readonly Ambiguity[] = [
     id: 'overview',
     label: 'Infrastructure in a System Context view',
     // Not ambiguous so much as out of altitude: every infrastructure rule goes quiet in a view that
-    // has been called a system overview (`rules.ts`'s `NOT_IN_AN_OVERVIEW`). An External System is
-    // at home there, so it keeps its own answer below.
-    matches: (nb) => nb.level === 'context' && nb.category !== 'external',
+    // has been called a system overview (`rules.ts`'s `NOT_IN_AN_OVERVIEW`). An External System and
+    // the Internet are at home there, so each keeps its own answer below.
+    matches: (nb) => nb.level === 'context' && nb.category !== 'external' && nb.category !== 'internet',
     reason: 'This view is a system overview — what comes after this belongs a level down.',
   },
   {
@@ -86,6 +86,12 @@ export const AMBIGUOUS: readonly Ambiguity[] = [
     label: 'External System',
     matches: (nb) => nb.category === 'external',
     reason: 'What a system someone else runs talks to is mostly outside this diagram.',
+  },
+  {
+    id: 'internet',
+    label: 'Internet',
+    matches: (nb) => nb.category === 'internet',
+    reason: 'The Internet leads to anything — what is on its other side is yours to say.',
   },
   {
     id: 'component',

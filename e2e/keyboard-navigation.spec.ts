@@ -271,6 +271,37 @@ test.describe('keyboard focus around the canvas', () => {
     await expect(page.locator('.dc-node')).toHaveCount(2);
   });
 
+  test('Backspace with nothing to delete never leaves the diagram', async ({ page }) => {
+    await newCanvas(page, 'No way back');
+    await create(page, 'Service', { x: 300, y: 300 });
+    // A browser may read a Backspace nobody claims as Back, which is Home. Asked of the key itself, so
+    // it is held in the ones that don't; and once everyone is done with it, since a menu keeps it.
+    await page.evaluate(() => window.addEventListener('keydown', (event) => setTimeout(() => (document.body.dataset.claimed = `${event.key} ${event.defaultPrevented}`)), true));
+    const claimed = async () => {
+      await page.evaluate(() => delete document.body.dataset.claimed);
+      await page.keyboard.press('Backspace');
+      await expect(page.locator('body')).toHaveAttribute('data-claimed', 'Backspace true');
+      await expect(page.locator('.dc-editor .dc-node')).toHaveCount(1);
+    };
+
+    await page.keyboard.press('Escape');
+    await claimed();
+    // In a popover and in a menu, which keep the bare keys to themselves.
+    await page.locator('.dc-zoom-value').click();
+    await expect(page.locator('.dc-zoom-popover')).toBeVisible();
+    await claimed();
+    await page.keyboard.press('Escape');
+    await page.mouse.click(420, 560, { button: 'right' });
+    await expect(page.locator('.dc-context-menu')).toBeVisible();
+    await claimed();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.dc-context-menu')).toHaveCount(0);
+    // And while presenting, where every bare key is the walkthrough's.
+    await page.getByRole('button', { name: 'Present', exact: true }).click();
+    await expect(page.locator('.dc-editor[data-mode="present"]')).toBeVisible();
+    await claimed();
+  });
+
   test('a control clicked with the mouse leaves Delete and the shape keys to the canvas', async ({ page, browserName }) => {
     await newCanvas(page, 'Keys after a click');
     await create(page, 'Service', { x: 300, y: 300 });

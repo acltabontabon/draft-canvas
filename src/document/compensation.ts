@@ -30,6 +30,15 @@ export function visibleEdges(edges: readonly DraftEdge[]): readonly DraftEdge[] 
   return result;
 }
 
+/**
+ * A list that is what is drawn already, with a folded recovery in it because its step is being told.
+ * `visibleEdges` gives it back whole: a plan that asked it again lost the one connector being shown.
+ */
+export function asDrawn(edges: readonly DraftEdge[]): readonly DraftEdge[] {
+  visibleCache.set(edges, edges);
+  return edges;
+}
+
 /** Stable per-parent collection, indexed once per edges array rather than scanned per connector. */
 export function linkedCompensations(edges: readonly DraftEdge[], parentId: string): readonly DraftEdge[] {
   let index = linkedCache.get(edges);
@@ -99,6 +108,16 @@ export function repairCompensationLinks(edges: DraftEdge[]): DraftEdge[] {
     return next;
   });
   return changed ? repaired : edges;
+}
+
+/**
+ * The compensations of connector `from`, now undoing `to`, which has taken its place. A compensation
+ * goes with the connector it undoes (`removeElements`), so an edit that replaces one with another says
+ * so first: putting a queue into a payment used to delete its refund.
+ */
+export function retargetCompensations<T extends { edges: DraftEdge[] }>(graph: T, from: string, to: string): T {
+  if (!graph.edges.some((edge) => edge.compensationFor === from)) return graph;
+  return { ...graph, edges: graph.edges.map((edge) => (edge.compensationFor === from ? { ...edge, compensationFor: to } : edge)) };
 }
 
 /** The business action names the recovery arrow; its HTTP or call operation remains editable

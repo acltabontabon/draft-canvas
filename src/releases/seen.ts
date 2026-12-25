@@ -67,9 +67,22 @@ export function releaseSeenBeforeThisRun(): string | null {
   return before!.value;
 }
 
+let earlier: Promise<boolean> | null = null;
+
+/**
+ * Whether there was a workspace here when this run began, by whoever asks first. Asked again later
+ * in the same run, someone new who had drawn one diagram and gone back to Home had "a workspace" too,
+ * and was welcomed to an upgrade they never made.
+ */
+export function workspaceBeforeThisRun(ask: () => Promise<boolean>): Promise<boolean> {
+  earlier ??= ask().catch(() => false);
+  return earlier;
+}
+
 /** For tests: forget this run's first read. */
 export function __resetSeenForTests(): void {
   before = null;
+  earlier = null;
 }
 
 /** Records that this device has now seen the given version's release notes — defaults to the

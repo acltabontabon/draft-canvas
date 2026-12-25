@@ -145,6 +145,17 @@ describe('the camera looks one step ahead', () => {
     expect(rect.x + rect.width / 2).toBeCloseTo(middle, 3);
   });
 
+  it('shows the whole view for a step that is only words', () => {
+    open(1);
+    store.setState((state) => ({ document: { ...state.document, flows: [{ ...story, steps: [story.steps[0]!, { id: 'said', caption: 'And that is all of it' }] }] } }));
+    const { result } = renderHook(() => useFlowPlayback());
+    act(() => result.current.goTo(2));
+    expect(result.current.current).toMatchObject({ scene: true, caption: 'And that is all of it' });
+    for (const id of ['a', 'c', 'far', 'after']) expect(shows(id, camera.at), id).toBe(true);
+    // Its words are not kept off a step that is no longer the one being told.
+    expect(useUiStore.getState().presentation).toMatchObject({ focus: null, told: null });
+  });
+
   it('leaves a camera the presenter took by hand where it is, with or without a step after', () => {
     open(1);
     const { result } = renderHook(() => useFlowPlayback());

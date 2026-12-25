@@ -1,6 +1,7 @@
 import { linkedCompensations } from '../document/compensation';
 import { categoryOf, type NodeCategory } from '../document/connectorSemantics';
 import { displayNameFor } from '../document/factory';
+import { countsInstances } from '../document/replicas';
 import { copiesData, failureDomainNoun, sharedFailureDomain } from '../document/standing';
 import { FAILURE_DOMAIN_WORDS, type DraftEdge, type DraftFlow, type DraftNode, type EdgeSemantic, type ReplicationMode } from '../document/types';
 import { stronglyConnected } from './analyze';
@@ -904,6 +905,9 @@ function readOutage(graph: Graph, flows: readonly FlowSteps[], target: OutageTar
     const node = drawn.get(id);
     return node ? categoryOf(node) : undefined;
   };
+  /** The network between two sides, which is on the way and nothing more. It does not fail because
+   *  what it leads to did, so the failure goes through it to whoever sent the work. */
+  const between = (id: string) => categoryAt(id) === 'internet';
   // The far ends of the work the connector carried, which may lie past a junction it runs into.
   const ends = severed ? { from: [...new Set([...cut].map((item) => item.from))], to: [...new Set([...cut].map((item) => item.to))] } : undefined;
   const fromName = ends ? listOf(ends.from.map(name)) : '';
@@ -1066,14 +1070,66 @@ function readOutage(graph: Graph, flows: readonly FlowSteps[], target: OutageTar
   const further: string[] = [];
   const people: string[] = [];
   const partial: string[] = [];
+  /** Networks that lead to more than one place, some of them no longer reached. */
+  const thinned = new Set<string>();
   const fellBack: { from: string; to: string[] }[] = [];
   const failed = [...lost];
   /** What has failed so far, as the walk finds it: the same shapes as `failed`, for asking. */
   const failing = new Set(failed);
+  /** The networks right in front of what is gone: whoever is on their other side meets it directly. */
+  const through = new Set<string>();
+  const meets = (item: TrafficInteraction) => gone(item) || through.has(item.to);
+  /** What the work of `item` was for, seen through any network on the way: what is gone or failing
+   *  on the other side, or where it goes itself. */
+  const farEnd = (item: TrafficInteraction): string => {
+    let id = item.to;
+    for (const seen = new Set<string>(); between(id) && !down.has(id) && !seen.has(id); ) {
+      seen.add(id);
+      const next = (outOf.get(id) ?? []).find((route) => gone(route) || failing.has(route.to));
+      if (!next) break;
+      id = next.to;
+    }
+    return id;
+  };
+  /** The work put into a network, by whoever put it there: seen through any other before it. */
+  const sentInto = (network: string): TrafficInteraction[] => {
+    const networks = [network];
+    const routes: TrafficInteraction[] = [];
+    for (let at = 0; at < networks.length; at += 1) {
+      for (const item of into.get(networks[at]!) ?? []) {
+        if (cut.has(item) || down.has(item.from)) continue;
+        if (!between(item.from)) routes.push(item);
+        else if (!networks.includes(item.from)) networks.push(item.from);
+      }
+    }
+    return routes;
+  };
+  /** Whether another of the ways a caller's work is spread over still arrives at something that runs. */
+  const elsewhere = (item: TrafficInteraction) =>
+    (outOf.get(item.from) ?? []).some((other) => other !== item && (other.class === item.class || between(item.from)) && !gone(other) && !failing.has(other.to));
+  /** Routes that leave their caller running, if nothing else fails it: a cache in front of the thing
+   *  itself, a route taken on a condition, one of several its work is spread over. Read once every
+   *  other failure is known: read as they were met, one of them hid that its caller fails outright. */
+  const soft: TrafficInteraction[] = [];
+  const isMiss = (item: TrafficInteraction) => gone(item) && categoryAt(item.to) === 'cache';
+  const fail = (item: TrafficInteraction) => {
+    const caller = item.from;
+    failed.push(caller);
+    failing.add(caller);
+    if (between(caller)) {
+      if (meets(item)) through.add(caller);
+      return;
+    }
+    state.set(caller, 'failing');
+    if (roleOf(caller) === 'origin') people.push(caller);
+    else if (meets(item)) {
+      direct.push(caller);
+      directOn.set(caller, item);
+    } else further.push(caller);
+  };
   /** One route that waits on something now failing: its caller fails with it, or is shielded. */
   const wait = (item: TrafficInteraction) => {
-    const at = item.to;
-    if (!waitsOn(item) || state.has(item.from)) return;
+    if (!waitsOn(item) || state.has(item.from) || failing.has(item.from)) return;
     // What it led to is gone, and something stands in for that: the caller is said nothing of
     // here, so another route of its own can still fail it.
     if (gone(item) && stoodIn(item, 'failing')) return;
@@ -1090,39 +1146,12 @@ function readOutage(graph: Graph, flows: readonly FlowSteps[], target: OutageTar
       fellBack.push({ from: caller, to: [...new Set(fallback.map((route) => route.to))] });
       return;
     }
-    // A cache is in front of something, not the thing itself: without it a read is a miss.
-    if (gone(item) && categoryAt(at) === 'cache') {
-      state.set(caller, 'degraded');
-      const source = (outOf.get(caller) ?? []).find((other) => other.class === 'data' && !gone(other) && categoryAt(other.to) !== 'cache' && reads(other))?.to;
-      // What a product does when it restarts says nothing about a cache that never went down.
-      const fact = severed ? null : outageFact(drawn.get(at));
-      notes.push({
-        id: `cache-miss:${caller}:${at}`,
-        tone: 'question',
-        note: source ? `every read falls to ${name(source)}?` : 'every read is a miss — then what?',
-        text: `${name(caller)} reads ${name(at)}. Nothing drawn says whether it ${source ? `falls through to ${name(source)}, which would then take every read,` : 'falls through to the source'} or fails.${fact?.down ? ` ${fact.down}` : ''}`,
-        focus: [caller],
-        ask: source ? `Does ${name(caller)} fall through to ${name(source)} when ${away(at)}, and can ${name(source)} take every read?` : `What does ${name(caller)} do when ${away(at)}?`,
-        ...cited(fact, 'down'),
-      });
-      return;
-    }
-    // Only some of its work goes this way: the rest gets through, while there is a rest. A route
-    // taken on a condition says so itself; one of several a gateway, a Junction or a shared queue
-    // spreads work over is partial only while another of them still arrives somewhere that runs.
-    if (item.certainty === 'possible' && (item.uncertainty === 'conditional' || (outOf.get(caller) ?? []).some((other) => other !== item && other.class === item.class && !gone(other) && !failing.has(other.to)))) {
-      state.set(caller, 'degraded');
-      partial.push(caller);
-      return;
-    }
-    state.set(caller, 'failing');
-    failed.push(caller);
-    failing.add(caller);
-    if (roleOf(caller) === 'origin') people.push(caller);
-    else if (gone(item)) {
-      direct.push(caller);
-      directOn.set(caller, item);
-    } else further.push(caller);
+    // A cache is in front of something, not the thing itself: without it a read is a miss. And where
+    // only some of its work goes this way the rest gets through, while there is a rest. A route taken
+    // on a condition says so itself; one of several a gateway, a Junction or a shared queue spreads
+    // work over is partial only while another of them still arrives somewhere that runs.
+    if (isMiss(item) || (item.certainty === 'possible' && (item.uncertainty === 'conditional' || elsewhere(item)))) soft.push(item);
+    else fail(item);
   };
   let walked = 0;
   const spread = () => {
@@ -1145,6 +1174,58 @@ function readOutage(graph: Graph, flows: readonly FlowSteps[], target: OutageTar
       again = true;
     }
     spread();
+    // Every other way out of a split has failed too by now, so nothing of its work gets through.
+    for (const item of soft) {
+      if (state.has(item.from) || failing.has(item.from) || isMiss(item) || item.uncertainty === 'conditional' || elsewhere(item)) continue;
+      fail(item);
+      again = true;
+    }
+    spread();
+  }
+  /** "Only one of the routes … leads", or some of them where more than one way out of a split is lost. */
+  const lostWays = (splits: readonly string[], out: string) =>
+    splits.some((id) => (outOf.get(id) ?? []).filter((route) => gone(route) || failing.has(route.to)).length > 1)
+      ? `Some of the routes ${out} lead`
+      : `Only one of the routes ${out} leads`;
+  /** Whoever sends over a network that still leads somewhere, but not everywhere it did: the network
+   *  itself is only on the way, and the drawing doesn't say what was going where. */
+  const partlyThrough = (network: string) => {
+    const senders = [...new Set(sentInto(network).map((item) => item.from))].filter((id) => !state.has(id));
+    if (senders.length === 0) return;
+    for (const id of senders) state.set(id, 'degraded');
+    notes.push({
+      id: `partial-through:${network}:${senders.join(',')}`,
+      tone: 'effect',
+      note: 'some requests fail',
+      text: `${lostWays([network], `through ${name(network)}`)} to ${ends ? toName : outName}, so some of what ${listOf(senders.map(name))} ${senders.length === 1 ? 'sends' : 'send'} over it doesn't arrive. The drawing doesn't say ${senders.length === 1 ? 'what share that is' : 'whose that is'}.`,
+      focus: senders,
+    });
+  };
+  for (const item of soft) {
+    const caller = item.from;
+    if (state.has(caller) || failing.has(caller)) continue;
+    if (!isMiss(item)) {
+      if (between(caller)) thinned.add(caller);
+      else {
+        state.set(caller, 'degraded');
+        partial.push(caller);
+      }
+      continue;
+    }
+    state.set(caller, 'degraded');
+    const at = item.to;
+    const source = (outOf.get(caller) ?? []).find((other) => other.class === 'data' && !gone(other) && categoryAt(other.to) !== 'cache' && reads(other))?.to;
+    // What a product does when it restarts says nothing about a cache that never went down.
+    const fact = severed ? null : outageFact(drawn.get(at));
+    notes.push({
+      id: `cache-miss:${caller}:${at}`,
+      tone: 'question',
+      note: source ? `every read falls to ${name(source)}?` : 'every read is a miss — then what?',
+      text: `${name(caller)} reads ${name(at)}. Nothing drawn says whether it ${source ? `falls through to ${name(source)}, which would then take every read,` : 'falls through to the source'} or fails.${fact?.down ? ` ${fact.down}` : ''}`,
+      focus: [caller],
+      ask: source ? `Does ${name(caller)} fall through to ${name(source)} when ${away(at)}, and can ${name(source)} take every read?` : `What does ${name(caller)} do when ${away(at)}?`,
+      ...cited(fact, 'down'),
+    });
   }
   // A caller that fails on something whose stand-in still runs, with nothing drawn to take it there.
   const stranded: { caller: string; lost: string; to: string; item: TrafficInteraction }[] = [];
@@ -1156,7 +1237,7 @@ function readOutage(graph: Graph, flows: readonly FlowSteps[], target: OutageTar
   const strandedCallers = new Set(stranded.map((entry) => entry.caller));
   const bare = direct.filter((caller) => !strandedCallers.has(caller));
   if (direct.length > 0) {
-    const outside = lost.length === 1 && categoryAt(lost[0]!) === 'external';
+    const outside = lost.length === 1 && (categoryAt(lost[0]!) === 'external' || between(lost[0]!));
     if (bare.length > 0) notes.push({
       id: `no-fallback:${bare.join(',')}`,
       tone: 'question',
@@ -1377,10 +1458,11 @@ function readOutage(graph: Graph, flows: readonly FlowSteps[], target: OutageTar
       id: `partial:${partial.join(',')}`,
       tone: 'effect',
       note: 'some requests fail',
-      text: `Only one of the routes out of ${listOf(partial.map(name))} leads to ${outName}; the rest get through. The drawing doesn't say what share that is.`,
+      text: `${lostWays(partial, `out of ${listOf(partial.map(name))}`)} to ${outName}; the rest get through. The drawing doesn't say what share that is.`,
       focus: partial,
     });
   }
+  for (const network of thinned) partlyThrough(network);
   if (people.length > 0) {
     notes.push({
       id: `people:${people.join(',')}`,
@@ -1398,7 +1480,7 @@ function readOutage(graph: Graph, flows: readonly FlowSteps[], target: OutageTar
   const delivery = (item: TrafficInteraction) => {
     if (item.class !== 'deliver' || state.has(item.from)) return null;
     const fact = outageFact(drawn.get(item.from));
-    return { queue: item.from, consumer: item.to, category: categoryAt(item.from), fact, said: fact?.holding ? ` ${fact.holding}` : '', cite: cited(fact, 'holding') };
+    return { queue: item.from, consumer: farEnd(item), category: categoryAt(item.from), fact, said: fact?.holding ? ` ${fact.holding}` : '', cite: cited(fact, 'holding') };
   };
   /** What a hand-off promises, where someone said: the first of its connectors that says. */
   const deliveryOf = (item: TrafficInteraction) => item.edgeIds.map((id) => edgeById.get(id)?.delivery).find((value) => value !== undefined);
@@ -1411,13 +1493,14 @@ function readOutage(graph: Graph, flows: readonly FlowSteps[], target: OutageTar
     if (stoodIn(item, 'stopped')) return;
     mark(item, 'stopped');
     // Messaging feeding messaging (a topic into a queue that is down) has no stated behaviour.
-    if (roleOf(consumer) === 'messaging') {
+    // Nor has a topic whose messages went over a network that is down itself.
+    if (roleOf(consumer) === 'messaging' || (category === 'topic' && between(consumer))) {
       state.set(queue, 'degraded');
       notes.push({
         id: `undelivered:${queue}`,
         tone: 'question',
         note: "can't deliver — held or lost?",
-        text: `${name(queue)} hands messages to ${name(consumer)}. Nothing drawn says whether they wait or are dropped.${said}`,
+        text: `${name(queue)} hands messages ${between(consumer) ? 'over' : 'to'} ${name(consumer)}. Nothing drawn says whether they wait or are dropped.${said}`,
         focus: [queue],
         ask: `What happens to messages ${name(queue)} can't deliver while ${away(consumer)}?`,
         ...cite,
@@ -1537,7 +1620,7 @@ function readOutage(graph: Graph, flows: readonly FlowSteps[], target: OutageTar
     if (roleOf(consumer) === 'origin') continue;
     for (const item of into.get(consumer) ?? []) {
       if (cut.has(item)) continue;
-      if (down.has(consumer)) held(item);
+      if (down.has(consumer) || through.has(consumer)) held(item);
       else redelivered(item);
     }
   }
@@ -1588,12 +1671,12 @@ function readOutage(graph: Graph, flows: readonly FlowSteps[], target: OutageTar
   // A shape that fails on one step may have finished another. A queue that redelivers runs that
   // work again; with no queue, the question is what undoes it.
   for (const caller of failed) {
-    if (down.has(caller) || roleOf(caller) !== 'compute') continue;
-    const breaking = (outOf.get(caller) ?? []).filter((item) => waitsOn(item) && (gone(item) || state.get(item.to) === 'failing'));
+    if (down.has(caller) || between(caller) || roleOf(caller) !== 'compute') continue;
+    const breaking = (outOf.get(caller) ?? []).filter((item) => waitsOn(item) && (gone(item) || state.get(item.to) === 'failing' || (between(item.to) && failing.has(item.to))));
     if (breaking.length === 0) continue;
     const done = halfDone(caller, breaking);
     if (done.length === 0) continue;
-    const broke = listOf([...new Set(breaking.map((item) => name(item.to)))]);
+    const broke = listOf([...new Set(breaking.map((item) => name(farEnd(item))))]);
     // "Has happened" only where a flow orders every step named; otherwise the note says "if".
     const ordered = done.every((entry) => entry.flow) ? done[0]!.flow : undefined;
     const did = listOf(done.map((entry) => doing(entry.item)));
@@ -1643,8 +1726,17 @@ function readOutage(graph: Graph, flows: readonly FlowSteps[], target: OutageTar
   //    dead-letter queue that can't be reached leaves failures with nowhere to go. Neither has a
   //    drawn answer.
   const refused = (id: string, all: TrafficInteraction[], fact?: OutageFact | null) => {
+    // A network hands on what others put into it: they are who can no longer publish, and only some
+    // of what they send is for here when it leads elsewhere too.
+    const handed = all.flatMap((item) => {
+      if (!between(item.from)) return [item];
+      mark(item, 'failing');
+      if (!elsewhere(item)) return sentInto(item.from);
+      partlyThrough(item.from);
+      return [];
+    });
     // What a publisher hands to a broker that stands with another goes to that one, where it is drawn to.
-    const publishing = all.filter((item) => state.has(item.from) || !stoodIn(item, 'failing'));
+    const publishing = handed.filter((item) => state.has(item.from) || !stoodIn(item, 'failing'));
     const publishers = [...new Set(publishing.filter((item) => !state.has(item.from)).map((item) => item.from))];
     for (const item of publishing) mark(item, 'failing');
     for (const publisher of publishers) state.set(publisher, 'degraded');
@@ -1691,10 +1783,10 @@ function readOutage(graph: Graph, flows: readonly FlowSteps[], target: OutageTar
   }
   // A call nobody waits on fails without anyone hearing of it: the caller carries on, and the
   // drawing is silent on the calls themselves. True of a shape that is down as of a severed route.
-  const unanswered = (severed ? [...cut] : lost.flatMap((id) => into.get(id) ?? [])).filter(
-    (item) => item.class === 'request' && !item.sync && carries(item) && !state.has(item.from),
+  const unanswered = [...(severed ? cut : lost.flatMap((id) => into.get(id) ?? [])), ...[...through].flatMap((id) => into.get(id) ?? [])].filter(
+    (item) => item.class === 'request' && !item.sync && carries(item) && !state.has(item.from) && !between(item.from),
   );
-  for (const [to, calls] of group(unanswered, (item) => item.to)) {
+  for (const [to, calls] of group(unanswered, farEnd)) {
     const callers = [...new Set(calls.map((item) => item.from))];
     for (const item of calls) mark(item, 'failing');
     for (const caller of callers) state.set(caller, 'degraded');
@@ -1893,7 +1985,7 @@ function readOutage(graph: Graph, flows: readonly FlowSteps[], target: OutageTar
   // Step 6's question about a single instance, asked once what the outage affects is counted. A
   // shape that stands with others is asked about them instead, above.
   const single = (affected: number) =>
-    lost.length === 1 && targetNode?.type === 'service' && instanceCount === 1 && categoryAt(target.id) !== 'external' && affected > 0 && !standing.has(target.id);
+    lost.length === 1 && targetNode?.type === 'service' && targetNode.serviceKind !== 'external' && countsInstances(targetNode) && instanceCount === 1 && affected > 0 && !standing.has(target.id);
 
   // A review's reading stops here. What steps 5 and 6 would add, it works out from `reach` — how
   // far work reached with nothing down — visiting only what this outage changes.
@@ -2044,7 +2136,9 @@ function readOutage(graph: Graph, flows: readonly FlowSteps[], target: OutageTar
   }
 
   // Named in the order they were drawn, which is the order the diagram is read in.
-  const unaffected = nodes.filter((node) => state.get(node.id) === 'unaffected').map((node) => node.id);
+  const carriesOn = nodes.filter((node) => state.get(node.id) === 'unaffected').map((node) => node.id);
+  // The network carries on whatever becomes of what it leads to, so it is the last thing worth naming.
+  const unaffected = [...carriesOn.filter((id) => !between(id)), ...carriesOn.filter(between)];
   // Named apart from what merely carries on: something drawn takes the work of what is down.
   const stoodBy = nodes.filter((node) => state.get(node.id) === 'covering' || state.get(node.id) === 'standing-in').map((node) => node.id);
   const rest = stoodBy.length > 0

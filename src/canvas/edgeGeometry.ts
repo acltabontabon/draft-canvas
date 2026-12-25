@@ -5,7 +5,7 @@
  * neither of these is itself a component.
  */
 import type { useInternalNode } from '@xyflow/react';
-import { anchorBandOf, bandWords } from '../document/queueGeometry';
+import { anchorBandOf, bandWords, type BandShape } from '../document/queueGeometry';
 import type { DraftEdge, DraftNode, Side } from '../document/types';
 import { visibleEdges } from '../document/compensation';
 import { connectorRouteInputs } from '../edges/connectorRoutes';
@@ -13,13 +13,14 @@ import { edgeRoutes } from '../edges/edgeRoutes';
 import { labelGroupPlan } from '../edges/labelGroups';
 import { obstaclesForEdge, withoutNodes } from '../edges/obstacles';
 import { separationPlan } from '../edges/separation';
+import { withWords, wordsPlan } from '../edges/wordsPlan';
 import { labelChipSide, labelLaneOffset, laneIndex, responseAwayAt, routeBetween, type Rect } from '../edges/routing';
 
 export type InternalNode = NonNullable<ReturnType<typeof useInternalNode>>;
 
-/** What decides a shape's anchor band: its type, for a Service or a Component the kind it is drawn
- *  as, and for one drawn as a glyph the words under it, which the glyph grows around. */
-export type BandKind = Pick<DraftNode, 'type'> & Pick<Partial<DraftNode>, 'serviceKind' | 'componentKind' | 'databaseKind' | 'artifactKind' | 'text' | 'technology' | 'description'>;
+/** What decides a shape's anchor band (`anchorBandOf`): its type, the kind it is drawn as, and for
+ *  one drawn as a glyph or a figure the words under it, which the drawing grows around. */
+export type BandKind = BandShape;
 
 /**
  * `kind` opts the rect into its node kind's anchor band (a queue-family node's tube, a glyph's
@@ -39,6 +40,7 @@ export function rectOfInternal(node: InternalNode, kind?: BandKind): Rect | null
     height,
   };
   const band = kind ? anchorBandOf({ ...bandWords(kind), type: kind.type, x: rect.x, y: rect.y, width, height }) : undefined;
+  if (kind?.type === 'group') return { ...rect, open: true };
   return band ? { ...rect, anchorBand: band } : rect;
 }
 
@@ -87,7 +89,8 @@ export function edgeLabelPoint(
   // draws at rest: without them an overlay points 10–20px off a connector moved onto a track.
   const tracks = inputs && !live ? separationPlan(document.nodes, edges).tracksFor(edge.id) : undefined;
   if (inputs && tracks) inputs.tracks = tracks;
-  const routes = inputs ? edgeRoutes(inputs, 'transient') : null;
+  // Its words where they are drawn: off another connector's line, if that one ran through them.
+  const routes = inputs ? withWords(edgeRoutes(inputs, 'transient'), wordsPlan(document.nodes, edges).spotFor(edge.id)) : null;
   const route = routes?.request ?? routeBetween(sourceRect, targetRect, edge.routing, { anchors: { source: edge.sourceAnchor, target: edge.targetAnchor }, waypoints: edge.waypoints, lane });
   // A connector sharing one label with others (`edges/labelGroups.ts`) is pointed at where that one
   // label is drawn, not at the spot its own would have taken.

@@ -12,12 +12,12 @@ const NEARBY_GAP = 360;
 const MAX_CANDIDATES = 3;
 
 /** A System Context view connects people and systems, leaving infrastructure a level down. */
-const CONTEXT_CATEGORIES: ReadonlySet<NodeCategory> = new Set([...ACTOR_CATEGORIES, 'service', 'external']);
+const CONTEXT_CATEGORIES: ReadonlySet<NodeCategory> = new Set([...ACTOR_CATEGORIES, 'service', 'webApp', 'mobileApp', 'external']);
 
 /**
  * The verbs worth completing with something already drawn: each reads as the next word of an
- * architectural sentence ("Order Service *publishes* Order Events"). `calls` only from an Actor —
- * a Service calling whatever happens to be nearby is exactly the guess not to make. Reads,
+ * architectural sentence ("Order Service *publishes* Order Events"). `calls` and `uses` only from an
+ * Actor — a Service calling whatever happens to be nearby is exactly the guess not to make. Reads,
  * searches, replication and the rest are left to the user.
  */
 const CONNECTABLE: Partial<Record<EdgeSemantic, readonly NodeCategory[] | 'any'>> = {
@@ -33,6 +33,7 @@ const CONNECTABLE: Partial<Record<EdgeSemantic, readonly NodeCategory[] | 'any'>
   routes: 'any',
   triggers: 'any',
   calls: ACTOR_CATEGORIES,
+  uses: ACTOR_CATEGORIES,
 };
 
 /**
@@ -178,6 +179,7 @@ function wordsOf(text: string | undefined): Set<string> {
 const KIND_WORDS: ReadonlySet<string> = new Set([
   'api',
   'app',
+  'balancer',
   'bucket',
   'bus',
   'cache',
@@ -187,16 +189,23 @@ const KIND_WORDS: ReadonlySet<string> = new Set([
   'database',
   'event',
   'external',
+  'firewall',
+  'function',
   'gateway',
   'handler',
   'index',
+  'internet',
   'job',
+  'load',
+  'mobile',
   'module',
   'port',
   'producer',
+  'proxy',
   'queue',
   'scheduler',
   'search',
+  'server',
   'service',
   'storage',
   'store',
@@ -207,5 +216,6 @@ const KIND_WORDS: ReadonlySet<string> = new Set([
   'the',
   'topic',
   'user',
+  'web',
   'worker',
 ]);

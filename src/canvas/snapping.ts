@@ -55,10 +55,11 @@ export interface Guide {
   to: number;
   /**
    * What it shows: an edge or centre lined up (absent), a connector that now runs straight
-   * (`connector`), or one of a run of equal gaps (`gap`, drawn as a measured span with `label`).
+   * (`connector`), one of a run of equal gaps (`gap`), or a width or height two shapes now share
+   * (`size`). The last two are drawn as a measured span with `label`.
    */
-  kind?: 'connector' | 'gap';
-  /** A gap's size, as shown beside it. */
+  kind?: 'connector' | 'gap' | 'size';
+  /** A gap's or a shape's size, as shown with it. */
   label?: string;
 }
 

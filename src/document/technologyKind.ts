@@ -128,6 +128,30 @@ add(SERVICE, 'proxy', [
   'fastly', 'akamai', 'istio', 'linkerd', 'bunny.net', 'bunny cdn', 'azure cdn', 'cloud cdn', 'google cloud cdn', 'pgbouncer',
   'proxysql', 'ngrok',
 ]);
+// Code run for each request or event by somebody else's machines, and nothing to run it on in sight.
+add(SERVICE, 'function', [
+  'lambda', 'aws lambda', 'azure functions', 'google cloud functions', 'cloud functions', 'cloudflare workers',
+  'firebase functions', 'supabase edge functions', 'netlify functions', 'vercel functions', 'openfaas', 'knative',
+]);
+// What inspects traffic and stops some of it: network firewalls, and the web ones sold as a service.
+add(SERVICE, 'firewall', [
+  'aws waf', 'waf', 'azure firewall', 'aws network firewall', 'azure waf', 'cloudflare waf', 'cloud armor', 'google cloud armor',
+  'palo alto networks', 'palo alto', 'fortinet', 'fortigate', 'pfsense', 'opnsense', 'modsecurity', 'imperva', 'sophos',
+]);
+// Machines, and only machines: Tomcat is what a service of somebody's runs in, not the thing drawn.
+add(SERVICE, 'server', [
+  'ec2', 'amazon ec2', 'aws ec2', 'compute engine', 'google compute engine', 'azure virtual machines', 'azure vm',
+  'digitalocean droplet', 'proxmox', 'vmware esxi',
+]);
+// What only ever draws something for a person to use, in a browser or on a phone. A language or a
+// server framework says nothing of the kind: Spring Boot is what a Service is built with.
+add(SERVICE, 'web-app', [
+  'react', 'next.js', 'nextjs', 'vue.js', 'vue', 'vuejs', 'nuxt', 'nuxt.js', 'angular', 'angularjs', 'svelte', 'sveltekit', 'solid',
+  'solidjs', 'preact', 'ember.js', 'ember', 'remix', 'gatsby', 'astro', 'alpine.js',
+]);
+add(SERVICE, 'mobile-app', [
+  'react native', 'flutter', 'swiftui', 'jetpack compose', 'expo', 'ionic', 'capacitor', 'android', 'ios', 'xamarin', '.net maui', 'kotlin multiplatform',
+]);
 
 /** The product a technology names on its own: lower case, single-spaced, without a trailing
  *  version ("16", "v3.2") or parenthetical. `null` for a stack ("Kafka + Redis", "Go, Postgres"). */

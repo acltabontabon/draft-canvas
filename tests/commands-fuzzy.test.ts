@@ -54,6 +54,54 @@ describe('fuzzyMatch', () => {
   });
 });
 
+describe('letters that only happen to be there', () => {
+  it('takes the word that was typed, wherever it stands, over the first place each letter could', () => {
+    expect(fuzzyMatch('app', 'Add Web App')?.indices).toEqual([8, 9, 10]);
+    // Initials are a match, and never a better one than the word itself.
+    const rows = rank('app', [entry('Add Payment Provider'), entry('Add Web App')]);
+    expect(rows.map((row) => row.entry.title)).toEqual(['Add Web App', 'Add Payment Provider']);
+  });
+
+  it('never joins a real match with a guess, and still guesses when there is nothing else', () => {
+    const catalog = [entry('Add Event Schema'), entry('Add DNS')];
+    expect(rank('dns', catalog).map((row) => row.entry.title)).toEqual(['Add DNS']);
+    expect(rank('evschm', catalog)).toMatchObject([{ entry: { title: 'Add Event Schema' }, guess: true }]);
+    // Together, the letters are no guess even inside a word; two of them there say nothing.
+    expect(rank('base', [entry('Restore database')])[0]!.guess).toBeUndefined();
+    expect(rank('go', [entry('Edit category')])[0]!.guess).toBe(true);
+  });
+
+  it('finds a name by a word inside it, however the name is written', () => {
+    const names = ['SalesService', 'OrderService', 'salesservice', 'Sales Service'].map((name) => entry(name));
+    const add = entry('Add Service');
+    expect(rank('service', [add, ...names]).map((row) => row.entry.title).sort()).toEqual(['Add Service', ...names.map((n) => n.title)].sort());
+    for (const { entry: { title }, indices } of rank('service', names)) expect(title.slice(indices[0], indices.at(-1)! + 1)).toMatch(/^service$/i);
+    // A capital starts a word, so the initials of such a name are a match too.
+    expect(fuzzyMatch('os', 'OrderService')?.indices).toEqual([0, 5]);
+    expect(fuzzyMatch('s', 'HTTPServer')?.indices).toEqual([4]);
+  });
+
+  it('takes two letters of a name a person gave, and not of the app\'s own words', () => {
+    const add = entry('Add Data Store', ['db']);
+    const given = entry('ordersdb');
+    const held = entry('writes to', ['ordersdb']);
+    const listed = (named: (e: CommandOption) => boolean) => rank('db', [add, given, held], undefined, named).map((row) => row.entry.title);
+    expect(listed((e) => e !== add).sort()).toEqual(['Add Data Store', 'ordersdb', 'writes to']);
+    expect(listed(() => false)).toEqual(['Add Data Store']);
+    // The same in a script that puts no space between its words.
+    expect(rank('服务', [entry('服务网关'), entry('订单服务')], undefined, () => true)).toHaveLength(2);
+    // Letters picked out here and there are still a guess, whoever gave the name.
+    expect(rank('dns', [entry('DNS'), entry('Dynamic notes')], undefined, () => true).map((row) => row.entry.title)).toEqual(['DNS']);
+  });
+
+  it('gives no other word as the reason unless that word is what was typed', () => {
+    expect(rank('redis', [entry('Add Secret', ['credentials'])])).toEqual([]);
+    // "color" is not a guess at Colour: it is another word for it.
+    expect(rank('color', [entry('Colour…', ['color'])])).toMatchObject([{ via: 'color' }]);
+    expect(rank('color', [entry('Colour…', ['color'])])[0]!.guess).toBeUndefined();
+  });
+});
+
 describe('rank — the roadmap abbreviations', () => {
   it('"db" surfaces Add Data Store first', () => {
     expect(top('db')[0]).toBe('Add Data Store');

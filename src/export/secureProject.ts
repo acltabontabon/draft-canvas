@@ -1,3 +1,4 @@
+import { LIMITS } from '../document/limits';
 import { parseDocument, type NormalizeResult } from '../document/validate';
 import {
   decryptFromExport,
@@ -25,6 +26,13 @@ export async function exportSecureProjectFile(document: DraftDocument, passphras
 }
 
 /**
+ * An encrypted copy is written as text that takes four letters for three bytes, so one of a diagram
+ * a plain file still holds is a third larger. Held to the plain file's limit, a large diagram could
+ * be encrypted and then never opened again.
+ */
+const ENCRYPTED_FILE_BYTES = Math.ceil((LIMITS.maxFileBytes * 4) / 3 / (1024 * 1024) + 1) * 1024 * 1024;
+
+/**
  * Reads a `.dcenc` file: decrypt with the given passphrase, then feed the
  * result through the same untrusted-input funnel (`document/validate.ts`)
  * every import and every local record already goes through — an encrypted
@@ -34,7 +42,7 @@ export async function exportSecureProjectFile(document: DraftDocument, passphras
  * `adoptDocument` → `repository.save()` path, which always encrypts.
  */
 export async function readSecureProjectFile(file: File, passphrase: string): Promise<NormalizeResult> {
-  const read = await readImportText(file);
+  const read = await readImportText(file, ENCRYPTED_FILE_BYTES);
   if (!read.ok) return read;
   const decrypted = await decryptFromExport(read.text, passphrase);
   if (!decrypted.ok) return decrypted;

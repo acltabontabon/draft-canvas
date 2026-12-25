@@ -24,10 +24,12 @@ import { linkedCompensations, visibleEdges } from '../document/compensation';
 import { openFitViewport } from '../document/geometry';
 import { boundsOf, freeDescendants, hasAttachmentRoom } from '../document/operations';
 import { canSpliceInto, canSpliceType } from '../document/splice';
-import type { DraftDocument, DraftEdge, DraftNode } from '../document/types';
+import type { DraftDocument, DraftEdge, DraftNode, DraftNodeType } from '../document/types';
 import { rectOf, type Rect } from '../edges/routing';
 import { isEditableTarget } from '../lib/isEditableTarget';
 import { motionMs } from '../lib/motion';
+import { asksForMenu } from '../lib/platform';
+import type { Preset } from '../lib/presets';
 import { centerOf, pointInBox } from '../lib/math';
 import { pathKey } from '../depth/tree';
 
@@ -50,7 +52,7 @@ import { useThemeValue } from '../theme/useTheme';
 import { useExplainAccent } from './useExplainAccent';
 import { DiagramTheme } from './DiagramTheme';
 import { StyleBackdrop } from './StyleBackdrop';
-import { ATTACH_DWELL_MS, evaluateAttachCandidates, isAttachableType } from './dragTargets';
+import { ATTACH_DWELL_MS, evaluateAttachCandidates, isAttachableType, shapeAt } from './dragTargets';
 import { useLockedDrag } from './useLockedDrag';
 import { isLinkable, isPartOfDiagram } from '../document/sequenceLinks';
 import { LIMITS } from '../document/limits';
@@ -75,7 +77,10 @@ import { DraftEdgeView } from './DraftEdgeView';
 import { EdgeLabelRoot } from './EdgeLabels';
 import { ViewportLayer } from './ViewportLayer';
 import { useChangeFeedback } from './useChangeFeedback';
+import { CarriedShape } from './CarriedShape';
+import { DrawShapeLayer } from './DrawShapeLayer';
 import { FanInPreview } from './FanInPreview';
+import { GuideLines } from './GuideLines';
 import { takeArrival } from './arrival';
 import { DEPTH_MOVE_MS, depthEase, landingCamera } from './depthCamera';
 import { headingTo, provideCamera, settle } from './liveCamera';
@@ -92,9 +97,15 @@ import {
   type DraftRfNode,
 } from './projection';
 import { sameGuides, type Guide } from './snapping';
+import { neighboursOf, type Neighbour } from './resizeSnap';
 import { NO_DRAG_SNAP, NO_GUIDES, snapChanges, snapResizeChanges, type DragLink, type DragSnapContext, type NodeLookup } from './dragSnap';
 import { droppedPositions, streamPositions, type Streamed } from './dragStream';
+import { cancelResize, endResize, onResizeCancelled, resizeInHand, streamResize, wholeRect } from './resizeGesture';
 import { CanvasLegend } from './CanvasLegend';
+import { useEdgePanSpeed } from './edgePan';
+import { useNamedInView } from './keepInView';
+import { ignoreNextClick, withoutContextMenu } from './strayEvents';
+import { clickWithArrow, useArrowTool } from './useArrowTool';
 import { useMakeRoom } from './useMakeRoom';
 import { makeRoomBand, viewAcross, type MakeRoomLine as MakeRoomBandLine } from './makeRoomBand';
 import { useHoverTrace } from './useHoverTrace';
@@ -207,9 +218,22 @@ const FAN_IN_TYPES: ReadonlySet<DraftNode['type']> = new Set(['service', 'databa
 /** A connection dropped on a handle: from every fan-in source when the drag carries them, else
  *  just the one it started from. */
 function connectFrom(source: string, target: string): void {
+  // Brought back to the shape it started from, the drag was thought better of. With several selected
+  // the others were joined to it all the same.
+  if (source === target) return;
   const fanIn = useUiStore.getState().fanInSources;
   if (fanIn) useEditorStore.getState().connectMany([source, ...fanIn], target);
   else useEditorStore.getState().connect(source, target);
+}
+
+/** Whether a point on screen is on the canvas itself, and not on a control over it or off the window. */
+function isOnCanvas(point: { clientX: number; clientY: number }): boolean {
+  return globalThis.document.elementFromPoint(point.clientX, point.clientY)?.closest('.react-flow') != null;
+}
+
+/** The release React Flow waits for on the document, for a line that will not be ended by its own. */
+function releaseLine(at: { clientX: number; clientY: number } = { clientX: 0, clientY: 0 }): void {
+  globalThis.document.dispatchEvent(new MouseEvent('mouseup', { view: window, bubbles: true, cancelable: true, clientX: at.clientX, clientY: at.clientY }));
 }
 
 /** See `onSelectionChange`: more reports than this inside the window is a feedback loop, not clicks. */
@@ -268,36 +292,6 @@ function sweepDescendants(
     return patch ? { ...node, position: patch } : node;
   });
 }
-
-/** The alignment guides a gesture shows. Memoised on the array, which `sameGuides` keeps the same
- *  until a guide is gained or lost, so the frames between draw nothing here. */
-const GuideLines = memo(function GuideLines({ guides }: { guides: readonly Guide[] }) {
-  return (
-    <>
-      {guides.map((guide, index) => (
-        <div
-          key={`${guide.axis}-${index}`}
-          className="dc-guide"
-          data-axis={guide.axis}
-          data-kind={guide.kind}
-          style={
-            guide.axis === 'x'
-              ? {
-                  transform: `translate(${guide.at}px, ${guide.from}px)`,
-                  height: guide.to - guide.from,
-                }
-              : {
-                  transform: `translate(${guide.from}px, ${guide.at}px)`,
-                  width: guide.to - guide.from,
-                }
-          }
-        >
-          {guide.label !== undefined && <span className="dc-guide-label">{guide.label}</span>}
-        </div>
-      ))}
-    </>
-  );
-});
 
 /** Make room's band: the room made (or closed), drawn across the whole canvas through the press point. */
 const MakeRoomLine = memo(function MakeRoomLine({ line }: { line: MakeRoomBandLine }) {
@@ -421,6 +415,8 @@ export interface CanvasProps {
    * its middle.
    */
   onCreateAt?: (position: { x: number; y: number }, spliceEdgeId?: string) => void;
+  /** The shape in hand was drawn by dragging: made exactly at this box (`DrawShapeLayer.tsx`). */
+  onDrawShape?: (preset: Preset, box: Rect) => void;
   /**
    * Called instead of creating a node when a connection is dragged onto empty
    * canvas — the caller opens a small type picker and creates+connects once
@@ -462,7 +458,7 @@ function presenterMovedCamera(event: Event | null): void {
   if (ui.presentation.framing !== 'manual') ui.setPresentation({ framing: 'manual' });
 }
 
-const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, onEmptyCanvasMenu, onFollowJunction }: CanvasProps) {
+const CanvasBody = memo(function CanvasBody({ onCreateAt, onDrawShape, onQuickConnectMenu, onEmptyCanvasMenu, onFollowJunction }: CanvasProps) {
   const document = useEditorStore((state) => state.document);
   const displayEdges = useEditorStore((state) => visibleEdgesForPlayback(state.document, state.flowPlayback));
   const selection = useEditorStore((state) => state.selection);
@@ -506,11 +502,14 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
   const viewportApi = useReactFlowStoreApi().viewportStore;
   useEffect(
     () =>
-      provideCamera(() => {
-        const { width, height } = viewportApi.getState();
-        return { camera: getViewport(), view: { width, height } };
-      }),
-    [getViewport, viewportApi],
+      provideCamera(
+        () => {
+          const { width, height } = viewportApi.getState();
+          return { camera: getViewport(), view: { width, height } };
+        },
+        (camera) => void setViewport(camera),
+      ),
+    [getViewport, setViewport, viewportApi],
   );
 
   // `defaultViewport` is read once, at mount — so stepping into or out of a shape has to move the
@@ -682,9 +681,11 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
   useZoomVariable();
   useHoverTrace(mode === 'edit');
   useMakeRoom(paneRef);
-  useLockedDrag(paneRef, interactive && !drawing);
+  const arrowInHand = useUiStore((state) => interactive && state.arrow !== null);
   const makeRoomLine = useUiStore((state) => state.makeRoom?.line ?? null);
   const makingRoom = useUiStore((state) => state.makeRoom !== null);
+  // With a tool in hand a drag that starts on a locked shape is the tool's, and moves nothing.
+  useLockedDrag(paneRef, interactive && !drawing && !armedShape && !arrowInHand && !makingRoom);
   useChangeFeedback();
 
   const [guides, setGuides] = useState<Guide[]>([]);
@@ -702,7 +703,7 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
   /** Same idea for a resize gesture — resize starts inside `DraftNodeView`,
    *  not `onNodeDragStart`, so this is (re)built lazily, the first frame a
    *  new resizing node id is seen, rather than eagerly at gesture start. */
-  const resizeStaticRects = useRef<Rect[]>([]);
+  const resizeStaticRects = useRef<Neighbour[]>([]);
   const resizingNodeId = useRef<string | null>(null);
   /** Dragged boundary id → its descendant ids, for the current gesture only. */
   const sweptDescendants = useRef<Map<string, string[]>>(new Map());
@@ -789,10 +790,13 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
       onCancelGestures(() => {
         cancelDrag.current();
         cancelConnect.current?.();
+        cancelResize();
       }),
     [],
   );
   const stopWatchingConnect = useRef<(() => void) | null>(null);
+  /** Where the line being drawn is, on screen: React Flow asks about a connection without saying. */
+  const connectPointer = useRef<{ x: number; y: number } | null>(null);
   const [connectionCancelled, setConnectionCancelled] = useState(false);
   const rfStore = useReactFlowStoreApi().optionsStore;
   const clearDwell = useCallback(() => {
@@ -975,6 +979,19 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
         changes = changes.filter((change) => !(change.type === 'position' && moving.has(change.id)));
         if (changes.length === 0) return;
       }
+      const gesture = resizeInHand();
+      // So does a resize given up (`resizeGesture.ts`), and one whose grips went away under it. The
+      // last of its frames is the release, which ends it and commits nothing.
+      const givenUp = changes.find((change) => change.type === 'dimensions' && change.resizing !== undefined && (gesture?.id !== change.id || gesture.cancelled));
+      if (givenUp?.type === 'dimensions') {
+        if (givenUp.resizing === false) {
+          endResize();
+          resizingNodeId.current = null;
+          resizeStaticRects.current = [];
+        }
+        changes = changes.filter((change) => change !== givenUp && !(change.type === 'position' && change.id === givenUp.id));
+        if (changes.length === 0) return;
+      }
       // Per id, not `getNodes()`: that copies every node on every frame of a drag.
       const nodeById: NodeLookup = (id) => getInternalNode(id);
       // The same pull on screen at every zoom, and none at all while Alt is held.
@@ -998,10 +1015,9 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
       );
       if (dimChange && resizingNodeId.current !== dimChange.id) {
         resizingNodeId.current = dimChange.id;
-        resizeStaticRects.current = useEditorStore
-          .getState()
-          .document.nodes.filter((node) => node.id !== dimChange.id)
-          .map((node) => ({ x: node.x, y: node.y, width: node.width, height: node.height }));
+        const { nodes } = useEditorStore.getState().document;
+        const resizing = nodeIndex(nodes).get(dimChange.id);
+        resizeStaticRects.current = resizing ? neighboursOf(nodes, resizing) : [];
       }
       const snapped = snapResizeChanges(
         snappedMove.changes,
@@ -1009,7 +1025,10 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
         resizeStaticRects.current,
         nodeIndex(useEditorStore.getState().document.nodes),
         frame,
+        gesture?.shown,
       );
+      const resized = dimChange && nodeIndex(useEditorStore.getState().document.nodes).get(dimChange.id);
+      if (gesture && resized && dimChange.resizing) streamResize(gesture, snapped.changes, resized);
       // A move and a resize are never in progress in the same gesture, so at
       // most one side of this ever has guides to show. The terminal resize
       // frame (`resizing: false`) still reports a snap-adjusted dimensions
@@ -1026,6 +1045,7 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
               : [...snappedMove.guides, ...snapped.guides];
 
       if (dimChange?.resizing === false) {
+        endResize();
         resizingNodeId.current = null;
         resizeStaticRects.current = [];
       }
@@ -1268,32 +1288,25 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
       // against the dragged card's own edges, so while the capsule stands in for it they would be
       // lining up a box nobody can see. Checking the flag earlier leaves the guide from the last
       // pre-collapse frame stranded on screen for the rest of the gesture.
-      const shown = capsule.current.collapsed ? NO_GUIDES : guides;
-      setGuides((current) => (sameGuides(current, shown) ? current : shown));
+      //
+      // And only for a frame of the gesture. React Flow also reports what it measured of a shape, in
+      // the middle of one too: a shape held on the centre line of one an odd number of units wide is
+      // measured half a unit off, and the guide that had put it there went out a frame later.
+      if (dimChange || changes.some((change) => change.type === 'position' && change.dragging !== undefined)) {
+        const shown = capsule.current.collapsed ? NO_GUIDES : guides;
+        setGuides((current) => (sameGuides(current, shown) ? current : shown));
+      }
 
       // Committing from `snapped.changes` (not the raw `changes` argument) is
       // what makes the terminal frame's snap correction actually stick — the
       // raw terminal change still carries React Flow's own unsnapped size.
       for (const change of snapped.changes) {
-        if (change.type === 'dimensions' && change.resizing === false) {
-          const resized = change.dimensions;
-          if (resized) {
-            // A top/left handle moves the node as well as sizing it, but React Flow's terminal
-            // frame carries only dimensions — the position only ever streamed into the view. The
-            // last live position has to be committed alongside the size, or projection snaps the
-            // node back to its pre-resize x/y and it appears to have grown the other way.
-            const posChange = snapped.changes.find(
-              (c) => c.type === 'position' && c.id === change.id && c.position,
-            );
-            const position =
-              (posChange?.type === 'position' ? posChange.position : undefined) ??
-              nodeById(change.id)?.position;
-            useEditorStore.getState().resizeNode(change.id, {
-              ...(position ? { x: position.x, y: position.y } : {}),
-              width: resized.width,
-              height: resized.height,
-            });
-          }
+        // A top/left handle moves the node as well as sizing it, but React Flow's terminal frame
+        // carries only dimensions. What is committed is the whole of where the gesture's frames left
+        // the shape (`resizeGesture.ts`), or projection snaps it back to its pre-resize x/y and it
+        // appears to have grown the other way. A press that never moved leaves it as it is.
+        if (change.type === 'dimensions' && change.resizing === false && gesture?.shown) {
+          useEditorStore.getState().resizeNode(change.id, wholeRect(gesture.shown));
         }
       }
     },
@@ -1625,6 +1638,18 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
   useLayoutEffect(() => {
     cancelDrag.current = onDragCancel;
   }, [onDragCancel]);
+  // A resize given up goes back the same way: the document has the size and place it began with.
+  useEffect(
+    () =>
+      onResizeCancelled((id) => {
+        setGuides([]);
+        const doc = nodeIndex(useEditorStore.getState().document.nodes).get(id);
+        if (!doc) return;
+        const size = { width: doc.width, height: doc.height };
+        setNodes((current) => current.map((node) => (node.id === id ? { ...node, ...size, measured: size, position: { x: doc.x, y: doc.y }, resizing: false } : node)));
+      }),
+    [setNodes],
+  );
 
   /**
    * Committing the drag reads the final positions from React Flow rather than
@@ -1832,9 +1857,10 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
     useUiStore.getState().setFanInSources(others.length > 0 ? others : null);
     stopWatchingConnect.current?.();
     markConnecting(params.nodeId);
-    // Capture phase, and stopped: the editor's own Escape (deselect, or step back out of a room) is
-    // gated on `interactionActive`, which a connection drag does not set, so without this one press
-    // would cancel nothing and also clear the selection the drag started from.
+    // The keyboard waits, as it does for every other gesture: Backspace with a line in hand deleted
+    // the shape it was being drawn from, and a letter key put down another shape.
+    useUiStore.getState().setInteractionActive(true);
+    // Capture phase, and stopped, so that one press cancels the line and nothing else hears it.
     const cancel = () => {
       connectCancelled.current = true;
       setConnectionCancelled(true);
@@ -1858,21 +1884,75 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
     const onButtonless = (moveEvent: PointerEvent) => {
       if (moveEvent.pointerType !== 'mouse' || moveEvent.buttons !== 0) return;
       if (!connectCancelled.current) cancel();
-      globalThis.document.dispatchEvent(new MouseEvent('mouseup', { view: window, bubbles: true, cancelable: true, clientX: moveEvent.clientX, clientY: moveEvent.clientY }));
+      releaseLine(moveEvent);
+    };
+    // Another button pressed with the line in hand puts it down: its release would have ended the
+    // line where it was, with a menu of its own over the one that offers a shape to connect to.
+    const onOtherButton = (event: MouseEvent) => {
+      if (event.button === 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      withoutContextMenu();
+      if (!connectCancelled.current) cancel();
+    };
+    const onPoint = (moveEvent: PointerEvent) => {
+      connectPointer.current = { x: moveEvent.clientX, y: moveEvent.clientY };
     };
     window.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('blur', onBlur);
+    window.addEventListener('mousedown', onOtherButton, true);
+    window.addEventListener('pointermove', onPoint, true);
     if (!('touches' in startEvent)) window.addEventListener('pointermove', onButtonless, true);
     stopWatchingConnect.current = () => {
       window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('blur', onBlur);
+      window.removeEventListener('mousedown', onOtherButton, true);
+      window.removeEventListener('pointermove', onPoint, true);
       window.removeEventListener('pointermove', onButtonless, true);
+      connectPointer.current = null;
+      useUiStore.getState().setInteractionActive(false);
       unmarkConnecting();
       stopWatchingConnect.current = null;
       cancelConnect.current = null;
     };
   }, [rfStore, markConnecting, unmarkConnecting]);
   useEffect(() => () => stopWatchingConnect.current?.(), []);
+
+  // A finger's press on a dot ends with a release that never comes when a second finger joins it (a
+  // pinch keeps what follows to itself), or when the system takes the touch away for a call or a palm.
+  // The press waited on, and the next finger, or a mouse with no button down, drew a line from that
+  // dot; a line already under way held the keyboard off for good.
+  useEffect(() => {
+    const onFingers = (event: TouchEvent) => {
+      if (event.type === 'touchstart' && event.touches.length < 2) return;
+      cancelConnect.current?.();
+      releaseLine();
+    };
+    window.addEventListener('touchstart', onFingers, { capture: true, passive: true });
+    window.addEventListener('touchcancel', onFingers, { capture: true, passive: true });
+    return () => {
+      window.removeEventListener('touchstart', onFingers, true);
+      window.removeEventListener('touchcancel', onFingers, true);
+    };
+  }, []);
+
+  /**
+   * Whether the dot React Flow offers is the one meant. It offers the nearest within
+   * `connectionRadius`, whatever is in front of it: over one shape and close to a dot of another, one
+   * beside it or hidden under it, the line was taken by the other. What is under the pointer counts,
+   * and the nearest dot only over bare canvas; a shape turned down here is met by the drop itself.
+   */
+  const isValidConnection = useCallback(
+    (connection: { target: string | null }) => {
+      const at = connectPointer.current;
+      if (!at) return true;
+      const { document: shown, selection } = useEditorStore.getState();
+      const under = shapeAt(shown.nodes, screenToFlowPosition(at), selection.nodes);
+      if (!under || under.id === connection.target) return true;
+      return globalThis.document.elementFromPoint(at.x, at.y)?.closest('.react-flow__handle') != null;
+    },
+    [screenToFlowPosition],
+  );
 
   const onConnect = useCallback(
     (connection: Connection) => {
@@ -1894,23 +1974,11 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
    * the connection was heading for is created, so building a flow stays one
    * continuous gesture rather than create, aim, connect, repeat.
    */
-  const onConnectEnd = useCallback(
-    (event: MouseEvent | TouchEvent, connectionState: FinalConnectionState) => {
-      stopWatchingConnect.current?.();
-      // Read before it is cleared: `onConnect` (a drop on a handle) has already used it.
-      const fanIn = useUiStore.getState().fanInSources;
-      useUiStore.getState().setFanInSources(null);
-      if (connectCancelled.current) {
-        // Released after Escape: nothing connects, and nothing is offered in place of it.
-        connectCancelled.current = false;
-        setConnectionCancelled(false);
-        return;
-      }
-      if (connectionState.isValid) return;
-      const source = connectionState.fromNode?.id;
-      if (!source) return;
-      const point = 'changedTouches' in event ? event.changedTouches[0] : event;
-      if (!point) return;
+  const landConnector = useCallback(
+    (source: string, point: { clientX: number; clientY: number }, fanIn: string[] | null = null) => {
+      // Let go over a control or off the window, the line is put down: a shape offered there would be
+      // made under the control, or where nobody can see it.
+      if (!isOnCanvas(point)) return;
       const position = screenToFlowPosition({ x: point.clientX, y: point.clientY });
       const state = useEditorStore.getState();
 
@@ -1918,14 +1986,12 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
       // connection radius of a handle, so anywhere else on a node counts as a
       // miss. Hit-testing the drop point against node rectangles ourselves is
       // what makes "drag onto that box" work the way people expect.
-      const droppedOn = [...state.document.nodes]
-        .filter((node) => node.type !== 'group')
-        .sort((a, b) => b.z - a.z)
-        .find((node) => pointInBox(position, node));
+      const droppedOn = shapeAt(state.document.nodes, position, state.selection.nodes);
 
       if (droppedOn) {
+        if (droppedOn.id === source) return;
         if (fanIn) state.connectMany([source, ...fanIn], droppedOn.id);
-        else if (droppedOn.id !== source) state.connect(source, droppedOn.id);
+        else state.connect(source, droppedOn.id);
         return;
       }
 
@@ -1943,6 +2009,42 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
     },
     [onQuickConnectMenu, screenToFlowPosition],
   );
+
+  const onConnectEnd = useCallback(
+    (event: MouseEvent | TouchEvent, connectionState: FinalConnectionState) => {
+      stopWatchingConnect.current?.();
+      // Read before it is cleared: `onConnect` (a drop on a handle) has already used it.
+      const fanIn = useUiStore.getState().fanInSources;
+      useUiStore.getState().setFanInSources(null);
+      if (connectCancelled.current) {
+        // Released after Escape: nothing connects, and nothing is offered in place of it.
+        connectCancelled.current = false;
+        setConnectionCancelled(false);
+        return;
+      }
+      const source = connectionState.fromNode?.id;
+      const point = 'changedTouches' in event ? event.changedTouches[0] : event;
+      if (!source || !point) return;
+      const { arrow, setArrow } = useUiStore.getState();
+      if (arrow) {
+        const { document: shown, selection } = useEditorStore.getState();
+        const onto = connectionState.isValid
+          ? connectionState.toNode?.id
+          : isOnCanvas(point) && (shapeAt(shown.nodes, screenToFlowPosition({ x: point.clientX, y: point.clientY }), selection.nodes)?.id ?? 'canvas');
+        // Let go over a control or off the window it drew nothing, and is still in hand.
+        if (!onto) return;
+        // Let go on the shape it was pressed on, it was a click that slipped.
+        if (onto === source) return clickWithArrow(source, point, landConnector);
+        // One arrow, and the tool that drew it is put down.
+        setArrow(null);
+      }
+      if (!connectionState.isValid) landConnector(source, point, fanIn);
+    },
+    [landConnector, screenToFlowPosition],
+  );
+  useArrowTool(paneRef, interactive, landConnector);
+  const edgePanSpeed = useEdgePanSpeed();
+  useNamedInView();
 
   // Reconnecting an existing connector's endpoint is driven entirely by hand
   // in `DraftEdgeView.tsx`'s `EdgeEndpointHandle`, not through React Flow's
@@ -2175,10 +2277,16 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
         return;
       }
       onCanvasPointerDown(event);
+      // Control with a Mac's one button is the second button. Safari still calls its release a click,
+      // which went to the tool in hand, or picked what is under the menu.
+      if (interactive && event.button === 0 && asksForMenu(event)) ignoreNextClick();
       cancelLongPress();
       longPressFired.current = false;
       lastPressPointerType.current = event.pointerType;
       if (event.pointerType === 'mouse' || event.button !== 0 || !event.isPrimary) return;
+      // With a tool in hand, a finger held still is about to use it.
+      const { armed, arrow, makeRoom } = useUiStore.getState();
+      if (drawing || armed || arrow || makeRoom) return;
       const { clientX, clientY, target } = event;
       longPress.current = {
         x: clientX,
@@ -2191,7 +2299,7 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
         }, LONG_PRESS_MS),
       };
     },
-    [cancelLongPress, finishRecoveryConnect, onCanvasPointerDown, openContextMenuFromPress],
+    [cancelLongPress, drawing, finishRecoveryConnect, interactive, onCanvasPointerDown, openContextMenuFromPress],
   );
 
   /** One ref read per move while nothing is pending — nothing is measured unless a hold is being timed. */
@@ -2248,6 +2356,19 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
     [interactive, onCreateAt, screenToFlowPosition],
   );
 
+  /** The connector under a point that a shape of `type` could be put into the middle of. */
+  const connectorToTake = useCallback(
+    (at: { clientX: number; clientY: number }, type: DraftNodeType) => {
+      const pick = canSpliceType(type) ? edgeAtEvent(at) : null;
+      return pick && pick.part !== 'control' ? pick.id : null;
+    },
+    [edgeAtEvent],
+  );
+  const onDropShape = useCallback(
+    (centre: { x: number; y: number }, into: string | null) => onCreateAt?.({ x: Math.round(centre.x - 88), y: Math.round(centre.y - 34) }, into ?? undefined),
+    [onCreateAt],
+  );
+
   /**
    * Which connector the pointer is on, for its hover emphasis — measured once a frame at most, and
    * written to the store only when it changes, so moving across the canvas re-renders nothing but
@@ -2264,10 +2385,11 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
     const edges = useEditorStore.getState().document.edges;
     const hovered = id ? edgeIndex(edges).get(id) : undefined;
     ui.setHoveredRecoveryParent(hovered?.compensationFor ?? (hovered && linkedCompensations(edges, hovered.id).length > 0 ? hovered.id : null));
-    // A connection handle in front of the line keeps its own crosshair unless told otherwise. Only
-    // the handle under the pointer is told: an attribute on the canvas restyled every handle in the
-    // diagram (twelve a shape) each time the pointer met or left a connector — 18 ms at 500 shapes.
-    const handle = id !== null && at ? (window.document.elementFromPoint(at.clientX, at.clientY)?.closest('.react-flow__handle') ?? null) : null;
+    // A connection handle in front of the line keeps its own crosshair unless told otherwise, and so
+    // does a selected shape's side with its resize arrows. Only the one under the pointer is told: an
+    // attribute on the canvas restyled every handle in the diagram (twelve a shape) each time the
+    // pointer met or left a connector — 18 ms at 500 shapes.
+    const handle = id !== null && at ? (window.document.elementFromPoint(at.clientX, at.clientY)?.closest('.react-flow__handle, .dc-resize-line') ?? null) : null;
     if (handle === hoverHandle.current) return;
     hoverHandle.current?.removeAttribute('data-edge-hover');
     handle?.setAttribute('data-edge-hover', '');
@@ -2553,6 +2675,7 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
       data-focus={focusActive ? 'on' : undefined}
       data-trace={traceActive ? 'on' : undefined}
       data-make-room={makingRoom ? (makeRoomLine?.axis ?? 'armed') : undefined}
+      data-arrow={arrowInHand || undefined}
       data-lens={lensActive ? 'on' : undefined}
       data-outage={outageActive || outageStaged ? 'on' : undefined}
       data-outage-staged={outageStaged ? 'true' : undefined}
@@ -2599,6 +2722,7 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
         onNodeContextMenu={onNodeContextMenu}
         onEdgeContextMenu={onEdgeContextMenu}
         onConnect={onConnect}
+        isValidConnection={isValidConnection}
         onConnectStart={onConnectStart}
         onConnectEnd={onConnectEnd}
         onDoubleClick={onPaneDoubleClick}
@@ -2633,6 +2757,7 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
         // default (1px) started a Move — and could commit one, with snapping pulling the shape a few
         // units — from the jitter of an ordinary click. Measured in screen pixels, at any zoom.
         nodeDragThreshold={DRAG_THRESHOLD_PX}
+        autoPanSpeed={edgePanSpeed}
         // React Flow's click-to-connect (click one handle, then another) is off: nothing in the app
         // offers it, and with a node's handles sitting over the end of every arrow, two clicks near two
         // arrowheads quietly drew a new connector between them.
@@ -2652,11 +2777,14 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
         // relationship navigation are the only way arrow keys move anything.
         nodesFocusable={false}
         edgesFocusable={false}
+        // What a connector lies in front of is `projectEdges`'s to say.
+        elevateEdgesOnSelect={false}
         panOnScroll
         // Off while the Pencil is in hand: React Flow starts its marquee from a React capture handler,
         // ahead of the Pencil's own listener, and a stroke drawn as a suggestion strip closed went on
         // to drag a selection rectangle across the canvas.
-        selectionOnDrag={interactive && !drawing}
+        // And while a shape is in hand, whose drag draws it (`DrawShapeLayer.tsx`), for the same reason.
+        selectionOnDrag={interactive && !drawing && !armedShape && !arrowInHand}
         // Button 1 (middle-mouse-drag) still pans; button 2 (right) is freed for the context menu —
         // see `onPaneContextMenu`'s own comment for why React Flow's `Pane` would otherwise swallow
         // the native `contextmenu` event before it ever reaches that handler.
@@ -2689,6 +2817,8 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
             including across a mode switch mid-gesture.
           */}
           {interactive && <GuideLines guides={guides} />}
+          {interactive && armedShape && onDrawShape && <DrawShapeLayer paneRef={paneRef} onDraw={onDrawShape} />}
+          {interactive && armedShape && <CarriedShape paneRef={paneRef} connectorAt={connectorToTake} onDrop={onDropShape} />}
           {/* Make room: the line everything past is pushed from, and the band of room made (or closed). */}
           {makeRoomLine && <MakeRoomLine line={makeRoomLine} />}
 
@@ -2725,7 +2855,7 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onQuickConnectMenu, on
           <PresenceLayer />
 
           {/* Handwritten sketches sit over everything else drawn in the room, as on a whiteboard. */}
-          <InkLayer theme={theme.name} selectable={interactive && !drawing && !armedShape && !outageActive} />
+          <InkLayer theme={theme.name} selectable={interactive && !drawing && !armedShape && !arrowInHand && !outageActive} />
 
           {/* What an outage does, written over the diagram like a whiteboard review. Never exported. */}
           {outageActive && <OutageLayer />}

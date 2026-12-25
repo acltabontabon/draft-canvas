@@ -73,6 +73,21 @@ describe('orthogonalRoute', () => {
     }
   });
 
+  it('passes straight between two shapes that leave room for it, a little nearer to each', () => {
+    // Under `above` and over `below`, 24 apart and not in line: keeping its whole distance from each in
+    // turn stepped the line 7 px between them, which reads as a wiggle.
+    const [a, b] = [box(810, 23, 180, 104), box(-157, -21, 260, 142)];
+    const [above, below] = [box(292, 31, 260, 126), box(810, 181, 180, 104)];
+    const found = orthogonalRoute({ from: { x: 900, y: 127 }, fromSide: 'bottom', to: { x: 38, y: 121 }, toSide: 'bottom', obstacles: [above, below], ends: [a, b], bounds: bounds(a, b, above, below) });
+    expect(found.status).toBe('clear');
+    expect(found.points).toEqual([{ x: 900, y: 127 }, { x: 900, y: 169 }, { x: 38, y: 169 }, { x: 38, y: 121 }]);
+    // Where the room between them is less than it needs, the step stays: a line clear of both.
+    const lower = box(292, 31, 260, 140);
+    const stepped = orthogonalRoute({ from: { x: 900, y: 127 }, fromSide: 'bottom', to: { x: 38, y: 121 }, toSide: 'bottom', obstacles: [lower, below], ends: [a, b], bounds: bounds(a, b, lower, below) });
+    expect(stepped.status).toBe('clear');
+    expect(stepped.points!.length).toBeGreaterThan(4);
+  });
+
   it('goes round the back of a shape it has to leave the wrong way from', () => {
     // B sits to A's left, and A's line must leave from A's right side.
     const a = box(400, 0);
@@ -179,6 +194,36 @@ describe('the router checks every stepped line', () => {
     const route = routeBetween(a, b, 'smoothstep', { anchors, obstacles: [] });
     expect(route.status).toBe('clear');
     expect(route.work).toBe(0);
+  });
+
+  // Two rounded boxes sharing an edge and a line along it read as one shape's border.
+  describe('along another shape\'s border', () => {
+    const from: Rect = { x: 0, y: 0, width: 160, height: 80 };
+    const to: Rect = { x: 700, y: 0, width: 160, height: 80 };
+    /** How far the line runs level with the shape's top or bottom edge, on it. */
+    const along = (d: string, shape: Rect) => {
+      const line = flattenPath(d);
+      return line.slice(1).reduce((sum, q, i) => {
+        const p = line[i]!;
+        if (Math.abs(p.y - q.y) > 0.5 || ![shape.y, shape.y + shape.height].some((edge) => Math.abs(edge - p.y) <= 3)) return sum;
+        return sum + Math.max(0, Math.min(Math.max(p.x, q.x), shape.x + shape.width) - Math.max(Math.min(p.x, q.x), shape.x));
+      }, 0);
+    };
+
+    it('goes round a shape rather than along its edge', () => {
+      const shape: Rect = { x: 350, y: 40, width: 160, height: 80 };
+      const route = routeBetween(from, to, 'smoothstep', { obstacles: [shape] });
+      expect(along(route.d, shape)).toBe(0);
+      expect(polylineClear(flattenPath(route.d), [shape])).toBe(true);
+    });
+
+    it('keeps its place, and is still a clear line, where there is no way round', () => {
+      const wall = (y: number): Rect => ({ x: 170, y, width: 520, height: 400 });
+      const [above, below] = [wall(-362), wall(42)];
+      const route = routeBetween(from, to, 'smoothstep', { obstacles: [above, below] });
+      expect(flattenPath(route.d).every((p) => Math.abs(p.y - 40) < 0.5)).toBe(true);
+      expect(route.status).toBe('clear');
+    });
   });
 
   it('never searches a gesture frame', () => {

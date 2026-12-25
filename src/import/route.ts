@@ -32,13 +32,22 @@ export function titleFromFileName(name: string): string {
 }
 
 export async function routeImportFile(file: File): Promise<RoutedImport> {
+  const routed = await readByKind(file);
+  // Told by name, with what can be opened instead: somebody who picked the wrong file picks again.
+  if (routed.kind === 'document' && !routed.result.ok && routed.result.reason === 'foreign') {
+    return { kind: 'document', result: { ok: false, error: `“${file.name}” isn’t a diagram. Draft Canvas opens .draftcanvas files, the pictures it exports, and Mermaid diagrams.` } };
+  }
+  return routed;
+}
+
+async function readByKind(file: File): Promise<RoutedImport> {
   if (await looksLikeSecureExport(file)) return { kind: 'secure' };
   const extension = extensionOf(file.name);
   if (extension === 'svg' || extension === 'png' || file.type === 'image/svg+xml' || file.type === 'image/png') {
     // Loaded when a picture is actually imported: the PNG and SVG readers aren't needed to open a document.
     const { readEditableImage } = await import('./editableImage');
     const result = await readEditableImage(file);
-    return { kind: 'document', result: result ?? { ok: false, error: `${file.name} is a picture, not an editable export: Draft Canvas reads the diagram an SVG or PNG it exported itself carries.` } };
+    return { kind: 'document', result: result ?? { ok: false, error: `“${file.name}” is a picture with no diagram in it. Draft Canvas can open the pictures it exported itself.` } };
   }
   if (extension === 'mmd' || extension === 'mermaid' || extension === 'md') return mermaidFile(file);
   if (extension === 'draftcanvas') return { kind: 'document', result: await readProjectFile(file) };

@@ -1,4 +1,4 @@
-import { fireEvent, render } from '@testing-library/react';
+import { act, fireEvent, render } from '@testing-library/react';
 import { ReactFlowProvider } from '@xyflow/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createDocument, createNode } from '../src/document/factory';
@@ -83,6 +83,26 @@ describe('Text editing — Enter is a newline, Cmd/Ctrl+Enter commits', () => {
     fireEvent.keyDown(editor()!, { key: 'Enter' });
     expect(editor()).toBeNull(); // plain Enter still commits for a label
     expect(useEditorStore.getState().document.nodes[0]!.text).toBe('Renamed');
+  });
+
+  // Was: ⌘Z right after putting a shape down did nothing, since its name field had the keyboard.
+  it('takes the last step back from a name nobody has typed in, and the typing back from one they have', () => {
+    const node = createNode({ type: 'service', x: 0, y: 0, text: 'API' });
+    const { editor } = mount(node);
+    act(() => useEditorStore.getState().updateNodeText(node.id, 'Orders'));
+    act(() => useUiStore.getState().requestEdit(node.id));
+    fireEvent.input(editor()!, { target: { value: 'Orders and' } });
+    // The field's own undo, which jsdom has none of: what matters is that the diagram's is left alone.
+    fireEvent.keyDown(editor()!, { key: 'z', metaKey: true });
+    expect(editor()).not.toBeNull();
+    expect(useEditorStore.getState().document.nodes[0]!.text).toBe('Orders');
+
+    fireEvent.keyDown(editor()!, { key: 'Escape' });
+    act(() => useUiStore.getState().requestEdit(null));
+    act(() => useUiStore.getState().requestEdit(node.id));
+    fireEvent.keyDown(editor()!, { key: 'z', metaKey: true });
+    expect(editor()).toBeNull();
+    expect(useEditorStore.getState().document.nodes[0]!.text).toBe('API');
   });
 
   it('Escape on Text keeps what was typed, and the box ends at the height the document holds', () => {

@@ -87,8 +87,9 @@ describe('bulk selection', () => {
   });
 
   it('leaves a finger its ring around a resize handle, whatever is selected', () => {
-    // The rule that drops the ring for a bulk selection, and the block it sits in.
-    const rule = css.indexOf('.dc-canvas[data-bulk-selection] .dc-resize-handle::before');
+    // The rule that drops the ring for a bulk selection, and the block it sits in. A side's reach is
+    // four more elements a shape, and goes with it.
+    const rule = css.indexOf('.dc-canvas[data-bulk-selection] .dc-resize-handle::before,\n  .dc-canvas[data-bulk-selection] .dc-resize-line::before {');
     expect(rule).toBeGreaterThan(-1);
     expect(css.slice(css.lastIndexOf('@media', rule), rule)).toMatch(/^@media \(pointer: fine\) \{\s*$/);
   });

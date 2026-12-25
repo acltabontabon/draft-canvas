@@ -125,9 +125,9 @@ function chainFromAnchor(candidate: Continuation): NodeCategory[] {
   return chain;
 }
 
-/** Same kind of thing for ranking purposes: a Worker and a plain Service consume a queue alike. */
+/** Same kind of thing for ranking purposes: a Worker, a Function and a plain Service consume a queue alike. */
 function sameKind(a: NodeCategory, b: NodeCategory): boolean {
   return a === b || (RUNTIME.has(a) && RUNTIME.has(b));
 }
 
-const RUNTIME: ReadonlySet<NodeCategory> = new Set<NodeCategory>(['service', 'worker']);
+const RUNTIME: ReadonlySet<NodeCategory> = new Set<NodeCategory>(['service', 'worker', 'function']);

@@ -906,6 +906,24 @@ export function columnNear(layout: SequenceLayout, x: number, reach = Infinity):
   return best;
 }
 
+/** How far from a lifeline the pointer is still on it. */
+export const LIFELINE_DROP = 20;
+
+/** The participant whose name or lifeline is at a point of the diagram. */
+export function participantAt(layout: SequenceLayout, { x, y }: { x: number; y: number }): ColumnLayout | null {
+  const head = layout.columns.find((column) =>
+    x >= column.head.x && x <= column.head.x + column.head.w && y >= column.head.y && y <= column.head.y + column.head.h,
+  );
+  if (head) return head;
+  const column = columnNear(layout, x, LIFELINE_DROP);
+  return column && y >= column.lifeTop - LIFELINE_DROP && y <= column.lifeBottom + LIFELINE_DROP ? column : null;
+}
+
+/** How far down its lifeline a height is, as a connector's end there is kept (`EdgeAnchor.participantId`). */
+export function offsetOnLifeline(column: Pick<ColumnLayout, 'lifeTop' | 'lifeBottom'>, y: number): number {
+  return Math.max(0, Math.min(1, (y - column.lifeTop) / Math.max(1, column.lifeBottom - column.lifeTop)));
+}
+
 /** Where a participant dropped at `x` would stand: before the first lifeline to its right. */
 export function participantIndexAt(layout: SequenceLayout, x: number): number {
   let index = 0;

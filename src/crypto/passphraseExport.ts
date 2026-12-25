@@ -85,7 +85,7 @@ async function deriveExportKey(
 export async function encryptExportBytes(plaintext: Uint8Array<ArrayBuffer>, passphrase: string): Promise<SecureExportEnvelope> {
   const salt = crypto.getRandomValues(new Uint8Array(SALT_BYTES));
   const iterations = PBKDF2_ITERATIONS;
-  const key = await deriveExportKey(passphrase, salt, iterations);
+  const key = await deriveExportKey(passphrase.normalize('NFC'), salt, iterations);
   const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES));
   const ciphertext = await crypto.subtle.encrypt({ name: AES_GCM, iv }, key, plaintext);
 
@@ -140,7 +140,7 @@ export async function decryptExportBytes(
   passphrase: string,
 ): Promise<{ ok: true; bytes: Uint8Array<ArrayBuffer> } | { ok: false; error: string }> {
   if (!isSecureExportEnvelope(envelope)) {
-    return { ok: false, error: 'That file is not a Draft Canvas secure export.' };
+    return { ok: false, error: 'That file isn’t an encrypted Draft Canvas diagram.' };
   }
   if (envelope.cryptoVersion > SECURE_EXPORT_CRYPTO_VERSION) {
     return {
@@ -163,13 +163,26 @@ export async function decryptExportBytes(
   if (salt.length < SALT_BYTES || iv.length !== IV_BYTES || ciphertext.length === 0) {
     return { ok: false, error: 'This file is corrupted.' };
   }
-  try {
-    const key = await deriveExportKey(passphrase, salt, envelope.iterations);
-    const plaintext = await crypto.subtle.decrypt({ name: AES_GCM, iv }, key, ciphertext);
-    return { ok: true, bytes: new Uint8Array(plaintext) };
-  } catch {
-    return { ok: false, error: 'Incorrect passphrase, or this file is corrupted.' };
+  for (const spelling of spellingsOf(passphrase)) {
+    try {
+      const key = await deriveExportKey(spelling, salt, envelope.iterations);
+      const plaintext = await crypto.subtle.decrypt({ name: AES_GCM, iv }, key, ciphertext);
+      return { ok: true, bytes: new Uint8Array(plaintext) };
+    } catch {
+      // Not under this spelling.
+    }
   }
+  return { ok: false, error: 'Incorrect passphrase, or this file is corrupted.' };
+}
+
+/**
+ * The same passphrase in the two ways Unicode writes an accent. "café" typed on one computer and
+ * pasted on another can be different bytes, and the person was told a passphrase they had right was
+ * wrong. Files are written under the composed one (NFC); one from before that is under whichever
+ * its author's keyboard gave. A passphrase with no such letter has the one spelling and costs nothing more.
+ */
+function spellingsOf(passphrase: string): Set<string> {
+  return new Set([passphrase, passphrase.normalize('NFC'), passphrase.normalize('NFD')]);
 }
 
 export async function decryptFromExport(text: string, passphrase: string): Promise<DecryptExportResult> {
@@ -177,7 +190,7 @@ export async function decryptFromExport(text: string, passphrase: string): Promi
   try {
     envelope = JSON.parse(text);
   } catch {
-    return { ok: false, error: 'That file is not valid JSON.' };
+    return { ok: false, error: 'That file is damaged, or isn’t an encrypted Draft Canvas diagram.' };
   }
   const result = await decryptExportBytes(envelope, passphrase);
   if (!result.ok) return result;

@@ -1,6 +1,7 @@
 import { isRecord } from '../lib/isRecord';
 import { isGlyphComponentKind, isGlyphServiceKind } from './dataStoreGeometry';
 import { isFiniteNumber } from '../lib/math';
+import { count } from '../lib/plural';
 import { cleanText } from './sanitize';
 import {
   ACCENTS,
@@ -311,6 +312,17 @@ export function artSlotOf(type: DraftNodeType, kind: string | undefined): ArtSlo
  */
 const KEPT_UNDRAWN: ReadonlySet<string> = new Set(['service:external']);
 
+/**
+ * The card every gallery pack drew an API on, from when an API was a box with its name inside. It is
+ * a picture with its name beneath now, and a card this wide in a picture's place is a sliver. Kept
+ * and unread for the same reason as the above: the app's own picture stands in the style's colours,
+ * also in a diagram saved with a pack before this. Only this one card, by the size every pack drew it
+ * at: any other drawing on an API is somebody's choice, however wide it is.
+ */
+export function isOldApiCard(type: DraftNodeType, kind: string | undefined, art: Pick<StyleAsset, 'w' | 'h'>): boolean {
+  return type === 'service' && kind === 'api' && art.w === 348 && art.h === 132;
+}
+
 function keyTakesArt(key: string): boolean {
   const [type, kind] = key.split(':') as [DraftNodeType, string | undefined];
   return artSlotOf(type, kind) !== null || KEPT_UNDRAWN.has(key);
@@ -551,8 +563,8 @@ export function normalizeStyle(raw: unknown): NormalizedStyle {
       assets.push(asset);
       if (read!.held) held += 1;
     }
-    if (dropped > 0) repairs.push(`Left out ${dropped} custom drawing(s) that could not be read or were too large.`);
-    if (held > 0) repairs.push(`Pulled in ${held} custom drawing(s) that reached far outside their own box.`);
+    if (dropped > 0) repairs.push(`Left out ${count(dropped, 'custom drawing')} (unreadable or too large).`);
+    if (held > 0) repairs.push(`Pulled in ${count(held, 'custom drawing')} drawn far outside the box.`);
   }
   const known = new Set(assets.map((asset) => asset.id));
 
@@ -577,7 +589,7 @@ export function normalizeStyle(raw: unknown): NormalizedStyle {
     }
     if (Object.keys(shapes).length > 0) style.shapes = shapes;
     const unknown = Object.keys(raw.shapes).filter((key) => !SHAPE_KEYS.has(key)).length;
-    if (unknown > 0) repairs.push(`Ignored the look of ${unknown} shape kind(s) this version does not know.`);
+    if (unknown > 0) repairs.push(`Ignored the look of ${count(unknown, 'shape kind')} this version doesn’t know.`);
   }
 
   if (isRecord(raw.connectors)) {

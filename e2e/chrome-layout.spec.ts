@@ -29,7 +29,7 @@ test.describe('the smallest window the editor is shown in', () => {
       // so the bar is measured full without drawing a runtime connector, a finding, an open point and
       // a C4 level. The editor is never narrower than this, so nothing is hidden to make room.
       await page.locator('.dc-status-right').evaluate((right) => {
-        for (const [name, text] of [['dc-status-outage', 'Outage'], ['dc-status-checks', '3 checks'], ['dc-status-open-points', '2 open'], ['dc-status-level', 'Container']] as const) {
+        for (const [name, text] of [['dc-status-outage', 'Try an outage'], ['dc-status-checks', '3 findings'], ['dc-status-open-points', '2 open'], ['dc-status-level', 'Container']] as const) {
           const chip = document.createElement('button');
           chip.className = `dc-button dc-button-quiet ${name}`;
           chip.textContent = text;

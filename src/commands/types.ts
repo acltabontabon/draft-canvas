@@ -1,6 +1,6 @@
 import type { useReactFlow } from '@xyflow/react';
 import type { Preset } from '../lib/presets';
-import type { DraftNode } from '../document/types';
+import type { Accent, DraftNode } from '../document/types';
 import type { FlowPlaybackController } from '../presentation/useFlowPlayback';
 import type { EditorStore } from '../store/editorStore';
 import type { UiStore } from '../store/uiStore';
@@ -120,6 +120,8 @@ export interface CommandOption {
    * a row without one gets an icon for the kind of action it is (`ui/Editor/paletteGlyph.tsx`).
    */
   glyph?: string;
+  /** The colour this row is about, shown as the swatch its palette has. Presentation only. */
+  swatch?: Accent;
   run: (ctx: CommandContext) => void | CommandStage;
 }
 

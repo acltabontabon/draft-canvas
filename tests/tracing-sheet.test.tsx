@@ -2,6 +2,7 @@ import { render } from '@testing-library/react';
 import { ReactFlowProvider } from '@xyflow/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ProposalPreviewLayer } from '../src/canvas/AgentPreviewLayer';
+import { previewTagAt } from '../src/canvas/previewTag';
 import { createDocument, createNode } from '../src/document/factory';
 import { useEditorStore } from '../src/store/editorStore';
 import { useUiStore } from '../src/store/uiStore';
@@ -63,5 +64,30 @@ describe('the proposal preview', () => {
       </ReactFlowProvider>,
     );
     expect(container.querySelector('.dc-preview-sheet')).toBeNull();
+  });
+});
+
+describe('the tag that names a preview', () => {
+  const corner = { x: 100, y: 100 };
+  const down = (x: number) => [{ x, y: 0, corner: false }, { x, y: 100, corner: false }];
+
+  it('stands over the top-left corner of what is new', () => {
+    expect(previewTagAt(corner, 60, [down(300)], [])).toEqual({ x: 100, y: 72 });
+  });
+
+  it('steps to the left of a connector that comes in through it', () => {
+    const at = previewTagAt(corner, 60, [down(130)], []);
+    expect(at.y).toBe(72);
+    expect(at.x + 60).toBeLessThan(130);
+  });
+
+  it('steps to the right where a shape already stands on the left', () => {
+    const at = previewTagAt(corner, 60, [down(130)], [{ x: 0, y: 40, width: 110, height: 60 }]);
+    expect(at.x).toBeGreaterThan(130);
+  });
+
+  it('stays where it is when neither side is clear', () => {
+    const at = previewTagAt(corner, 60, [down(130)], [{ x: 0, y: 40, width: 110, height: 60 }, { x: 150, y: 40, width: 110, height: 60 }]);
+    expect(at).toEqual({ x: 100, y: 72 });
   });
 });

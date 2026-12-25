@@ -233,8 +233,11 @@ describe('createNode — a Service\'s default label follows its subtype', () => 
     expect(node.textOrigin).toBe('explicit');
   });
 
-  it('exposes exactly eight Service kinds — Backend for Frontend is a labeled API Service, not its own kind', () => {
-    expect(SERVICE_KINDS).toEqual(['generic', 'api', 'worker', 'external', 'scheduler', 'gateway', 'load-balancer', 'proxy']);
+  it('exposes exactly these Service kinds — Backend for Frontend is a labeled API Service, not its own kind', () => {
+    expect(SERVICE_KINDS).toEqual([
+      'generic', 'api', 'worker', 'external', 'scheduler', 'gateway', 'load-balancer', 'proxy',
+      'firewall', 'function', 'server', 'web-app', 'mobile-app', 'internet',
+    ]);
   });
 });
 
@@ -477,6 +480,17 @@ describe('no-op edits and duplicate connectors', () => {
     const anchored = reconnectEdge(doc, edge.id, 'target', b.id, 'left', 0.25);
     expect(anchored).not.toBe(doc);
     expect(reconnectEdge(anchored, edge.id, 'target', b.id, 'left', 0.25)).toBe(anchored);
+  });
+
+  it('keeps which lifeline an end is on, and lets it slide along that one or move to another', () => {
+    const { doc, b, edge } = sample();
+    const onOrders = reconnectEdge(doc, edge.id, 'target', b.id, 'left', 0.4, 'orders');
+    expect(onOrders.edges.find((e) => e.id === edge.id)!.targetAnchor).toEqual({ side: 'left', offset: 0.4, participantId: 'orders' });
+    expect(reconnectEdge(onOrders, edge.id, 'target', b.id, 'left', 0.4, 'orders')).toBe(onOrders);
+    const slid = reconnectEdge(onOrders, edge.id, 'target', b.id, 'left', 0.7, 'orders');
+    expect(slid.edges.find((e) => e.id === edge.id)!.targetAnchor).toEqual({ side: 'left', offset: 0.7, participantId: 'orders' });
+    const onPayments = reconnectEdge(onOrders, edge.id, 'target', b.id, 'left', 0.4, 'payments');
+    expect(onPayments.edges.find((e) => e.id === edge.id)!.targetAnchor?.participantId).toBe('payments');
   });
 
   it('reversing a connector refuses to stack it on an existing opposite one', () => {

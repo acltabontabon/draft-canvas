@@ -19,10 +19,11 @@ Single keys work when the canvas has focus (`Tab` from the toolbar), not in text
 | `M` | Component | `J` | Junction |
 | `L` | [Sequence](sequence-diagrams.md) | | |
 
-The shape appears under the pointer, ready to name; **Connect to…** in `⌘K` connects it. Over a
-sequence, `S` `D` `Q` `A` `M` add a participant of that kind instead. For any other shape or a
-technology, press `Enter` on **Shapes** at the end of the toolbar, type its name (`kafka`), and
-press `Enter` to put it down.
+The shape appears under the pointer, ready to name. Press another key without moving the pointer and
+the next shape goes beside the last; **Connect to…** in `⌘K` connects them. Over a sequence, `S`
+`D` `Q` `A` `M` add a participant of that kind instead. For any other shape or a technology, press
+`Enter` on **Shapes** at the end of the toolbar, type its name (`kafka`), and press `Enter` to put it
+down.
 
 `Tab` accepts the faint next-shape suggestion and `Esc` waves it away. `]` and `[` cycle through
 others, or pick the next shape when none shows. To stop suggestions, run **Turn off next-shape
@@ -42,7 +43,7 @@ suggestions** from `⌘K`, or use the switch on the **Canvas** tab of
 | Hold `Shift` and rest on a shape | Light up everything its data comes from and feeds |
 | `⇧1` | Fit the diagram in view |
 | `⌘+` / `⌘−` / `⌘0` | Zoom in / out / to 100%; the percentage in the canvas's bottom-right corner opens a slider, presets and **Fit to view** |
-| `Space` + drag | Pan (scrolling also pans) |
+| `Space` + drag | Pan (scrolling also pans); **Back to the drawing** shows once you have scrolled away from all of it |
 | `⌘↓` / `⌘↑` | [Look inside](depth.md) the selected shape / back out, to the view you left; `⌘↓` also steps into a selected sequence |
 | `⌥O` | Outline: arrows move and expand, `Enter` edits, `Esc` closes |
 
@@ -59,9 +60,9 @@ suggestions** from `⌘K`, or use the switch on the **Canvas** tab of
 | `⌥⌫` | Delete and join the connectors through it (`Client → Gateway → API` leaves `Client → API`) |
 | `⇧S` `⇧D` `⇧Q` `⇧A` `⇧M` | Turn the selection into a Service, Data Store, Queue, Actor or Component |
 | `⌘A` | Select all shapes |
-| `⌘G` / `⌘⇧G` | Group into a boundary / ungroup |
+| `⌘G` / `⌘⇧G` | Group into a boundary, ready to name / ungroup |
 | `⌘B` / `⌘I` | Bold / italic on the selected Text |
-| `⌘⌥F` (`Ctrl+H`) | Find and replace across every view |
+| `⌘⌥F` (`Ctrl+H`) | Find and replace across every view. `Enter` in **Find** goes on to what replaces it |
 | `Shift+F10` or Menu key | Context menu for the selection; with nothing selected, the canvas menu |
 | `F` | Flows panel |
 | `I` | Add an open point to the selection |
@@ -71,6 +72,12 @@ suggestions** from `⌘K`, or use the switch on the **Canvas** tab of
 | --- | --- | --- | --- |
 | A shape's name | `Shift+Enter` | `Enter` | Restores the old name |
 | Note, Text or Code | `Enter` | `⌘Enter` | Keeps your text |
+
+While you edit on the canvas, `⌘+`, `⌘−` and `⌘0` still zoom it, and `⌘D`, `⌘G` and `⌘⇧G` finish the
+name before they act.
+
+On a touch screen, **Undo** and **Redo** are in the canvas's bottom-left corner. On a keyboard for
+another script, such as Greek or Cyrillic, a letter key is the one in the same place on a Latin one.
 
 Text also has [Markdown and format shortcuts](shapes-and-connectors.md#write-rich-text); `⌘K` there
 inserts a link.
@@ -113,6 +120,7 @@ A few commands worth knowing, each explained in its own guide:
 | --- | --- | --- |
 | Shapes selected | Align, distribute and match sizes; **Tidy up selection**; **Lock position** | [Line things up](layout.md#line-things-up) |
 | One Service, Data Store, Queue, Actor, Component or Artifact | **Draw this in another view…**, then **Where else is this?** and **Make this its own thing** | [Draw one thing in more than one view](depth.md#draw-one-thing-in-more-than-one-view) |
+| Shapes or connectors selected | **Colour…**, one colour for all of them, picked by name | [Appearance](shapes-and-connectors.md#appearance) |
 | A connected shape | **What does this reach?**, **What reaches this?**, **What's around this?** and **Which flows include this?**, lit on the canvas until `Esc` | [Ask about one shape](checking-a-diagram.md#ask-about-one-shape) |
 | Any diagram | **Connect a source…**, and **Sources** once the diagram lists one | [Connected sources](connected-sources.md#connect-a-source) |
 | Any diagram | **View only**, to read without editing until you press **Edit** | [Where you can edit](viewing.md) |

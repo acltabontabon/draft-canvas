@@ -62,6 +62,13 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
 - `src/document/` imports neither React nor React Flow. It is the serializable file model.
 - Node appearance belongs in pure functions in `src/nodes/describe.ts`. Canvas and export share
   its display list; do not add a separate JSX renderer for a node type.
+- A drawing the Draft and Sketch hands go over (`hand.path`) uses only absolute `M`, `L`, `Q`, `C`
+  and `Z`: `roughenPath` reads no other command.
+- A Service kind says what something runs as or is reached through, never its part in the system: a
+  BFF, an auth service or an orchestrator is a name. Code that asks what a shape does asks
+  `baseCategory`, which folds the finer kinds; `internet` folds into nothing, has no caption and is
+  passed through by an outage. A kind with a drawing of its own is in `PICTURED_SERVICES`, and
+  `countsInstances` says whether a number of it is ever asked for.
 - Wrap text only in `src/render/text/layout.ts`. The DOM renders the lines it produces.
 - No network calls, dynamic code execution or webfonts in `src/`. The privacy test rejects `fetch`,
   `XMLHttpRequest`, `EventSource`, `sendBeacon`, `eval` and `new Function` everywhere, and
@@ -92,6 +99,18 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   anywhere else asks `builtInKeyStands`. `Command.shortcut` is always the built-in key: show keys
   through `shownShortcut` or `keysFor`. Keys in `chords.ts`'s `reservedReason` are never given away.
   Both recorders (a ⌘K row, the shortcuts sheet) are `ui/Editor/useKeyRecorder.ts`.
+- What a person does to a selection has one way in, whichever key, menu or button asked:
+  `commands/deleting.ts`, `pasting.ts`, `grouping.ts`, `turning.ts` and `recolour.ts`. A notice that
+  offers to take a step back is `commands/undoNotice.ts`, and takes back that step only.
+- Read a letter key with `namedKey` (`commands/chords.ts`), never `event.key`: on a Greek or Cyrillic
+  keyboard they differ. `⌘` keys that still work from a field on the canvas are `canvasChordOf` and
+  `zoomKeyOf`, heard in the capture phase because those fields keep their keys to themselves. So is
+  `Backspace`, claimed once for the editor and the viewer wherever no words are typed (`takesWords`): a
+  browser may read one nobody claims as Back.
+- A guess in `⌘K` (`RankedEntry.guess`: scattered letters, a forgiven slip) is never listed beside a
+  real match. In `lib/conceptPresets.ts` no other name for a shape may begin with another entry's.
+- Undo and Redo in the canvas's corner are for a coarse pointer only. With a keyboard they were taken
+  off on purpose.
 - What `⌘K` opens on is `src/commands/suggest.ts`: lists of command ids looked up in `commandsFor`'s
   result, never commands of its own, and never Delete or anything else destructive. To have a new
   command suggested, add its id to the list for its situation; everything else is found by typing
@@ -107,11 +126,22 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   current room, or the whole file by identity at the root. Use `fileOf` only for file persistence,
   file export, conflict resolution and document-wide limits.
 - A room exists only while it contains a shape. Preserve `embed` and validation's empty-room handling.
+- A blank canvas nobody drew on is dropped when it is left, in a browser only (`isUntouched`,
+  `sweepBlanks`), and never while `uiStore.cameFrom` leads back to it.
 - Only `putBody` in `storage/IndexedDbRepository.ts` replaces a `bodies` row; it keeps a 1.x row in
   `originals` in the same transaction, with no await between its read and the add, and never
   replaces a kept row. Nothing writes a body on open or backup. Ask `isV1Format` or `migratedFrom`,
   never `version`, outside `migrate.ts`. Never delete `draft-canvas-keys`.
-- No side effects inside React state updaters; development mode may run them twice.
+- No side effects inside React state updaters; development mode may run them twice. It also runs an
+  effect's clean-up right after mount: a clean-up lets go of listeners and marks, and never moves
+  focus or clears state a gesture depends on.
+- Words still being typed are never lost, and never written into the diagram early. A field that
+  keeps them uses `store/useWordsInHand.ts`: the saver puts them in the *saved* copy only
+  (`holdWords`), and whoever saves last, closes, leaves or shows the viewer takes them in by name
+  (`store/settle.ts`), never from a page event. A field that answers Undo itself carries
+  `data-own-undo`.
+- What a file's repairs, an import or a restore says is read by a person: `count()` for numbers, no
+  ids and no file words. `gateChange` (`agent/compile.ts`) compares those lines with the numbers taken off.
 
 ### Canvas and performance
 
@@ -129,7 +159,29 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
 - A drop commits where the gesture's own frames left each shape (`canvas/dragStream.ts`), never
   what `getNodes()` reports: that is the last frame React drew, and a release can arrive before
   the last moves are drawn (`tests/drag-stream.test.ts`, and the same-frame journey in
-  `e2e/closest-attachments.spec.ts`).
+  `e2e/closest-attachments.spec.ts`). A resize is the same: it commits, and is given up, through
+  `canvas/resizeGesture.ts`, and snaps through `canvas/resizeSnap.ts`, to lines and then to a
+  neighbour's size. A grip starts from what React Flow last measured, so `DraftNodeView`'s
+  `onGripPress` takes the open field's words in and measures the box (`measureNow`) before it does.
+- What a press takes hold of is `canvas/hitRings.ts`, and which dots show is `canvas/handlePlaces.ts`:
+  three on a side or one, never two, and all twelve on the shape a connector is drawn over. This
+  version of React Flow never marks the canvas `.connecting`; ask `data-connect-over` and
+  `data-connect-from`. Its edge pan is so far a frame, so `canvas/edgePan.ts` sets it by the display.
+  Its lift for the connectors of a selected shape is off (`elevateEdgesOnSelect`): one never lies in
+  front of a shape it ends at, where it would cover the dot (`edgeZIndexOf` in `projection.ts`), and
+  at a boundary, which lies behind them all, what a press finds of one stops short of it (`DOT_REACH`).
+- What is in hand is one thing: a tool, a shape carried off the toolbar, the Arrow or the Pencil.
+  `store/presetInput.ts` says what a tool makes, `DrawShapeLayer.tsx` draws it at a size and
+  `CarriedShape.tsx` carries it. The Arrow (`uiStore.arrow`, `canvas/useArrowTool.ts`) hands its press
+  to a shape's own dot: there is no second way of connecting. Anything new to hold is added to
+  `NOTHING_IN_HAND` (`store/uiStore.ts`), which taking up anything else puts down, and is put down in
+  `setDocument` and `putDownAuthoring` too. What the browser still sends once a gesture is over (a
+  click, a context menu) is kept from the page by `canvas/strayEvents.ts`, never by a flag.
+- Where a new shape goes is asked of `placeNewShape`, `placeNear` or `clearSpotNear`
+  (`document/operations.ts`), and `canvas/keepInView.ts` keeps one being named, or just added
+  (`settleNodeIds`), on screen. Never add an offset to a neighbour by hand. What an agent or a source
+  adds is placed by `placeBlock` and `levelWithRow` (`agent/place.ts`). A Note or Text being
+  typed into is taller on screen than in the diagram: what stands round it asks `uiStore.grownBox`.
 - Render handles in every mode, including presentation. Hide them with `visibility: hidden`, never
   `display: none` or opacity alone. Revealing a handle sets both `visibility: visible` and `opacity: 1`.
 - A stylesheet that is always loaded must not put `:has()` on a shape's or connector's wrapper, nor
@@ -151,6 +203,12 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   selection, as `canvas/bulkSelection.ts` does, and one shape's must stay exactly as it is.
 - Memoized routing and crossing plans must not retain planner scratch data through closures.
   Build returned lookup objects in module-level functions, as `planOf` in `crossings.ts` does.
+- The words plan starts from the canvas's last one (`kept` in `edges/wordsPlan.ts`): words are placed
+  again only where what was in their way has gone, or something new is. Whatever a place is judged by
+  is a mark in the grid or is held in its `Answer`; anything else would leave words where they were. A
+  passing plan (`'transient'`) starts from the canvas's too and writes nothing back. The side plan does
+  the same a line at a time (`Met` in `edges/sides.ts`): what a line meets is judged only by the lines
+  in the cells it runs through.
 
 ### Waiting
 
@@ -221,7 +279,26 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   Store or Artifact whose box was sized for the older, larger drawing keeps that one (`standsFree`),
   so do not resize a stored box to change how it draws. `nodes/describe.ts` hands that geometry its line counts
   (`setWordsMeasure`); do not measure text anywhere else in `document/`. A shape whose drawing is
-  not its box needs every one of its twelve points on what is drawn.
+  not its box needs every one of its twelve points on what is drawn. For a shape of the diagram ask
+  `bandOf`, which keeps its answer; `anchorBandOf` is for a box that is not one.
+- The router, captions and what is saved keep a shape's straight sides, so a style never moves a
+  route. What is *drawn* of a line's last stretch, and the dots, run on from there until they touch
+  the shape's own drawing, or stop just under its words (`nodes/contact.ts`, `edges/contact.ts`).
+  That is read from the display list: a new kind of shape needs nothing written there.
+- Words keep off other connectors' lines, arrowheads and words by one plan over the whole view
+  (`edges/wordsPlan.ts`), after a reply's words are slid (`edges/replyLabels.ts`); no line ever moves
+  for them. Off a Boundary's edge they only step, half their own length at most. Whoever draws a
+  connector's words, or judges them as drawn, reads its routes through `drawnRoutes` or `withWords`,
+  never `connectorRoutes`. What stands at a label point (words, condition, attachments) moves as one:
+  `connectorStack` in `edges/captionBox.ts`. Only arrangements being compared are judged before the
+  words move (`comparingArrangements` in `agent/route.ts`): judged after, one that crowds its words
+  looked as good as one that does not.
+- A line that was straight stays straight. An end slides along its side only as `slideRange` says (a
+  pin on the plain edge of a box never does), a shape whose box changes with its words, kind or
+  technology goes through `onItsLevel`, one put into a connector is seated on it
+  (`edges/seat.ts`), and bends after a re-point or an insert go through `edges/bends.ts`. Any change
+  to routing or captions can change which arrangement an agent is given: run
+  `tests/routing-quality.test.ts` and `tests/agent/{gallery,trial-online-store,proportion}.test.ts`.
 - Connector visuals have two renderers: `canvas/DraftEdgeView.tsx` and `edges/describe.ts`.
   Update both for badges, dashes, chips or other visual changes. Continuation and agent previews
   are not exported and reuse the shared ghost routing, dash and marker helpers.
@@ -301,6 +378,9 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   writes it; `crossingFor` is the one place that decides when Next or Previous changes rooms, and
   `useFlowPlayback` asks it first. With frames waiting, `flowId: null` is the room shown as a whole,
   never the picker. Nothing that moves the camera or changes the flow is taken between rooms.
+- A step of only words (`stepIsOnlyWords`) is kept and told over the whole view. One that named
+  something now gone still goes. The opening line's arrows are `routeOf`'s `joined`: only where a step
+  goes from one shape to the next.
 - `enter.flowId` names a flow in another room: never validated, repaired or substituted. It is
   resolved when played, and one that cannot be told shows the room and says so (`unplayed`).
   `enter.nodeId` is a reference like any other: every path that rewrites ids accounts for it
@@ -335,7 +415,8 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   it, the same condition the styles size the chrome by. No user agent, device list, `any-pointer`,
   `hover` or touch check, here or anywhere. Its numbers are pinned by `tests/capability-policy.test.ts`,
   to the desktop app's minimum window too; change them only from a new measurement, with the table
-  in `docs/guides/viewing.md`.
+  in `docs/guides/viewing.md`. Nothing is measured or rendered before the page has its stylesheets
+  (`lib/whenStyled.ts`): Safari runs the app without waiting for them, and an unstyled page is 8 px tall.
 - Only `commands/experience.ts` commits `viewerFor`, in one write, after settling: the lock reads
   what is committed, never what is asked for. Read-only access needs no committing and is never
   delayed. While a change waits (`experiencePending`) nothing new is authored; work that a component
@@ -365,6 +446,8 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
 - Renderers read one `ResolvedStyle` (`render/style/resolve.ts`) and nothing else about style: nodes
   through `DescribeContext.style`, both connector renderers, the markers and every export. Canvas
   components get it from `canvas/useDiagramStyle.ts`; `renderDocumentSvg` resolves the document's own.
+- A drawing a style keeps and the app no longer draws is named in `document/style.ts` (`KEPT_UNDRAWN`,
+  `isOldApiCard`): it stays in the file and the app's own drawing is shown.
 - A style changes how a shape looks, never its size, anchors, routing or meaning. Anything that
   measures a shape asks `sizingContext()` in `nodes/describe.ts`, never a styled context.
 - Every style from outside (file, collaborator, profile, pack) goes through `normalizeStyle`, which
@@ -447,6 +530,8 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
 - An outage is read from the drawing alone (`traffic/outage.ts`, over `analyzeTraffic`'s reading of
   how work travels). It never states a rate, latency, likelihood or capacity, and where the drawing
   is silent it asks a question rather than guessing. `tests/traffic/outage.test.ts` holds that line.
+- A store never waits on what it sets off (a bucket and the Function a file starts), and leaving the
+  walk gives back the view it was opened on, unless the person moved it or edited.
 - The walk is a view: `editorStore.outage` and everything `store/outage.ts` derives from it are never
   saved, undone, shared or exported. Readings are memoized per graph; a drag must not recompute them.
 - It changes nothing by itself. A question's answers are the person's edits: a fix is one existing

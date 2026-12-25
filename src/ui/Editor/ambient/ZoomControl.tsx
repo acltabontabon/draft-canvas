@@ -5,7 +5,7 @@ import { useUiStore } from '../../../store/uiStore';
 import { fitPadding } from '../../../lib/fitPadding';
 import { motionMs } from '../../../lib/motion';
 import { CAMERA_MS } from '../../../camera/moves';
-import { CANVAS_ZOOM } from '../../../camera/view';
+import { CANVAS_ZOOM, inView } from '../../../camera/view';
 import { plainShortcut } from '../../../lib/platform';
 import { Icon } from '../../common/Icon';
 import { Tooltip } from '../../common/Tooltip';
@@ -36,9 +36,18 @@ const zoomOfSlider = (value: number) => (value > LOG_MAX - LOG_STEP ? CANVAS_ZOO
  * wheel zoom or camera move, and nothing else in the corner should render again with it. The number
  * is set in tabular figures in a box of its own width, so 92% and 100% leave everything beside it
  * where it was.
+ *
+ * With none of the drawing on screen the number says nothing worth knowing, and what someone needs
+ * is the way back: it reads that instead, until something drawn is in the view again.
  */
 export function ZoomControl() {
   const percent = useViewportStore((state) => Math.round(state.transform[2] * 100));
+  const nodes = useEditorStore((state) => state.document.nodes);
+  const grown = useUiStore((state) => state.grownBox);
+  // One look over the shapes for each move of the camera, ended by the first that is in the view.
+  const away = useViewportStore(({ transform: [x, y, zoom], width, height }) =>
+    nodes.length > 0 && width > 0 &&
+    !nodes.some((node) => inView(grown?.id === node.id ? { ...node, height: grown.height } : node, { x, y, zoom }, { width, height })));
   const { fitView } = useReactFlow();
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -52,6 +61,28 @@ export function ZoomControl() {
     if (hasSomethingToFit(state)) void fitView({ padding: fitPadding(0.2), duration: motionMs(CAMERA_MS.nudge), nodes: flowFitViewNodes(state) });
     useUiStore.getState().clearFitRequest(fitRequestId);
   }, [fitRequestId, fitView]);
+
+  if (away && !open) {
+    return (
+      <span className="dc-zoom">
+        <Tooltip content={{ title: 'Back to the drawing', description: 'Nothing you have drawn is in this part of the canvas.', shortcut: toolbarTooltip('zoomFit').shortcut }}>
+          {(tip) => (
+            <button
+              type="button"
+              className="dc-zoom-value"
+              data-away=""
+              // No closer than the person was working: fitted without a limit, a single shape
+              // came back filling the window at 400%.
+              onClick={() => void fitView({ padding: fitPadding(0.2), maxZoom: Math.max(1, percent / 100), duration: motionMs(CAMERA_MS.nudge), nodes: flowFitViewNodes(useEditorStore.getState()) })}
+              {...tip}
+            >
+              Back to the drawing
+            </button>
+          )}
+        </Tooltip>
+      </span>
+    );
+  }
 
   return (
     <span className="dc-zoom">

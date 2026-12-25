@@ -1,12 +1,14 @@
 import { ReactFlowProvider } from '@xyflow/react';
 import { act, renderHook } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDocument } from '../src/document/factory';
+import { messagesOf } from '../src/document/sequenceModel';
 import { useKeyboard } from '../src/ui/Editor/EditorScreen';
 import { useFlowPlayback } from '../src/presentation/useFlowPlayback';
 import { shortcutFor } from '../src/commands/shortcutLookup';
 import { MOD_SYMBOL } from '../src/lib/platform';
 import { __resetInteraction, useEditorStore } from '../src/store/editorStore';
+import { sequenceActions, sequenceIn } from '../src/store/sequenceActions';
 import { useUiStore } from '../src/store/uiStore';
 
 /**
@@ -85,6 +87,87 @@ describe('keyboard dispatch — matches the shortcuts the UI displays', () => {
 
     press('z', { metaKey: true, shiftKey: true });
     expect(useEditorStore.getState().document.nodes).toHaveLength(1);
+  });
+
+  // Was: they blew the whole page up around the name being typed, and a field keeps its keys to
+  // itself, so nothing listening further up ever heard them.
+  it('zooms the canvas, not the page, with ⌘+ while typing on it, and leaves every other field alone', () => {
+    mount();
+    const canvas = document.body.appendChild(document.createElement('div'));
+    canvas.className = 'dc-canvas';
+    const [name, elsewhere] = [canvas.appendChild(document.createElement('textarea')), document.body.appendChild(document.createElement('input'))];
+    const heard = vi.fn();
+    for (const field of [name, elsewhere]) field.addEventListener('keydown', (event) => { heard(); event.stopPropagation(); });
+    try {
+      const typed = (field: HTMLElement, key: string, init: KeyboardEventInit = { metaKey: true }) => {
+        const event = new KeyboardEvent('keydown', { key, cancelable: true, bubbles: true, ...init });
+        act(() => void field.dispatchEvent(event));
+        return event.defaultPrevented;
+      };
+      expect(['=', '+', '-', '0'].map((key) => typed(name, key))).toEqual([true, true, true, true]);
+      expect(heard).not.toHaveBeenCalled();
+      // A plus that is only a plus is typed, and a field that is no part of the canvas zooms the page.
+      expect(typed(name, '+', { shiftKey: true })).toBe(false);
+      expect(typed(elsewhere, '=')).toBe(false);
+      expect(heard).toHaveBeenCalledTimes(2);
+    } finally {
+      canvas.remove();
+      elsewhere.remove();
+    }
+  });
+
+  // Was: the browser's, while a name was being typed. ⌘D asked to bookmark the page, ⌘G searched it.
+  it('duplicates and groups from a name being typed, once that name is kept', () => {
+    mount();
+    const node = addNode();
+    useEditorStore.getState().setSelection({ nodes: [node.id], edges: [] });
+    const canvas = document.body.appendChild(document.createElement('div'));
+    canvas.className = 'dc-canvas';
+    const name = canvas.appendChild(document.createElement('textarea'));
+    name.addEventListener('blur', () => useEditorStore.getState().updateNodeText(node.id, 'Orders'));
+    const typed = (init: KeyboardEventInit) => {
+      name.focus();
+      const event = new KeyboardEvent('keydown', { cancelable: true, bubbles: true, metaKey: MOD_SYMBOL === '⌘', ctrlKey: MOD_SYMBOL !== '⌘', ...init });
+      act(() => void name.dispatchEvent(event));
+      return event.defaultPrevented;
+    };
+    const nodes = () => useEditorStore.getState().document.nodes;
+    try {
+      expect(typed({ key: 'd' })).toBe(true);
+      expect(nodes().map((entry) => entry.text)).toEqual(['Orders', 'Orders']);
+      expect(typed({ key: 'g' })).toBe(true);
+      const boundary = nodes().find((entry) => entry.type === 'group')!;
+      // Its own name is next to be typed, as after making any other shape.
+      expect(useUiStore.getState().editRequestId).toBe(boundary.id);
+      expect(typed({ key: 'G', shiftKey: true })).toBe(true);
+      expect(nodes().some((entry) => entry.type === 'group')).toBe(false);
+      // A letter is still a letter.
+      expect(typed({ key: 'd', metaKey: false, ctrlKey: false })).toBe(false);
+    } finally {
+      canvas.remove();
+      useUiStore.setState({ editRequestId: null });
+    }
+  });
+
+  it('duplicates the message whose words are being typed, not the sequence it is in', () => {
+    mount();
+    const { id } = useEditorStore.getState().addNode({ type: 'sequence', x: 0, y: 0 });
+    useEditorStore.getState().setSelection({ nodes: [id], edges: [] });
+    const [client, api] = ['Client', 'API'].map((called) => sequenceActions.addParticipant(id, { name: called, type: 'service' }));
+    const message = sequenceActions.addMessage(id, { from: client!, to: api! }, { operandId: null, index: 0 })!;
+    const canvas = document.body.appendChild(document.createElement('div'));
+    canvas.className = 'dc-canvas';
+    const words = canvas.appendChild(document.createElement('textarea'));
+    words.addEventListener('blur', () => { sequenceActions.setLabel(id, message, 'GET /cart'); sequenceActions.edit(id, null); });
+    words.focus();
+    try {
+      act(() => void words.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', code: 'KeyD', cancelable: true, bubbles: true, metaKey: MOD_SYMBOL === '⌘', ctrlKey: MOD_SYMBOL !== '⌘' })));
+      expect(useEditorStore.getState().document.nodes).toHaveLength(1);
+      expect(messagesOf(sequenceIn(id)!).map((entry) => entry.label)).toEqual(['GET /cart', 'GET /cart']);
+    } finally {
+      canvas.remove();
+      useUiStore.setState({ sequenceFocus: null, sequenceEdit: null });
+    }
   });
 
   it('duplicate (⌘D) adds a copy of the selection, matching its displayed shortcut', () => {
@@ -210,6 +293,76 @@ describe('keyboard dispatch — matches the shortcuts the UI displays', () => {
     const zoomReset = new KeyboardEvent('keydown', { key: '0', metaKey: true, cancelable: true, bubbles: true });
     act(() => void window.dispatchEvent(zoomReset));
     expect(zoomReset.defaultPrevented).toBe(true);
+  });
+});
+
+describe('keys on a keyboard that is not a US one', () => {
+  beforeEach(reset);
+  const nodes = () => useEditorStore.getState().document.nodes;
+  const selectNew = (type: 'service' | 'queue' = 'service') => {
+    const { id } = useEditorStore.getState().addNode({ type, x: 0, y: 0, text: 'Orders' });
+    act(() => useEditorStore.getState().setSelection({ nodes: [id], edges: [] }));
+  };
+
+  it('reads a chord by where the key is when the layout types another script', () => {
+    mount();
+    selectNew();
+    press('я', { ctrlKey: true, code: 'KeyZ' });
+    expect(nodes()).toEqual([]);
+    press('Я', { ctrlKey: true, shiftKey: true, code: 'KeyZ' });
+    expect(nodes()).toHaveLength(1);
+  });
+
+  it('turns a shape into what the letter says, not what a US keyboard has there', () => {
+    mount();
+    selectNew();
+    // ⇧Q on a French keyboard is pressed where a US one has A, which is Actor.
+    press('Q', { shiftKey: true, code: 'KeyA' });
+    expect(nodes()[0]!.type).toBe('queue');
+  });
+
+  it('opens the shortcuts wherever “?” is typed', () => {
+    mount();
+    for (const code of ['Slash', 'Minus', 'KeyM']) {
+      useUiStore.setState({ shortcutsOpen: false });
+      press('?', { shiftKey: true, code });
+      expect(useUiStore.getState().shortcutsOpen, code).toBe(true);
+    }
+  });
+});
+
+describe('letters typed over a selected shape', () => {
+  beforeEach(() => {
+    reset();
+    useUiStore.setState({ toasts: [] });
+  });
+  afterEach(() => useUiStore.setState({ pencil: null }));
+
+  it('says what ⇧ and a letter turned it into, and takes it back', () => {
+    mount();
+    const { id } = useEditorStore.getState().addNode({ type: 'service', x: 0, y: 0, text: 'Orders' });
+    act(() => useEditorStore.getState().setSelection({ nodes: [id], edges: [] }));
+    press('A', { shiftKey: true, code: 'KeyA' });
+    const [notice] = useUiStore.getState().toasts;
+    expect(notice!.message).toBe('Turned “Orders” into an Actor.');
+    act(() => notice!.action!.run());
+    expect(useEditorStore.getState().document.nodes[0]!.type).toBe('service');
+  });
+
+  it('picks up the eraser only where there is something to erase', () => {
+    mount();
+    press('e');
+    expect(useUiStore.getState().pencil).toBeNull();
+    press('h');
+    press('e');
+    expect(useUiStore.getState().pencil).toBe('eraser');
+    act(() => {
+      useUiStore.getState().setPencil(null);
+      const { document } = useEditorStore.getState();
+      useEditorStore.setState({ document: { ...document, ink: [{ id: 'i', points: [0, 0, 10, 10], width: 2 }] as never } });
+    });
+    press('e');
+    expect(useUiStore.getState().pencil).toBe('eraser');
   });
 });
 

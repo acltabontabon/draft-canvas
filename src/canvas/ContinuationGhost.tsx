@@ -1,13 +1,16 @@
 import { styledConnectorPath } from '../render/connectorStyle';
-import { memo, useMemo } from 'react';
+import { memo, useDeferredValue, useMemo } from 'react';
 import { categoryOf } from '../document/connectorSemantics';
 import { displayNameFor } from '../document/factory';
 import { relationshipCaptionLabel } from '../document/edgeSemantics';
 import type { DraftEdge, DraftNode } from '../document/types';
+import { touchingLine } from '../edges/contact';
 import { edgeRoutes } from '../edges/edgeRoutes';
 import { RESPONSE_DASH, dashForEdge, markerVariantForEdge } from '../edges/kindStyle';
-import { LABEL_LINE_GAP, captionAnchor, labelChipSide, labelLaneOffset, responseAwayAt, type Side } from '../edges/routing';
+import { LABEL_LINE_GAP, captionAnchor, captionAwayForLane, labelChipSide, labelLaneOffset, rectOf, responseAwayAt, type Side } from '../edges/routing';
+import { withWords } from '../edges/wordsPlan';
 import { fittedConnectorCaption, layoutEdgeLabel } from '../edges/labelLayout';
+import { drawnOf } from '../nodes/contact';
 import { baselineOf, type TextLayout } from '../render/text/layout';
 import { describeContext, describeNode } from '../nodes/describe';
 import { markerRef } from '../render/svg/markers';
@@ -46,7 +49,11 @@ const TARGET_OUTSET = 6;
 export const ContinuationGhost = memo(function ContinuationGhost() {
   const offer = useUiStore((state) => state.continuation);
   const anchor = useEditorStore((state) => (offer ? state.document.nodes.find((n) => n.id === offer.anchorId) : undefined));
-  if (!offer || !anchor) return null;
+  const offered = Boolean(offer && anchor);
+  // An offer comes up with the edit that prompts it, and to draw it the whole diagram is planned once
+  // more, as it would be: the edit is on screen first.
+  const drawn = useDeferredValue(offered);
+  if (!offer || !anchor || !drawn) return null;
   return <GhostBody offer={offer} anchor={anchor} />;
 });
 
@@ -218,6 +225,7 @@ export const GhostEdge = memo(function GhostEdge({
   obstacles,
   spread,
   tracks,
+  words: wordsSpot,
   caption: routedCaptionText,
   removed,
 }: GhostRoute & {
@@ -225,14 +233,20 @@ export const GhostEdge = memo(function GhostEdge({
   removed?: boolean;
 }) {
   const theme = useThemeValue();
-  const { lineWidth } = useDiagramStyle().connector;
+  const style = useDiagramStyle();
+  const { lineWidth } = style.connector;
   // The same inputs, and the same cache, as the real connector (`edges/edgeRoutes.ts`) — read, never
   // written: `'transient'`, so a preview's routes never push out the ones on screen.
   const routes = useMemo(
-    () => edgeRoutes(ghostRouteInputs(edge, { source, target, lane, spine, obstacles, spread, tracks, caption: routedCaptionText }), 'transient'),
-    [edge, source, target, lane, spine, obstacles, spread, tracks, routedCaptionText],
+    () => withWords(edgeRoutes(ghostRouteInputs(edge, { source, target, lane, spine, obstacles, spread, tracks, caption: routedCaptionText }), 'transient'), wordsSpot),
+    [edge, source, target, lane, spine, obstacles, spread, tracks, wordsSpot, routedCaptionText],
   );
   const route = routes.request;
+  // Run on to what each shape is drawn as, like the connector it will be (`edges/contact.ts`).
+  const met = {
+    source: edge.sourceAnchor?.participantId ? null : drawnOf(source, rectOf(source), style),
+    target: edge.targetAnchor?.participantId ? null : drawnOf(target, rectOf(target), style),
+  };
   // Its own words when it has them (a connector an agent is proposing usually does), else the
   // relationship's caption.
   const caption = edge.label
@@ -259,7 +273,7 @@ export const GhostEdge = memo(function GhostEdge({
     : edge.label
     ? layoutEdgeLabel(edge.label, undefined, route.labelRoom)
     : fittedConnectorCaption(caption, undefined, onStem ? route.trunkLabelRoom : route.labelRoom);
-  const at = captionAnchor(onStem ? (route.trunkLabelSide ?? route.labelSide) : route.labelSide, point.x, point.y, away);
+  const at = captionAnchor(onStem ? (route.trunkLabelSide ?? route.labelSide) : route.labelSide, point.x, point.y, captionAwayForLane(onStem ? 0 : lane, away, route.captionAway));
   const chip = edge.label && words ? ghostLabelLines(words, labelChipSide(route.labelSide, away), point) : null;
   const response = routes.response;
   // Always a literal colour from `theme`, on both branches: `Markers` mints every arrowhead once,
@@ -274,7 +288,7 @@ export const GhostEdge = memo(function GhostEdge({
   return (
     <g>
       <path
-        d={styledConnectorPath(route.d, edge)}
+        d={styledConnectorPath(touchingLine(route, met.source, met.target).d, edge)}
         fill="none"
         stroke={color}
         strokeWidth={lineWidth}
@@ -286,7 +300,7 @@ export const GhostEdge = memo(function GhostEdge({
           draw it. */}
       {response && (
         <path
-          d={styledConnectorPath(response.d, edge)}
+          d={styledConnectorPath(touchingLine(response, met.target, met.source).d, edge)}
           fill="none"
           stroke={color}
           strokeWidth={1}
@@ -350,6 +364,7 @@ function sameGhostEdge(a: GhostRoute & { edge: DraftEdge; removed?: boolean }, b
     a.removed === b.removed &&
     (a.spread === b.spread || JSON.stringify(a.spread) === JSON.stringify(b.spread)) &&
     (a.tracks === b.tracks || JSON.stringify(a.tracks) === JSON.stringify(b.tracks)) &&
+    (a.words === b.words || JSON.stringify(a.words) === JSON.stringify(b.words)) &&
     (a.obstacles === b.obstacles ||
       (a.obstacles.length === b.obstacles.length && a.obstacles.every((rect, index) => rect === b.obstacles[index])))
   );
