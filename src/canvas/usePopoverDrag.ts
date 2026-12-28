@@ -27,9 +27,15 @@ export function usePopoverDrag(ref: RefObject<HTMLElement | null>, owner: string
   useEffect(() => {
     const canvas = moved ? ref.current?.closest('.react-flow') : null;
     if (!canvas) return;
+    let size: string | null = null;
     const bringBack = () => {
+      // A watcher speaks up once by itself, with nothing resized: a panel growing under its own
+      // field's grip, which is what marked it moved, was pulled up from under the pointer.
+      const now = `${canvas.clientWidth}x${canvas.clientHeight}`;
+      const resized = size !== null && size !== now;
+      size = now;
       const panel = ref.current;
-      if (!panel || drag.current) return;
+      if (!resized || !panel || drag.current) return;
       const box = panel.getBoundingClientRect();
       const bounds = canvas.getBoundingClientRect();
       // The top left corner wins where it cannot all fit: that is where its handle and × are reached from.
