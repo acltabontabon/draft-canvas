@@ -14,8 +14,9 @@
  * tabs hear about a change through a `BroadcastChannel` and read again.
  */
 
-import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import type { DBSchema, IDBPDatabase } from 'idb';
 import { isRecord } from '../lib/isRecord';
+import { keptDatabase } from '../lib/keptDatabase';
 import { applyPatch, cleanCollectionName, isEmptyMeta, META_LIMITS, mergeMeta, newCollectionId, readCollection, readMeta, readSavedSearch, type Collection, type MetaPatch, type SavedSearch } from '../library/meta';
 import { EXTRACTOR_VERSION, type Derived, type Folio, type FolioChange, type UserMeta } from '../library/types';
 
@@ -66,44 +67,18 @@ export interface LibraryState {
   epoch: number;
 }
 
-let metaOpening: Promise<IDBPDatabase<MetaDb> | null> | null = null;
-let cacheOpening: Promise<IDBPDatabase<CacheDb> | null> | null = null;
+const keptMeta = keptDatabase<MetaDb>(META_DB, 1, (db) => {
+  db.createObjectStore('entries');
+  db.createObjectStore('collections', { keyPath: 'id' });
+  db.createObjectStore('state');
+});
+const keptCache = keptDatabase<CacheDb>(CACHE_DB, 2, (db, oldVersion) => {
+  if (oldVersion < 1) db.createObjectStore('derived');
+  if (oldVersion < 2) db.createObjectStore('previews').createIndex('shownAt', 'shownAt');
+});
 
-function metaDb(): Promise<IDBPDatabase<MetaDb> | null> {
-  metaOpening ??= openDB<MetaDb>(META_DB, 1, {
-    upgrade(db) {
-      db.createObjectStore('entries');
-      db.createObjectStore('collections', { keyPath: 'id' });
-      db.createObjectStore('state');
-    },
-    // Another tab of a newer build wants a newer version: let it, and open again next time.
-    blocking(_current, _next, event) {
-      (event.target as IDBDatabase | null)?.close();
-      metaOpening = null;
-    },
-  }).catch(() => {
-    metaOpening = null;
-    return null;
-  });
-  return metaOpening;
-}
-
-function cacheDb(): Promise<IDBPDatabase<CacheDb> | null> {
-  cacheOpening ??= openDB<CacheDb>(CACHE_DB, 2, {
-    upgrade(db, oldVersion) {
-      if (oldVersion < 1) db.createObjectStore('derived');
-      if (oldVersion < 2) db.createObjectStore('previews').createIndex('shownAt', 'shownAt');
-    },
-    blocking(_current, _next, event) {
-      (event.target as IDBDatabase | null)?.close();
-      cacheOpening = null;
-    },
-  }).catch(() => {
-    cacheOpening = null;
-    return null;
-  });
-  return cacheOpening;
-}
+const metaDb = (): Promise<IDBPDatabase<MetaDb> | null> => keptMeta.open().catch(() => null);
+const cacheDb = (): Promise<IDBPDatabase<CacheDb> | null> => keptCache.open().catch(() => null);
 
 let channel: BroadcastChannel | null = null;
 /**
@@ -617,11 +592,7 @@ export async function importLibrary(backup: LibraryBackup, ids: ReadonlyMap<stri
 
 /** Test seam: closes and deletes both databases, so the next call starts empty. */
 export async function __resetLibraryStore(): Promise<void> {
-  const [meta, cache] = await Promise.all([metaOpening, cacheOpening]);
-  meta?.close();
-  cache?.close();
-  metaOpening = null;
-  cacheOpening = null;
+  await Promise.all([keptMeta.close(), keptCache.close()]);
   putsUnweighed = WEIGH_EVERY - 1;
   await Promise.all([META_DB, CACHE_DB].map((name) => new Promise<void>((resolve) => {
     const request = indexedDB.deleteDatabase(name);

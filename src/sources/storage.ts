@@ -23,12 +23,13 @@
  * another tab wrote never reaches the editor unchecked.
  */
 
-import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import type { DBSchema, IDBPDatabase } from 'idb';
 import { checkedPath, checkedSourceId, COMMIT, DISCOVERY_LIMITS, parseSnapshot, snapshotText, type ParseResult, type Ref, type Snapshot } from '../discovery/contract';
 import { LISTING_TOKEN, normalizeScope } from '../discovery/reader';
 import { utf8Length } from '../discovery/refusals';
 import { LIMITS } from '../document/limits';
 import { isRecord } from '../lib/isRecord';
+import { keptDatabase } from '../lib/keptDatabase';
 import type { Awareness, Freshness, IdentitySignal, Relocated, Subject } from '../living/contract';
 
 const SOURCES_DB_NAME = 'draft-canvas-sources';
@@ -157,27 +158,19 @@ interface SourcesDb extends DBSchema {
   owners: { key: string; value: { key: string; diagramId: string } };
 }
 
-let opening: Promise<IDBPDatabase<SourcesDb> | null> | null = null;
+const kept = keptDatabase<SourcesDb>(SOURCES_DB_NAME, SOURCES_DB_VERSION, (db) => {
+  if (!db.objectStoreNames.contains('sources')) db.createObjectStore('sources', { keyPath: ['diagramId', 'sourceId'] });
+  if (!db.objectStoreNames.contains('snapshots')) db.createObjectStore('snapshots', { keyPath: ['diagramId', 'sourceId', 'slot'] });
+  if (!db.objectStoreNames.contains('folders')) db.createObjectStore('folders', { keyPath: ['diagramId', 'sourceId'] });
+  if (!db.objectStoreNames.contains('owners')) db.createObjectStore('owners', { keyPath: 'key' });
+  if (!db.objectStoreNames.contains('baselines')) db.createObjectStore('baselines', { keyPath: ['diagramId', 'sourceId', 'context'] });
+});
 
-function database(): Promise<IDBPDatabase<SourcesDb> | null> {
-  opening ??= openDB<SourcesDb>(SOURCES_DB_NAME, SOURCES_DB_VERSION, {
-    upgrade(db) {
-      if (!db.objectStoreNames.contains('sources')) db.createObjectStore('sources', { keyPath: ['diagramId', 'sourceId'] });
-      if (!db.objectStoreNames.contains('snapshots')) db.createObjectStore('snapshots', { keyPath: ['diagramId', 'sourceId', 'slot'] });
-      if (!db.objectStoreNames.contains('folders')) db.createObjectStore('folders', { keyPath: ['diagramId', 'sourceId'] });
-      if (!db.objectStoreNames.contains('owners')) db.createObjectStore('owners', { keyPath: 'key' });
-      if (!db.objectStoreNames.contains('baselines')) db.createObjectStore('baselines', { keyPath: ['diagramId', 'sourceId', 'context'] });
-    },
-  }).catch(() => {
-    opening = null;
-    return null;
-  });
-  return opening;
-}
+const database = (): Promise<IDBPDatabase<SourcesDb> | null> => kept.open().catch(() => null);
 
 /** Forgets the open database, so a test that swaps `indexedDB` starts from an empty one. */
 export function __resetSourcesDbForTests(): void {
-  opening = null;
+  kept.forget();
   sessionKeys.clear();
   claims.clear();
   wanted.clear();

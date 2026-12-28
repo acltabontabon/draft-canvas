@@ -8,7 +8,8 @@
  * the session, it just isn't remembered.
  */
 
-import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import type { DBSchema, IDBPDatabase } from 'idb';
+import { keptDatabase } from '../lib/keptDatabase';
 import type { GalleryCatalog } from './catalog';
 
 const DB_NAME = 'draft-canvas-starters';
@@ -24,20 +25,12 @@ interface GalleryDb extends DBSchema {
   files: { key: string; value: { sha256: string; text: string } };
 }
 
-let opening: Promise<IDBPDatabase<GalleryDb> | null> | null = null;
+const kept = keptDatabase<GalleryDb>(DB_NAME, DB_VERSION, (db) => {
+  if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta');
+  if (!db.objectStoreNames.contains('files')) db.createObjectStore('files', { keyPath: 'sha256' });
+});
 
-function database(): Promise<IDBPDatabase<GalleryDb> | null> {
-  opening ??= openDB<GalleryDb>(DB_NAME, DB_VERSION, {
-    upgrade(db) {
-      if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta');
-      if (!db.objectStoreNames.contains('files')) db.createObjectStore('files', { keyPath: 'sha256' });
-    },
-  }).catch(() => {
-    opening = null;
-    return null;
-  });
-  return opening;
-}
+const database = (): Promise<IDBPDatabase<GalleryDb> | null> => kept.open().catch(() => null);
 
 async function readMeta<T>(key: string): Promise<T | undefined> {
   try {

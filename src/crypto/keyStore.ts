@@ -1,4 +1,5 @@
-import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import type { DBSchema } from 'idb';
+import { keptDatabase } from '../lib/keptDatabase';
 import { AES_GCM, AES_KEY_LENGTH } from './types';
 
 /**
@@ -35,20 +36,7 @@ interface KeyDb extends DBSchema {
   };
 }
 
-let dbPromise: Promise<IDBPDatabase<KeyDb>> | null = null;
-
-function openKeyDb(): Promise<IDBPDatabase<KeyDb>> {
-  dbPromise ??= openDB<KeyDb>(KEY_DB_NAME, KEY_DB_VERSION, {
-    upgrade(database) {
-      database.createObjectStore(KEY_STORE);
-    },
-  }).catch((error: unknown) => {
-    // A cached rejection would fail every later save and load until reload.
-    dbPromise = null;
-    throw error;
-  });
-  return dbPromise;
-}
+const kept = keptDatabase<KeyDb>(KEY_DB_NAME, KEY_DB_VERSION, (database) => void database.createObjectStore(KEY_STORE));
 
 let cachedKey: Promise<CryptoKey> | null = null;
 let cachedRead: Promise<CryptoKey | null> | null = null;
@@ -59,7 +47,7 @@ let cachedRead: Promise<CryptoKey | null> | null = null;
  */
 export function getMasterKey(): Promise<CryptoKey | null> {
   cachedRead ??= (async () => {
-    const db = await openKeyDb();
+    const db = await kept.open();
     return (await db.get(KEY_STORE, MASTER_KEY_ID)) ?? null;
   })().catch((error: unknown) => {
     cachedRead = null;
@@ -84,7 +72,7 @@ export function getOrCreateMasterKey(): Promise<CryptoKey> {
 }
 
 async function loadOrGenerateMasterKey(): Promise<CryptoKey> {
-  const db = await openKeyDb();
+  const db = await kept.open();
   const existing = await db.get(KEY_STORE, MASTER_KEY_ID);
   if (existing) return existing;
 
@@ -117,5 +105,5 @@ async function loadOrGenerateMasterKey(): Promise<CryptoKey> {
 export function __resetKeyCacheForTests(): void {
   cachedKey = null;
   cachedRead = null;
-  dbPromise = null;
+  kept.forget();
 }

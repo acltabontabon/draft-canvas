@@ -6,8 +6,9 @@
  * Every read tolerates a missing or blocked database — without storage a relay still works for the
  * session, it just isn't remembered — and everything read is checked (`relayProfileOf`) before use.
  */
-import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import type { DBSchema, IDBPDatabase } from 'idb';
 import { MAX_RELAY_PROFILES, relayProfileOf, type RelayProfile } from '../collab/relayProfile';
+import { keptDatabase } from '../lib/keptDatabase';
 
 const RELAY_DB_NAME = 'draft-canvas-relays';
 const RELAY_DB_VERSION = 1;
@@ -16,22 +17,14 @@ interface RelayDb extends DBSchema {
   profiles: { key: string; value: RelayProfile };
 }
 
-let opening: Promise<IDBPDatabase<RelayDb> | null> | null = null;
+const kept = keptDatabase<RelayDb>(RELAY_DB_NAME, RELAY_DB_VERSION, (db) => {
+  if (!db.objectStoreNames.contains('profiles')) db.createObjectStore('profiles', { keyPath: 'id' });
+});
 
-function database(): Promise<IDBPDatabase<RelayDb> | null> {
-  opening ??= openDB<RelayDb>(RELAY_DB_NAME, RELAY_DB_VERSION, {
-    upgrade(db) {
-      if (!db.objectStoreNames.contains('profiles')) db.createObjectStore('profiles', { keyPath: 'id' });
-    },
-  }).catch(() => {
-    opening = null;
-    return null;
-  });
-  return opening;
-}
+const database = (): Promise<IDBPDatabase<RelayDb> | null> => kept.open().catch(() => null);
 
 export function __resetRelayDbForTests(): void {
-  opening = null;
+  kept.forget();
 }
 
 /** Every relay saved on this device, oldest first. */

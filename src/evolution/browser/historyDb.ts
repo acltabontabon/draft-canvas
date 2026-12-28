@@ -9,7 +9,8 @@
  * a crash can lose at most the write in flight and never one already reported. The name is a
  * constant (tests/privacy.test.ts): storage is per origin, never derived from the URL.
  */
-import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import type { DBSchema, IDBPDatabase } from 'idb';
+import { keptDatabase } from '../../lib/keptDatabase';
 import type { Entry, KvStore } from './kvfs';
 
 const HISTORY_DB_NAME = 'draft-canvas-history';
@@ -20,25 +21,12 @@ interface HistoryDb extends DBSchema {
   state: { key: string; value: unknown };
 }
 
-let opening: Promise<IDBPDatabase<HistoryDb>> | undefined;
+const kept = keptDatabase<HistoryDb>(HISTORY_DB_NAME, HISTORY_DB_VERSION, (database) => {
+  if (!database.objectStoreNames.contains('files')) database.createObjectStore('files');
+  if (!database.objectStoreNames.contains('state')) database.createObjectStore('state');
+});
 
-export function historyDb(): Promise<IDBPDatabase<HistoryDb>> {
-  opening ??= openDB<HistoryDb>(HISTORY_DB_NAME, HISTORY_DB_VERSION, {
-    upgrade(database) {
-      if (!database.objectStoreNames.contains('files')) database.createObjectStore('files');
-      if (!database.objectStoreNames.contains('state')) database.createObjectStore('state');
-    },
-    blocking(_current, _next, event) {
-      // Another tab is upgrading: let it, and reopen on the next call.
-      (event.target as IDBDatabase | null)?.close();
-      opening = undefined;
-    },
-  }).catch((error: unknown) => {
-    opening = undefined;
-    throw error;
-  });
-  return opening;
-}
+export const historyDb = (): Promise<IDBPDatabase<HistoryDb>> => kept.open();
 
 const STRICT = { durability: 'strict' } as const;
 

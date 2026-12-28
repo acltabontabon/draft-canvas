@@ -8,10 +8,11 @@
  * record an older build or another tab wrote can never reach a renderer unchecked.
  */
 
-import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import type { DBSchema, IDBPDatabase } from 'idb';
 import { normalizeStyle, STYLE_KINDS, STYLE_LIMITS, type DocumentStyle } from '../document/style';
 import { ACCENTS, ACTOR_FRAMES, NODE_TYPES, type Accent, type ActorFrame, type DraftNodeType } from '../document/types';
 import { isRecord } from '../lib/isRecord';
+import { keptDatabase } from '../lib/keptDatabase';
 
 const STYLE_DB_NAME = 'draft-canvas-styles';
 const STYLE_DB_VERSION = 2;
@@ -44,24 +45,16 @@ interface StyleDb extends DBSchema {
   meta: { key: string; value: unknown };
 }
 
-let opening: Promise<IDBPDatabase<StyleDb> | null> | null = null;
+const kept = keptDatabase<StyleDb>(STYLE_DB_NAME, STYLE_DB_VERSION, (db) => {
+  if (!db.objectStoreNames.contains('profiles')) db.createObjectStore('profiles', { keyPath: 'id' });
+  if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta');
+});
 
-function database(): Promise<IDBPDatabase<StyleDb> | null> {
-  opening ??= openDB<StyleDb>(STYLE_DB_NAME, STYLE_DB_VERSION, {
-    upgrade(db) {
-      if (!db.objectStoreNames.contains('profiles')) db.createObjectStore('profiles', { keyPath: 'id' });
-      if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta');
-    },
-  }).catch(() => {
-    opening = null;
-    return null;
-  });
-  return opening;
-}
+const database = (): Promise<IDBPDatabase<StyleDb> | null> => kept.open().catch(() => null);
 
 /** Forgets the open database, so a test that swaps `indexedDB` starts from an empty one. */
 export function __resetStyleDbForTests(): void {
-  opening = null;
+  kept.forget();
 }
 
 const PROFILE_ID = /^p_[0-9A-Za-z]{6,40}$/;

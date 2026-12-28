@@ -122,6 +122,8 @@ const EVOLUTION_FROM_ELSEWHERE = [
   'src/collab/fileIndex.ts',
   'src/collab/apply.ts',
   'src/collab/repair.ts',
+  // Opening a database again once its connection is gone: one way for every store.
+  'src/lib/keptDatabase.ts',
 ];
 
 describe('the dependency rules are kept', () => {
@@ -174,7 +176,7 @@ describe('the dependency rules are kept', () => {
     });
   });
 
-  // "`depth/`, `gallery/` and `traffic/` import only `document/`; `layout/` also imports
+  // "`depth/`, `gallery/` (and `lib/keptDatabase.ts`) and `traffic/` import only `document/`; `layout/` also imports
   // `edges/bundles`. `collab/` imports `document/`, `depth/` and `lib/`. `history/` imports
   // `document/` and `depth/`, plus `collab/selective`'s `changeKeys`. `continuation/` also imports
   // `render/text` and `edges/` routing helpers; `openPoints/` also imports `depth/` and `render/`."
@@ -182,7 +184,8 @@ describe('the dependency rules are kept', () => {
   it.each([
     ['document', within('lib')],
     ['depth', within('document')],
-    ['gallery', within('document')],
+    // And the one way a database of the app's own is kept open, which imports nothing here.
+    ['gallery', (to: string) => within('document')(to) || to === 'src/lib/keptDatabase.ts'],
     // The loop finder is shared with the architecture model (`model/scc.ts`), the one implementation.
     ['traffic', within('document', 'model')],
     // The architecture read out of the file: derived from the model and the room tree, and from

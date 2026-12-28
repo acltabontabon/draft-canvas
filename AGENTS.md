@@ -78,6 +78,8 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
 - Only `src/desktop/tauri/` imports `@tauri-apps/*`. Other code uses `DesktopApi` in
   `src/desktop/api.ts`; desktop-only code stays behind `__DESKTOP__`.
 - Use `localStorage` only for tiny preferences through `src/lib/preferences.ts`. Documents use IndexedDB.
+- A database of the app's own beside the diagrams' is opened through `lib/keptDatabase.ts`, never `openDB`
+  by hand: it forgets a connection the browser dropped, so the next use opens another.
 - Starters are `.draftcanvas` files in the public starters gallery
   (github.com/acltabontabon/draft-canvas-starters), not app code. `src/gallery/` reads them only
   after the person chooses **Load starters**; `src/gallery/remote.ts` is the only `fetch` in `src/`,
@@ -1370,7 +1372,7 @@ and the presence hooks in `ui/collab/`. The theme and personality hooks live in 
 labels and presets in `lib/`.
 Library and editor are states of `src/App.tsx`, with no router. Keep the editor's Vite `base: './'`.
 
-`capability/` imports nothing. `depth/` and `gallery/` import only `document/`; `traffic/` also imports `model/`'s loop finder; `layout/` also imports `edges/bundles`. `camera/` imports only `document/`, and `junctions/` also imports it; `model/` imports `document/`, `depth/` and `appearances/`; `appearances/` imports `document/` and `depth/`; `checks/` imports those, `model/`, `traffic/` and `discovery/`; `discovery/` imports `document/` and `lib/sha256.ts`. `sources/` imports `document/`, `lib/`, `living/contract` and, from `discovery/`, only its contract, reader, refusals, `.gitignore` matcher, protocol and comparison. `living/` imports `document/`, `depth/`, `lib/sha256.ts` and discovery's contract, comparison and sentences. `junctions/` imports `document/` and `depth/`, and so does `resilience/`. `library/` imports `document/`, `depth/`, `lib/sha256.ts` and `lib/isRecord.ts`. `collab/`
+`capability/` imports nothing. `depth/` and `gallery/` import only `document/` (`gallery/` and `evolution/` also `lib/keptDatabase.ts`); `traffic/` also imports `model/`'s loop finder; `layout/` also imports `edges/bundles`. `camera/` imports only `document/`, and `junctions/` also imports it; `model/` imports `document/`, `depth/` and `appearances/`; `appearances/` imports `document/` and `depth/`; `checks/` imports those, `model/`, `traffic/` and `discovery/`; `discovery/` imports `document/` and `lib/sha256.ts`. `sources/` imports `document/`, `lib/`, `living/contract` and, from `discovery/`, only its contract, reader, refusals, `.gitignore` matcher, protocol and comparison. `living/` imports `document/`, `depth/`, `lib/sha256.ts` and discovery's contract, comparison and sentences. `junctions/` imports `document/` and `depth/`, and so does `resilience/`. `library/` imports `document/`, `depth/`, `lib/sha256.ts` and `lib/isRecord.ts`. `collab/`
 imports `document/`, `depth/` and `lib/`. `history/` imports `document/` and `depth/`, plus `collab/selective`'s
 `changeKeys`, which records what an edit touched while a session is live. `continuation/` also imports
 `render/text` and `edges/` routing helpers; `openPoints/` also imports `depth/` and `render/` types. None of these import UI, canvas or
