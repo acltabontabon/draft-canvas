@@ -85,7 +85,9 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
   several lines are read as Mermaid reads them.
 - **Exported pictures** — A line that curves past its bends is no longer cut off, and in Draft and
   Sketch every outline closes.
-- **Style packs** — An API is drawn as an API again.
+- **Style packs** — Every pack draws the new shapes in its own look, and an API as a picture of its
+  own. Add a pack again to get them.
+- **Your own drawings for shapes** — A solid outline round a see-through fill stays solid.
 - **Files that can't be opened** — Said in plain words, and a damaged file is told apart from one
   that isn't a diagram.
 

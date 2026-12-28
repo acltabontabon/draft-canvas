@@ -397,30 +397,44 @@ export function importSvgArt(text: string, mode: SvgArtMode = 'diagram'): SvgArt
     return luminance(paint.hex) > 0.6 ? 'fill' : 'line';
   };
 
-  const paths: ArtPath[] = [];
-  for (const item of drawn) {
-    const fill = painted(item.fill, 'fill');
-    const stroke = painted(item.stroke, 'stroke');
-    if (!fill && !stroke) continue;
-    const opacity = Math.round(Math.min(1, fill ? item.fillAlpha : item.strokeAlpha) * 100) / 100;
-    const path: ArtPath = { d: written(transformed(item.segments, place), bounds.x, bounds.y) };
-    if (fill) path.fill = fill;
-    if (stroke) {
-      path.stroke = stroke;
-      path.sw = Math.round(Math.min(STYLE_LIMITS.maxArtStrokeWidth, Math.max(0.1, item.strokeWidth * scale)) * 100) / 100;
+  // A path keeps one opacity. `apart`, a see-through fill inside a solid outline is two paths; as
+  // one, the outline is as faint as the fill.
+  const stored = (apart: boolean): ArtPath[] => {
+    const paths: ArtPath[] = [];
+    const put = (d: string, fill: ArtPaint | undefined, stroke: ArtPaint | undefined, alpha: number, item: (typeof drawn)[number]) => {
+      const path: ArtPath = { d };
+      if (fill) path.fill = fill;
+      if (stroke) {
+        path.stroke = stroke;
+        path.sw = Math.round(Math.min(STYLE_LIMITS.maxArtStrokeWidth, Math.max(0.1, item.strokeWidth * scale)) * 100) / 100;
+      }
+      if (alpha < 1) path.o = alpha;
+      if (item.evenodd && fill) path.rule = 'evenodd';
+      // Neighbours painted alike are one path: a picture of many small pieces is still a few paths.
+      const last = paths[paths.length - 1];
+      if (last && last.fill === path.fill && last.stroke === path.stroke && last.sw === path.sw && last.o === path.o && last.rule === path.rule && !stroke) last.d += path.d;
+      else paths.push(path);
+    };
+    for (const item of drawn) {
+      const fill = painted(item.fill, 'fill');
+      const stroke = painted(item.stroke, 'stroke');
+      if (!fill && !stroke) continue;
+      const d = written(transformed(item.segments, place), bounds.x, bounds.y);
+      const [inside, outline] = [item.fillAlpha, item.strokeAlpha].map((alpha) => Math.round(Math.min(1, alpha) * 100) / 100) as [number, number];
+      if (apart && fill && stroke && inside !== outline) {
+        put(d, fill, undefined, inside, item);
+        put(d, undefined, stroke, outline, item);
+      } else put(d, fill, stroke, fill ? inside : outline, item);
     }
-    if (opacity < 1) path.o = opacity;
-    if (item.evenodd && fill) path.rule = 'evenodd';
-    // Neighbours painted alike are one path: a picture of many small pieces is still a few paths.
-    const last = paths[paths.length - 1];
-    if (last && last.fill === path.fill && last.stroke === path.stroke && last.sw === path.sw && last.o === path.o && last.rule === path.rule && !stroke) last.d += path.d;
-    else paths.push(path);
-  }
+    return paths;
+  };
+  const paths = stored(true);
   if (paths.length === 0) return { ok: false, message: NOTHING_DRAWN };
 
-  const body = { w, h, paths };
-  const asset = normalizeAsset({ id: idOf(body), ...body });
-  // Whatever the checks refuse, they refuse for size: everything else here is already the stored form.
+  const assetOf = (body: Pick<StyleAsset, 'w' | 'h' | 'paths'>) => normalizeAsset({ id: idOf(body), ...body });
+  // Whatever the checks refuse, they refuse for size: everything else here is already the stored
+  // form. A picture with no room for its outlines apart is kept with them faint, not refused.
+  const asset = assetOf({ w, h, paths }) ?? assetOf({ w, h, paths: stored(false) });
   if (!asset) return { ok: false, message: TOO_DETAILED };
   return { ok: true, asset, notes: [...notes] };
 }

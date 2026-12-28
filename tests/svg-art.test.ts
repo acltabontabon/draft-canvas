@@ -129,6 +129,21 @@ describe('importing an SVG', () => {
     expect(asset.paths[1]!.fill).toBeUndefined();
   });
 
+  it('keeps a solid outline solid round a see-through fill', () => {
+    const lid = (at: number) => `<path d="M${at} 0h10v10z" fill="#f00" fill-opacity=".5" stroke="#00a" stroke-width="2"/>`;
+    const { asset } = imported(svg(lid(0)), 'original');
+    // Two paths, the outline over the fill: one path has one opacity, and gave the outline the fill's.
+    expect(asset.paths).toEqual([
+      { d: asset.paths[1]!.d, fill: '#ff0000', o: 0.5 },
+      { d: asset.paths[0]!.d, stroke: '#0000aa', sw: 2 },
+    ]);
+    // Faded as a whole, it is one drawing at one opacity, as it always was.
+    expect(imported(svg('<path d="M0 0h10v10z" fill="#f00" stroke="#00a" opacity=".5"/>'), 'original').asset.paths).toMatchObject([{ fill: '#ff0000', stroke: '#0000aa', o: 0.5 }]);
+    // With no room for the outlines on their own the picture is still taken.
+    const many = Math.floor(STYLE_LIMITS.maxAssetPaths / 2) + 1;
+    expect(imported(svg(Array.from({ length: many }, (_, i) => lid(i)).join('')), 'original').asset.paths).toHaveLength(many);
+  });
+
   it('leaves out what a drawing cannot keep, and says so', () => {
     const { asset, notes } = imported(
       svg(
