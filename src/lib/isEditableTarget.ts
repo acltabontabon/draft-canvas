@@ -54,6 +54,14 @@ export function isInOwnKeyboardRegion(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest('[data-dc-keyboard-region]') !== null;
 }
 
+/** A dialog: `Modal`'s own mark, or `aria-modal` on the few that are drawn without it. */
+export const MODAL_SELECTOR = '[data-dc-modal], [aria-modal="true"]';
+
+/** Whether a modal dialog is up: the editor's shortcuts, chords as well as bare keys, stand down. */
+export function modalIsOpen(): boolean {
+  return document.querySelector(MODAL_SELECTOR) !== null;
+}
+
 /**
  * Whether something that stacks above the canvas's own popovers is open — a modal, the command
  * palette, or a menu. Those popovers listen for Escape on `window` in the capture phase, and
@@ -61,7 +69,7 @@ export function isInOwnKeyboardRegion(target: EventTarget | null): boolean {
  * ⌘K closed the palette and the attachment card behind it together.
  */
 export function overlayAboveCanvasIsOpen(): boolean {
-  return document.querySelector('[aria-modal="true"], [role="menu"]') !== null;
+  return document.querySelector(`${MODAL_SELECTOR}, [role="menu"]`) !== null;
 }
 
 /** Whether `pasted` put in at the caret would not fit the length this field stops at. */

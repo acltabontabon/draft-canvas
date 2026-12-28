@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { logDiagnostic } from '../../lib/diagnostics';
 import { useShallow } from 'zustand/react/shallow';
 import { downloadBlob } from '../../export/download';
 import { fileNameFor } from '../../export/project';
@@ -60,9 +61,10 @@ function TextPref({ prefKey, label, placeholder }: { prefKey: string; label: str
       placeholder={placeholder}
       maxLength={64}
       value={value}
-      onChange={(event) => setValue(event.target.value)}
-      onBlur={() => {
-        const next = value.trim();
+      // Kept as it is typed: closed with Escape, Settings goes without the field ever being left.
+      onChange={(event) => {
+        setValue(event.target.value);
+        const next = event.target.value.trim();
         if (next) writePreference(prefKey, next);
         else removePreference(prefKey);
       }}
@@ -102,6 +104,18 @@ export function HistorySettings({ children, storage }: { children?: ReactNode; s
   }, [changes]);
 
   const others = shared === 1 ? 'the other diagram' : `the ${shared} other diagrams`;
+
+  /** Said either way: a removal that failed (no room, a busy database) looked like one that worked. */
+  const removeHistory = async (done: string, options?: { everywhere: true }) => {
+    setMessage(null);
+    try {
+      await historyService().removeHistory(options);
+      setMessage(done);
+    } catch (error) {
+      logDiagnostic(error, { operation: 'history-remove' });
+      setMessage('The history could not be removed. Try again.');
+    }
+  };
 
   const exportHistory = async () => {
     setMessage(null);
@@ -214,19 +228,13 @@ export function HistorySettings({ children, storage }: { children?: ReactNode; s
                 label="Remove this diagram’s history…"
                 confirmLabel="Remove from this diagram"
                 warning={`${shared === 1 ? 'Another diagram on this device continues' : `${shared} other diagrams on this device continue`} this history, so it is kept for ${shared === 1 ? 'that diagram' : 'them'} and nothing is deleted. This diagram stops using it and stays as it is. Recording starts a new history with your next change unless you turn it off above first.`}
-                onConfirm={async () => {
-                  await historyService().removeHistory();
-                  setMessage(`This diagram no longer uses that history. It is still on this device for ${others}.`);
-                }}
+                onConfirm={() => removeHistory(`This diagram no longer uses that history. It is still on this device for ${others}.`)}
               />
               <ConfirmAction
                 label="Delete the shared history…"
                 confirmLabel="Delete for every diagram"
                 warning={`Every revision of this history on this device is deleted, for this diagram and ${others} that ${shared === 1 ? 'continues' : 'continue'} it. The diagrams stay as they are. Exported or published copies are not affected.`}
-                onConfirm={async () => {
-                  await historyService().removeHistory({ everywhere: true });
-                  setMessage('The shared history was removed from this device.');
-                }}
+                onConfirm={() => removeHistory('The shared history was removed from this device.', { everywhere: true })}
               />
             </>
           ) : (
@@ -235,10 +243,7 @@ export function HistorySettings({ children, storage }: { children?: ReactNode; s
               confirmLabel="Remove history"
               disabled={!repoId}
               warning="Every revision of this diagram on this device is deleted. The diagram stays as it is. Exported or published copies are not affected. Recording starts again with your next change unless you turn it off above first."
-              onConfirm={async () => {
-                await historyService().removeHistory();
-                setMessage('This diagram’s history was removed from this device.');
-              }}
+              onConfirm={() => removeHistory('This diagram’s history was removed from this device.')}
             />
           )}
         </div>

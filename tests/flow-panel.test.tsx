@@ -71,6 +71,75 @@ describe('FlowPanel', () => {
     expect(screen.getByRole('button', { name: 'Present Shared flow' })).toBeEnabled();
   });
 
+  // Was: the focus fell to the page with the row or field it was on, and the next key was the canvas's.
+  describe('keeps the focus in the panel', () => {
+    const focused = () => document.activeElement as HTMLElement;
+    const settled = () => act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+    const twoFlows = () => {
+      const edge = addConnectedPair();
+      const state = useEditorStore.getState();
+      const id = state.createFlow('First')!;
+      state.addEdgeToFlow(id, edge.id);
+      state.createFlow('Second');
+      mount();
+    };
+    const row = (title: string) => rowFor(title).querySelector<HTMLElement>('.dc-flow-row') ?? rowFor(title).closest<HTMLElement>('.dc-flow-row')!;
+
+    it('on the next row when a flow is deleted from the keyboard, and on New flow after the last', async () => {
+      twoFlows();
+      row('First').focus();
+      fireEvent.keyDown(row('First'), { key: 'Delete' });
+      await settled();
+      expect(focused()).toBe(row('Second'));
+      fireEvent.keyDown(row('Second'), { key: 'Delete' });
+      await settled();
+      expect(focused()).not.toBe(document.body);
+      expect(focused().closest('.dc-flow-panel')).not.toBeNull();
+    });
+
+    it.each(['Enter', 'Escape'])('on the flow’s row when its name is finished with %s', async (key) => {
+      twoFlows();
+      row('Second').focus();
+      fireEvent.keyDown(row('Second'), { key: 'F2' });
+      fireEvent.keyDown(screen.getByLabelText('Flow name'), { key });
+      await settled();
+      expect(focused()).toBe(row('Second'));
+    });
+
+    it('on the caption when its words are finished', async () => {
+      twoFlows();
+      fireEvent.click(within(rowFor('First')).getByRole('button', { name: 'Expand' }));
+      fireEvent.click(document.querySelector('.dc-flow-step-caption')!);
+      const field = screen.getByLabelText('Caption for step 1');
+      fireEvent.input(field, { target: { value: 'Asks for a price' } });
+      fireEvent.keyDown(field, { key: 'Enter' });
+      await settled();
+      expect(focused()).toHaveTextContent('Asks for a price');
+      expect(focused()).toHaveClass('dc-flow-step-caption');
+    });
+
+    it('and gives it back to what outside the panel asked for the name', async () => {
+      twoFlows();
+      const chip = document.body.appendChild(document.createElement('button'));
+      chip.focus();
+      const { id } = useEditorStore.getState().document.flows[1]!;
+      act(() => useUiStore.getState().requestFlowRename(id));
+      fireEvent.keyDown(screen.getByLabelText('Flow name'), { key: 'Enter' });
+      await settled();
+      expect(focused()).toBe(chip);
+      chip.remove();
+    });
+
+    it('but not over a click that took it elsewhere', async () => {
+      twoFlows();
+      fireEvent.keyDown(row('Second'), { key: 'F2' });
+      const elsewhere = screen.getByRole('button', { name: 'New flow' });
+      act(() => elsewhere.focus());
+      await settled();
+      expect(focused()).toBe(elsewhere);
+    });
+  });
+
   it('teaches the concept when there are no flows and offers New flow as the one action', () => {
     mount();
     expect(screen.getByText('Tell a story through your diagram.')).toBeTruthy();

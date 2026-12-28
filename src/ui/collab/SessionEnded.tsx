@@ -3,6 +3,7 @@ import { useShallow } from 'zustand/react/shallow';
 import type { EndReason } from '../../collab/protocol';
 import { useCollabStore } from '../../store/collabStore';
 import { Button } from '../common/Button';
+import { MODAL_SELECTOR } from '../../lib/isEditableTarget';
 import { trapTab } from '../common/focusTrap';
 import { END_MESSAGES, endHeadline, initialsOf, mayKeepCopy } from './collabCopy';
 
@@ -66,12 +67,12 @@ export function SessionEnded({ exportOnly, onKeep, onHome }: SessionEndedProps) 
   }, []);
 
   // The card is the only thing that takes keys: Tab stays on it, and nothing else on the page hears
-  // a key while it is up (`aria-modal` already holds back the editor's own shortcuts).
+  // a key while it is up (`modalIsOpen` already holds back the editor's own shortcuts).
   useLayoutEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       // Export a copy opens its own dialog over this one, and Tab there is that dialog's.
       const target = event.target instanceof Element ? event.target : null;
-      if (!card.current || (target?.closest('[aria-modal="true"]') && !card.current.contains(target))) return;
+      if (!card.current || (target?.closest(MODAL_SELECTOR) && !card.current.contains(target))) return;
       trapTab(event, card.current);
     };
     window.addEventListener('keydown', onKeyDown, true);

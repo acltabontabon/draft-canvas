@@ -271,6 +271,42 @@ test.describe('keyboard focus around the canvas', () => {
     await expect(page.locator('.dc-node')).toHaveCount(2);
   });
 
+  test('an arrow on chrome reached by keyboard leaves the selected shape where it is', async ({ page }) => {
+    await newCanvas(page, 'Stray nudge');
+    await create(page, 'Service', { x: 300, y: 300 });
+    await expect(selectedNodes(page)).toHaveCount(1);
+    const at = () => page.locator('.react-flow__node').first().evaluate((el) => (el as HTMLElement).style.transform);
+    const before = await at();
+    await canvas(page).focus();
+    await page.keyboard.press('Shift+Tab');
+    await expect(page.getByRole('button', { name: 'Share', exact: true })).toBeFocused();
+    for (const key of ['ArrowDown', 'ArrowRight', 'Shift+ArrowUp']) await page.keyboard.press(key);
+    await page.waitForTimeout(100);
+    expect(await at()).toBe(before);
+    // From the canvas it is a nudge, as ever.
+    await canvas(page).focus();
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(at).not.toBe(before);
+  });
+
+  // Was: a dialog opened with the mouse left every editor key at work behind it, Delete among them.
+  test('a dialog opened with the mouse keeps the editor’s keys from the diagram behind it', async ({ page }) => {
+    await newCanvas(page, 'Behind a dialog');
+    await create(page, 'Service', { x: 300, y: 300 });
+    await expect(selectedNodes(page)).toHaveCount(1);
+    const at = () => page.locator('.react-flow__node').first().evaluate((el) => (el as HTMLElement).style.transform);
+    const before = await at();
+    await page.getByRole('button', { name: 'Share', exact: true }).click();
+    await page.getByRole('menuitem', { name: /Export/ }).first().click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    for (const key of ['ArrowRight', 's', 'ControlOrMeta+a', 'Backspace', 'Delete', 'ControlOrMeta+z']) await page.keyboard.press(key);
+    await nextFrames(page);
+    await expect(page.locator('.dc-node')).toHaveCount(1);
+    expect(await at()).toBe(before);
+    await expect(dialog).toBeVisible();
+  });
+
   test('Backspace with nothing to delete never leaves the diagram', async ({ page }) => {
     await newCanvas(page, 'No way back');
     await create(page, 'Service', { x: 300, y: 300 });

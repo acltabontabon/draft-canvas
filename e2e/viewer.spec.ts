@@ -210,6 +210,32 @@ test.describe('a window too small to edit in', () => {
     await expect(page.getByRole('toolbar', { name: 'Create' })).toBeVisible();
   });
 
+  test('a dialog over a walkthrough has the keys to itself', async ({ page }) => {
+    await page.goto('/');
+    await openStarter(page, 'Microservices');
+    await resize(page, PHONE);
+    await page.getByRole('region', { name: 'Flow walkthrough' }).getByRole('button', { name: /Start walkthrough|Next/ }).click();
+    const playback = () => page.evaluate(async () => {
+      const { active, stage, step } = (await import('/src/store/editorStore.ts')).useEditorStore.getState().flowPlayback;
+      return `${active} ${stage} ${step}`;
+    });
+    await expect.poll(playback).toContain('true');
+    const before = await playback();
+    await page.getByRole('button', { name: 'More', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Export…' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    // On its words, not on a control: the key is the dialog's, and so nobody's.
+    await dialog.evaluate((el) => (el as HTMLElement).focus());
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press('ArrowRight');
+    await page.waitForTimeout(150);
+    expect(await playback()).toBe(before);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    expect(await playback()).toBe(before);
+  });
+
   test('keeps the walkthrough’s controls inside a phone’s width', async ({ page }) => {
     await page.goto('/');
     await openStarter(page, 'Microservices');

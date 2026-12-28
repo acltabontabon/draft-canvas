@@ -70,6 +70,8 @@ export function FlowPanel({ onPresent }: { onPresent: (flowId?: string) => void 
   // "Whole diagram" row.
   const [activeRow, setActiveRow] = useState<string | null>(null);
   const rootRef = useRef<HTMLElement>(null);
+  // Whether the name being written was asked for from the canvas or ⌘K, and not from a row here.
+  const askedFromOutside = useRef(false);
   const stepsIdBase = useId();
   const viewNow = useViewNow(rootRef);
 
@@ -79,6 +81,7 @@ export function FlowPanel({ onPresent }: { onPresent: (flowId?: string) => void 
     if (!renameRequestId) return;
     useUiStore.getState().requestFlowRename(null);
     if (readOnly) return;
+    askedFromOutside.current = true;
     // oxlint-disable-next-line react/set-state-in-effect -- one-shot external command, see comment above.
     setRenamingId(renameRequestId);
     setExpandedId(renameRequestId);
@@ -141,9 +144,21 @@ export function FlowPanel({ onPresent }: { onPresent: (flowId?: string) => void 
 
   const beginRename = (flowId: string) => {
     if (readOnly) return;
+    askedFromOutside.current = false;
     setSelectedFlowId(flowId);
     setExpandedId(flowId);
     setRenamingId(flowId);
+  };
+
+  // Deleted from the keyboard, a flow took the focus with its row, and the next key was the canvas's:
+  // a second Delete removed the shapes selected there. The row that takes its place has it instead.
+  const deleteFlow = (flow: DraftFlow) => {
+    const at = rowElements().findIndex((row) => row.dataset.flowId === flow.id);
+    deleteFlowWithUndo(flow);
+    keepFocus(() => {
+      const rows = rowElements();
+      return rows[at] ?? rows.at(-1) ?? rootRef.current?.querySelector<HTMLElement>('.dc-flow-panel-empty button') ?? rootRef.current;
+    });
   };
 
   const createNewFlow = () => {
@@ -226,7 +241,7 @@ export function FlowPanel({ onPresent }: { onPresent: (flowId?: string) => void 
       case 'Backspace':
         // Consumed wherever focus is in the panel (like F2), so it never reaches the canvas selection.
         consume();
-        if (!readOnly && flow && target === row) deleteFlowWithUndo(flow);
+        if (!readOnly && flow && target === row) deleteFlow(flow);
         return;
       default:
         return;
@@ -333,9 +348,15 @@ export function FlowPanel({ onPresent }: { onPresent: (flowId?: string) => void 
                     {renaming === flow.id ? (
                       <FlowTitleInput
                         flow={flow}
-                        onDone={(title) => {
+                        onDone={(title, from) => {
                           if (title !== null) useEditorStore.getState().renameFlow(flow.id, title);
                           setRenamingId(null);
+                          // A flow started from a connector goes back to it: on the row, the next
+                          // Escape closed this panel and not the connector's options.
+                          keepFocus(() => {
+                            if (askedFromOutside.current) return from?.isConnected ? from : null;
+                            return rowElements().find((row) => row.dataset.flowId === flow.id) ?? null;
+                          });
                         }}
                       />
                     ) : (
@@ -392,7 +413,7 @@ export function FlowPanel({ onPresent }: { onPresent: (flowId?: string) => void 
                       disabled={readOnly}
                       onClick={(event) => {
                         event.stopPropagation();
-                        deleteFlowWithUndo(flow);
+                        deleteFlow(flow);
                       }}
                     />
                   </span>
@@ -542,8 +563,20 @@ function deleteFlowWithUndo(flow: DraftFlow) {
   if (step && step !== before) noticeWithUndo(`Deleted the “${flow.title}” flow.`, step);
 }
 
-function FlowTitleInput({ flow, onDone }: { flow: DraftFlow; onDone: (title: string | null) => void }) {
+/**
+ * Gives the focus to `next` once what had it has gone from the page, so a key pressed next is still
+ * this panel's and never the canvas's. Only then: a field left by a click elsewhere leaves the focus
+ * where it went.
+ */
+function keepFocus(next: () => HTMLElement | null) {
+  requestAnimationFrame(() => {
+    if (!document.activeElement || document.activeElement === document.body) next()?.focus({ preventScroll: true });
+  });
+}
+
+function FlowTitleInput({ flow, onDone }: { flow: DraftFlow; onDone: (title: string | null, from: HTMLElement | null) => void }) {
   const cancelled = useRef(false);
+  const from = useRef<HTMLElement | null>(null);
   return (
     <input
       autoFocus
@@ -551,8 +584,11 @@ function FlowTitleInput({ flow, onDone }: { flow: DraftFlow; onDone: (title: str
       aria-label="Flow name"
       defaultValue={flow.title}
       spellCheck={false}
-      onFocus={(event) => event.currentTarget.select()}
-      onBlur={(event) => onDone(cancelled.current ? null : event.currentTarget.value)}
+      onFocus={(event) => {
+        from.current ??= event.relatedTarget instanceof HTMLElement ? event.relatedTarget : null;
+        event.currentTarget.select();
+      }}
+      onBlur={(event) => onDone(cancelled.current ? null : event.currentTarget.value, from.current)}
       onKeyDown={(event) => {
         event.stopPropagation();
         if (isImeKeyEvent(event)) return;
@@ -840,7 +876,8 @@ function StepRow({
               onDone={(value) => {
                 if (value !== null) store().updateFlowStepCaption(flow.id, step.id, value);
                 setEditing(null);
-                captionRef.current?.focus();
+                // The caption is drawn again in the field's place only after this.
+                keepFocus(() => captionRef.current ?? rowRef.current);
               }}
             />
           ) : (
@@ -1052,9 +1089,7 @@ function StepRow({
               setEditing(null);
               // Back to what opened it, as the caption's field goes back to the caption; left by a
               // click elsewhere, the focus stays where it went.
-              requestAnimationFrame(() => {
-                if (!document.activeElement || document.activeElement === document.body) (noteRef.current ?? rowRef.current)?.focus({ preventScroll: true });
-              });
+              keepFocus(() => noteRef.current ?? rowRef.current);
             }}
           />
         </div>

@@ -380,6 +380,17 @@ test.describe('Flows', () => {
     await page.keyboard.press('Escape');
     await expect(picker).toHaveCount(0);
     await expect(page.locator('.dc-explain-bar')).toBeVisible();
+    // Nor after a press on the picker's own heading, which had taken the focus out of it.
+    await page.keyboard.press('Shift+F');
+    await picker.locator('.dc-flow-picker-title').click();
+    await page.keyboard.press('Escape');
+    await expect(picker).toHaveCount(0);
+    await expect(page.locator('.dc-explain-bar')).toBeVisible();
+    // Tab leaves it too, never open behind the focus.
+    await page.keyboard.press('Shift+F');
+    await page.keyboard.press('Tab');
+    await expect(picker).toHaveCount(0);
+    await expect(page.locator('.dc-explain-bar')).toBeVisible();
 
     // Off the strip, with the other things reached for once a talk; Shift and an arrow go there too.
     await page.getByRole('button', { name: 'More' }).click();

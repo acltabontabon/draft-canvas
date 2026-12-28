@@ -43,9 +43,14 @@ export function Menu({ at, items, label, onClose }: { at: { x: number; y: number
     const away = (event: PointerEvent) => {
       if (!ref.current?.contains(event.target as Node)) closeRef.current();
     };
+    // Pinned to a point on screen, which means nothing once the window changes size: it was left off
+    // the edge. The editor's own menus close the same way.
+    const resized = () => closeRef.current();
     window.addEventListener('pointerdown', away, true);
+    window.addEventListener('resize', resized);
     return () => {
       window.removeEventListener('pointerdown', away, true);
+      window.removeEventListener('resize', resized);
       if (back && document.contains(back)) back.focus({ preventScroll: true });
     };
   }, []);

@@ -115,7 +115,9 @@ export function Modal({ title, onClose, children, footer, width = 460, className
           ref={panel}
           className={className ? `dc-modal ${className}` : 'dc-modal'}
           role="dialog"
-          aria-modal="true"
+          // How the editor knows a dialog is up (`modalIsOpen`). Not `aria-modal`: the library drops it
+          // on the way to the page, and every key the editor has went on working behind the dialog.
+          data-dc-modal=""
           aria-label={title}
           style={{ width }}
         >

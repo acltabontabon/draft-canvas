@@ -5,6 +5,7 @@ import { collaborationAllowed, peerToPeerAllowed, POLICY_INVALID_MESSAGE, vetRel
 import { MAX_RELAY_FILE_BYTES, readRelayFile, relayFileName, RELAY_FILE_EXTENSION, serializeRelayFile, type RelayFileResult } from '../../collab/relayProfile';
 import { downloadText } from '../../export/download';
 import { effectiveMethod, preferredRelay, TOKEN_PATTERN, useRelayStore, type RelayProfile, type RelayTest } from '../../store/relayStore';
+import { isImeKeyEvent } from '../../lib/isEditableTarget';
 import { useUiStore } from '../../store/uiStore';
 import { Button } from '../common/Button';
 import { Icon } from '../common/Icon';
@@ -134,6 +135,13 @@ function RelayRow({ profile, preferred, allowed }: { profile: RelayProfile; pref
   const { test, hasToken, persist } = useRelayStore(useShallow((state) => ({ test: state.tests[profile.endpoint], hasToken: state.tokens[profile.endpoint] === true, persist: state.tokensPersist })));
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState(profile.name);
+  // Entered, or left by a click elsewhere, a new name is kept, as every other name here is; Escape
+  // keeps the old one. Once: the field losing focus as it goes is not a second answer.
+  const finishRename = (keep: boolean) => {
+    if (!renaming) return;
+    if (keep && name.trim() && name !== profile.name) useRelayStore.getState().rename(profile.id, name);
+    setRenaming(false);
+  };
   const [token, setToken] = useState('');
   const [askToken, setAskToken] = useState(false);
   const own = profile.source !== 'policy';
@@ -159,14 +167,29 @@ function RelayRow({ profile, preferred, allowed }: { profile: RelayProfile; pref
         {renaming ? (
           <form
             className="dc-relay-rename"
+            // Settings leaves this Escape to the field (`Modal`).
+            data-dc-escape-local="true"
             onSubmit={(event) => {
               event.preventDefault();
-              useRelayStore.getState().rename(profile.id, name);
-              setRenaming(false);
+              finishRename(true);
             }}
           >
             <span className="dc-field">
-              <input aria-label="Relay name" value={name} maxLength={40} autoFocus onChange={(event) => setName(event.target.value)} onBlur={() => setRenaming(false)} />
+              <input
+                aria-label="Relay name"
+                value={name}
+                maxLength={40}
+                autoFocus
+                onChange={(event) => setName(event.target.value)}
+                onBlur={() => finishRename(true)}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Escape' || isImeKeyEvent(event)) return;
+                  // The field's own, not Settings': the dialog stays.
+                  event.preventDefault();
+                  event.stopPropagation();
+                  finishRename(false);
+                }}
+              />
             </span>
           </form>
         ) : (
@@ -217,7 +240,7 @@ function RelayRow({ profile, preferred, allowed }: { profile: RelayProfile; pref
         <Button variant="quiet" disabled={!allowed || test?.state === 'testing'} onClick={() => void useRelayStore.getState().test(profile.endpoint)}>
           Test
         </Button>
-        {own && <Button variant="quiet" icon="pencil" aria-label={`Rename ${profile.name}`} title="Rename" onClick={() => setRenaming(true)} />}
+        {own && <Button variant="quiet" icon="pencil" aria-label={`Rename ${profile.name}`} title="Rename" onClick={() => { setName(profile.name); setRenaming(true); }} />}
         {hasToken ? (
           <Button
             variant="quiet"

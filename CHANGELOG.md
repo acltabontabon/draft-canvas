@@ -48,7 +48,10 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 
 #### Fixed
 
-- **Resizing** — Letting go while the pointer still moves keeps the size you see, edges and corners
+- **Keys behind a dialog** — With Export, Settings or any other dialog opened by mouse, `Delete`, the
+  arrows and the letter keys no longer change the diagram behind it.
+- **Resizing** — The resize pointer stays until you let go, past a shape's smallest size and over
+  anything else on screen. Letting go while the pointer still moves keeps the size you see, edges and corners
   are easy to catch when zoomed out, `Esc` takes a resize back, and a Junction grows round its
   middle. A paragraph you have just typed no longer shrinks to one line when you pull its corner.
 - **Words you are still typing** — Kept when you reload, go back or close the tab, and when you
@@ -74,6 +77,15 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
   out, the dot beside an arrow you have just drawn starts a second one instead of moving the first.
   By touch, a second finger or a call coming in gives the arrow up, where the line used to stay and
   follow the next touch.
+- **Interrupted gestures** — Another mouse button, a second finger or leaving the window gives up a
+  resize or a sketch being moved, and no menu opens in the middle of one.
+- **Keyboard focus** — After you delete or rename a flow, or finish a caption, the next key stays in
+  the Flows panel. Arrows pressed on a toolbar button no longer move the selected shape, and `Esc` in
+  the flow picker no longer ends the presentation.
+- **Small windows** — Long menus scroll, a Library menu closes when the window changes size, and a
+  shape's options you had moved stay within reach.
+- **Names in Settings** — A relay's new name and the name History records are kept when you click away
+  or close Settings. A history that could not be removed says so.
 - **Find and replace** — `Enter` after typing what to find no longer deletes every match.
 - **Flows** — A step keeps its words when its last shape is taken off, and a presentation's opening
   line shows an arrow only where a step goes.
@@ -92,6 +104,14 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 - **Files that can't be opened** — Said in plain words, and a damaged file is told apart from one
   that isn't a diagram.
 
+### Desktop
+
+#### Fixed
+
+- **Reopening the open file** — Choosing it again, then **Save**, no longer brings its older version
+  back. **Save As** onto the same file keeps its connected sources.
+- **Don't Save** — Changes you turned down are no longer offered back later.
+
 ### Web
 
 #### Added
@@ -103,6 +123,8 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 
 - **A first visit in Safari** — On a slow connection Home no longer says it is made for a larger
   screen, with no way to draw until the window was resized.
+- **Settings, styles and history after a long session** — They keep working when the browser drops
+  its connection to what it stores, where they used to fail until a reload.
 - **Blank canvases** — One you never drew on is no longer left behind on Home.
 - **A diagram deleted in another tab** — The open one asks whether to keep it.
 - **Backups** — A project's start, cover and pin come back with it. A restore says what could not

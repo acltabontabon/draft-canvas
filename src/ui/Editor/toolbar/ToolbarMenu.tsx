@@ -175,6 +175,14 @@ export function ToolbarMenu({ label = 'More', anchorRect, trigger, items, onDism
   const placement = resolvePlacement(preferred, anchors, identity, measuredSize, clearances);
   const transform = placementTransform(placement, anchors, measuredSize, clearances, identity, identity);
 
+  // As tall as the window lets it be, then it scrolls (`ContextMenu` does the same): the Present menu
+  // has a row for every flow, and a diagram with many of them had its last ones off the screen.
+  const maxHeight = Math.max(0, window.innerHeight - TOP_CLEARANCE - BOTTOM_CLEARANCE);
+  // The keyboard can move the highlight onto a row scrolled out of view.
+  useEffect(() => {
+    panel.current?.querySelector(`#dc-toolbar-menu-item-${highlight}`)?.scrollIntoView?.({ block: 'nearest' });
+  }, [highlight]);
+
   return (
     <div
       ref={panel}
@@ -185,7 +193,7 @@ export function ToolbarMenu({ label = 'More', anchorRect, trigger, items, onDism
       tabIndex={-1}
       // Which side of its button the menu opened on, so it arrives from that button (app.css).
       data-placement={placement}
-      style={{ transform }}
+      style={{ transform, maxHeight }}
     >
       {heading && (
         <div className="dc-toolbar-menu-heading" role="presentation">

@@ -19,7 +19,7 @@ import type { ElementTarget } from '../../openPoints/locate';
 import { announce } from '../../lib/announce';
 import { fitPadding } from '../../lib/fitPadding';
 import { fullscreenAvailable, isFullscreen, leaveIfEntered, onFullscreenChange, syncFullscreen, toggleFullscreen } from '../../lib/fullscreen';
-import { isActivatableTarget, isEditableTarget } from '../../lib/isEditableTarget';
+import { isActivatableTarget, isEditableTarget, overlayAboveCanvasIsOpen } from '../../lib/isEditableTarget';
 import { coarsePointer } from '../../lib/pointer';
 import { motionMs } from '../../lib/motion';
 import { PRODUCT } from '../../product';
@@ -331,6 +331,8 @@ export function Viewer({ session, playback, top, below, fitOnOpen, following, bu
         return;
       }
       if (isEditableTarget(event.target) || event.metaKey || event.ctrlKey || event.altKey) return;
+      // With Export or Share open over the diagram, an arrow told the next step behind it.
+      if (overlayAboveCanvasIsOpen()) return;
       // The window's key, taken with a control focused too: a letter is not a button's, and the
       // press that made the walkthrough the whole screen leaves the focus on its button.
       if (namedKey(event).toLowerCase() === 'f' && !event.shiftKey && !menuOpen && guided && fullScreen !== null) { event.preventDefault(); toggleScreen(); return; }

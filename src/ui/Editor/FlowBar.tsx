@@ -873,6 +873,11 @@ function FlowPicker({
         (event.key === 'Home' ? all[0] : all[all.length - 1])?.focus();
         return;
       }
+      case 'Tab':
+        // A menu is left by choosing or by Escape; Tab out of it left it open behind the focus.
+        consume();
+        onClose();
+        return;
       default:
         // Left/Right are deliberately not handled: they belong to the walkthrough, and a vertical
         // list claiming them would make one key mean two things on the same screen.
@@ -881,7 +886,7 @@ function FlowPicker({
   };
 
   return (
-    <div className="dc-flow-picker" ref={rootRef} role="menu" aria-label={heading} onKeyDown={onKeyDown}>
+    <div className="dc-flow-picker" ref={rootRef} role="menu" aria-label={heading} tabIndex={-1} onKeyDown={onKeyDown}>
       <div className="dc-flow-picker-head">
         <span className="dc-flow-picker-title">{heading}</span>
         <Button variant="quiet" aria-label={closeName} onClick={onClose}>

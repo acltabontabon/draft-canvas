@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { Revision } from '../../../evolution/timeline';
 import { compareVersions } from '../../../store/evolution/compare';
 import { addMilestone } from '../../../store/evolution/historyView';
@@ -97,13 +97,19 @@ export function RevisionActions({ revision }: { revision: Revision }) {
 function MilestoneForm({ oid, onDone }: { oid: string; onDone: () => void }) {
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
+  // Not state: a second Enter can arrive before a render, and named the revision twice.
+  const sending = useRef(false);
   return (
     <form
       className="dc-timeline-milestone-form"
       onSubmit={(event) => {
         event.preventDefault();
-        if (!name.trim()) return;
-        addMilestone(oid, name).then(onDone, (failure: unknown) => setError(failure instanceof Error ? failure.message : 'The name could not be saved.'));
+        if (!name.trim() || sending.current) return;
+        sending.current = true;
+        addMilestone(oid, name).then(onDone, (failure: unknown) => {
+          sending.current = false;
+          setError(failure instanceof Error ? failure.message : 'The name could not be saved.');
+        });
       }}
     >
       <span className="dc-field">

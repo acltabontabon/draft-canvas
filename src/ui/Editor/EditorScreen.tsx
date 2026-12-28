@@ -52,7 +52,7 @@ import { DEFAULTS } from '../../document/limits';
 import { pathKey } from '../../depth/tree';
 import { boundsOf, placeNewShape } from '../../document/operations';
 import type { Rect } from '../../edges/routing';
-import { isActivatableTarget, isEditableTarget, isImeKeyEvent, isInOwnKeyboardRegion, isTextChord, runsOver, takesWords } from '../../lib/isEditableTarget';
+import { isActivatableTarget, isEditableTarget, isImeKeyEvent, isInOwnKeyboardRegion, isTextChord, modalIsOpen, runsOver, takesWords } from '../../lib/isEditableTarget';
 import { leaveField } from '../../lib/leaveField';
 import { MOD_SYMBOL } from '../../lib/platform';
 import { followJunction, junctionKey, type JunctionKeyAction } from '../../commands/junctions';
@@ -150,12 +150,6 @@ const ProposalPanelChunk = __DESKTOP__ ? retryableLazy(() => import('../../deskt
  * with nothing selected) leaves it to be overwritten by the next one.
  */
 let keyedClipboardText: string | null = null;
-
-/** Whether a modal dialog (`Modal`'s `aria-modal` panel) is up — the editor's shortcuts, chords as
- *  well as bare keys, stand down. */
-function modalIsOpen(): boolean {
-  return document.querySelector('[aria-modal="true"]') !== null;
-}
 
 /** Whether keyboard focus is on the canvas itself (or nowhere in particular) rather than on a
  *  control around it — the only place a bare Tab may mean "accept the suggestion". */
@@ -1908,6 +1902,14 @@ export function useKeyboard({
             return;
           }
 
+          // Tabbed onto a button of the toolbar or the status bar, an arrow is a key pressed there: it
+          // moved the shapes left selected, as Delete used to remove them (above).
+          if (!focusIsOnCanvas() && keyboardFocusIsOnControl()) {
+            // Left to itself, Firefox takes the focus off the button and onto the page with the key, and
+            // the next arrow was the canvas's again.
+            event.preventDefault();
+            return;
+          }
           const inkChosen = useUiStore.getState().inkSelection;
           if (state.selection.nodes.length === 0 && inkChosen.length > 0) {
             event.preventDefault();

@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
+import { modalIsOpen, overlayAboveCanvasIsOpen } from '../src/lib/isEditableTarget';
 import { Modal } from '../src/ui/common/Modal';
 
 /**
@@ -19,6 +20,18 @@ function HostWithChurningOnClose() {
     </Modal>
   );
 }
+
+describe('what the editor asks of the page', () => {
+  // The library under `Modal` drops `aria-modal`, which was what the editor's keys looked for.
+  it('finds a dialog that is open', () => {
+    expect(modalIsOpen()).toBe(false);
+    const { unmount } = render(<Modal title="Settings" onClose={() => void 0}>Words</Modal>);
+    expect(modalIsOpen()).toBe(true);
+    expect(overlayAboveCanvasIsOpen()).toBe(true);
+    unmount();
+    expect(modalIsOpen()).toBe(false);
+  });
+});
 
 describe('Modal focus handling', () => {
   it('focuses the panel once on mount, not on every re-render', () => {
