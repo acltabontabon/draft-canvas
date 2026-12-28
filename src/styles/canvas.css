@@ -409,6 +409,18 @@
   --dc-hit: var(--dc-hit-endpoint, 20px);
 }
 
+/* Along the side it ends on, only as far as the next dot's own share of that side (`--dc-end-room`, how
+   far off that dot is: `roomBeside` in `canvas/handlePlaces.ts`). A connector just drawn is selected, and
+   below 60% its round ring lay over the dots either side: the next arrow pulled from one of them moved
+   the first instead. Across the side, where a line is taken by its end, it reaches as far as ever. */
+.dc-edge-endpoint:is([data-side='left'], [data-side='right'])::before {
+  height: min(var(--dc-hit), max(var(--dc-hit-along, 11px), 2 * var(--dc-end-room, 999px) - var(--dc-hit-along, 11px)));
+}
+
+.dc-edge-endpoint:is([data-side='top'], [data-side='bottom'])::before {
+  width: min(var(--dc-hit), max(var(--dc-hit-along, 11px), 2 * var(--dc-end-room, 999px) - var(--dc-hit-along, 11px)));
+}
+
 /* A finger is wider than a pointer: on a touch screen every hit ring is at least 32 screen pixels
    (WCAG 2.5.8's floor, with room), whatever the zoom. The dots themselves stay their size and
    `visibility: hidden` until something reveals them — the ring inherits that, so an unrevealed
@@ -430,6 +442,11 @@
 
   .dc-edge-endpoint {
     --dc-hit: var(--dc-hit-endpoint-coarse, 32px);
+  }
+
+  .dc-edge-endpoint[data-side]::before {
+    width: var(--dc-hit);
+    height: var(--dc-hit);
   }
 }
 

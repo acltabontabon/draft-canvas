@@ -70,8 +70,9 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
   longer credited to an agent that edits while it is being recorded.
 - **Sequences** — `⌘D` copies every message you have selected, not the whole sequence.
 - **Drawing arrows** — With a shape selected, the dot at the far end of its connector starts another
-  arrow again; half of it used to take the connector instead, and on a boundary it always did. By
-  touch, a second finger or a call coming in gives the arrow up, where the line used to stay and
+  arrow again; half of it used to take the connector instead, and on a boundary it always did. Zoomed
+  out, the dot beside an arrow you have just drawn starts a second one instead of moving the first.
+  By touch, a second finger or a call coming in gives the arrow up, where the line used to stay and
   follow the next touch.
 - **Find and replace** — `Enter` after typing what to find no longer deletes every match.
 - **Flows** — A step keeps its words when its last shape is taken off, and a presentation's opening

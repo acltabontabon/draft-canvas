@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { handleLayout, measureNow, remeasure } from '../src/canvas/handlePlaces';
+import { handleLayout, measureNow, remeasure, roomBeside } from '../src/canvas/handlePlaces';
 import { createNode } from '../src/document/factory';
 import { anchorBandOf, bandWords } from '../src/document/queueGeometry';
 import type { DraftNode } from '../src/document/types';
+import { rectOf } from '../src/edges/routing';
 import { resolveStyle } from '../src/render/style/resolve';
 
 /** Which of a shape's twelve dots are kept back until a connector is being drawn, by side. */
@@ -32,6 +33,25 @@ describe('the dots a shape shows', () => {
 
   it('is told by where the dots stand, not by the box: a head and shoulders, not its square', () => {
     expect(spare(made({ type: 'actor', actorKind: 'human', text: 'Shopper' }))).toEqual(['left', 'right', 'top']);
+  });
+});
+
+describe("how far a connector's end is from the next dot of its side", () => {
+  const service = rectOf(made({ type: 'service', text: 'Orders', width: 176, height: 64 }));
+  const right = (y: number) => ({ x: 176, y, side: 'right' as const });
+
+  it('is a quarter of the side from one dot to the next, and never to the dot it stands on', () => {
+    expect(roomBeside(service, right(32))).toBe(16);
+    expect(roomBeside(service, right(16))).toBe(16);
+    expect(roomBeside(service, { x: 88, y: 0, side: 'top' })).toBe(44);
+    // One of several arrows spread along a side stands between two dots.
+    expect(roomBeside(service, right(24))).toBe(8);
+  });
+
+  it('is to the middle dot alone where that is all the side shows', () => {
+    const line = rectOf(made({ type: 'text', text: 'A line', width: 80, height: 24 }));
+    expect(roomBeside(line, { x: 80, y: 12, side: 'right' })).toBeUndefined();
+    expect(roomBeside(line, { x: 80, y: 20, side: 'right' })).toBe(8);
   });
 });
 

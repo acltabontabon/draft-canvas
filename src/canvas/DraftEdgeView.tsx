@@ -95,6 +95,7 @@ import { separationPlan } from '../edges/separation';
 import { withWords, wordsPlan } from '../edges/wordsPlan';
 import { DRAG_THRESHOLD_PX } from './gestureThresholds';
 import { DOT_REACH } from './hitRings';
+import { roomBeside } from './handlePlaces';
 import { heldShort, touchingLine, type TouchingLine } from '../edges/contact';
 import { PORTAL_RING, portalName, portalOf, portalWordsRect, slotPoint, type PortalEnd } from '../edges/portal';
 import { portalPlan } from '../edges/portalPlan';
@@ -1381,6 +1382,8 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
             edge={edge}
             route={route}
             ends={line}
+            source={sourceRect}
+            target={targetRect}
             waypoints={waypoints}
             soleSelection={soleSelection}
             reshaping={dragOverride !== null}
@@ -1736,6 +1739,8 @@ function EdgeEditHandles({
   edge,
   route,
   ends,
+  source,
+  target,
   waypoints,
   soleSelection,
   reshaping,
@@ -1746,6 +1751,9 @@ function EdgeEditHandles({
   route: RoutedEdge;
   /** Where the line is drawn to at each shape: on the drawing, a little past the route's own ends. */
   ends: Pick<TouchingLine, 'source' | 'target'>;
+  /** The shapes it joins, for how far each end is from the next dot of its side. */
+  source: Rect;
+  target: Rect;
   waypoints: DraftPoint[] | undefined;
   soleSelection: boolean;
   reshaping: boolean;
@@ -1761,6 +1769,8 @@ function EdgeEditHandles({
         endpoint="source"
         x={ends.source.x}
         y={ends.source.y}
+        side={ends.source.side}
+        room={edge.sourceAnchor?.participantId ? undefined : roomBeside(source, ends.source)}
         pinned={edge.sourceAnchor !== undefined}
         oppositeNodeId={edge.target}
         onDrag={onDrag}
@@ -1770,6 +1780,8 @@ function EdgeEditHandles({
         endpoint="target"
         x={ends.target.x}
         y={ends.target.y}
+        side={ends.target.side}
+        room={edge.targetAnchor?.participantId ? undefined : roomBeside(target, ends.target)}
         pinned={edge.targetAnchor !== undefined}
         oppositeNodeId={edge.source}
         onDrag={onDrag}
@@ -1799,6 +1811,8 @@ export function EdgeEndpointHandle({
   endpoint,
   x,
   y,
+  side,
+  room,
   pinned,
   oppositeNodeId,
   onDrag,
@@ -1807,6 +1821,9 @@ export function EdgeEndpointHandle({
   endpoint: 'source' | 'target';
   x: number;
   y: number;
+  /** The side of its shape it ends on, and how far along it the next dot is (`roomBeside`). */
+  side?: Side;
+  room?: number;
   /** Pinned ends show filled, automatic ones as a ring — see the pin contract in `edges/routing.ts`. */
   pinned: boolean;
   /** The other end's node — never a drop target, since `reconnectEdge` refuses a self-loop. */
@@ -1999,8 +2016,9 @@ export function EdgeEndpointHandle({
     <div
       className="dc-edge-endpoint"
       data-pinned={pinned ? 'true' : undefined}
+      data-side={side}
       title={pinned ? 'Pinned here. Drag to reconnect; right-click to auto attach.' : 'Attaches automatically. Drag to reconnect.'}
-      style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)` }}
+      style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)`, ...(room !== undefined && { '--dc-end-room': `${room}px` }) } as React.CSSProperties}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}

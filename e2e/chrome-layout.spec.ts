@@ -52,7 +52,9 @@ test.describe('the smallest window the editor is shown in', () => {
       });
       expect(bar.overflows).toBe(false);
       expect(bar.overlap).toBe(false);
-      expect(bar.rightEdge).toBeLessThanOrEqual(bar.width);
+      // The right corner stands flush with the layer's edge, and Firefox adds up a box's left and
+      // width to a hair past it (701.00002 of 701): a hundredth of a pixel is the same place.
+      expect(bar.rightEdge).toBeLessThanOrEqual(bar.width + 0.01);
     });
   }
 

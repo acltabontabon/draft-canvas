@@ -70,12 +70,13 @@ export interface Pull {
  */
 export async function pullFromHandle(page: Page, id: string): Promise<Pull> {
   const first = await pullOnce(page, id);
-  // A press that reached the handle, or a connector's words lying across it, and started nothing
-  // is the defect itself. One that landed anywhere else missed a handle that had been on top a
-  // moment before: the shape was still easing into place (an undo, a duplicate arriving) or was
-  // drawn again under the pointer. Let go, let the canvas come to rest, and reach for it once more;
-  // a second miss is a finding whatever it landed on.
-  if (first.outcome !== 'dead' || first.took?.startsWith('handle:') || first.took?.includes('dc-edge-')) return first;
+  // A press that reached the handle, or a connector's words or end lying across it, and started
+  // nothing is the defect itself. One that landed anywhere else (the line of a connector beside it
+  // too) missed a handle that had been on top a moment before: the shape was still easing into place
+  // (an undo, a duplicate arriving) or was drawn again under the pointer. Let go, let the canvas come
+  // to rest, and reach for it once more; a second miss is a finding whatever it landed on.
+  const landed = first.took?.split(' | ')[0] ?? '';
+  if (first.outcome !== 'dead' || landed.startsWith('handle:') || /dc-edge-(?!hit)/.test(landed)) return first;
   await page.mouse.up();
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running' || animation.effect?.getComputedTiming().iterations === Infinity));
@@ -86,6 +87,10 @@ export async function pullFromHandle(page: Page, id: string): Promise<Pull> {
 
 async function pullOnce(page: Page, id: string): Promise<Pull> {
   const wrapper = page.locator(`.react-flow__node[data-id="${id}"]`);
+  // What answers to a press is resized for a new zoom a moment after it (`useZoomVariable`): a dot found
+  // before then was under the wider click band of the arrow beside it by the time it was pressed.
+  await page.waitForFunction(() => !document.querySelector('.react-flow[data-zooming]'));
+  await frames(page, 1);
   await page.mouse.move(2, 2);
   const box = await wrapper.boundingBox();
   if (!box) return { outcome: 'unreachable' };
@@ -97,10 +102,14 @@ async function pullOnce(page: Page, id: string): Promise<Pull> {
         const handle = el.querySelector(`.dc-handle[data-handleid="${side}"]`);
         if (!handle) continue;
         const r = handle.getBoundingClientRect();
-        const x = r.left + r.width / 2;
-        const y = r.top + r.height / 2;
+        // A pointer stands on a whole pixel, and Playwright takes a Firefox one down to it: asked
+        // about 832.8 and pressed at 832, a dot two pixels wide was found and its shape was pressed.
+        // Away from the shape, which is the way a dot's hit ring reaches (`.dc-handle::before`).
+        const x = (side === 'right@1' ? Math.ceil : Math.floor)(r.left + r.width / 2);
+        const y = (side === 'bottom@1' ? Math.ceil : Math.floor)(r.top + r.height / 2);
         if (x < 4 || y < 4 || x > innerWidth - 4 || y > innerHeight - 4) continue;
-        if (document.elementFromPoint(x, y) === handle) return { x, y, side };
+        // At rest, not only there: one on its way out still answers, and is gone once it is reached.
+        if (document.elementFromPoint(x, y) === handle && handle.getAnimations().length === 0) return { x, y, side };
       }
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     }
@@ -109,9 +118,16 @@ async function pullOnce(page: Page, id: string): Promise<Pull> {
   if (!target) return { outcome: 'unreachable' };
   const out = { 'right@1': [1, 0], 'bottom@1': [0, 1], 'left@1': [-1, 0], 'top@1': [0, -1] }[target.side]!;
   await page.mouse.move(target.x, target.y);
-  await page.evaluate(() => {
-    const seen = window as unknown as { pressTook?: string };
+  await page.evaluate(async ([nodeId, side, x, y]) => {
+    const seen = window as unknown as { pressTook?: string; pressOver?: string };
     seen.pressTook = undefined;
+    // A person presses the dot they see under the pointer: it has a few frames to be drawn there. What
+    // is there then is pressed all the same, and said, which is not always what was there before.
+    const handle = document.querySelector(`.react-flow__node[data-id="${nodeId}"] .dc-handle[data-handleid="${side}"]`);
+    for (let i = 0; i < 10 && document.elementFromPoint(x, y) !== handle; i += 1) await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    const over = document.elementFromPoint(x, y);
+    const zoom = new DOMMatrix(getComputedStyle(document.querySelector('.react-flow__viewport')!).transform).a;
+    seen.pressOver = `${over?.getAttribute('data-handleid') ?? String(over?.getAttribute('class')).slice(0, 60)}, shape ${over?.closest('.react-flow__node')?.matches(':hover') ? '' : 'not '}hovered, zoom ${zoom.toFixed(3)}`;
     document.addEventListener(
       'pointerdown',
       (event) => {
@@ -122,7 +138,7 @@ async function pullOnce(page: Page, id: string): Promise<Pull> {
       },
       { capture: true, once: true },
     );
-  });
+  }, [id, target.side, target.x, target.y] as const);
   await page.mouse.down();
   await page.mouse.move(target.x + out[0]! * 14, target.y + out[1]! * 14, { steps: 3 });
   await page.mouse.move(target.x + out[0]! * 30, target.y + out[1]! * 30, { steps: 3 });
@@ -141,6 +157,7 @@ async function pullOnce(page: Page, id: string): Promise<Pull> {
         took += ` | handle now at ${at ? `${Math.round(at.left + at.width / 2)},${Math.round(at.top + at.height / 2)}` : 'gone'}, pressed ${Math.round(x as number)},${Math.round(y as number)}`;
         took += `, ${style?.visibility}/${style?.opacity}, shape hovered=${node?.matches(':hover')}, moving=${node?.getAnimations({ subtree: false }).length ?? 0}`;
         took += `, shape ${body?.getAttributeNames().filter((name) => name.startsWith('data-')).map((name) => `${name}=${body.getAttribute(name)}`).join(' ')}`;
+        took += `, just before the press ${(window as unknown as { pressOver?: string }).pressOver}`;
         took += `, editor ${document.querySelector('.dc-editor')?.getAttributeNames().filter((name) => name.startsWith('data-')).join(' ')}`;
       }
       return { started, took };

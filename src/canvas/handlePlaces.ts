@@ -1,9 +1,10 @@
 import type { CSSProperties } from 'react';
 import type { AnchorBand } from '../document/queueGeometry';
 import type { DraftNode, Side } from '../document/types';
-import { HANDLE_ANCHORS, anchorPoint, type Rect } from '../edges/routing';
+import { ANCHOR_OFFSETS, HANDLE_ANCHORS, anchorPoint, type Anchor, type Rect } from '../edges/routing';
 import { drawnOf, touching } from '../nodes/contact';
 import type { ResolvedStyle } from '../render/style/resolve';
+import { HANDLE_DOT } from './hitRings';
 
 export type HandlePlaces = ReadonlyMap<string, CSSProperties>;
 
@@ -66,6 +67,20 @@ export function handleLayout(node: DraftNode, band: AnchorBand | undefined, styl
     }),
   );
   return { places, spare };
+}
+
+/**
+ * How far along its side a connector's `end` is from the next dot there, which its grab area stops
+ * short of (`.dc-edge-endpoint` in `canvas.css`). The dot it stands on is its own; a side with no room
+ * for three has only its middle one. None where no other dot is on that side.
+ */
+export function roomBeside(rect: Rect, end: Anchor): number | undefined {
+  const upright = end.side === 'left' || end.side === 'right';
+  const along = (point: { x: number; y: number }) => (upright ? point.y : point.x);
+  const dots = ANCHOR_OFFSETS.map((offset) => along(anchorPoint(rect, end.side, offset)));
+  const shown = Math.abs(dots[1]! - dots[0]!) >= PITCH ? dots : [dots[1]!];
+  const gaps = shown.map((dot) => Math.abs(dot - along(end))).filter((gap) => gap > HANDLE_DOT / 2);
+  return gaps.length > 0 ? Math.min(...gaps) : undefined;
 }
 
 /** For a shape that is not there to be drawn. */

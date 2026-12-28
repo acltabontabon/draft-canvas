@@ -9,7 +9,7 @@
 import { clamp } from '../lib/math';
 
 /** The 9px dot a handle is drawn as, in flow units: no ring is smaller than it. */
-const HANDLE_DOT = 9;
+export const HANDLE_DOT = 9;
 /** What a connector leaves of its end to the dot of a boundary: the outer half of it, and the edge
  *  between the two. A boundary lies behind every connector, so nothing else would (`edgeZIndexOf`). */
 export const DOT_REACH = HANDLE_DOT / 2 + 1.5;

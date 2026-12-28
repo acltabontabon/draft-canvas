@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { frames, nestedScene, pullFromHandle } from './nested';
 
 /**
@@ -45,6 +45,33 @@ test('draws connectors between shapes at every depth of nested boundaries', asyn
   await draw(page, 's1a', 's4b');
   await draw(page, 's3b', 's2a');
   await draw(page, innermost, `s${DEPTH - 1}b`);
+});
+
+// A connector just drawn is selected, and far out the round ring of its end lay over the dots either side:
+// the next arrow pulled from one of them took hold of the first and moved it.
+test('draws a second arrow from the dot beside the one an arrow just left', async ({ page }) => {
+  await openNested(page);
+  await draw(page, 's2a', 's2b');
+  const from = page.locator('.react-flow__node[data-id="s2a"]');
+  await from.hover();
+  await expect(page.locator('.dc-edge-endpoint')).toHaveCount(2);
+  const middle = async (locator: Locator) => {
+    const box = (await locator.boundingBox())!;
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  const end = await middle(page.locator('.dc-edge-endpoint').first());
+  const dots = await Promise.all(['right@0', 'right@1', 'right@2'].map((id) => middle(from.locator(`.dc-handle[data-handleid="${id}"]`))));
+  // The nearest dot that is not the one the arrow stands on, 8px off on a canvas at half size.
+  const beside = dots.filter((dot) => Math.abs(dot.y - end.y) > 4).sort((a, b) => Math.abs(a.y - end.y) - Math.abs(b.y - end.y))[0]!;
+  expect(Math.abs(beside.y - end.y)).toBeLessThan(10);
+  await page.mouse.move(Math.ceil(beside.x), Math.round(beside.y), { steps: 4 });
+  await page.mouse.down();
+  const target = await middle(page.locator('.react-flow__node[data-id="s3a"]'));
+  await page.mouse.move(target.x, target.y, { steps: 8 });
+  await frames(page, 1);
+  await page.mouse.up();
+  await expect.poll(() => connectors(page)).toContain('s2a>s3a');
+  expect(await connectors(page), 'the first arrow is where it was').toContain('s2a>s2b');
 });
 
 test('keeps drawing connectors as boundaries around the shapes are selected, moved and put back', async ({ page }) => {
