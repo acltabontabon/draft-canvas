@@ -133,8 +133,14 @@ async function pullOnce(page: Page, id: string): Promise<Pull> {
       (event) => {
         const on = event.target as Element;
         const chrome = on.closest('[class*="dc-popover"], .dc-element-inspector, .dc-edge-inspector, .dc-context-menu, .dc-tooltip, .dc-toast, .react-flow__panel');
+        // Where the page says it was, and whether the shape had taken hold of the pointer: a press in
+        // Firefox on CI has gone to a shape whose dot was on top at the very pixel, unexplained so far.
+        const press = event as PointerEvent;
+        const under = document.elementFromPoint(press.clientX, press.clientY);
+        const holder = [...document.querySelectorAll('.react-flow__node, .react-flow__node *')].find((el) => el.hasPointerCapture(press.pointerId));
+        const facts = ` | at ${press.clientX},${press.clientY} over ${under?.getAttribute('data-handleid') ?? under?.getAttribute('class')}${holder ? `, held by ${holder.getAttribute('class')}` : ''}`;
         const owner = on.closest('.react-flow__node')?.getAttribute('data-id') ?? on.closest('[data-edge-overlay]')?.getAttribute('data-edge-overlay');
-        seen.pressTook = `${chrome ? 'chrome:' : ''}${on.classList.contains('dc-handle') ? 'handle:' : ''}${String(on.getAttribute('class') ?? on.tagName).slice(0, 60)}${owner ? ` of ${owner}` : ''}`;
+        seen.pressTook = `${chrome ? 'chrome:' : ''}${on.classList.contains('dc-handle') ? 'handle:' : ''}${String(on.getAttribute('class') ?? on.tagName).slice(0, 60)}${owner ? ` of ${owner}` : ''}${facts}`;
       },
       { capture: true, once: true },
     );

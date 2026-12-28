@@ -318,8 +318,10 @@ test('a tool dragged off the toolbar puts its shape where it is let go, and the 
   await expect(field).toBeFocused();
   await page.keyboard.press('Escape');
   expect((await nodes()).edges).toEqual([['service', 'queue'], ['queue', 'service']]);
-  const strays = await page.locator('.react-flow__edge .dc-edge-line').evaluateAll((lines) => (lines as SVGPathElement[]).map((line) => Math.round(line.getBBox().height)));
-  expect(strays).toEqual([0, 0]);
+  // Asked until it is so: the document has the second half a moment before the canvas draws it.
+  await expect
+    .poll(() => page.locator('.react-flow__edge .dc-edge-line').evaluateAll((lines) => (lines as SVGPathElement[]).map((line) => Math.round(line.getBBox().height))))
+    .toEqual([0, 0]);
 });
 
 test('the Arrow joins two shapes clicked one after the other, and its words are edited where they stand', async ({ page }) => {
