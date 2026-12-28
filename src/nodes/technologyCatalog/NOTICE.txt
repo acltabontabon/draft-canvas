@@ -1,4 +1,4 @@
-Simple Icons 16.41.0 — complete technology catalog
+Simple Icons 16.42.0 — complete technology catalog
 https://github.com/simple-icons/simple-icons
 Package: CC0-1.0; individual logo terms and trademarks may differ.
 The following source, guidelines and license information is retained from the pinned package.
@@ -3096,7 +3096,7 @@ Source: https://www.deepcool.com
 License: no individual license data supplied by Simple Icons; see source and package disclaimer.
 
 Deepgram
-Source: https://deepgram.com/company/newsroom
+Source: https://deepgram.com/icon.svg
 Guidelines: https://deepgram.com/company/newsroom
 License: no individual license data supplied by Simple Icons; see source and package disclaimer.
 
@@ -11608,6 +11608,10 @@ Simple Icons CDN
 Source: https://cdn.simpleicons.org
 License: no individual license data supplied by Simple Icons; see source and package disclaimer.
 
+Simple Icons Standard
+Source: https://github.com/simple-icons/standard/blob/d19325567e6ddcbaf3aa74f7b974db8e325f569b/web/mark.svg
+License: no individual license data supplied by Simple Icons; see source and package disclaimer.
+
 SimpleLocalize
 Source: https://simplelocalize.io
 Guidelines: https://simplelocalize.io/brand
@@ -11631,6 +11635,10 @@ License: no individual license data supplied by Simple Icons; see source and pac
 
 Singapore Airlines
 Source: https://www.singaporeair.com
+License: no individual license data supplied by Simple Icons; see source and package disclaimer.
+
+Singlepath
+Source: https://github.com/LitoMore/singlepath/blob/6ea0f1d81407a9aefd1138656007e571e1e663ee/web/public/mark.svg
 License: no individual license data supplied by Simple Icons; see source and package disclaimer.
 
 SingleStore
