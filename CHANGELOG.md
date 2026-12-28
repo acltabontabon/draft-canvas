@@ -79,6 +79,8 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
   follow the next touch.
 - **Interrupted gestures** — Another mouse button, a second finger or leaving the window gives up a
   resize or a sketch being moved, and no menu opens in the middle of one.
+- **Pinch and Control-scroll** — Over a toolbar, a shape's options or a panel, they no longer zoom the
+  whole page in your browser.
 - **Keyboard focus** — After you delete or rename a flow, or finish a caption, the next key stays in
   the Flows panel. Arrows pressed on a toolbar button no longer move the selected shape, and `Esc` in
   the flow picker no longer ends the presentation.

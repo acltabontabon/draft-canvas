@@ -1405,6 +1405,16 @@ export function useKeyboard({
     return () => window.removeEventListener('keydown', onCanvasKey, true);
   }, [zoomIn, zoomOut, zoomTo]);
 
+  // ⌃ with the wheel, or a pinch on a trackpad, is the canvas's own zoom. Over a toolbar, a shape's
+  // options or a panel nothing claimed it, and the browser zoomed the whole page, controls and all.
+  useEffect(() => {
+    const claimPageZoom = (event: WheelEvent) => {
+      if (event.ctrlKey) event.preventDefault();
+    };
+    window.addEventListener('wheel', claimPageZoom, { passive: false });
+    return () => window.removeEventListener('wheel', claimPageZoom);
+  }, []);
+
   // A browser may read a Backspace nobody claims as Back (WebKit does, where that is switched on), and
   // pressed with an arrow in hand, in a menu, while presenting or in the viewer it left the diagram for
   // Home. In the capture phase, since a menu keeps the bare keys to itself.

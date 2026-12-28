@@ -311,3 +311,23 @@ test('with a connector in hand the keys wait, and another button, or letting go 
   await pull(middle(toolbar));
   await nothingDrawn();
 });
+
+// Was: only the canvas claimed it, so over a control the browser zoomed the whole page (Firefox and
+// Chrome on Linux and Windows), and every place worked out from the pointer was off.
+test('the wheel with Control held never zooms the page from the controls over the canvas', async ({ page }) => {
+  await open(page);
+  await page.locator('.react-flow__node[data-id="s1a"]').click();
+  await page.evaluate(() => {
+    const said: boolean[] = [];
+    Object.assign(window, { __claimed: said });
+    window.addEventListener('wheel', (event) => said.push(event.defaultPrevented), { passive: true });
+  });
+  for (const [index, selector] of ['.dc-element-inspector', '.dc-toolbar', '.dc-title-input'].entries()) {
+    const box = (await page.locator(selector).first().boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.keyboard.down('Control');
+    await page.mouse.wheel(0, -120);
+    await page.keyboard.up('Control');
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __claimed: boolean[] }).__claimed), selector).toEqual(Array(index + 1).fill(true));
+  }
+});
