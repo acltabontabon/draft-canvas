@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useRef } from 'react';
 import { useReactFlowStoreApi } from '@xyflow/react';
+import { onCancelGestures } from '../commands/experience';
 import { inkOf, inkPaintBounds } from '../document/ink';
 import type { DraftInk } from '../document/types';
 import { inkPaint } from '../render/ink';
@@ -9,8 +10,7 @@ import { useUiStore } from '../store/uiStore';
 import { ViewportLayer } from './ViewportLayer';
 import { liveInkSurface } from './liveInk';
 import { INK_DRAG_THRESHOLD_PX } from './gestureThresholds';
-
-
+import { withoutContextMenu } from './strayEvents';
 
 /**
  * The room's handwritten sketches, drawn over its shapes and connectors in the viewport (so they pan
@@ -26,6 +26,11 @@ export const InkLayer = memo(function InkLayer({ theme, selectable }: { theme: T
   const { optionsStore, viewportStore } = useReactFlowStoreApi();
   const layerRef = useRef<SVGSVGElement>(null);
   const selected = selection.length > 0 ? new Set(selection) : null;
+  /** Gives up the drag in hand, if there is one. */
+  const giveUp = useRef<(() => void) | null>(null);
+  // The layer going away, or a tool taken up: nobody let go of anything.
+  useEffect(() => () => giveUp.current?.(), [selectable]);
+  useEffect(() => onCancelGestures(() => giveUp.current?.()), []);
 
   const registerLive = useCallback((path: SVGPathElement | null) => {
     liveInkSurface.path = path;
@@ -61,46 +66,71 @@ export const InkLayer = memo(function InkLayer({ theme, selectable }: { theme: T
         const s = byId.get(id);
         if (el && s) moving.set(el, s);
       }
+      const { pointerId, pointerType } = event;
       let dragging = false;
       let dx = 0;
       let dy = 0;
       const onMove = (move: PointerEvent) => {
+        // Its release never reached the page (let go over another window): the sketch went on
+        // following a mouse with no button down.
+        if (pointerType === 'mouse' && move.pointerType === 'mouse' && move.buttons === 0) return cancel();
+        if (move.pointerId !== pointerId) return;
         const sx = move.clientX - startX;
         const sy = move.clientY - startY;
         if (!dragging && Math.hypot(sx, sy) < INK_DRAG_THRESHOLD_PX) return;
+        // As every other drag says it is under way: the keyboard waits, and so does anybody else's change.
+        if (!dragging) useUiStore.getState().setInteractionActive(true);
         dragging = true;
         dx = sx / zoom;
         dy = sy / zoom;
         for (const [el, s] of moving) el.setAttribute('transform', `translate(${s.x + dx} ${s.y + dy})`);
       };
       const stop = () => {
+        giveUp.current = null;
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
         window.removeEventListener('pointercancel', onCancel);
+        window.removeEventListener('mousedown', onOtherButton, true);
+        window.removeEventListener('blur', cancel);
         window.removeEventListener('keydown', onKey, true);
+        if (dragging) useUiStore.getState().setInteractionActive(false);
       };
       // Put back where the strokes were: the drag was only ever shown, never written.
       const cancel = () => {
         stop();
         for (const [el, s] of moving) el.setAttribute('transform', `translate(${s.x} ${s.y})`);
       };
-      const onUp = () => {
+      const onUp = (up: PointerEvent) => {
+        if (up.pointerId !== pointerId) return;
         stop();
         if (!dragging) return;
         useEditorStore.getState().moveInk([...moving.values()].map((s) => s.id), dx, dy);
       };
       // The browser took the pointer (a system gesture) or Escape was pressed: the person did not
       // choose where the sketch lands, so it stays where it was rather than commit a half drag.
-      const onCancel = () => cancel();
+      const onCancel = (lost: PointerEvent) => {
+        if (lost.pointerId === pointerId) cancel();
+      };
+      const onOtherButton = (press: MouseEvent) => {
+        if (press.button === 0 || !dragging) return;
+        press.preventDefault();
+        press.stopPropagation();
+        withoutContextMenu();
+        cancel();
+      };
       const onKey = (key: KeyboardEvent) => {
         if (key.key !== 'Escape' || !dragging) return;
         key.preventDefault();
         key.stopPropagation();
         cancel();
       };
+      giveUp.current?.();
+      giveUp.current = cancel;
       window.addEventListener('pointermove', onMove);
       window.addEventListener('pointerup', onUp);
       window.addEventListener('pointercancel', onCancel);
+      window.addEventListener('mousedown', onOtherButton, true);
+      window.addEventListener('blur', cancel);
       window.addEventListener('keydown', onKey, true);
     },
     [viewportStore],

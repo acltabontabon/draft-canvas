@@ -215,7 +215,7 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
   const onResizeStart = useCallback<OnResizeStart>((event) => {
     useEditorStore.getState().beginInteraction('Resize');
     useUiStore.getState().setInteractionActive(true, [id]);
-    beginResize(id, 'touches' in event.sourceEvent);
+    beginResize(id, event.sourceEvent);
     setResizing(true);
   }, [id]);
   const onResizeEnd = useCallback(() => {

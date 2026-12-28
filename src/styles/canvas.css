@@ -74,6 +74,14 @@
   cursor: var(--dc-cursor-nesw, nesw-resize);
 }
 
+/* The grip's pointer, kept while a resize goes on past it (`canvas/resizeGesture.ts`): over the
+   toolbar and the panels too, which must not answer a mouse that is holding something. */
+.dc-gesture-cursor {
+  position: fixed;
+  z-index: var(--dc-z-tooltip);
+  inset: 0;
+}
+
 /* The whole diagram on its own compositor layer. Without it a pan moved an uncomposited transform,
  * so every frame re-layerized and re-painted every shape and connector, and the main thread spent
  * most of each frame waiting for that commit: at 500 shapes a pointer pan ran at 88 ms frames

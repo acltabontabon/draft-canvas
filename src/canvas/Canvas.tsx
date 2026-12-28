@@ -1515,11 +1515,23 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onDrawShape, onQuickCo
           new MouseEvent('mouseup', { view: window, bubbles: true, cancelable: true, clientX: moveEvent.clientX, clientY: moveEvent.clientY }),
         );
       };
+      // Another button pressed while the shape is held. React Flow ends its drag at whichever button
+      // comes up first, so the shape was written where it happened to be, under a menu nobody could
+      // have meant to open mid-drag. A connector in hand is given up the same way.
+      const onOtherButton = (pressEvent: MouseEvent) => {
+        if (pressEvent.button === 0 || draggingIds.current.size === 0) return;
+        pressEvent.preventDefault();
+        pressEvent.stopPropagation();
+        withoutContextMenu();
+        if (!dragCancelled.current) cancelDrag.current();
+      };
       window.addEventListener('keydown', onKeyDown, true);
       window.addEventListener('blur', onBlur);
+      window.addEventListener('mousedown', onOtherButton, true);
       // A finger's drag is touch events; the mouse moves a browser makes up after it carry no button.
       if (!('touches' in event)) window.addEventListener('pointermove', onButtonless, true);
       stopWatchingEscape.current = () => {
+        window.removeEventListener('mousedown', onOtherButton, true);
         window.removeEventListener('keydown', onKeyDown, true);
         window.removeEventListener('blur', onBlur);
         window.removeEventListener('pointermove', onButtonless, true);

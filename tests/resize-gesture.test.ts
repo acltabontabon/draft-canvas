@@ -60,11 +60,15 @@ describe('giving a resize up', () => {
   const pointer = (init: { pointerType?: string; buttons: number }) =>
     window.dispatchEvent(Object.assign(new MouseEvent('pointermove', { buttons: init.buttons, clientX: 40, clientY: 30 }), { pointerType: init.pointerType ?? 'mouse' }));
 
+  // jsdom has no `TouchEvent`; what is read of one is how many fingers are down.
+  const finger = (type = 'touchstart', touches = 1) => Object.assign(new Event(type), { touches: Array(touches) }) as unknown as TouchEvent;
+
   it.each([
     ['Escape', () => press('Escape')],
     ['the window losing focus', () => window.dispatchEvent(new Event('blur'))],
     ['a mouse moving with no button down', () => pointer({ buttons: 0 })],
     ['access taken away', () => cancelResize()],
+    ['another button', () => window.dispatchEvent(new MouseEvent('mousedown', { button: 2, cancelable: true }))],
   ])('puts the shape back once, for %s', (_, giveUp) => {
     const back = vi.fn();
     const stop = onResizeCancelled(back);
@@ -75,6 +79,23 @@ describe('giving a resize up', () => {
     giveUp();
     expect(back.mock.calls).toEqual([['a']]);
     expect(resizeInHand()?.cancelled).toBe(true);
+    stop();
+  });
+
+  // Was: the first finger went on resizing while two of them zoomed the canvas under it, and a touch
+  // the system took for itself wrote the size it happened to have.
+  it.each([
+    ['a second finger', () => window.dispatchEvent(finger('touchstart', 2))],
+    ['the system taking the touch', () => window.dispatchEvent(finger('touchcancel', 0))],
+  ])('puts a shape resized by touch back once, for %s', (_, giveUp) => {
+    const back = vi.fn();
+    const stop = onResizeCancelled(back);
+    beginResize('a', finger());
+    window.dispatchEvent(finger('touchstart', 1));
+    expect(back).not.toHaveBeenCalled();
+    giveUp();
+    giveUp();
+    expect(back.mock.calls).toEqual([['a']]);
     stop();
   });
 
@@ -90,7 +111,7 @@ describe('giving a resize up', () => {
   it('leaves the moves a browser makes up after a finger alone, and hears nothing once it is over', () => {
     const back = vi.fn();
     const stop = onResizeCancelled(back);
-    beginResize('a', true);
+    beginResize('a', finger());
     pointer({ buttons: 0 });
     expect(back).not.toHaveBeenCalled();
     endResize();

@@ -177,6 +177,30 @@ test.describe('the connector editor keeps out of the connector’s way', () => {
     await expect(editor).toHaveAttribute('data-placement', 'manual');
   });
 
+  // Was: a shape's editor that had been moved was left where it was, off the edge of a smaller window.
+  test('a shape’s moved editor stays within reach when the window becomes smaller', async ({ page }) => {
+    await newCanvas(page, 'Smaller window');
+    await create(page, 'Service', { x: 360, y: 300 });
+    const editor = page.locator('.dc-element-inspector');
+    const head = (await editor.locator('.dc-overlay-head-title').boundingBox())!;
+    const { width, height } = page.viewportSize()!;
+    await page.mouse.move(head.x + 10, head.y + head.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(width - 20, height - 20, { steps: 6 });
+    await page.mouse.up();
+    await expect(editor).toHaveAttribute('data-moved', 'true');
+    expect((await editor.boundingBox())!.x).toBeGreaterThan(width / 2);
+    await page.setViewportSize({ width: 760, height: 620 });
+    await expect
+      .poll(async () => {
+        const box = (await editor.boundingBox())!;
+        return box.x >= 0 && box.y >= 0 && box.x + box.width <= 760 && box.y + box.height <= 620;
+      })
+      .toBe(true);
+    await editor.locator('.dc-overlay-head-close').click();
+    await expect(editor).toHaveCount(0);
+  });
+
   test('every canvas editor wears the same header, and its × puts it away', async ({ page }) => {
     await twoCloseServices(page, 'One header');
     const connector = page.locator('.dc-edge-inspector');

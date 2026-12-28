@@ -21,6 +21,29 @@ export function usePopoverDrag(ref: RefObject<HTMLElement | null>, owner: string
     setMoved(false);
   }, [owner, ref]);
 
+  // Moved, it is no longer placed by the editor, so nothing brought it back when the canvas became
+  // smaller (the window, a panel docked beside it): it was left off the edge, with the shape's whole
+  // editor out of reach until something else was selected.
+  useEffect(() => {
+    const canvas = moved ? ref.current?.closest('.react-flow') : null;
+    if (!canvas) return;
+    const bringBack = () => {
+      const panel = ref.current;
+      if (!panel || drag.current) return;
+      const box = panel.getBoundingClientRect();
+      const bounds = canvas.getBoundingClientRect();
+      // The top left corner wins where it cannot all fit: that is where its handle and × are reached from.
+      const dx = Math.max(bounds.left + 8 - box.left, Math.min(0, bounds.right - 8 - box.right));
+      const dy = Math.max(bounds.top + 8 - box.top, Math.min(0, bounds.bottom - 8 - box.bottom));
+      if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+      offset.current = { x: offset.current.x + dx, y: offset.current.y + dy };
+      panel.style.translate = `${offset.current.x}px ${offset.current.y}px`;
+    };
+    const watcher = new ResizeObserver(bringBack);
+    watcher.observe(canvas);
+    return () => watcher.disconnect();
+  }, [moved, ref]);
+
   const onPointerDown = (event: ReactPointerEvent<HTMLElement>) => {
     if (event.button !== 0 || !ref.current) return;
     event.preventDefault();

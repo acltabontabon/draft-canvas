@@ -88,6 +88,67 @@ test.describe('pointers on the canvas', () => {
     expect(await cursorOf(page.locator('.react-flow__pane'), '::before')).not.toBe(travelling);
   });
 
+  /** The pointer a mouse meets at a place on screen, the pane's own `::before` included. */
+  const cursorAt = (page: Page, x: number, y: number) =>
+    page.evaluate(([px, py]) => {
+      const under = document.elementFromPoint(px!, py!)!;
+      return getComputedStyle(under, under.classList.contains('react-flow__pane') ? '::before' : undefined).cursor;
+    }, [x, y] as const);
+
+  // Was: the pointer belonged to the grip alone, so it went the moment the shape stopped following
+  // the mouse: at its smallest, at its largest, pulled onto a line, or over a panel.
+  for (const [grip, keyword, dx, dy] of [
+    ['bottom.right', 'nwse-resize', -260, -200],
+    ['top.right', 'nesw-resize', -260, 200],
+    ['right', 'ew-resize', -260, 0],
+    ['bottom', 'ns-resize', 0, -200],
+  ] as const) {
+    test(`a resize by the ${grip} keeps its pointer where the shape has stopped following`, async ({ page }) => {
+      await twoServices(page);
+      await page.locator('.react-flow__node').first().click();
+      const control = page.locator(`.react-flow__resize-control.${grip}`).first();
+      const at = (await control.boundingBox())!;
+      // Clear of the dot in the middle of a side.
+      const from = { x: at.x + at.width * (grip === 'bottom' ? 0.37 : 0.5), y: at.y + at.height * (grip === 'right' ? 0.37 : 0.5) };
+      const own = await cursorOf(control);
+      expect(own).toMatch(new RegExp(`, ${keyword}$`));
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(from.x + dx / 4, from.y + dy / 4, { steps: 4 });
+      await page.mouse.move(from.x + dx, from.y + dy, { steps: 6 });
+      await nextFrames(page);
+      expect(await cursorAt(page, from.x + dx, from.y + dy)).toBe(own);
+      // Over the toolbar too, which must not light up or offer a hand for what is not being pressed.
+      const tool = (await page.getByRole('toolbar', { name: 'Create' }).boundingBox())!;
+      await page.mouse.move(tool.x + tool.width / 2, tool.y + tool.height / 2, { steps: 4 });
+      expect(await cursorAt(page, tool.x + tool.width / 2, tool.y + tool.height / 2)).toBe(own);
+      await page.mouse.move(from.x + dx, from.y + dy, { steps: 4 });
+      await page.mouse.up();
+      await nextFrames(page);
+      expect(await cursorAt(page, from.x + dx, from.y + dy)).not.toBe(own);
+      await expect(page.locator('.dc-gesture-cursor')).toHaveCount(0);
+    });
+  }
+
+  test('a resize given up lets go of the pointer, and a press on a grip never takes it', async ({ page }) => {
+    await twoServices(page);
+    await page.locator('.react-flow__node').first().click();
+    const at = (await page.locator('.dc-resize-handle.bottom.right').first().boundingBox())!;
+    const from = { x: at.x + at.width / 2, y: at.y + at.height / 2 };
+    const held = page.locator('.dc-gesture-cursor');
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    // Only once it moves: a cover under a plain press would take the click and the double click.
+    await expect(held).toHaveCount(0);
+    await page.mouse.move(from.x + 40, from.y + 30, { steps: 3 });
+    await expect(held).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await expect(held).toHaveCount(0);
+    await page.mouse.move(from.x + 60, from.y + 40, { steps: 3 });
+    await expect(held).toHaveCount(0);
+    await page.mouse.up();
+  });
+
   test('asked for the system pointer, the canvas shows it', async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem('draft-canvas.pointer', 'system'));
     await twoServices(page);

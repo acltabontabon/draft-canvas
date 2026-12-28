@@ -128,6 +128,70 @@ for (const [way, giveUp] of [
   });
 }
 
+// Was: the menu opened over the shape in hand, and letting that button go wrote the shape where it was.
+for (const gesture of ['drag', 'resize'] as const) {
+  test(`another button pressed during a ${gesture} gives it up, with no menu`, async ({ page }) => {
+    await open(page);
+    const shape = page.locator('.react-flow__node[data-id="o2"]');
+    await shape.click();
+    await frames(page, 2);
+    const before = await state(page);
+    const box = (await (gesture === 'drag' ? shape : page.locator('.dc-resize-handle.bottom.right')).boundingBox())!;
+    const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 70, from.y + 50, { steps: 5 });
+    expect((await state(page)).held).toBe(true);
+    await page.mouse.down({ button: 'right' });
+    await page.mouse.up({ button: 'right' });
+    await page.mouse.move(from.x + 90, from.y + 70, { steps: 3 });
+    await page.mouse.up();
+    await frames(page, 2);
+    await expect(page.locator('.dc-context-menu')).toHaveCount(0);
+    expect(await state(page)).toEqual(before);
+    // And the menu is there again for the next press that asks for it.
+    const now = (await shape.boundingBox())!;
+    await page.mouse.click(now.x + now.width / 2, now.y + now.height / 2, { button: 'right' });
+    await expect(page.locator('.dc-context-menu')).toHaveCount(1);
+  });
+}
+
+// Was: a sketch went on following a mouse with no button down, and the keyboard answered all the while.
+for (const [way, giveUp] of [
+  ['its release never arrives', (page: Page, x: number, y: number) => moveWithNoButton(page, x, y)],
+  ['the window loses focus', (page: Page) => page.evaluate(() => window.dispatchEvent(new Event('blur')))],
+] as const) {
+  test(`a sketch being dragged is given up when ${way}`, async ({ page }) => {
+    await newCanvas(page, 'Sketch in hand');
+    const pane = (await page.locator('.react-flow__pane').boundingBox())!;
+    const at = (x: number, y: number) => [pane.x + x, pane.y + y] as const;
+    await page.keyboard.press('p');
+    await page.mouse.move(...at(300, 300));
+    await page.mouse.down();
+    await page.mouse.move(...at(480, 300), { steps: 12 });
+    await page.mouse.up();
+    await page.keyboard.press('Escape');
+    const ink = () => page.evaluate(async () => {
+      const [{ useEditorStore }, { useUiStore }] = await Promise.all([import('/src/store/editorStore.ts'), import('/src/store/uiStore.ts')]);
+      const stroke = useEditorStore.getState().document.ink?.[0];
+      return { at: `${stroke?.x},${stroke?.y}`, held: useUiStore.getState().interactionActive, drawn: document.querySelector('g[data-ink-id]')?.getAttribute('transform') };
+    });
+    const before = await ink();
+    await page.mouse.move(...at(390, 300));
+    await page.mouse.down();
+    await page.mouse.move(...at(430, 380), { steps: 5 });
+    expect((await ink()).held).toBe(true);
+    expect((await ink()).drawn).not.toBe(before.drawn);
+    await giveUp(page, ...at(440, 400));
+    await frames(page, 2);
+    expect(await ink()).toEqual(before);
+    await page.mouse.move(...at(460, 420), { steps: 2 });
+    await page.mouse.up();
+    await frames(page, 2);
+    expect(await ink()).toEqual(before);
+  });
+}
+
 // Was: the menu opened over the drawing, the shape was made all the same, and the two took each other's keys.
 test('another button, or the window losing focus, gives up a shape being drawn or carried', async ({ page }) => {
   await newCanvas(page, 'Given up part way');
@@ -218,6 +282,9 @@ test('with a connector in hand the keys wait, and another button, or letting go 
   const own = (await page.locator('.react-flow__node[data-id="o2"]').boundingBox())!;
   const toolbar = (await page.getByRole('toolbar', { name: 'Create' }).boundingBox())!;
   const middle = (box: { x: number; y: number; width: number; height: number }) => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
+  // Bare canvas well inside the window: held near its edge, the canvas pans, and on a slow machine the
+  // shape was no longer where the line was let go.
+  const aside = { x: own.x + 100, y: own.y - 40 };
   const pull = async (to: { x: number; y: number }) => {
     expect(await pullFromHandle(page, 'o2')).toEqual({ outcome: 'started' });
     await page.mouse.move(to.x, to.y, { steps: 6 });
@@ -231,12 +298,12 @@ test('with a connector in hand the keys wait, and another button, or letting go 
     await expect(page.locator('.dc-context-menu, .dc-quick-connect')).toHaveCount(0);
   };
 
-  await pull({ x: own.x - 40, y: own.y - 40 });
+  await pull(aside);
   for (const key of ['Backspace', 'Delete', 's']) await page.keyboard.press(key);
   await page.mouse.move(middle(own).x, middle(own).y, { steps: 6 });
   await nothingDrawn();
 
-  await pull({ x: own.x - 40, y: own.y - 40 });
+  await pull(aside);
   await page.mouse.down({ button: 'right' });
   await page.mouse.up({ button: 'right' });
   await nothingDrawn();

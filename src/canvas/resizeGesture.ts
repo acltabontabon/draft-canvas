@@ -1,6 +1,8 @@
 import type { NodeChange } from '@xyflow/react';
 import type { Rect } from '../edges/routing';
+import { pointer } from '../store/uiStore';
 import type { DraftRfNode } from './projection';
+import { withoutContextMenu } from './strayEvents';
 
 /**
  * The shape being resized: where the gesture's own frames have put it, and the ways it is given up.
@@ -10,6 +12,10 @@ import type { DraftRfNode } from './projection';
  * was still moving and the shape sprang back by the frames not drawn yet, further the slower the
  * machine (`dragStream.ts` has the drag's half of this). It has no cancel. And it waits for ever for a
  * release that never reaches the page.
+ *
+ * The pointer it wears is the grip's alone too, and the grip stops where the shape does: at its
+ * smallest, at its largest, or pulled onto a line. The mouse went on without it and showed whatever lay
+ * beneath, as if the resize had been let go (`holdCursor`).
  *
  * One pointer, so one resize: it lives here rather than in the shape that starts it, because the
  * canvas is what hears its frames and what puts the shape back.
@@ -24,6 +30,7 @@ export interface ResizeGesture {
 
 let inHand: ResizeGesture | null = null;
 let stopWatching: (() => void) | null = null;
+let letGoOfCursor: (() => void) | null = null;
 const putBack = new Set<(id: string) => void>();
 
 export const resizeInHand = (): ResizeGesture | null => inHand;
@@ -38,35 +45,95 @@ export function onResizeCancelled(run: (id: string) => void): () => void {
 export function cancelResize(): void {
   if (!inHand || inHand.cancelled) return;
   inHand.cancelled = true;
+  letGoOfCursor?.();
   for (const run of [...putBack]) run(inHand.id);
 }
 
-/** A grip has been pressed. Watches for the ways out a drag has (`Canvas.tsx`): Escape, the window
- *  losing focus, and a mouse that moves with no button down because its release went missing. */
-export function beginResize(id: string, touch = false): void {
+/**
+ * Keeps the grip's own pointer until the resize is over, wherever the mouse goes: a clear sheet over
+ * the window that wears it. One element, because a rule for it on the canvas would restyle every
+ * shape. Its cursor is read off the grip, so it is the drawn one, or the system's where that was asked for.
+ */
+function holdCursor(grip: Element): void {
+  const sheet = document.createElement('div');
+  sheet.className = 'dc-gesture-cursor';
+  sheet.style.cursor = getComputedStyle(grip).cursor;
+  // The canvas under it goes on hearing what it always has: where the mouse is, and a scroll.
+  sheet.addEventListener('pointermove', (event) => {
+    pointer.screenX = event.clientX;
+    pointer.screenY = event.clientY;
+    pointer.known = true;
+  });
+  sheet.addEventListener('wheel', (event) => {
+    event.preventDefault();
+    canvas?.querySelector('.react-flow__pane')?.dispatchEvent(new WheelEvent('wheel', event));
+  }, { passive: false });
+  const canvas = grip.closest('.dc-canvas');
+  (canvas ?? document.body).append(sheet);
+  letGoOfCursor = () => {
+    sheet.remove();
+    letGoOfCursor = null;
+  };
+}
+
+/**
+ * A grip has been pressed. Watches for the ways out a drag has (`Canvas.tsx`): Escape, the window
+ * losing focus, another button, and a mouse that moves with no button down because its release went
+ * missing. For a finger, a second one (that is a pinch) and the system taking the touch.
+ */
+export function beginResize(id: string, press?: MouseEvent | TouchEvent): void {
   endResize();
   inHand = { id, shown: null, cancelled: false };
+  const touch = press !== undefined && 'touches' in press;
+  const grip = !touch && press?.target instanceof Element ? press.target.closest('.react-flow__resize-control') : null;
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== 'Escape' || !inHand || inHand.cancelled) return;
     event.preventDefault();
     event.stopPropagation();
     cancelResize();
   };
-  const onButtonless = (event: PointerEvent) => {
-    if (event.pointerType !== 'mouse' || event.buttons !== 0 || !inHand) return;
+  const onMouseMove = (event: PointerEvent) => {
+    if (event.pointerType !== 'mouse' || !inHand) return;
+    if (event.buttons !== 0) {
+      // Once it really moves, never on the press: a sheet under a click or a double click would take it.
+      const still = press && 'clientX' in press && press.clientX === event.clientX && press.clientY === event.clientY;
+      if (grip && !still && !letGoOfCursor && !inHand.cancelled) holdCursor(grip);
+      return;
+    }
     cancelResize();
     // The release that went missing, so every layer finishes the way it always does.
     document.documentElement.dispatchEvent(
       new MouseEvent('mouseup', { view: window, bubbles: true, cancelable: true, clientX: event.clientX, clientY: event.clientY }),
     );
   };
+  // Another button ends React Flow's resize where it stands, and asked for a menu over it.
+  const onOtherButton = (event: MouseEvent) => {
+    if (event.button === 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    withoutContextMenu();
+    cancelResize();
+  };
+  const onSecondFinger = (event: TouchEvent) => {
+    if (event.touches.length > 1) cancelResize();
+  };
   window.addEventListener('keydown', onKeyDown, true);
   window.addEventListener('blur', cancelResize);
-  if (!touch) window.addEventListener('pointermove', onButtonless, true);
+  if (touch) {
+    window.addEventListener('touchstart', onSecondFinger, { capture: true, passive: true });
+    window.addEventListener('touchcancel', cancelResize, true);
+  } else {
+    window.addEventListener('pointermove', onMouseMove, true);
+    window.addEventListener('mousedown', onOtherButton, true);
+  }
   stopWatching = () => {
+    letGoOfCursor?.();
     window.removeEventListener('keydown', onKeyDown, true);
     window.removeEventListener('blur', cancelResize);
-    window.removeEventListener('pointermove', onButtonless, true);
+    window.removeEventListener('touchstart', onSecondFinger, true);
+    window.removeEventListener('touchcancel', cancelResize, true);
+    window.removeEventListener('pointermove', onMouseMove, true);
+    window.removeEventListener('mousedown', onOtherButton, true);
   };
 }
 
