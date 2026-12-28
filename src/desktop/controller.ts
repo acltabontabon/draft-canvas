@@ -994,14 +994,6 @@ export class DesktopController {
       await this.api.showError(`Draft Canvas couldn’t open ${opened.name}.draftcanvas`, parsed.error);
       return false;
     }
-    // The file already open. Settled and replaced like any other, Save in its own question wrote the
-    // new version and then `opened`, read before it, went back on screen: the old diagram, clean to
-    // look at, and a conflict on the next save. It stays as it is, with what changed on disk taken in.
-    // Not for a caller that settled already: New File may have written over it.
-    if (!recovered && !settled && this.session.kind === 'file' && this.session.handle === opened.handle) {
-      await this.syncWithDisk();
-      return true;
-    }
     // Recovered changes are checked as the file's own text is, and a draft picked on Home before
     // anything is settled. Loaded unchecked, a copy this version can't read (written by a newer one
     // before a downgrade, or damaged) left the previous diagram on screen under a banner blaming the
@@ -1014,7 +1006,17 @@ export class DesktopController {
         return false;
       }
     }
+    // Not for a caller that settled already: New File may have written over the file that is open.
+    const again = !recovered && !settled && this.session.kind === 'file' && this.session.handle === opened.handle;
     if (!settled && !(await this.settleBeforeLeaving())) return false;
+    // The file already open, with nothing left unsaved: Save in the question above wrote the new
+    // version, and `opened`, read before it, went back on screen: the old diagram, clean to look at,
+    // and a conflict on the next save. It stays as it is, with what changed on disk taken in. Still
+    // unsaved here is Don't Save, which goes back to the file as it was last saved.
+    if (again && !this.dirty) {
+      await this.syncWithDisk();
+      return true;
+    }
 
     let text = opened.text;
     let baseline = true;

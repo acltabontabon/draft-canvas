@@ -758,17 +758,36 @@ describe('leaving a file with unsaved changes', () => {
     expect(h.recovery.size).toBe(0);
   });
 
-  // Was: it asked, and Save wrote the new version and then put the old one back on screen, as it had
-  // been read before the question. The next save then met a conflict nobody had made.
-  it('leaves the file as it is on screen when it is the one opened again', async () => {
+  // Was: Save wrote the new version and then put the old one back on screen, as it had been read
+  // before the question. The next save then met a conflict nobody had made.
+  it('keeps what was just saved on screen when the open file is opened again', async () => {
     const handle = await dirtyFile();
     h.answer(0);
     await h.controller.openHandle(handle);
-    expect(h.asked).toHaveLength(0);
+    expect(h.asked).toHaveLength(1);
+    expect(h.loads()).toHaveLength(1);
+    expect(h.files.get(handle)!.text).toBe(edited());
+    expect(doc()).toMatchObject({ name: 'payments', dirty: false });
+  });
+
+  it('goes back to the saved file when it is opened again and the changes are turned down', async () => {
+    const handle = await dirtyFile();
+    const saved = h.files.get(handle)!.text;
+    h.answer(1);
+    await h.controller.openHandle(handle);
+    expect(h.asked).toHaveLength(1);
+    expect(h.loads()).toHaveLength(2);
+    expect(h.files.get(handle)!.text).toBe(saved);
+    expect(doc()).toMatchObject({ name: 'payments', dirty: false });
+  });
+
+  it('stays as it is when opening the open file again is cancelled', async () => {
+    const handle = await dirtyFile();
+    h.answer(2);
+    await h.controller.openHandle(handle);
+    expect(h.asked).toHaveLength(1);
     expect(h.loads()).toHaveLength(1);
     expect(doc()).toMatchObject({ name: 'payments', dirty: true });
-    await h.controller.save();
-    expect(h.files.get(handle)!.text).toBe(edited());
   });
 
   it('takes in what changed on disk when the open file is opened again', async () => {
