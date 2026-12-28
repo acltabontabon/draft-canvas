@@ -994,6 +994,14 @@ export class DesktopController {
       await this.api.showError(`Draft Canvas couldn’t open ${opened.name}.draftcanvas`, parsed.error);
       return false;
     }
+    // The file already open. Settled and replaced like any other, Save in its own question wrote the
+    // new version and then `opened`, read before it, went back on screen: the old diagram, clean to
+    // look at, and a conflict on the next save. It stays as it is, with what changed on disk taken in.
+    // Not for a caller that settled already: New File may have written over it.
+    if (!recovered && !settled && this.session.kind === 'file' && this.session.handle === opened.handle) {
+      await this.syncWithDisk();
+      return true;
+    }
     // Recovered changes are checked as the file's own text is, and a draft picked on Home before
     // anything is settled. Loaded unchecked, a copy this version can't read (written by a newer one
     // before a downgrade, or damaged) left the previous diagram on screen under a banner blaming the
@@ -1510,7 +1518,8 @@ export class DesktopController {
     // connections. A file saved as another file is a new copy, connected to nothing.
     if (before.kind === 'quick' || before.kind === 'pending') await this.carrySources(before);
     // A file saved as another file: whatever this device kept for a file that was at that path is not its.
-    else if (before.kind === 'file') {
+    // Saved over itself it is the same file still, and keeps what it had.
+    else if (before.kind === 'file' && before.displayPath !== saved.displayPath) {
       await removeDiagramSources(sourceKeyOf({ kind: 'file', path: saved.displayPath })).catch(() => undefined);
       this.claimSources(text);
     }
@@ -1520,8 +1529,8 @@ export class DesktopController {
     this.edited = this.latestText !== text;
     this.clearSnapshotTimer();
     this.outside = null;
-    if (before.kind === 'quick' || before.kind === 'pending') await this.discard(before.id);
-    else if (before.kind === 'file') await this.discard(before.recoveryId);
+    if (before.kind === 'quick' || before.kind === 'pending') await this.discardForGood(before.id);
+    else if (before.kind === 'file') await this.discardForGood(before.recoveryId);
     if (this.edited) this.scheduleSnapshot();
     this.publish();
     void this.refreshRecents();
@@ -1786,7 +1795,7 @@ export class DesktopController {
       // A save that was cancelled or failed leaves the file dirty: the user is not done with it.
       return !this.dirty;
     }
-    await this.discard(session.recoveryId);
+    await this.discardForGood(session.recoveryId);
     return true;
   }
 
@@ -1961,6 +1970,20 @@ export class DesktopController {
     await this.discard(session.recoveryId);
   }
 
+  /**
+   * Drops a recovery copy nobody will write again: changes turned down, or a draft that is a file now.
+   * A write still under way landed after the discard and kept what had just been let go of, to be
+   * offered back on the next open. Never from inside a write (`discardCleanSnapshot`), which would
+   * wait for itself.
+   */
+  private async discardForGood(id: string): Promise<void> {
+    this.clearSnapshotTimer();
+    await this.snapshotWrites;
+    // A write that failed asks for another try.
+    this.clearSnapshotTimer();
+    await this.discard(id);
+  }
+
   private async discard(id: string): Promise<void> {
     const held = this.snapshotHeld === id;
     if (held) this.snapshotHeld = null;
@@ -2043,7 +2066,7 @@ export class DesktopController {
         await this.save();
         return void (await this.api.quitAck(this.dirty ? 'cancel' : 'ready'));
       }
-      await this.discard(session.recoveryId);
+      await this.discardForGood(session.recoveryId);
       await this.api.quitAck('ready');
     } catch (error) {
       logDiagnostic(error, { operation: 'desktop-quit' });

@@ -492,6 +492,20 @@ describe('connected sources follow the working copy', () => {
     expect((await readSource(original.key, 'src_a'))?.scope).toBe('orders');
   });
 
+  // Was: saved over itself, a file was taken for a new copy and everything read from its sources went.
+  it('keeps what the page holds for a file saved as itself', async () => {
+    await openFile('plan');
+    const before = h.controller.sourceDocument()!;
+    await writeScope(before.key, 'src_a', 'orders');
+    h.edit(edited());
+    h.saveAsTo({ name: 'plan', displayPath: '~/work/plan.draftcanvas' });
+
+    await h.controller.saveAs();
+
+    expect(h.controller.sourceDocument()!.key).toBe(before.key);
+    expect((await readSource(before.key, 'src_a'))?.scope).toBe('orders');
+  });
+
   it('keeps what the page holds for a file it renames', async () => {
     await openFile('plan');
     const before = h.controller.sourceDocument()!;
@@ -740,6 +754,53 @@ describe('leaving a file with unsaved changes', () => {
 
     h.answer(1);
     await h.controller.newQuickDraft();
+    expect(doc()).toEqual({ kind: 'quick', dirty: false });
+    expect(h.recovery.size).toBe(0);
+  });
+
+  // Was: it asked, and Save wrote the new version and then put the old one back on screen, as it had
+  // been read before the question. The next save then met a conflict nobody had made.
+  it('leaves the file as it is on screen when it is the one opened again', async () => {
+    const handle = await dirtyFile();
+    h.answer(0);
+    await h.controller.openHandle(handle);
+    expect(h.asked).toHaveLength(0);
+    expect(h.loads()).toHaveLength(1);
+    expect(doc()).toMatchObject({ name: 'payments', dirty: true });
+    await h.controller.save();
+    expect(h.files.get(handle)!.text).toBe(edited());
+  });
+
+  it('takes in what changed on disk when the open file is opened again', async () => {
+    const handle = await openFile();
+    const file = h.files.get(handle)!;
+    file.text = edited('From elsewhere');
+    file.version += 1;
+    await h.controller.openHandle(handle);
+    expect(h.asked).toHaveLength(0);
+    expect(h.loads()).toHaveLength(2);
+    expect(doc()).toMatchObject({ name: 'payments', dirty: false });
+  });
+
+  // Was: the copy still on its way landed after it was dropped, and the next open offered back the
+  // very changes that had been turned down.
+  it('leaves no recovery copy behind a write still under way when told not to save', async () => {
+    vi.useFakeTimers();
+    await dirtyFile();
+    const write = h.api.recoveryWrite.getMockImplementation()!;
+    let land = () => {};
+    h.api.recoveryWrite.mockImplementationOnce(async (...args) => {
+      await new Promise<void>((resolve) => (land = resolve));
+      return write(...args);
+    });
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(h.api.recoveryWrite).toHaveBeenCalledTimes(1);
+    h.answer(1);
+    const left = h.controller.newQuickDraft();
+    await vi.advanceTimersByTimeAsync(0);
+    land();
+    await left;
+    await vi.advanceTimersByTimeAsync(5000);
     expect(doc()).toEqual({ kind: 'quick', dirty: false });
     expect(h.recovery.size).toBe(0);
   });
