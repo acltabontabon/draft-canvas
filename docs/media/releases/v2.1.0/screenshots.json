@@ -1,0 +1,17 @@
+[
+  {
+    "file": "draw-a-shape-at-the-size-you-want.png",
+    "alt": "A second service being drawn beside Storefront: it has caught the same width and height, and both show them measured.",
+    "platform": "shared"
+  },
+  {
+    "file": "arrows-touch-what-is-drawn.png",
+    "alt": "Arrows that end on the shapes themselves: on a shopper's shoulder, on the Internet's cloud and on a database's side.",
+    "platform": "shared"
+  },
+  {
+    "file": "shapes-for-the-edge-of-a-system.png",
+    "alt": "An online store drawn to its edge: a shopper, a web app and a mobile app, the Internet as a cloud, a firewall, an API, a function and a server.",
+    "platform": "shared"
+  }
+]

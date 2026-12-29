@@ -6,134 +6,91 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-29
+
+Draw the whole system, right out to its edge.
+
+The internet, the apps in people's hands and the firewall between them have drawings of their own
+now, and what you draw lands where you meant it.
+
 ### Shared
 
 #### Added
 
 - **Shapes for the edge of a system** — The Internet as a cloud, Web App, Mobile App, Firewall,
-  Function and Server, each drawn as what it is and understood by connectors, outages and agents. See
-  [Shapes](docs/guides/shapes-and-connectors.md#shapes-and-kinds). <!-- highlight -->
-- **Draw a shape at the size you want** — Drag with a tool to draw its shape, drag a tool straight
-  off the toolbar onto the canvas, or double-click it to put one down. <!-- highlight -->
+  Function and Server, each drawn as what it is and understood by connectors, outages and
+  agents. <!-- highlight -->
+- **Draw a shape at the size you want** — Drag with a tool to draw its shape, or drag the tool
+  straight off the toolbar. It catches a neighbour's width or height as you go. <!-- highlight -->
 - **Arrow** — In **Shapes** and `⌘K`: drag from anywhere on one shape to anywhere on another, or
-  click one and then the other. See
-  [Connect shapes](docs/guides/shapes-and-connectors.md#connect-shapes).
-- **Shapes by their everyday names** — `cloud`, `server`, `vpn`, `email`, `payment` and `laptop`
-  each find their shape, and **Shapes** pictures the kinds of service.
-- **Same size** — A shape you draw or resize catches a neighbour's width or height, and both show it
-  measured. See [Line things up](docs/guides/layout.md#line-things-up).
-- **Turn into…** — On right-click and at the foot of a shape's kind menu.
-- **Colour… in `⌘K`** — One colour for everything selected, picked by name.
-- **Undo and Redo on a touch screen** — In the canvas's bottom-left corner.
-- **Back to the drawing** — Shown when you have scrolled away from everything drawn.
+  click one and then the other.
+- **Everyday names** — `cloud`, `vpn`, `email`, `payment` and `laptop` each find their shape. See
+  [Shapes](docs/guides/shapes-and-connectors.md#shapes-and-kinds).
+- **Colour… and Turn into…** — Give everything selected one colour from `⌘K`, or right-click a shape
+  to make it another kind.
+- **On the canvas** — **Back to the drawing** once you have scrolled away from everything, and Undo
+  and Redo buttons on a touch screen.
 
 #### Changed
 
-- **Arrows touch what is drawn** — A connector and its dots meet the shape itself, a person's
-  shoulders or a cloud's edge, at every size and in every style, and end just under a name instead
-  of below it. <!-- highlight -->
-- **Straighter connectors** — Far fewer lines take a small step, lie on another arrow or go round a
-  shape that isn't in the way. None loops between shapes close together or runs along another
-  shape's edge. A shape keeps its arrows level when its words, kind or technology change.
-- **Words on connectors** — They keep clear of other arrows, of each other and of a boundary's edge,
-  moving along their own line or to its other side.
-- **A shape put into a connector** — It lands on the line, and the connector keeps its pins and
-  bends. Point a bent connector elsewhere and only the bends that still help stay.
+- **Arrows touch what is drawn** — A connector meets the shape itself, a person's shoulders or a
+  cloud's edge, at every size and in every style, and ends just under a name instead of below
+  it. <!-- highlight -->
+- **Straighter connectors** — Far fewer lines step, loop or go round a shape that isn't in the way,
+  and a shape dropped onto a connector lands on the line.
+- **Words on connectors** — They keep clear of other arrows, of each other and of a boundary's edge.
 - **Boundaries** — One drawn round shapes holds them, `⌘G` opens its name to type, and deleting one
   says what went with it, with **Undo**.
-- **Adding by key** — Shapes added one after another line up beside each other, and the view moves
-  to show whatever was just added.
+- **Adding shapes** — They line up beside each other, whether you, your agent or a source adds them,
+  and the view moves to show what you just added.
 - **Upgrading** — Diagrams are now file format 43. Every earlier diagram opens as it was; one saved
   by this version does not open in 2.0.
 
 #### Fixed
 
-- **Keys behind a dialog** — With Export, Settings or any other dialog opened by mouse, `Delete`, the
-  arrows and the letter keys no longer change the diagram behind it.
-- **Resizing** — The resize pointer stays until you let go, past a shape's smallest size and over
-  anything else on screen. Letting go while the pointer still moves keeps the size you see, edges and corners
-  are easy to catch when zoomed out, `Esc` takes a resize back, and a Junction grows round its
-  middle. A paragraph you have just typed no longer shrinks to one line when you pull its corner.
-- **Words you are still typing** — Kept when you reload, go back or close the tab, and when you
-  click elsewhere on an unsent reply. As a Note or Text grows, its toolbar moves out of the way and
-  the line you are on stays in the window.
-- **Replies** — Click a reply's words to select the connector and double-click to change them. They
-  used to do nothing, or open the list of shapes.
-- **Long names** — A Data Store with an ordinary long name no longer becomes a very wide box, and a
-  description under a person no longer stretches it.
-- **Undo** — `⌘Z` straight after adding a shape takes it back, and undo, `?` and the letter keys
-  work on Russian, Greek, German and French keyboards.
-- **Keys while typing** — `⌘+` zooms the canvas and not the page, `⌘D` duplicates and `⌘Enter`
-  finishes an attached note.
-- **`Backspace` and `Esc`** — `Backspace` with nothing to delete never takes you back to Home, and
-  `Esc` in the zoom or History popover no longer dismisses a suggestion as well.
-- **Copy and paste** — Right-click **Paste** takes what is on the clipboard now, a copy steps aside
-  from its original, and text cut to fit is said to be.
-- **History** — The diagram is kept as it was just before a large delete, and your own version is no
-  longer credited to an agent that edits while it is being recorded.
-- **Sequences** — `⌘D` copies every message you have selected, not the whole sequence.
-- **Drawing arrows** — With a shape selected, the dot at the far end of its connector starts another
-  arrow again; half of it used to take the connector instead, and on a boundary it always did. Zoomed
-  out, the dot beside an arrow you have just drawn starts a second one instead of moving the first.
-  By touch, a second finger or a call coming in gives the arrow up, where the line used to stay and
-  follow the next touch.
-- **Interrupted gestures** — Another mouse button, a second finger or leaving the window gives up a
-  resize or a sketch being moved, and no menu opens in the middle of one.
-- **Pinch and Control-scroll** — Over a toolbar, a shape's options or a panel, they no longer zoom the
-  whole page in your browser.
-- **Keyboard focus** — After you delete or rename a flow, or finish a caption, the next key stays in
-  the Flows panel. Arrows pressed on a toolbar button no longer move the selected shape, and `Esc` in
-  the flow picker no longer ends the presentation.
-- **Small windows** — Long menus scroll, a Library menu closes when the window changes size, and a
-  shape's options you had moved stay within reach.
-- **Names in Settings** — A relay's new name and the name History records are kept when you click away
-  or close Settings. A history that could not be removed says so.
-- **Find and replace** — `Enter` after typing what to find no longer deletes every match.
-- **Flows** — A step keeps its words when its last shape is taken off, and a presentation's opening
-  line shows an arrow only where a step goes.
-- **Outage** — A bucket no longer fails with the Function or Worker it sets off. A gateway fails when
-  every service behind it does, instead of "the rest get through", and a cache lost together with its
-  store no longer hides that the store is down. Leaving an outage gives back the view you had.
-- **Added by your agent or from source** — A new shape stands level with the row it joins, and the
-  tag on its preview no longer covers the arrow.
-- **Mermaid import** — Ids such as `order-service`, arrows written `A--text-->B` and settings over
-  several lines are read as Mermaid reads them.
-- **Exported pictures** — A line that curves past its bends is no longer cut off, and in Draft and
-  Sketch every outline closes.
-- **Style packs** — Every pack draws the new shapes in its own look, and an API as a picture of its
-  own. Add a pack again to get them.
-- **Your own drawings for shapes** — A solid outline round a see-through fill stays solid.
-- **Files that can't be opened** — Said in plain words, and a damaged file is told apart from one
-  that isn't a diagram.
+- **Keys behind a dialog** — With Export, Settings or any other dialog opened by mouse, `Delete` and
+  the letter keys no longer change the diagram behind it.
+- **Keyboard** — Undo and the letter keys work on Russian, Greek, German and French keyboards, and
+  `Backspace` with nothing to delete never takes you back to Home.
+- **Zoom** — `⌘+` while typing, or a pinch over a toolbar or panel, no longer zooms the whole page.
+- **Typing** — What you are still typing is kept when you reload, go back or close the tab, and an
+  unsent reply when you click elsewhere.
+- **Resizing** — The size you see is the size you get, edges and corners are easy to catch when
+  zoomed out, and `Esc` takes a resize back.
+- **Drawing arrows** — The dots beside and at the far end of a connector start another arrow again,
+  and a second finger or leaving the window gives a gesture up cleanly.
+- **Outage** — A bucket no longer fails with the Function it sets off, and a gateway fails when every
+  service behind it does.
+- **Flows** — A step keeps its words when its last shape is taken off, and `Esc` in the flow picker
+  no longer ends the presentation.
+- **Copy, paste and replace** — Right-click **Paste** takes what is on the clipboard now, and `Enter`
+  after typing what to find no longer deletes every match.
+- **Mermaid import** — Ids such as `order-service` and arrows written `A--text-->B` are read as
+  Mermaid reads them.
+- **Pictures and style packs** — A curving line is no longer cut off in an export, and every pack
+  draws the new shapes. Add a pack again to get them.
 
 ### Desktop
 
 #### Fixed
 
 - **Reopening the open file** — Choosing it again, then **Save**, no longer brings its older version
-  back. **Save As** onto the same file keeps its connected sources.
-- **Don't Save** — Changes you turned down are no longer offered back later.
+  back, and changes you turned down with **Don't Save** are not offered again.
 
 ### Web
 
 #### Added
 
 - **Several files at once** — Choose or drop them together and each goes into the Library.
-- **`⌘S`** — Says the diagram is already saved, and offers a file.
 
 #### Fixed
 
-- **A first visit in Safari** — On a slow connection Home no longer says it is made for a larger
-  screen, with no way to draw until the window was resized.
-- **Settings, styles and history after a long session** — They keep working when the browser drops
-  its connection to what it stores, where they used to fail until a reload.
-- **Blank canvases** — One you never drew on is no longer left behind on Home.
-- **A diagram deleted in another tab** — The open one asks whether to keep it.
-- **Backups** — A project's start, cover and pin come back with it. A restore says what could not
-  be read or did not fit, and leaves alone what is already here unchanged.
-- **Encrypted files** — A large diagram's encrypted copy opens again, and so does one whose
-  passphrase has accents and was made on another computer.
-- **Share links** — A link followed by a full stop opens.
+- **Safari** — On a slow first visit, Home no longer says it is made for a larger screen. Settings,
+  styles and history keep working when the browser drops its connection to what it stores.
+- **Backups and encrypted files** — A project's start, cover and pin come back with a backup, and a
+  large diagram's encrypted copy opens again.
+- **Tidier Home** — A blank canvas you never drew on is not left behind, and a diagram deleted in
+  another tab asks whether to keep it.
 
 ## [2.0.1] - 2026-12-21
 
@@ -3459,7 +3416,8 @@ pre-release milestone; this is the one meant for real use.
 - Fully local and private by design — no accounts, no cloud sync, nothing you draw ever leaves
   your device. Documents are encrypted at rest in your browser.
 
-[Unreleased]: https://github.com/acltabontabon/draft-canvas/compare/v2.0.1...main
+[Unreleased]: https://github.com/acltabontabon/draft-canvas/compare/v2.1.0...main
+[2.1.0]: https://github.com/acltabontabon/draft-canvas/compare/v2.0.1...v2.1.0
 [2.0.1]: https://github.com/acltabontabon/draft-canvas/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/acltabontabon/draft-canvas/compare/v1.22.1...v2.0.0
 [1.22.1]: https://github.com/acltabontabon/draft-canvas/compare/v1.22.0...v1.22.1
