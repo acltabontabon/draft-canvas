@@ -1521,6 +1521,9 @@ export function useKeyboard({
 
       if (meta) {
         const key = letter;
+        // ⌘⌥ and a letter is no key of ours, and on Windows Ctrl and Alt together are AltGr: € is typed
+        // on the E key, and read as that key it opened Export.
+        if (event.altKey && /^[a-z]$/.test(key)) return;
         if (presenting && ['z', 'y', 'x', 'd', 'a', 'g', 'b', 'i'].includes(key)) return;
         if ((key === 'c' || key === 'x' || key === 'a') && !event.shiftKey && isTextChord(event)) return;
         switch (key) {

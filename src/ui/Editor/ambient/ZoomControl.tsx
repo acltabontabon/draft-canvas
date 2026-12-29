@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import { useReactFlow, useViewportStore } from '@xyflow/react';
 import { flowFitViewNodes, hasSomethingToFit, useEditorStore } from '../../../store/editorStore';
 import { useUiStore } from '../../../store/uiStore';
+import { inkPaintBounds } from '../../../document/ink';
 import { fitPadding } from '../../../lib/fitPadding';
 import { motionMs } from '../../../lib/motion';
 import { CAMERA_MS } from '../../../camera/moves';
@@ -43,11 +44,14 @@ const zoomOfSlider = (value: number) => (value > LOG_MAX - LOG_STEP ? CANVAS_ZOO
 export function ZoomControl() {
   const percent = useViewportStore((state) => Math.round(state.transform[2] * 100));
   const nodes = useEditorStore((state) => state.document.nodes);
+  const ink = useEditorStore((state) => state.document.ink);
   const grown = useUiStore((state) => state.grownBox);
-  // One look over the shapes for each move of the camera, ended by the first that is in the view.
+  // One look over the shapes for each move of the camera, ended by the first that is in the view, and
+  // over the sketches only when no shape is.
   const away = useViewportStore(({ transform: [x, y, zoom], width, height }) =>
     nodes.length > 0 && width > 0 &&
-    !nodes.some((node) => inView(grown?.id === node.id ? { ...node, height: grown.height } : node, { x, y, zoom }, { width, height })));
+    !nodes.some((node) => inView(grown?.id === node.id ? { ...node, height: grown.height } : node, { x, y, zoom }, { width, height })) &&
+    !ink?.some((stroke) => inView(inkPaintBounds(stroke), { x, y, zoom }, { width, height })));
   const { fitView } = useReactFlow();
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -65,7 +69,7 @@ export function ZoomControl() {
   if (away && !open) {
     return (
       <span className="dc-zoom">
-        <Tooltip content={{ title: 'Back to the drawing', description: 'Nothing you have drawn is in this part of the canvas.', shortcut: toolbarTooltip('zoomFit').shortcut }}>
+        <Tooltip content={{ title: 'Back to the drawing', description: 'No shape is in this part of the canvas.', shortcut: toolbarTooltip('zoomFit').shortcut }}>
           {(tip) => (
             <button
               type="button"

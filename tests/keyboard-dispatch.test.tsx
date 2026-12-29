@@ -89,6 +89,16 @@ describe('keyboard dispatch — matches the shortcuts the UI displays', () => {
     expect(useEditorStore.getState().document.nodes).toHaveLength(1);
   });
 
+  // Was: AltGr and E, which types € on a German keyboard, was read as Ctrl and E and opened Export.
+  it('leaves a letter pressed with AltGr, or with ⌘ and ⌥, alone', () => {
+    mount();
+    addNode();
+    press('€', { ctrlKey: true, altKey: true, code: 'KeyE' });
+    expect(useUiStore.getState().exportOpen).toBe(false);
+    press('≈', { metaKey: true, altKey: true, code: 'KeyX' });
+    expect(useEditorStore.getState().document.nodes).toHaveLength(1);
+  });
+
   // Was: they blew the whole page up around the name being typed, and a field keeps its keys to
   // itself, so nothing listening further up ever heard them.
   it('zooms the canvas, not the page, with ⌘+ while typing on it, and leaves every other field alone', () => {

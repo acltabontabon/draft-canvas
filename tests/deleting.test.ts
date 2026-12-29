@@ -2,9 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../src/lib/preferences', () => ({ readPreference: () => null, writePreference: () => {}, removePreference: () => {} }));
 
-const { createDocument, createNode } = await import('../src/document/factory');
+const { createDocument, createEdge, createNode } = await import('../src/document/factory');
 const { addNodes } = await import('../src/document/operations');
 const { deleteSelected } = await import('../src/commands/deleting');
+const { commandsFor } = await import('../src/commands/registry');
+const { stubContext } = await import('./commandStubs');
 const { __resetInteraction, useEditorStore } = await import('../src/store/editorStore');
 const { useUiStore } = await import('../src/store/uiStore');
 
@@ -41,6 +43,16 @@ describe('a delete that takes more than was picked', () => {
 
   it('counts what was inside a shape', () => {
     expect(remove('checkout')).toEqual(['Deleted “checkout” and the 2 shapes inside it.']);
+  });
+
+  it('says it too from the palette, joining the connectors through it', () => {
+    const joined = ['api', 'mail'].map((other, i) => createEdge({ id: `e${i}`, source: i === 0 ? other : 'checkout', target: i === 0 ? 'checkout' : other }));
+    editor().setDocument({ ...editor().document, edges: joined });
+    editor().setSelection({ nodes: ['checkout'], edges: [] });
+    const command = commandsFor(stubContext()).find((item) => item.id === 'delete-keep-lines')!;
+    command.run(stubContext());
+    expect(notices().map((notice) => notice.message)).toEqual(['Deleted “checkout” and the 2 shapes inside it.']);
+    expect(editor().document.edges.map((edge) => [edge.source, edge.target])).toEqual([['api', 'mail']]);
   });
 
   it('says so when the canvas is cleared, and nothing for a shape somebody picked', () => {

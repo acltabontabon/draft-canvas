@@ -2,6 +2,7 @@ import { ReactFlowProvider } from '@xyflow/react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDocument, createNode } from '../src/document/factory';
+import type { DraftInk } from '../src/document/types';
 import { useEditorStore } from '../src/store/editorStore';
 import { StatusBar, type SaveFailureActions } from '../src/ui/Editor/StatusBar';
 import { saveFailureMessage } from '../src/storage/saveFailure';
@@ -74,8 +75,8 @@ describe('StatusBar while editing', () => {
 
   // Was: scrolled away from everything, an empty canvas and "100%", with nothing to say where it went.
   it('offers the way back in place of the percentage when nothing drawn is on screen', () => {
-    const at = (x: number) => {
-      useEditorStore.setState({ document: { ...createDocument('Away'), nodes: [createNode({ id: 'a', type: 'service', x, y: 100, text: 'Orders' })] } });
+    const at = (x: number, ink?: DraftInk[]) => {
+      useEditorStore.setState({ document: { ...createDocument('Away'), nodes: [createNode({ id: 'a', type: 'service', x, y: 100, text: 'Orders' })], ...(ink ? { ink } : {}) } });
       return render(
         <ReactFlowProvider initialWidth={1200} initialHeight={800}>
           <StatusBar durable presenting={false} onResolveConflict={() => {}} />
@@ -85,8 +86,12 @@ describe('StatusBar while editing', () => {
     const near = at(100);
     expect(screen.queryByRole('button', { name: /Back to the drawing/ })).toBeNull();
     near.unmount();
-    at(4000);
+    const far = at(4000);
     expect(screen.getByRole('button', { name: /Back to the drawing/ })).toBeTruthy();
+    far.unmount();
+    // A sketch is drawn too: with one in view there is nothing to go back to.
+    at(4000, [{ id: 'k', tool: 'pen', color: 'graphite', x: 200, y: 200, points: [0, 0, 80, 40], size: 4 }]);
+    expect(screen.queryByRole('button', { name: /Back to the drawing/ })).toBeNull();
   });
 
   it('opens the zoom as a small dialog, and Escape gives focus back to the percentage', () => {

@@ -2160,7 +2160,7 @@ function deleteKeepingLinesCommand(ctx: CommandContext): Command | null {
     group: 'selection',
     keywords: ['remove', 'bridge', 'reconnect', 'keep line', 'splice out', 'bypass'],
     shortcut: `${ALT_SYMBOL} Backspace`,
-    run: (inner) => inner.editor.deleteSelectionKeepingLines(),
+    run: () => deleteSelected({ keepLines: true }),
   };
 }
 
