@@ -24,6 +24,8 @@ export interface ResizeGesture {
   readonly id: string;
   /** Where the last frame put it: what letting go commits. */
   shown: Rect | null;
+  /** Where React Flow last said its corner is, before any snap: it says so only when that changes. */
+  corner: { x: number; y: number } | null;
   /** Given up: its frames are dropped, and so is what letting go would commit. */
   cancelled: boolean;
 }
@@ -83,7 +85,7 @@ function holdCursor(grip: Element): void {
  */
 export function beginResize(id: string, press?: MouseEvent | TouchEvent): void {
   endResize();
-  inHand = { id, shown: null, cancelled: false };
+  inHand = { id, shown: null, corner: null, cancelled: false };
   const touch = press !== undefined && 'touches' in press;
   const grip = !touch && press?.target instanceof Element ? press.target.closest('.react-flow__resize-control') : null;
   const onKeyDown = (event: KeyboardEvent) => {
@@ -142,6 +144,25 @@ export function endResize(): void {
   stopWatching?.();
   stopWatching = null;
   inHand = null;
+}
+
+/**
+ * One frame's changes, before snapping, always with the place that belongs to their size. React Flow
+ * leaves the place out of a frame that did not move it, and what is drawn is no stand-in for it: that
+ * is where the last frame was *snapped* to. Beside a size that was not, a corner that had caught a
+ * neighbour's width was short of it again by as much, and the shape crept a few units a frame.
+ */
+export function withCorner(gesture: ResizeGesture, changes: NodeChange<DraftRfNode>[], committed: Rect): NodeChange<DraftRfNode>[] {
+  const place = changes.find((change) => change.type === 'position' && change.id === gesture.id && change.position);
+  if (place?.type === 'position' && place.position) {
+    gesture.corner = place.position;
+    return changes;
+  }
+  const { corner } = gesture;
+  // Never moved, so it is where the diagram has it, unless a snap has put it somewhere since.
+  const { x, y } = corner ?? committed;
+  const shown = gesture.shown ?? committed;
+  return x === shown.x && y === shown.y && !corner ? changes : [...changes, { type: 'position', id: gesture.id, position: { x, y } }];
 }
 
 /** Takes one frame's changes, after snapping, into where the gesture has the shape. */

@@ -1,7 +1,9 @@
 import type { NodeChange } from '@xyflow/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DraftRfNode } from '../src/canvas/projection';
-import { beginResize, cancelResize, endResize, onResizeCancelled, resizeInHand, streamResize, wholeRect } from '../src/canvas/resizeGesture';
+import { beginResize, cancelResize, endResize, onResizeCancelled, resizeInHand, streamResize, wholeRect, withCorner } from '../src/canvas/resizeGesture';
+import { snapResizeChanges, type NodeLookup } from '../src/canvas/dragSnap';
+import { createNode } from '../src/document/factory';
 
 /**
  * A resize writes the shape at the size its own frames last gave it, and is given up in every way a
@@ -34,6 +36,30 @@ describe('where a resize has put its shape', () => {
   it('is nothing for a grip pressed and let go without moving', () => {
     beginResize('a');
     expect(resizeInHand()?.shown).toBeNull();
+  });
+
+  // Was: the width caught a neighbour's 200, and every frame after it that only changed the height took
+  // the shape, with the edge nobody had touched, another few units to the left.
+  it.each([false, true])('leaves the far edge alone while one side is caught and the other pulled (Alt: %s)', (bypass) => {
+    const node = { ...createNode({ id: 'a', type: 'service', x: SHAPE.x, y: SHAPE.y }), ...SHAPE };
+    const neighbour = { x: -600, y: -600, width: 200, height: 400, peer: true };
+    beginResize('a');
+    const gesture = resizeInHand()!;
+    const drawn = { position: { x: SHAPE.x, y: SHAPE.y } };
+    const frame = (changes: NodeChange<DraftRfNode>[], held: boolean) => {
+      const lookup = (() => drawn) as unknown as NodeLookup;
+      const snapped = snapResizeChanges(withCorner(gesture, changes, SHAPE), lookup, [neighbour], new Map([['a', node]]), { zoom: 1, bypass: held });
+      streamResize(gesture, snapped.changes, SHAPE);
+      drawn.position = { x: gesture.shown!.x, y: gesture.shown!.y };
+      return gesture.shown!;
+    };
+    // The bottom-left grip: the pointer 20 to the left, then only down.
+    expect(frame([at(280, 200), to(196, 90)], false)).toEqual({ x: 276, y: 200, width: 200, height: 90 });
+    for (let height = 100; height < 160; height += 10) {
+      const shown = frame([to(196, height)], bypass);
+      expect(shown.x + shown.width).toBe(SHAPE.x + SHAPE.width);
+      expect(shown.width).toBe(bypass ? 196 : 200);
+    }
   });
 
   // The centre line of a shape 177 wide: the right edge, which nobody had touched, went along by one.

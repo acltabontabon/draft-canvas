@@ -100,7 +100,7 @@ import { sameGuides, type Guide } from './snapping';
 import { neighboursOf, type Neighbour } from './resizeSnap';
 import { NO_DRAG_SNAP, NO_GUIDES, snapChanges, snapResizeChanges, type DragLink, type DragSnapContext, type NodeLookup } from './dragSnap';
 import { droppedPositions, streamPositions, type Streamed } from './dragStream';
-import { cancelResize, endResize, onResizeCancelled, resizeInHand, streamResize, wholeRect } from './resizeGesture';
+import { cancelResize, endResize, onResizeCancelled, resizeInHand, streamResize, wholeRect, withCorner } from './resizeGesture';
 import { CanvasLegend } from './CanvasLegend';
 import { useEdgePanSpeed } from './edgePan';
 import { useNamedInView } from './keepInView';
@@ -1019,15 +1019,15 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onDrawShape, onQuickCo
         const resizing = nodeIndex(nodes).get(dimChange.id);
         resizeStaticRects.current = resizing ? neighboursOf(nodes, resizing) : [];
       }
+      const resized = dimChange && nodeIndex(useEditorStore.getState().document.nodes).get(dimChange.id);
       const snapped = snapResizeChanges(
-        snappedMove.changes,
+        gesture && resized && dimChange.resizing ? withCorner(gesture, snappedMove.changes, resized) : snappedMove.changes,
         nodeById,
         resizeStaticRects.current,
         nodeIndex(useEditorStore.getState().document.nodes),
         frame,
         gesture?.shown,
       );
-      const resized = dimChange && nodeIndex(useEditorStore.getState().document.nodes).get(dimChange.id);
       if (gesture && resized && dimChange.resizing) streamResize(gesture, snapped.changes, resized);
       // A move and a resize are never in progress in the same gesture, so at
       // most one side of this ever has guides to show. The terminal resize
