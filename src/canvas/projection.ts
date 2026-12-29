@@ -44,8 +44,12 @@ function zIndexOf(node: DraftNode, selected: boolean): number {
  *
  *  - Selected itself, it comes up: it is what is being worked on, and its ends have grips of their own.
  *  - One drawn to a participant lands inside the sequence, so it is in front of that one shape.
+ *  - While a selected shape is carried its connectors come up in front of it: nobody aims at a dot
+ *    then. The carried shape is on a compositor layer, so what is drawn after it gets one too; drawn
+ *    before it they shared the diagram's own, and every frame painted all that lay round them again.
+ *    At 500 shapes a drag missed one frame in five.
  */
-function edgeZIndexOf(edge: DraftEdge, selected: boolean, lookup: ReturnType<typeof nodeLookupOf>, selectedNodes: ReadonlySet<string>): number {
+function edgeZIndexOf(edge: DraftEdge, selected: boolean, lookup: ReturnType<typeof nodeLookupOf>, { selectedNodes, carried }: ProjectionOptions): number {
   let z = 0;
   let over = -Infinity;
   for (const [id, anchor] of [[edge.source, edge.sourceAnchor], [edge.target, edge.targetAnchor]] as const) {
@@ -54,6 +58,8 @@ function edgeZIndexOf(edge: DraftEdge, selected: boolean, lookup: ReturnType<typ
     if (anchor?.participantId) over = Math.max(over, node.z + (selectedNodes.has(id) ? SELECTED_LIFT : 0) + 1);
     else z = Math.min(z, node.z);
   }
+  const held = (id: string) => carried !== undefined && carried.has(id) && selectedNodes.has(id);
+  if (held(edge.source) || held(edge.target)) return Math.max(over, lookup(edge.source)?.z ?? 0, lookup(edge.target)?.z ?? 0) + 2 * SELECTED_LIFT;
   return Math.max(z, over) + (selected ? SELECTED_LIFT : 0);
 }
 
@@ -73,6 +79,8 @@ export interface ProjectionOptions {
   selectedNodes: ReadonlySet<string>;
   selectedEdges: ReadonlySet<string>;
   interactive: boolean;
+  /** The shapes a drag or a resize has hold of (`uiStore.movingNodeIds`); empty between gestures. */
+  carried?: ReadonlySet<string>;
 }
 
 export function projectNodes(
@@ -157,7 +165,7 @@ export function projectEdges(
     const existing = before.get(edge.id);
     const sourceHandle = handleIdForAnchor(edge.sourceAnchor, lookup(edge.source)?.type);
     const targetHandle = handleIdForAnchor(edge.targetAnchor, lookup(edge.target)?.type);
-    const zIndex = edgeZIndexOf(edge, selected, lookup, options.selectedNodes);
+    const zIndex = edgeZIndexOf(edge, selected, lookup, options);
     // What a screen reader says for the connector. React Flow's wrapper is `role="img"` named
     // "Edge from <id> to <id>" by default, and an `img` makes everything inside it presentational —
     // so the sentence has to be given to the wrapper here, not drawn in `DraftEdgeView`. Computed

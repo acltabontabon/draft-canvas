@@ -64,6 +64,29 @@ describe('canvas stacking', () => {
     expect(z([], ['ab']).ab).toBe(SELECTED_LIFT);
   });
 
+  // Among the others, a moving connector had everything round it painted again on every frame.
+  it('brings the connectors of a selected shape up only while it is carried', () => {
+    const doc = {
+      ...createDocument('Stacking'),
+      nodes: ['a', 'b', 'c'].map((id, index) => createNode({ id, type: 'service', x: index * 400, y: 0, z: 0 })),
+      edges: [createEdge({ id: 'ab', source: 'a', target: 'b' }), createEdge({ id: 'bc', source: 'b', target: 'c' })],
+    };
+    const at = (nodes: string[], carried: string[], previous: ReturnType<typeof projectEdges> = []) =>
+      projectEdges(doc, previous, { selectedNodes: new Set(nodes), selectedEdges: new Set(), interactive: true, carried: new Set(carried) });
+    const z = (edges: ReturnType<typeof projectEdges>) => edges.map((edge) => edge.zIndex);
+
+    const resting = at(['a'], []);
+    expect(z(resting)).toEqual([0, 0]);
+    const held = at(['a'], ['a'], resting);
+    // In front of the shape itself, which React Flow lifts by one.
+    expect(z(held)).toEqual([2 * SELECTED_LIFT, 0]);
+    // The rest are the same objects, so picking a shape up renders its own connectors and no others.
+    expect(held[1]).toBe(resting[1]);
+    expect(z(at(['a'], [], held))).toEqual([0, 0]);
+    // What a boundary carries along is not lifted, so neither is what is drawn to it.
+    expect(z(at([], ['a']))).toEqual([0, 0]);
+  });
+
   // A boundary lies behind every connector, so a press finds one only short of the dot it meets there.
   it('leaves the end of a connector at a boundary to the boundary, and nothing else of it', () => {
     const at = (source: boolean, target: boolean) => ({ source, target });

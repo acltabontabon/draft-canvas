@@ -96,6 +96,15 @@
   will-change: auto;
 }
 
+/* A shape being dragged is on a layer of its own, and its connectors, drawn in front of it for as
+ * long (`edgeZIndexOf` in `projection.ts`), are painted apart from the rest. On the diagram's layer
+ * every frame of the drag painted all that lay under them again: at 500 shapes one frame in five was
+ * late. Browsers used to split them off by themselves, until a change to the dots stopped it. Not
+ * for a bulk selection, which would be a layer a shape (`canvas/bulkSelection.ts`). */
+.dc-canvas:not([data-bulk-selection]) .react-flow__node.dragging {
+  will-change: transform;
+}
+
 /* The canvas draws no frame of its own when it has focus. It once did — an inset ring in the
  * selection colour, for keyboard focus — but `:focus-visible` holds for as long as the last input was
  * a key, and nearly every tool here is one key (V, P, S, D, Q), so the ring sat round the whole

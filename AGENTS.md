@@ -170,7 +170,9 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   version of React Flow never marks the canvas `.connecting`; ask `data-connect-over` and
   `data-connect-from`. Its edge pan is so far a frame, so `canvas/edgePan.ts` sets it by the display.
   Its lift for the connectors of a selected shape is off (`elevateEdgesOnSelect`): one never lies in
-  front of a shape it ends at, where it would cover the dot (`edgeZIndexOf` in `projection.ts`), and
+  front of a shape it ends at, where it would cover the dot (`edgeZIndexOf` in `projection.ts`), but
+  while a selected shape is carried its own do: with the shape's `will-change`, that keeps a drag from
+  painting the diagram again on every frame (`e2e/stacking.spec.ts`). And
   at a boundary, which lies behind them all, what a press finds of one stops short of it (`DOT_REACH`).
 - What is in hand is one thing: a tool, a shape carried off the toolbar, the Arrow or the Pencil.
   `store/presetInput.ts` says what a tool makes, `DrawShapeLayer.tsx` draws it at a size and

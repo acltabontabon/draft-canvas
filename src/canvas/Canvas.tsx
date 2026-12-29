@@ -249,6 +249,7 @@ interface ProjectionState {
     selectedEdges: ReadonlySet<string>;
     displayEdges: readonly DraftEdge[];
     interactive: boolean;
+    carried: ReadonlySet<string>;
   } | null;
 }
 
@@ -827,6 +828,8 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onDrawShape, onQuickCo
 
   const selectedNodes = useIdSet(selection.nodes);
   const selectedEdges = useIdSet(selection.edges);
+  // Changes twice a gesture, as a shape is taken hold of and as it is let go: never on a frame between.
+  const carried = useUiStore((state) => state.movingNodeIds);
 
   // React Flow's own marquee (rubber-band) selection state — see `onEdgesChange`
   // for why this is read here.
@@ -852,9 +855,10 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onDrawShape, onQuickCo
     view.from.displayEdges !== displayEdges ||
     view.from.selectedNodes !== selectedNodes ||
     view.from.selectedEdges !== selectedEdges ||
+    view.from.carried !== carried ||
     view.from.interactive !== interactive
   ) {
-    const options = { selectedNodes, selectedEdges, interactive };
+    const options = { selectedNodes, selectedEdges, interactive, carried };
     const from = view.from;
     // Each half only when its own inputs moved: a click on a shape needn't revisit 800 connectors.
     // A connector's reading names its shapes, so the edges follow a node change too.
@@ -866,11 +870,16 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onDrawShape, onQuickCo
       from.document.edges !== document.edges ||
       from.displayEdges !== displayEdges ||
       from.selectedEdges !== selectedEdges ||
+      from.carried !== carried ||
+      // Two of them do ask which shapes are selected (`edgeZIndexOf`): those of a shape being carried,
+      // which React Flow selects only after it has said the drag began, and those drawn into a sequence.
+      (from.selectedNodes !== selectedNodes &&
+        (carried.size > 0 || displayEdges.some((edge) => edge.sourceAnchor?.participantId || edge.targetAnchor?.participantId))) ||
       from.interactive !== interactive;
     setView((current) => ({
       nodes: nodesStale ? projectNodes(document, current.nodes, options) : current.nodes,
       edges: edgesStale ? projectEdges(document, current.edges, options, displayEdges) : current.edges,
-      from: { document, selectedNodes, selectedEdges, displayEdges, interactive },
+      from: { document, selectedNodes, selectedEdges, displayEdges, interactive, carried },
     }));
   }
 
