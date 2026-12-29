@@ -11,7 +11,7 @@ import { cameraAtRest } from './canvas';
 
 function diagram() {
   const sequence = createNode({ id: 'sequence', type: 'sequence', x: 500, y: 80, z: 1 });
-  sequence.sequence = { participants: [{ id: 'checkout', name: 'Checkout' }, { id: 'payments', name: 'Payments' }], items: [] };
+  sequence.sequence = { participants: [{ id: 'checkout', name: 'Checkout', type: 'service' }, { id: 'payments', name: 'Payments', type: 'service' }], items: [] };
   return {
     ...createDocument('Stacking'),
     nodes: [
