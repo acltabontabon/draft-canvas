@@ -104,7 +104,7 @@
   "message-queue": "queue",
   "sqs": "queue",
   "sns": "topic",
-  "kafka-topic": "topic",
+  "kafka-topic": "stream",
   "kafka": "stream",
   "event-stream": "stream",
   "dlq": "deadLetter",

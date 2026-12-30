@@ -167,6 +167,10 @@ export interface GroupSpec {
   id: string;
   label: string;
   kind: keyof typeof GROUP_KINDS;
+  /** What a cluster runs ("Amazon MSK", "Kubernetes"). */
+  technology?: string;
+  /** How many brokers or nodes a cluster has. */
+  replicas?: number;
   /** What fails together inside it, where someone said (`DraftNode.failureDomain`). */
   failureDomain?: string;
   parent?: string;
@@ -571,6 +575,8 @@ export interface RoomContext {
   existing?: {
     elements: Set<string>;
     groups: Set<string>;
+    /** The boundary each of them stands in: a connector never ends at one that holds its other end. */
+    parents?: ReadonlyMap<string, string | undefined>;
     relationships: Set<string>;
     relationshipSemantics?: ReadonlyMap<string, EdgeSemantic | undefined>;
     /** The semantics of the relationships already running each way between two elements, keyed
@@ -618,7 +624,9 @@ export function readRoom(r: Reader, raw: Json, path: string, ctx: RoomContext): 
     if (item.parent !== undefined && parent === undefined) r.problems.add('INVALID_INPUT', `${at}/parent`, 'must be a group id');
     const color = r.oneOf(item.color, `${at}/color`, ACCENTS);
     const failureDomain = readFailureDomain(r, item.failureDomain, `${at}/failureDomain`);
-    if (id && label) groups.push({ id, label, kind, ...(failureDomain ? { failureDomain } : {}), ...(parent ? { parent } : {}), ...(color ? { color } : {}) });
+    const technology = r.text(item.technology, `${at}/technology`, AGENT_LIMITS.technologyLength, { singleLine: true });
+    const replicas = readClusterCount(r, item.replicas, `${at}/replicas`, kind);
+    if (id && label) groups.push({ id, label, kind, ...(technology ? { technology } : {}), ...(replicas ? { replicas } : {}), ...(failureDomain ? { failureDomain } : {}), ...(parent ? { parent } : {}), ...(color ? { color } : {}) });
   });
   const groupIds = new Set([...groups.map((g) => g.id), ...(ctx.existing?.groups ?? [])]);
   groups.forEach((g, i) => {
@@ -755,6 +763,17 @@ export function readRoom(r: Reader, raw: Json, path: string, ctx: RoomContext): 
   });
 
   const elementIds = new Set([...nodes.map((n) => n.id), ...(ctx.existing?.elements ?? [])]);
+  // A connector may end at a boundary: an arrow into a network or a cluster. Not at one it starts in.
+  const endIds = new Set([...elementIds, ...groupIds]);
+  const holderOf = new Map<string, string | undefined>([...nodes.map((n) => [n.id, n.group] as const), ...groups.map((g) => [g.id, g.parent] as const), ...(ctx.existing?.parents ?? [])]);
+  const stands = (id: string, inside: string) => {
+    const seen = new Set<string>();
+    for (let at = holderOf.get(id); at && !seen.has(at); at = holderOf.get(at)) {
+      if (at === inside) return true;
+      seen.add(at);
+    }
+    return false;
+  };
   const relationships: RelationshipSpec[] = [];
   // Seeded with what the view already holds: an add drawing a second ordinary line beside an existing
   // one used to pass here (only its own batch was compared) and land as a duplicate the editor's own
@@ -767,8 +786,12 @@ export function readRoom(r: Reader, raw: Json, path: string, ctx: RoomContext): 
     const id = r.newId(item.id, `${at}/id`, ctx.taken);
     const from = typeof item.from === 'string' ? item.from : undefined;
     const to = typeof item.to === 'string' ? item.to : undefined;
-    if (!from || !elementIds.has(from)) r.problems.add('INVALID_REFERENCE', `${at}/from`, from ? `no element "${from}" in this view` : 'is required');
-    if (!to || !elementIds.has(to)) r.problems.add('INVALID_REFERENCE', `${at}/to`, to ? `no element "${to}" in this view` : 'is required');
+    if (!from || !endIds.has(from)) r.problems.add('INVALID_REFERENCE', `${at}/from`, from ? `no element "${from}" in this view` : 'is required');
+    if (!to || !endIds.has(to)) r.problems.add('INVALID_REFERENCE', `${at}/to`, to ? `no element "${to}" in this view` : 'is required');
+    if (from && to && (stands(from, to) || stands(to, from))) {
+      r.problems.add('UNSUPPORTED', at, 'one end stands inside the other: connect it to an element, or to a boundary it is not in');
+      return;
+    }
     if (from && from === to) r.problems.add('UNSUPPORTED', at, 'a relationship from an element to itself is not supported; describe the loop in the label of a note instead');
     const label = r.text(item.label, `${at}/label`, AGENT_LIMITS.relationshipLabelLength, { singleLine: true });
     const semantic = r.oneOf(item.semantic, `${at}/semantic`, EDGE_SEMANTICS);
@@ -791,7 +814,7 @@ export function readRoom(r: Reader, raw: Json, path: string, ctx: RoomContext): 
     const attachments = readAttachments(r, item.attachments, `${at}/attachments`);
     const route = item.route !== undefined ? readRoute(r, item.route, `${at}/route`) : undefined;
     const proposed = readProposed(r, item.proposed, `${at}/proposed`);
-    if (!id || !from || !to || from === to || !elementIds.has(from) || !elementIds.has(to)) return;
+    if (!id || !from || !to || from === to || !endIds.has(from) || !endIds.has(to)) return;
     const spec: RelationshipSpec = {
       id,
       from,
@@ -1239,6 +1262,15 @@ export function readReplicas(r: Reader, value: unknown, at: string, type: string
     return undefined;
   }
   return value >= 2 ? value : null;
+}
+
+/** A cluster's brokers or nodes; `null` (or 1) says no number. Refused on any other boundary. */
+export function readClusterCount(r: Reader, value: unknown, at: string, preset: string | undefined): number | null | undefined {
+  if (value !== undefined && value !== null && preset !== 'cluster') {
+    r.problems.add('UNSUPPORTED', at, 'replicas on a boundary count the brokers or nodes of a cluster (kind "cluster")');
+    return undefined;
+  }
+  return readReplicas(r, value, at, undefined);
 }
 
 /**

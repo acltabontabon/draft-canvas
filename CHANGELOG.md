@@ -6,6 +6,26 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 
 ## [Unreleased]
 
+### Shared
+
+#### Added
+
+- **Clusters** — Type `msk` and an Amazon MSK cluster arrives holding its first topic, ready to
+  name. Kafka, RabbitMQ, EKS, ECS, GKE and AKS too. See
+  [Clusters](docs/guides/shapes-and-connectors.md#clusters). <!-- highlight -->
+- **Arrows to a boundary** — Drop an arrow on a network, a subnet or a cluster and it ends there,
+  marked where it goes in, saying what it means. Outages follow it. <!-- highlight -->
+- **Networks that read at a glance** — Availability zones and public and private subnets have
+  drawings of their own, and a new network, subnet or cluster starts in its own colour.
+- **Group as…** — Select shapes, press `⌘K` and make them a VPC, a subnet, a zone or a cluster. Name
+  a boundary "Shop VPC" and `Tab` makes it a network.
+
+#### Changed
+
+- A boundary grows when you drop a shape over its edge.
+- `kafka` offers a topic and a cluster, and `amazon msk` finds exactly that.
+- Mermaid arrows to a subgraph are kept, and end at its boundary.
+
 ## [2.1.0] - 2026-12-29
 
 Draw the whole system, right out to its edge.

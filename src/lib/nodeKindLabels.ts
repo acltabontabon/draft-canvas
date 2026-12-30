@@ -29,6 +29,11 @@ export const BOUNDARY_PRESET_OPTION_LABELS: Record<BoundaryPreset, string> = {
   system: 'System',
   domain: 'Domain',
   network: 'Network',
+  zone: 'Zone',
+  subnet: 'Subnet',
+  'public-subnet': 'Public subnet',
+  'private-subnet': 'Private subnet',
+  cluster: 'Cluster',
   deployment: 'Deployment',
   group: 'Group',
 };
@@ -42,6 +47,11 @@ export const BOUNDARY_PRESET_DESCRIPTIONS: Record<BoundaryPreset, string> = {
   system: 'Inside one software system’s scope',
   domain: 'Shares a domain responsibility',
   network: 'Within one network scope',
+  zone: 'In one availability zone or data center',
+  subnet: 'A range of one network',
+  'public-subnet': 'A subnet the internet can route to',
+  'private-subnet': 'A subnet with no route from the internet',
+  cluster: 'Several machines run as one: Kafka, Kubernetes',
   deployment: 'Runs in one runtime or hosting scope',
 };
 

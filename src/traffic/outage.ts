@@ -1,3 +1,4 @@
+import { clusterHolds, technologyRead } from '../document/boundaryKinds';
 import { linkedCompensations } from '../document/compensation';
 import { categoryOf, type NodeCategory } from '../document/connectorSemantics';
 import { displayNameFor } from '../document/factory';
@@ -5,7 +6,7 @@ import { countsInstances } from '../document/replicas';
 import { copiesData, failureDomainNoun, sharedFailureDomain } from '../document/standing';
 import { FAILURE_DOMAIN_WORDS, type DraftEdge, type DraftFlow, type DraftNode, type EdgeSemantic, type ReplicationMode } from '../document/types';
 import { stronglyConnected } from './analyze';
-import { trafficRoleOf } from './eligibility';
+import { boundaryRoleOf, trafficRoleOf } from './eligibility';
 import { outageFact, sourceOf, type OutageFact, type OutageSource } from './technology';
 import type { TrafficAnalysis, TrafficInteraction } from './types';
 
@@ -226,11 +227,11 @@ export function carriesWork(analysis: TrafficAnalysis, interaction: TrafficInter
 }
 
 function runs(node: DraftNode): boolean {
-  const role = trafficRoleOf(node);
+  const role = node.type === 'group' ? boundaryRoleOf(node) : trafficRoleOf(node);
   return role === 'compute' || role === 'messaging' || role === 'data';
 }
 
-/** The runtime shapes a target stands for: itself, or everything that runs inside its Boundary.
+/** The runtime shapes a target stands for: itself, or its Boundary's edge and everything that runs inside.
  *  `Graph.lostBy` gives the same answer from an index, for the many targets of a review. */
 export function lostBy(nodes: readonly DraftNode[], id: string): string[] {
   const target = nodes.find((node) => node.id === id);
@@ -240,6 +241,9 @@ export function lostBy(nodes: readonly DraftNode[], id: string): string[] {
   return nodes
     .filter((node) => {
       if (!runs(node)) return false;
+      // The Boundary goes with what is in it, so whoever was drawn to its edge feels it too. Which
+      // of these the drawing takes in at all is the analysis's to say.
+      if (node.id === id) return true;
       // Bounded by the node count, so a malformed parent loop ends.
       for (let at = node.parentId, steps = 0; at && steps <= nodes.length; at = parents.get(at), steps += 1) if (at === id) return true;
       return false;
@@ -249,7 +253,14 @@ export function lostBy(nodes: readonly DraftNode[], id: string): string[] {
 
 /** Whether a shape is the kind of thing an outage can be read from, before any analysis. */
 export function mayTakeDown(nodes: readonly DraftNode[], id: string): boolean {
-  return lostBy(nodes, id).length > 0;
+  // An empty network is a frame; an empty messaging cluster still is one.
+  const ids = lostBy(nodes, id);
+  if (ids.length === 0) return false;
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  return ids.some((lost) => {
+    const node = byId.get(lost)!;
+    return node.type !== 'group' || boundaryRoleOf(node) === 'messaging';
+  });
 }
 
 /** Whether taking this down says anything: something that runs and takes part in the drawing. */
@@ -649,6 +660,11 @@ function insideOf(nodes: readonly DraftNode[], drawn: ReadonlyMap<string, DraftN
     const parents = new Map(nodes.map((node) => [node.id, node.parentId]));
     for (const node of nodes) {
       if (!runs(node)) continue;
+      if (node.type === 'group') {
+        const own = index.get(node.id);
+        if (own) own.push(node.id);
+        else index.set(node.id, [node.id]);
+      }
       const seen = new Set<string>();
       for (let at = node.parentId; at && !seen.has(at); at = parents.get(at)) {
         seen.add(at);
@@ -901,6 +917,12 @@ function readOutage(graph: Graph, flows: readonly FlowSteps[], target: OutageTar
   // stand-ins of one name apart reads the rest of their set.
   const name = graph.name;
   const roleOf = (id: string) => analysis.nodes.get(id)?.role;
+  /** What its product documents: a topic's is its cluster's where it names none, and a cluster is
+   *  read as what it holds. */
+  const factOf = (id: string) => {
+    const node = drawn.get(id);
+    return node ? outageFact({ type: clusterHolds(node) ? 'queue' : node.type, technology: technologyRead(node, drawn) }) : null;
+  };
   const categoryAt = (id: string) => {
     const node = drawn.get(id);
     return node ? categoryOf(node) : undefined;
@@ -1216,7 +1238,7 @@ function readOutage(graph: Graph, flows: readonly FlowSteps[], target: OutageTar
     const at = item.to;
     const source = (outOf.get(caller) ?? []).find((other) => other.class === 'data' && !gone(other) && categoryAt(other.to) !== 'cache' && reads(other))?.to;
     // What a product does when it restarts says nothing about a cache that never went down.
-    const fact = severed ? null : outageFact(drawn.get(at));
+    const fact = severed ? null : factOf(at);
     notes.push({
       id: `cache-miss:${caller}:${at}`,
       tone: 'question',
@@ -1479,7 +1501,7 @@ function readOutage(graph: Graph, flows: readonly FlowSteps[], target: OutageTar
    *  product the queue is drawn as is documented to do with a message meanwhile. */
   const delivery = (item: TrafficInteraction) => {
     if (item.class !== 'deliver' || state.has(item.from)) return null;
-    const fact = outageFact(drawn.get(item.from));
+    const fact = factOf(item.from);
     return { queue: item.from, consumer: farEnd(item), category: categoryAt(item.from), fact, said: fact?.holding ? ` ${fact.holding}` : '', cite: cited(fact, 'holding') };
   };
   /** What a hand-off promises, where someone said: the first of its connectors that says. */
@@ -1773,7 +1795,7 @@ function readOutage(graph: Graph, flows: readonly FlowSteps[], target: OutageTar
   };
   for (const id of lost) {
     if (roleOf(id) !== 'messaging') continue;
-    refused(id, (into.get(id) ?? []).filter((item) => item.class === 'publish'), outageFact(drawn.get(id)));
+    refused(id, (into.get(id) ?? []).filter((item) => item.class === 'publish'), factOf(id));
     stranding(id, graph.failuresInto(id));
   }
   // What a broker does when it restarts says nothing about one that never went down.
@@ -2136,6 +2158,26 @@ function readOutage(graph: Graph, flows: readonly FlowSteps[], target: OutageTar
   }
 
   // Named in the order they were drawn, which is the order the diagram is read in.
+  // A Boundary is never said to carry on: something inside it may be what is down, and an arrow to
+  // its edge doesn't say what answers.
+  let unsaid = false;
+  for (const node of nodes) if (node.type === 'group' && state.get(node.id) === 'unaffected') unsaid = state.delete(node.id);
+  // Nor is whoever is drawn only to that edge: which part it needs is not drawn, so it is said to be unknown.
+  const partlyLost = new Set<string>();
+  for (const id of lost) {
+    for (let at = drawn.get(id)?.parentId, steps = 0; at && steps <= nodes.length; at = drawn.get(at)?.parentId, steps += 1) if (!state.has(at)) partlyLost.add(at);
+  }
+  const vague = new Map<string, string>();
+  if (partlyLost.size > 0) {
+    for (const edge of edges) {
+      for (const [end, other] of [[edge.source, edge.target], [edge.target, edge.source]] as const) {
+        if (!partlyLost.has(end) || state.get(other) !== 'unaffected') continue;
+        state.delete(other);
+        vague.set(other, end);
+        unsaid = true;
+      }
+    }
+  }
   const carriesOn = nodes.filter((node) => state.get(node.id) === 'unaffected').map((node) => node.id);
   // The network carries on whatever becomes of what it leads to, so it is the last thing worth naming.
   const unaffected = [...carriesOn.filter((id) => !between(id)), ...carriesOn.filter(between)];
@@ -2145,6 +2187,8 @@ function readOutage(graph: Graph, flows: readonly FlowSteps[], target: OutageTar
     ? affected === 0
       ? `${listOf(stoodBy.map(name), 2)} ${stoodBy.length === 1 ? 'stands' : 'stand'} in, as drawn.`
       : `${listOf(stoodBy.map(name), 2)} ${stoodBy.length === 1 ? 'is' : 'are'} drawn to stand in; not everything drawn is settled by that.`
+    : unaffected.length === 0 && unsaid
+      ? affected === 0 ? `Nothing else drawn depends on ${many ? 'them' : 'it'}.` : ''
     : unaffected.length === 0
       ? `Nothing drawn carries on without ${many ? 'them' : 'it'}.`
       : affected === 0
@@ -2168,7 +2212,9 @@ function readOutage(graph: Graph, flows: readonly FlowSteps[], target: OutageTar
   // nothing of the data and the work, and a reader would take one for the other.
   const open = stoodBy.length > 0 ? notes.filter((note) => note.lasts).length : 0;
   const still = open === 0 ? '' : ` ${open === 1 ? 'One thing stays' : `${open} things stay`} open about the data and the work, whatever stands in.`;
-  return finish(`${subject} ${rest}${still}`);
+  const wholes = [...new Set(vague.values())];
+  const unknown = vague.size === 0 ? '' : ` ${listOf([...vague.keys()].map(name), 2)} ${vague.size === 1 ? 'is' : 'are'} drawn to ${listOf(wholes.map(name), 2)} as a whole, so whether ${vague.size === 1 ? 'it needs' : 'they need'} this is not drawn.`;
+  return finish(`${subject} ${rest}${unknown}${still}`.trim());
 }
 
 /** The walk as plain sentences — what a screen reader hears, and what an agent is handed. */

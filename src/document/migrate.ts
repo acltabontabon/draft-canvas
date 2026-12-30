@@ -1001,6 +1001,12 @@ const MIGRATIONS: Record<number, Migration> = {
   // nothing older holds. A diagram without them means what it always did. The version moves so an
   // older build refuses the file rather than reading the Internet as a plain Service and saving it so.
   42: (document) => document,
+  // Five Boundary kinds (`zone`, `subnet`, `public-subnet`, `private-subnet`, `cluster`), a
+  // technology on a Boundary, a member count on a cluster, and the `enters` and `leaves` meanings.
+  // Nothing older holds any of them, and a diagram without them means what it always did. The version
+  // moves so an older build refuses the file rather than reading a cluster as a plain Boundary, dropping
+  // its product, and saving it so.
+  43: (document) => document,
 };
 
 /**

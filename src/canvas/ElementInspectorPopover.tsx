@@ -3,7 +3,8 @@ import { LinkHost } from './LinkHost';
 import { useFocusStays } from '../ui/common/useFocusStays';
 import { TechnologyInput } from './TechnologyInput';
 import { useTechnologyIcon } from './useTechnologyIcon';
-import { GENERIC_TECHNOLOGY_ICON } from '../nodes/technology';
+import { GENERIC_TECHNOLOGY_ICON, markTechnology } from '../nodes/technology';
+import { clusterMembers, isCluster } from '../document/boundaryKinds';
 import { Fragment, memo, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { LIMITS } from '../document/limits';
 import { updateNode } from '../document/operations';
@@ -166,6 +167,9 @@ const QUICK_ACTION_HINTS: Record<string, string> = {
   'add-routed-service': 'Add a service this gateway routes to',
   'add-replica': 'Add a copy it replicates to. You choose where it goes, and whether it can take over',
   'add-standby': 'Add one that can take over from it. You choose where it goes',
+  'add-inside-topic': 'Add a topic to this cluster, which grows to hold it',
+  'add-inside-queue': 'Add a queue to this cluster, which grows to hold it',
+  'add-inside-service': 'Add a service that runs on this cluster, which grows to hold it',
   ungroup: 'Dissolve this boundary, keeping its contents',
   'junction-follow': 'Go where this junction continues',
   'junction-add-counterpart': 'Add a linked junction: click where this one continues',
@@ -724,6 +728,8 @@ function whatDeleteTakes(node: DraftNode): string {
 
 /** Shapes that can carry a C4 technology and description (`C4_TEXT_TYPES`). */
 const C4_TYPES: ReadonlySet<string> = new Set(C4_TEXT_TYPES);
+/** A Boundary asked what product it is: a cluster, or one that already says. No other is asked. */
+const carriesProduct = (node: DraftNode): boolean => isCluster(node) || (node.type === 'group' && Boolean(node.technology));
 
 /**
  * An architecture shape's C4 detail: what it is built with, and what it is responsible for. Each field
@@ -967,7 +973,7 @@ const ElementInspectorRow = memo(function ElementInspectorRow({
   getMenuAvoidRect: () => { top: number; bottom: number } | null;
   buildCommandContext: () => CommandContext;
 }) {
-  const technologyIcon = useTechnologyIcon(node.technology) ?? GENERIC_TECHNOLOGY_ICON;
+  const technologyIcon = useTechnologyIcon(markTechnology(node)) ?? GENERIC_TECHNOLOGY_ICON;
   const diagramStyle = useDiagramStyle();
 
   // The 0-3 shape-native quick actions for this node — memoized on the specific fields that can
@@ -991,7 +997,7 @@ const ElementInspectorRow = memo(function ElementInspectorRow({
   const primaryCommands = useMemo(
     () => primaryCommandsFor(buildCommandContext(), node),
     // oxlint-disable-next-line react-hooks/exhaustive-deps
-    [node.id, node.type, node.text, node.queueKind, node.serviceKind, node.databaseKind, node.actorKind, node.componentKind, node.artifactKind, node.deliveryRole, hasDlqEdge, node.inside, node.link, linkPeers, node.same, samePeers],
+    [node.id, node.type, node.text, node.queueKind, node.serviceKind, node.databaseKind, node.actorKind, node.componentKind, node.artifactKind, node.boundaryPreset, node.technology, node.deliveryRole, hasDlqEdge, node.inside, node.link, linkPeers, node.same, samePeers],
   );
   // "Look inside" as the explore line offers it: the very command the button above runs.
   const lookInside = primaryCommands.find((command) => command.id === 'look-inside');
@@ -1161,6 +1167,7 @@ const ElementInspectorRow = memo(function ElementInspectorRow({
           />
         )}
         {node.type === 'service' && countsInstances(node) && <ReplicaStepper nodeId={node.id} replicas={node.replicas ?? 1} />}
+        {clusterMembers(node) && <ReplicaStepper nodeId={node.id} replicas={node.replicas ?? 1} members={clusterMembers(node)} />}
         {node.type === 'group' && <FailureDomainControl node={node} preferredDirection={menuDirection} getAvoidRect={getMenuAvoidRect} />}
         {node.type === 'actor' && (
           <InspectorSelect
@@ -1174,12 +1181,13 @@ const ElementInspectorRow = memo(function ElementInspectorRow({
             getAvoidRect={getMenuAvoidRect}
           />
         )}
-        {C4_TYPES.has(node.type) && (
+        {(C4_TYPES.has(node.type) || carriesProduct(node)) && (
           <Tooltip
-            content={{
-              title: 'Element details',
-              description: 'Edit the technology and description of this element.',
-            }}
+            content={
+              node.type === 'group'
+                ? { title: 'Product', description: 'What this runs on: Amazon MSK, Kubernetes, RabbitMQ.' }
+                : { title: 'Element details', description: 'Edit the technology and description of this element.' }
+            }
           >
             {(tip) => (
               <Button
@@ -1197,7 +1205,7 @@ const ElementInspectorRow = memo(function ElementInspectorRow({
                 <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
                   <path d={technologyIcon.path} fill="currentColor" />
                 </svg>
-                {node.technology && <span>{node.technology}</span>}
+                {node.technology ? <span>{node.technology}</span> : node.type === 'group' && <span>Product</span>}
               </Button>
             )}
           </Tooltip>
@@ -1288,6 +1296,11 @@ const ElementInspectorRow = memo(function ElementInspectorRow({
       )}
 
       {/* The sources are the part's, over all of its drawings: what the line above counted. */}
+      {openPanel === 'details' && carriesProduct(node) && (
+        <div className="dc-popover-panel dc-c4-panel">
+          <TechnologyInput key={node.id} cluster={isCluster(node)} autoFocus value={node.technology ?? ''} onCommit={(technology) => useEditorStore.getState().setNodeC4Text(node.id, { technology })} />
+        </div>
+      )}
       {openPanel === 'details' && C4_TYPES.has(node.type) && <C4DetailsPanel key={node.id} node={node} sources={explore?.sources ?? node.evidence} forSources={detailsForSources} />}
 
       {openPanel === 'typography' && node.type === 'text' && (
@@ -1386,18 +1399,20 @@ const ElementInspectorRow = memo(function ElementInspectorRow({
 
 /** How many instances a Service runs — "×3" on the canvas. One step either way per click; one
  *  instance is the floor and draws no stack. Typing "×3" after the name does the same. */
-function ReplicaStepper({ nodeId, replicas }: { nodeId: string; replicas: number }) {
+function ReplicaStepper({ nodeId, replicas, members }: { nodeId: string; replicas: number; members?: 'broker' | 'node' }) {
+  const what = members ? `${members}s` : 'instances';
+  const title = what.charAt(0).toUpperCase() + what.slice(1);
   const set = (count: number) =>
-    useEditorStore.getState().updateNodeById(nodeId, { replicas: replicasField(count) }, 'Change instances');
+    useEditorStore.getState().updateNodeById(nodeId, { replicas: replicasField(count) }, `Change ${what}`);
   return (
-    <Tooltip content={{ title: 'Instances', description: 'How many copies of this service run. Or type ×3 after its name.' }}>
+    <Tooltip content={{ title, description: members ? `How many ${what} this cluster has.` : 'How many copies of this service run. Or type ×3 after its name.' }}>
       {(tip) => (
-        <span className="dc-element-replicas" role="group" aria-label={`Instances: ${replicas}`} {...tip}>
-          <Button variant="quiet" aria-label="Fewer instances" disabled={replicas <= 1} onClick={() => set(replicas - 1)}>
+        <span className="dc-element-replicas" role="group" aria-label={`${title}: ${replicas}`} {...tip}>
+          <Button variant="quiet" aria-label={`Fewer ${what}`} disabled={replicas <= 1} onClick={() => set(replicas - 1)}>
             −
           </Button>
           <span aria-hidden="true">×{replicas}</span>
-          <Button variant="quiet" aria-label="More instances" disabled={replicas >= LIMITS.maxReplicas} onClick={() => set(replicas + 1)}>
+          <Button variant="quiet" aria-label={`More ${what}`} disabled={replicas >= LIMITS.maxReplicas} onClick={() => set(replicas + 1)}>
             +
           </Button>
         </span>

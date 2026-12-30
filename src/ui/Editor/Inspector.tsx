@@ -357,7 +357,7 @@ export function Inspector() {
           <Button
             variant="quiet"
             title="Enclose in a boundary"
-            onClick={groupSelected}
+            onClick={() => groupSelected()}
           >
             Group
           </Button>

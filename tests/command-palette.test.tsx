@@ -403,7 +403,7 @@ describe('CommandPalette', () => {
     fireEvent.change(input(), { target: { value: 'kafka' } });
     const rows = options().map((row) => row.textContent);
     expect(rows[0]).toContain('Add Queue');
-    const kafka = screen.getByRole('option', { name: /Add Apache Kafka/ });
+    const kafka = screen.getByRole('option', { name: /Add Apache Kafka topic/ });
     expect(kafka).toHaveTextContent('Queue · Stream');
     fireEvent.click(kafka);
     const made = useEditorStore.getState().document.nodes;

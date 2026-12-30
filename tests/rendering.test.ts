@@ -773,7 +773,9 @@ describe('live resize', () => {
       const shapes = describeNode(node, ctx).shapes;
       const outline = outlineOf(shapes)!;
       const chrome = shapes.filter((shape) => shape !== outline && shape !== shapes[0] && shape.t !== 'text');
-      return `${outline.stroke!.dash?.join(',') ?? 'solid'}|${outline.stroke!.width}|${chrome.length}`;
+      // The marks themselves, less every colour: a public and a private subnet differ only in theirs.
+      const marks = JSON.stringify(chrome, (key, value: unknown) => (key === 'color' || key === 'fill' ? undefined : value));
+      return `${outline.stroke!.dash?.join(',') ?? 'solid'}|${outline.stroke!.width}|${marks}`;
     });
     expect(new Set(signatures).size).toBe(BOUNDARY_PRESETS.length);
   });

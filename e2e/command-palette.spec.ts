@@ -131,7 +131,7 @@ test.describe('command palette — what it opens on', () => {
     const top = page.getByRole('option', { selected: true });
     await expect(top).toContainText('Add Queue');
     await expect(top).toContainText('matches kafka');
-    await expect(page.getByRole('option', { name: /Add Apache Kafka/ })).toBeVisible();
+    await expect(page.getByRole('option', { name: /Add Apache Kafka topic/ })).toBeVisible();
     await page.keyboard.press('Escape');
 
     await openPalette(page);

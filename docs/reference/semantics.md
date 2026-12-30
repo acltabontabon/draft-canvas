@@ -30,7 +30,10 @@ keyed by:
 | `artifact` | Artifact shape, `artifactKind: 'file'` |
 | `config` / `secret` / `certificate` / `package` / `schema` / `policy` / `model` | Artifact with that `artifactKind` |
 | `junction` | Junction (ellipse) shape |
-| `generic` | Every other shape (text, note, code, group): no rules apply |
+| `brokerCluster` | Boundary with `boundaryPreset: 'cluster'` whose `technology` carries topics or queues (Amazon MSK, Kafka, RabbitMQ): read like what it holds |
+| `place` | Boundary with `boundaryPreset` `network`, `zone`, `subnet`, `public-subnet`, `private-subnet`, or any other `cluster` |
+| `system` | Boundary with `boundaryPreset: 'system'` |
+| `generic` | Every other shape (text, note, code, any other Boundary): no rules apply |
 
 A pairing without its own row borrows one (`capabilityFor`):
 
@@ -127,6 +130,17 @@ is sparse on purpose: a pairing with no entry (Queue → Queue, Actor → Databa
 | Firewall → Queue | routes, dependsOn | routes |  |
 | Firewall → Topic | routes, dependsOn | routes |  |
 | Firewall → Stream | routes, dependsOn | routes |  |
+| Service → Messaging cluster | publishes, consumes, event, dependsOn | publishes | dashed |
+| Device → Messaging cluster | publishes, event | publishes | dashed |
+| Messaging cluster → Service | consumes, event | consumes | dashed |
+| Service → Network or compute cluster | enters, calls, dependsOn | enters |  |
+| Actor → Network or compute cluster | enters, uses | enters |  |
+| Internet → Network or compute cluster | enters | enters |  |
+| Network or compute cluster → Service | leaves, calls, dependsOn | leaves |  |
+| Network or compute cluster → Internet | leaves | leaves |  |
+| Actor → System boundary | uses, calls | uses |  |
+
+- A connector between a Boundary and something inside it has no relationship: the Boundary holds it.
 
 - Relations offered are suggestions; the inspector keeps a connector's current value selectable.
 - **Insert Worker** splices a Service between the Queue and Topic and re-infers both connectors.
@@ -150,7 +164,7 @@ the active caption (Worker to Queue, "consumes from").
   `query`, `reads`, `writes`, `readsWrites`, `publishes`, `consumes`, `calls`, `dependsOn`, `fansOut`,
   `deliversTo`, `ingests`, `replicates`, `cdc`, `syncs`, `deadLetters`, `invalidates`, `watches`,
   `searches`, `indexes`, `routes`, `triggers`, `uses`, `implements`, `implementedBy`, `compensates`,
-  `transforms`, `asks`, `delegates`, `escalates`, `notifies`. Drives the caption, never the colour.
+  `transforms`, `asks`, `delegates`, `escalates`, `notifies`, `enters`, `leaves`. Drives the caption, never the colour.
 - **`ConnectorKind`**: how it behaves. `sync`, `async`, `event`, `callback`, `conditional`,
   `retry`, `failure`, `fallback`, `failover`. Drives line style and glyphs, not the caption.
 

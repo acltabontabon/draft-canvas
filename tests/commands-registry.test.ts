@@ -428,7 +428,7 @@ describe('commandsFor — contextual (8.2)', () => {
     const node = useEditorStore.getState().addNode({ type: 'service', x: 0, y: 0, text: 'API' });
     useEditorStore.getState().setSelection({ nodes: [node.id], edges: [] });
     const list = ids(stubContext());
-    expect(list.slice(0, 16)).toEqual([
+    expect(list.slice(0, 21)).toEqual([
       'connect-to',
       'edit-text',
       'look-inside',
@@ -445,10 +445,15 @@ describe('commandsFor — contextual (8.2)', () => {
       'send-to-back',
       // Wrapping one shape starts a boundary around it.
       'group',
+      'group-as-vpc',
+      'group-as-public-subnet',
+      'group-as-private-subnet',
+      'group-as-zone',
+      'group-as-cluster',
       'turn-into-database',
     ]);
     // Every other shape it could become, then Delete.
-    expect(list.slice(16, 20)).toEqual(['turn-into-queue', 'turn-into-actor', 'turn-into-component', 'delete']);
+    expect(list.slice(21, 25)).toEqual(['turn-into-queue', 'turn-into-actor', 'turn-into-component', 'delete']);
     expect(list).toContain('add-service');
     expect(list).not.toContain('flow-start-here');
   });
@@ -491,7 +496,7 @@ describe('commandsFor — contextual (8.2)', () => {
     expect(list).not.toEqual(expect.arrayContaining(['text-role', 'text-toggle-bold', 'text-toggle-italic']));
   });
 
-  it('Connect to… lists every other node, never the source or a boundary, then create-and-connect options', () => {
+  it('Connect to… lists every other node, never the source or a boundary it stands in, then create-and-connect options', () => {
     const state = useEditorStore.getState();
     const api = state.addNode({ type: 'service', x: 0, y: 0, text: 'API' });
     const ledger = state.addNode({ type: 'database', x: 300, y: 0, text: 'Ledger' });

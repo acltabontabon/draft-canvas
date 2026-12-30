@@ -33,7 +33,7 @@ import type { DescribeContext } from '../nodes/describe';
 import type { Problems } from './errors';
 import type { LayoutSpec, Reader } from './input';
 import { BOUNDARY_HEADER, BOUNDARY_HEADER_TITLE_ONLY, BOUNDARY_PAD } from './compose';
-import { anchorRectOf, arrangedSize, arrangeParts, captionSizer, isNoteLike, placeBlock, titlesOf } from './place';
+import { applyLayoutAnchors, anchorRectOf, arrangedSize, arrangeParts, captionSizer, isNoteLike, placeBlock, titlesOf } from './place';
 import { clearlyBetterDirection, fitsClearlyBetter, hasLabelledTrunk, hasSharedSideTrunk, JOG_COST, type Proportioned } from './compile';
 import { legibilityCost, legibilityOf } from './legibility';
 import { checkFit, checkQuality, isBetterCandidate, isCleanCandidate, renderedBoundsOf, smallestFontPresent, type FitReport, type QualityReport } from './quality';
@@ -422,7 +422,8 @@ function arrangeOnce(view: DraftDocument, inScope: ReadonlySet<string>, request:
   }
   // (A shape whose boundary is outside the scope is laid out as if loose — `arrangeParts` only nests
   // within the groups it is given — and stays that boundary's member.)
-  const inner = view.edges.filter((e) => elements.has(e.source) && elements.has(e.target)).map((e) => restyled(e, request.connectors));
+  const ends = (id: string) => elements.has(id) || groups.has(id);
+  const inner = view.edges.filter((e) => ends(e.source) && ends(e.target)).map((e) => restyled(e, request.connectors));
   const primary = view.flows.find((f) => f.id === layout.primaryFlow);
   arrangeParts({ elements, groups, memberNotes, besideNotes, edges: inner, primaryEdges: new Set(primary?.steps.flatMap((s) => (s.edgeId ? [s.edgeId] : [])) ?? []) }, layout, ctx);
 
@@ -526,12 +527,6 @@ function routeOnly(view: DraftDocument, inScope: ReadonlySet<string>, request: A
 /** A shape big enough for its text, and a long name given a wider box (`arrangedSize`). */
 function grown(node: DraftNode, ctx: DescribeContext): DraftNode {
   return { ...node, ...arrangedSize(node, ctx) };
-}
-
-function applyLayoutAnchors(edge: DraftEdge, anchors: Anchors | undefined): void {
-  if (!anchors) return;
-  if (!edge.sourceAnchor?.participantId) edge.sourceAnchor = anchors.sourceAnchor;
-  if (!edge.targetAnchor?.participantId) edge.targetAnchor = anchors.targetAnchor;
 }
 
 function restyled(edge: DraftEdge, connectors: ArrangeRequest['connectors']): DraftEdge {

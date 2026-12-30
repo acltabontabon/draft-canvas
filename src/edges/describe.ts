@@ -30,6 +30,7 @@ import {
 } from './routing';
 import { RESPONSE_DASH, dashForEdge, markerVariantForEdge, resolveEdgeColor } from './kindStyle';
 import { proposedSleeve } from './proposed';
+import { ENTRY_RADIUS, ENTRY_WIDTH, entryRings } from './entry';
 import { RESERVE_LANE_OPACITY, heldInReserve, reserveLane, reserveLine } from './reserve';
 import { badgeCrowds, badgePoint } from './badgePoint';
 import { describeAttachmentChips } from './attachmentChips';
@@ -371,6 +372,10 @@ export function describeEdge(
           },
         ] as Shape[])
       : []),
+    // Where it goes through a Boundary's edge. Mirrors `DraftEdgeView.tsx`.
+    ...entryRings(nodes.get(edge.source), nodes.get(edge.target), route).map(
+      (ring): Shape => ({ t: 'ellipse', cx: ring.x, cy: ring.y, rx: ENTRY_RADIUS, ry: ENTRY_RADIUS, fill: 'none', stroke: { color, width: ENTRY_WIDTH } }),
+    ),
   ];
 
   const overlay: Shape[] = [];

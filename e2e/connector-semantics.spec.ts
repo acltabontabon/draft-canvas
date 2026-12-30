@@ -134,6 +134,8 @@ test.describe('contextual connector toolbar', () => {
       'Delegates to',
       'Escalates to',
       'Notifies',
+      'Enters',
+      'Goes out to',
     ]);
   });
 
@@ -554,6 +556,8 @@ test.describe('Junction connector', () => {
       'Delegates to',
       'Escalates to',
       'Notifies',
+      'Enters',
+      'Goes out to',
     ]);
     await page.keyboard.press('Escape');
 

@@ -21,6 +21,7 @@ out itself. To import, see
 | `A --> B --> C`, `A & B --> C` | Each arrow in the chain or fan |
 | Two or more arrows from the same shape to the same shape | One connector: labels joined with ` / `, solid and headed if any of them was; listed in the notice |
 | `subgraph id [Title] … end`, nested | Boundary, nested |
+| An arrow to or from a subgraph | A connector that ends at the Boundary |
 | `TD`/`TB` and `LR` | The reading direction of the layout |
 | `"quoted"` labels, over several lines too, `<br>` line breaks, and entities such as `#quot;`, `&rarr;` and `#9829;` | The text, as Mermaid shows it |
 | `%%` comments, a `%%{init: …}%%` directive, a ```` ```mermaid ```` fence in Markdown | Ignored and unwrapped; in a file with several, the first flowchart is read |
@@ -28,7 +29,8 @@ out itself. To import, see
 Skipped or changed (the import notice lists unsupported syntax):
 
 - Skipped: styling (`classDef`, `class`, `:::class`, `style`, `linkStyle`), `click`, accessibility
-  metadata, subgraph directions, invisible `~~~` links, and arrows to subgraphs.
+  metadata, subgraph directions, invisible `~~~` links, and arrows between a subgraph and what is
+  inside it.
 - `@{ shape: … }` nodes become plain shapes.
 - Circle and cross arrowheads become plain arrows; two-headed arrows become one-way.
 - `RL` and `BT` become left-to-right and top-to-bottom.

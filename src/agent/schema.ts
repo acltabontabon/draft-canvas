@@ -170,7 +170,7 @@ const relationship: Schema = {
   type: 'object',
   properties: {
     id: id('relationship'),
-    from: { type: 'string' },
+    from: { type: 'string', description: 'An element, or a group it is not in.' },
     to: { type: 'string' },
     label: text(AGENT_LIMITS.relationshipLabelLength, 'What flows or happens, e.g. "Publishes OrderPlaced".'),
     semantic: { enum: EDGE_SEMANTICS, description: 'Optional: inferred from the two element types when left out.' },
@@ -203,7 +203,9 @@ const group: Schema = {
   properties: {
     id: id('group'),
     label: text(AGENT_LIMITS.groupLabelLength),
-    kind: { enum: Object.keys(GROUP_KINDS), description: '"system" is a C4 software-system boundary; "group" is purely visual. Default "boundary". Laid out as one block: never group external systems just to tidy them.' },
+    kind: { enum: Object.keys(GROUP_KINDS), description: '"system" is a C4 software-system boundary; "group" is purely visual; "cluster" is a broker holding its topics, or what Kubernetes runs. Default "boundary". Laid out as one block: never group external systems just to tidy them.' },
+    technology: text(AGENT_LIMITS.technologyLength, 'On a "cluster": the product, once, e.g. "Amazon MSK". Its topics carry none.'),
+    replicas: { ...replicasSchema, description: 'On a "cluster": its brokers or nodes, when stated.' },
     failureDomain: failureDomainSchema,
     parent: { type: 'string', description: 'Id of the group it nests in.' },
     color: ref('accent'),
@@ -939,7 +941,7 @@ const compactRelationship: Schema = {
   type: 'object', properties: {
     id: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' },
     label: { type: 'string', description: 'What happens, as a few words ("Places order"), about 32 characters.' },
-    semantic: { enum: EDGE_SEMANTICS, description: 'Omit to infer from endpoints. Behaviour sync/async belongs in kind, not semantic.' },
+    semantic: { enum: EDGE_SEMANTICS, description: 'Omit to infer from endpoints. Sync/async goes in kind.' },
   }, required: ['id', 'from', 'to'],
 };
 const compactFlow: Schema = {

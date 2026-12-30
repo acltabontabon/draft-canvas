@@ -26,7 +26,7 @@ on the canvas. Select a shape to change its kind in its toolbar.
 **Shapes**, at the end of the toolbar, pictures the kinds of Service and finds any shape by what you
 would call it: `cloud`, `cache`, `user`, `load balancer`, `cdn`, `vpn`, `email`, `sdk`, `openapi`,
 `iam role`, `pod`. A technology gives its shape, with its logo where there is one: `kafka` gives a
-Queue that is a Kafka stream, `redis` a cache, `spring` a Service built with Spring. The same names
+topic or a whole [cluster](#clusters), `msk` an Amazon MSK cluster, `redis` a cache, `spring` a Service built with Spring. The same names
 work in `⌘K` (**Add Load Balancer**, **Add TLS Certificate**).
 
 ![Eight kinds of Service side by side: the Internet drawn as a cloud, a web app as a browser window, a mobile app as a phone, a firewall as a wall with a flame, then a gateway, a load balancer, a server as a rack and a function with a lambda.](../media/guides/service-kinds.png)
@@ -237,9 +237,55 @@ go; with several places, pick one with `↑` `↓` and `Enter`. `⇧G` returns t
 ## Boundaries
 
 Select shapes, press `⌘G` and type the boundary's name. Or press `B` and draw it round them: a
-boundary holds what it is drawn round, and any shape you drag in later. Contents move, copy and
-delete with it. Its toolbar sets a colour and a kind: Boundary, Group, System, Domain, Network or
-Deployment. Boundaries nest up to 32 levels deep.
+boundary holds what it is drawn round, and any shape you drag in later, growing when one lands over
+its edge. Contents move, copy and delete with it. Boundaries nest up to 32 levels deep.
+
+Its toolbar sets a colour and a kind, and each kind is drawn its own way:
+
+| Kind | For |
+| --- | --- |
+| Boundary, Group | Things that belong together, and nothing more |
+| System, Domain | One system; one part of the business |
+| Network, Availability zone | A VPC or VNet; a zone inside it |
+| Subnet, Public subnet, Private subnet | Part of a network, and whether the internet reaches it |
+| Cluster | Machines working as one, and what they hold or run |
+| Deployment | A region, an account, a host |
+
+Networks, public and private subnets and clusters start in a colour of their own, so a nested
+network reads at a glance. Pick another and it stays.
+
+There are three quick ways to a kind:
+
+- Type its name in **Shapes** or `⌘K`: `vpc`, `private subnet`, `availability zone`, `eks`.
+- Select shapes, press `⌘K` and type **Group as**.
+- Name a boundary "Shop VPC" or "msk": the kind is offered under the name. `Tab` takes it, `Enter`
+  keeps the name alone.
+
+### Clusters
+
+Type `msk` in **Shapes** and place it. An Amazon MSK cluster arrives with its first topic, ready to
+name. **Add topic**, in the cluster's toolbar and on right-click, puts in the next. Its product and
+its number of brokers are set in the same toolbar. RabbitMQ and Amazon MQ hold queues; Amazon EKS,
+ECS, Google Kubernetes Engine and Azure Kubernetes Service wait for the services you add.
+
+A topic takes its product from its cluster, so there is nothing to set on each one.
+
+### Arrows to a boundary
+
+Let an arrow go on a boundary and it ends there, with a small ring where it goes in. What it means
+follows from the two ends:
+
+| Arrow | Reads |
+| --- | --- |
+| Service → Kafka or RabbitMQ cluster | publishes to |
+| Kafka or RabbitMQ cluster → Service | consumed by |
+| Anything → network, subnet, zone, or a cluster that runs services | enters |
+| Network, subnet, zone, or such a cluster → anything | goes out to |
+| Person → system | uses |
+
+An arrow to any other kind says nothing until you do. To make a new shape inside a boundary
+instead, hold `⌥` (`Alt`) as you let go. In the boundary the arrow starts in, empty space always
+offers a new shape.
 
 ## Replicas, standbys and peers
 
@@ -288,7 +334,8 @@ zone, region, data center, site, rack, host or cluster, or your own word; the wo
 its corner. A zone inside a region nests as Boundaries do. Right-click one → **Add another zone**
 draws the next, empty, the same size and beside it.
 
-A Boundary without it only groups. Nothing is read from a Boundary's name or kind.
+A Boundary without it never fails as one: that is not read from its name or its kind. Picking
+**Availability Zone** or **Region** by name in **Shapes** or `⌘K` sets it, and you can take it off.
 
 ## Open points
 

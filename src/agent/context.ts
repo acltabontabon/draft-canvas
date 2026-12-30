@@ -184,6 +184,9 @@ export interface BoundaryContext {
   id: string;
   label: string;
   kind: string;
+  /** The product a cluster is, and how many brokers or nodes it has. */
+  technology?: string;
+  replicas?: number;
   memberIds: string[];
 }
 
@@ -261,6 +264,8 @@ export function buildImplementationContext(
     id: g.id,
     label: g.text ?? '',
     kind: groupKindOf(g.boundaryPreset),
+    ...(g.technology ? { technology: g.technology } : {}),
+    ...(g.replicas ? { replicas: g.replicas } : {}),
     memberIds: view.nodes.filter((n) => n.parentId === g.id).map((n) => n.id),
   }));
 

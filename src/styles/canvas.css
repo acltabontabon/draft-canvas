@@ -261,6 +261,31 @@
   border-width: 2px;
 }
 
+/* What the name being typed on a Boundary says it could be, a Tab away. The size of the app's own
+   chrome at any zoom, and over what the Boundary holds. */
+.dc-boundary-offer {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 9px;
+  border: 1px solid var(--dc-border);
+  border-radius: var(--dc-radius-sm);
+  background: var(--dc-surface-raised);
+  color: var(--dc-text);
+  font: 500 12px/1.4 var(--dc-font);
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: var(--dc-shadow);
+  transform: scale(calc(1 / var(--dc-zoom, 1)));
+  transform-origin: 0 0;
+}
+
+.dc-boundary-offer:hover {
+  background: var(--dc-surface-hover);
+}
+
 /* Chrome, like the selection ring: the hint never reaches the display list, so an empty note
    exports as an empty note. */
 .dc-note-placeholder {
@@ -1797,6 +1822,7 @@
 /* A connector-endpoint drag's candidate drop target — solid, not dashed, so
    it never reads as the same affordance as an attach drag. */
 .react-flow__node[data-arrow-from] .dc-node::after,
+.react-flow__node[data-connect-into] .dc-node::after,
 .dc-node[data-reconnect-target='true']::after {
   content: '';
   position: absolute;

@@ -305,6 +305,8 @@ export interface CreateNodeInput {
   kindOrigin?: 'technology' | 'inferred';
   /** Junctions only: the group it joins (`DraftNode.link`). */
   link?: string;
+  /** Boundaries only: what kind of thing it is that fails together. */
+  failureDomain?: string;
 }
 
 export function createNode(input: CreateNodeInput): DraftNode {
@@ -320,7 +322,8 @@ export function createNode(input: CreateNodeInput): DraftNode {
     height:
       input.height ?? (input.type === 'queue' && input.text?.trim() ? DEFAULTS.queueNamedHeight : size.height),
     z: input.z ?? 0,
-    text: input.text ?? defaultTextFor(input.type, input.serviceKind, input.componentKind, input.actorKind, input.artifactKind),
+    // A cluster nobody has named goes by its product, and follows it if the product is changed.
+    text: input.text ?? (input.type === 'group' && input.technology?.trim() ? input.technology.trim() : undefined) ?? defaultTextFor(input.type, input.serviceKind, input.componentKind, input.actorKind, input.artifactKind),
     // A caller-supplied `text` is a deliberate name, kept forever. An omitted one is a
     // system-managed placeholder — `updateNodeById`'s Service auto-relabeling (`editorStore.ts`)
     // is the one place that later reads this to decide whether it may still follow the node's
@@ -338,6 +341,7 @@ export function createNode(input: CreateNodeInput): DraftNode {
     node.code = input.code ?? '';
   }
   if (input.type === 'group') node.boundaryPreset = input.boundaryPreset ?? 'boundary';
+  if (input.type === 'group' && input.failureDomain) node.failureDomain = input.failureDomain;
   if (input.type === 'service') node.serviceKind = input.serviceKind ?? 'generic';
   if (input.type === 'database') node.databaseKind = input.databaseKind ?? 'generic';
   if (input.type === 'queue') node.queueKind = input.queueKind ?? 'queue';
@@ -355,6 +359,7 @@ export function createNode(input: CreateNodeInput): DraftNode {
     if (input.technology?.trim()) node.technology = input.technology.trim();
     if (node.technology && input.kindOrigin === 'technology') node.kindOrigin = input.kindOrigin;
   }
+  if (input.type === 'group' && input.technology?.trim()) node.technology = input.technology.trim();
   // An inferred kind is kept only on a kind that differs from the default: the default needs no origin.
   if (input.kindOrigin === 'inferred' && !node.kindOrigin && hasChosenKind(node)) node.kindOrigin = 'inferred';
   if (input.type === 'text' && input.annotation) node.annotation = true;

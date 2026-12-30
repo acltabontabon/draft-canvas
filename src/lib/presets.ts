@@ -1,4 +1,4 @@
-import type { Accent, ActorKind, ArtifactKind, BoundaryPreset, CodeLanguage, ComponentKind, DatabaseKind, DraftNodeType, NoteKind, QueueKind, ServiceKind, ViewLevel } from '../document/types';
+import type { Accent, ActorKind, ArtifactKind, BoundaryPreset, CodeLanguage, ComponentKind, DatabaseKind, DraftNodeType, FailureDomainWord, NoteKind, QueueKind, ServiceKind, ViewLevel } from '../document/types';
 
 /** The kind a shape offered by name starts as (`conceptPresets.ts`): "load balancer" is a Service
  *  already set to Load Balancer. Only the field of the preset's own type is read. */
@@ -10,6 +10,9 @@ export interface PresetStart {
   componentKind?: ComponentKind;
   artifactKind?: ArtifactKind;
   boundaryPreset?: BoundaryPreset;
+  /** A Boundary picked as an availability zone or a region is said to fail together: that is what the
+   *  word means, and it was the word picked. Shown in Details, where it can be taken off. */
+  failureDomain?: FailureDomainWord;
 }
 
 export interface Preset {
@@ -36,6 +39,9 @@ export interface Preset {
   technology?: string;
   /** A shape offered by one of its names ("load balancer", "certificate"): the kind it starts as. */
   start?: PresetStart;
+  /** What a Boundary arrives already holding: a messaging cluster comes with its first topic, since
+   *  the topic is what the arrows go to. */
+  holds?: { type: DraftNodeType; text: string; start?: PresetStart };
   /** The `ToolGlyph` this preset shows, when it is not the one its `id` names. */
   glyph?: string;
 }

@@ -1,4 +1,4 @@
-import { baseCategory, capabilityFor, categoryOf, type NodeCategory } from '../document/connectorSemantics';
+import { baseCategory, capabilityFor, categoryOf, holdsTheOther, type NodeCategory } from '../document/connectorSemantics';
 import { MESSAGING_CATEGORIES, STORE_CATEGORIES } from '../document/edgeSemantics';
 import type { DraftEdge, DraftNode, EdgeSemantic } from '../document/types';
 import type { TrafficClass, UncertaintyReason, WorkloadKind } from './types';
@@ -22,7 +22,7 @@ export function isBaselineClass(value: TrafficClass): boolean {
 
 function isCompute(category: NodeCategory): boolean {
   const base = baseCategory(category);
-  return base === 'service' || base === 'external' || base === 'worker' || base === 'scheduler' || base === 'gateway' || base === 'internet';
+  return base === 'service' || base === 'external' || base === 'worker' || base === 'scheduler' || base === 'gateway' || base === 'internet' || base === 'place' || base === 'system';
 }
 
 function isOrigin(category: NodeCategory): boolean {
@@ -126,6 +126,11 @@ function semanticClass(semantic: EdgeSemantic, source: NodeCategory, target: Nod
       // that uses something (a component, a library) only says what it is made with.
       if (sourceIsOrigin && isCompute(target)) return { from: 'source', to: 'target', class: 'request' };
       return { from: 'source', to: 'target', class: 'structural' };
+    // Work that arrives at a network arrives somewhere in it, so what sent it feels the network go.
+    // What goes out of one says only that something in there sends it, and not which.
+    case 'enters':
+      return { from: 'source', to: 'target', class: isCompute(target) ? 'request' : 'unknown' };
+    case 'leaves':
     case 'dependsOn':
     case 'implements':
     case 'implementedBy':
@@ -181,7 +186,7 @@ export function classifyConnector(
     return { ...base, class: 'association', certainty: 'definite', sync: false, inferred: false };
   }
 
-  const semantic = edge.semantic ?? defaultSemantic(sourceCategory, targetCategory) ?? throughInternet(sourceCategory, targetCategory);
+  const semantic = edge.semantic ?? (holdsTheOther(source, target) ? undefined : defaultSemantic(sourceCategory, targetCategory)) ?? throughInternet(sourceCategory, targetCategory);
   const inferred = edge.semantic === undefined && semantic !== undefined;
   const classified = semantic === undefined ? { from: 'source' as const, to: 'target' as const, class: 'unknown' as const } : semanticClass(semantic, sourceCategory, targetCategory);
   // A behaviour only takes traffic out of the baseline; it never turns a structural or failure

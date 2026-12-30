@@ -52,7 +52,7 @@ import { useThemeValue } from '../theme/useTheme';
 import { useExplainAccent } from './useExplainAccent';
 import { DiagramTheme } from './DiagramTheme';
 import { StyleBackdrop } from './StyleBackdrop';
-import { ATTACH_DWELL_MS, evaluateAttachCandidates, isAttachableType, shapeAt } from './dragTargets';
+import { ATTACH_DWELL_MS, boundaryForArrow, evaluateAttachCandidates, isAttachableType, shapeAt } from './dragTargets';
 import { useLockedDrag } from './useLockedDrag';
 import { isLinkable, isPartOfDiagram } from '../document/sequenceLinks';
 import { LIMITS } from '../document/limits';
@@ -1824,7 +1824,7 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onDrawShape, onQuickCo
    * connector lands in half as long again as 1.22.1's (a 64 ms task at 200 shapes where there had
    * been none), most of it forced in the middle of `onConnectEnd` by the measure that follows.
    */
-  const connectMarks = useRef<{ pane: Element | null; from: Element | null; over: Element | null; stop: () => void } | null>(null);
+  const connectMarks = useRef<{ pane: Element | null; from: Element | null; over: Element | null; edge: Element | null; stop: () => void } | null>(null);
   const unmarkConnecting = useCallback(() => {
     const marks = connectMarks.current;
     connectMarks.current = null;
@@ -1834,6 +1834,7 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onDrawShape, onQuickCo
     marks.pane?.removeAttribute('data-connecting');
     marks.from?.removeAttribute('data-connect-from');
     marks.over?.removeAttribute('data-connect-over');
+    marks.edge?.removeAttribute('data-connect-into');
   }, []);
   const markConnecting = useCallback(
     (from: string | null) => {
@@ -1856,10 +1857,35 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onDrawShape, onQuickCo
         over?.setAttribute('data-connect-over', '');
         marks.over = over;
       };
+      // The boundary the line would end at if it were let go here. Asked on each move, over the few
+      // boundaries there are and never the shapes, and written only when the answer changes.
+      const { document: shown } = useEditorStore.getState();
+      const source = from ? nodeIndex(shown.nodes).get(from) : undefined;
+      const boundaries = shown.nodes.filter((node) => node.type === 'group');
+      const onMove = (event: PointerEvent) => {
+        const marks = connectMarks.current;
+        if (!marks) return;
+        const over = marks.over?.classList.contains('react-flow__node') && !boundaries.some((node) => node.id === marks.over?.getAttribute('data-id'));
+        const into = over || event.altKey ? undefined : boundaryForArrow(boundaries, screenToFlowPosition({ x: event.clientX, y: event.clientY }), source, shown.nodes);
+        if (into?.id === (marks.edge?.getAttribute('data-id') ?? undefined)) return;
+        marks.edge?.removeAttribute('data-connect-into');
+        marks.edge = into ? canvas.querySelector(`.react-flow__node[data-id=${JSON.stringify(into.id)}]`) : null;
+        marks.edge?.setAttribute('data-connect-into', '');
+      };
       canvas.addEventListener('pointerover', onOver, true);
-      connectMarks.current = { pane, from: shape, over: null, stop: () => canvas.removeEventListener('pointerover', onOver, true) };
+      if (boundaries.length > 0) window.addEventListener('pointermove', onMove);
+      connectMarks.current = {
+        pane,
+        from: shape,
+        over: null,
+        edge: null,
+        stop: () => {
+          canvas.removeEventListener('pointerover', onOver, true);
+          window.removeEventListener('pointermove', onMove);
+        },
+      };
     },
-    [unmarkConnecting],
+    [screenToFlowPosition, unmarkConnecting],
   );
 
   const onConnectStart = useCallback((startEvent: MouseEvent | TouchEvent, params: { nodeId: string | null }) => {
@@ -1996,7 +2022,7 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onDrawShape, onQuickCo
    * continuous gesture rather than create, aim, connect, repeat.
    */
   const landConnector = useCallback(
-    (source: string, point: { clientX: number; clientY: number }, fanIn: string[] | null = null) => {
+    (source: string, point: { clientX: number; clientY: number; altKey?: boolean }, fanIn: string[] | null = null) => {
       // Let go over a control or off the window, the line is put down: a shape offered there would be
       // made under the control, or where nobody can see it.
       if (!isOnCanvas(point)) return;
@@ -2007,7 +2033,11 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onDrawShape, onQuickCo
       // connection radius of a handle, so anywhere else on a node counts as a
       // miss. Hit-testing the drop point against node rectangles ourselves is
       // what makes "drag onto that box" work the way people expect.
-      const droppedOn = shapeAt(state.document.nodes, position, state.selection.nodes);
+      // Then a boundary: an arrow to a network or a cluster ends at it. Held down, ⌥ asks for a
+      // shape to be made there instead, as bare canvas and the arrow's own boundary always do.
+      const droppedOn =
+        shapeAt(state.document.nodes, position, state.selection.nodes) ??
+        (point.altKey ? undefined : boundaryForArrow(state.document.nodes, position, nodeIndex(state.document.nodes).get(source)));
 
       if (droppedOn) {
         if (droppedOn.id === source) return;
@@ -2059,7 +2089,7 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onDrawShape, onQuickCo
         // One arrow, and the tool that drew it is put down.
         setArrow(null);
       }
-      if (!connectionState.isValid) landConnector(source, point, fanIn);
+      if (!connectionState.isValid) landConnector(source, { clientX: point.clientX, clientY: point.clientY, altKey: event.altKey }, fanIn);
     },
     [landConnector, screenToFlowPosition],
   );

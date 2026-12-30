@@ -310,21 +310,23 @@ flowchart LR
     expect(performance.now() - start).toBeLessThan(1000);
   });
 
-  it('draws no shape for a subgraph an arrow names before it is written', () => {
+  it('ends an arrow at a subgraph it names before it is written, with no shape for it', () => {
     const result = parsed('graph LR\n A --> later\n subgraph later [Later]\n  B\n end');
     expect(result.create.nodes.map((node) => node.label)).toEqual(['A', 'B']);
-    expect(result.unsupported).toEqual(['arrows to or from a subgraph']);
+    expect(result.create.relationships).toMatchObject([{ from: 'n1', to: 'g1' }]);
+    expect(result.unsupported).toEqual([]);
   });
 
-  it('skips arrows to a subgraph itself, naming the loss', () => {
+  it('ends an arrow to a subgraph at its boundary, and skips one from inside it', () => {
     const result = parsed(`flowchart LR
       subgraph one
         a
       end
       b --> one
+      a --> one
     `);
-    expect(result.create.relationships).toEqual([]);
-    expect(result.unsupported).toContain('arrows to or from a subgraph');
+    expect(result.create.relationships).toMatchObject([{ from: 'n2', to: 'g1' }]);
+    expect(result.unsupported).toEqual(['arrows between a subgraph and what is inside it']);
   });
 
   it('ignores %% comments, whole-line and trailing, but not inside a quoted label', () => {
@@ -655,10 +657,10 @@ describe('valid Mermaid is never refused in the agent’s words', () => {
     if (reopened.ok) expect(reopened.repairs).toEqual([]);
   });
 
-  it('a subgraph below the depth limit is no shape to draw an arrow to', () => {
+  it('a subgraph below the depth limit is nothing to draw an arrow to', () => {
     const text = `flowchart TD\n${Array.from({ length: 34 }, (_, i) => `subgraph s${i}\n`).join('')}a\n${'end\n'.repeat(34)}a --> s33\n`;
     const result = parsed(text);
-    expect(result.unsupported).toContain('arrows to or from a subgraph');
+    expect(result.unsupported).toContain('arrows to or from a subgraph nested too deep to keep');
     expect(result.create.nodes).toHaveLength(1);
   });
 

@@ -1,4 +1,5 @@
 import { relationLabel, SEMANTIC_DEFAULTS } from './edgeSemantics';
+import { clusterHolds } from './boundaryKinds';
 import { tailsChangeLog } from './technologyKind';
 import type { ConnectorKind, DraftEdge, DraftNode, EdgeSemantic } from './types';
 
@@ -73,10 +74,15 @@ export type NodeCategory =
   | 'schema'
   | 'policy'
   | 'model'
+  // The three kinds of Boundary an arrow can end at and mean something by it. Every other Boundary
+  // is `generic`: what an arrow says about a team's area or a plain frame is whatever is written on it.
+  | 'brokerCluster'
+  | 'place'
+  | 'system'
   | 'generic';
 
 export type CategorizableNode = Pick<DraftNode, 'type'> &
-  Partial<Pick<DraftNode, 'serviceKind' | 'databaseKind' | 'queueKind' | 'deliveryRole' | 'componentKind' | 'actorKind' | 'artifactKind' | 'technology'>>;
+  Partial<Pick<DraftNode, 'serviceKind' | 'databaseKind' | 'queueKind' | 'deliveryRole' | 'componentKind' | 'actorKind' | 'artifactKind' | 'technology' | 'boundaryPreset'>>;
 
 export function categoryOf(node: CategorizableNode): NodeCategory {
   switch (node.type) {
@@ -185,6 +191,24 @@ export function categoryOf(node: CategorizableNode): NodeCategory {
           return 'model';
         default:
           return 'artifact';
+      }
+    // A Boundary's kind, never its name: a cluster of a messaging product is published to and read
+    // from like the topics in it, a network, a zone, a subnet or a compute cluster is a place work
+    // enters, and a system is something a person uses.
+    case 'group':
+      switch (node.boundaryPreset) {
+        case 'cluster':
+          return clusterHolds(node) ? 'brokerCluster' : 'place';
+        case 'network':
+        case 'zone':
+        case 'subnet':
+        case 'public-subnet':
+        case 'private-subnet':
+          return 'place';
+        case 'system':
+          return 'system';
+        default:
+          return 'generic';
       }
     default:
       return 'generic';
@@ -582,6 +606,19 @@ export const MATRIX: Record<string, ConnectionCapability> = {
       capability(['routes', 'dependsOn'], 'routes', []),
     ]),
   ),
+  // An arrow that ends at a Boundary. A cluster stands for the topics or queues in it where which
+  // one is not said, so it takes a stream's words. A network is entered: which of the things inside
+  // answers is not said, and nothing here pretends to know. Drawn the other way, something inside
+  // goes out. A store or a queue sends nothing into a network, so none of them has a row.
+  'service>brokerCluster': capability(['publishes', 'consumes', 'event', 'dependsOn'], 'publishes', [], 'event'),
+  'device>brokerCluster': capability(['publishes', 'event'], 'publishes', [], 'event'),
+  'brokerCluster>service': capability(['consumes', 'event'], 'consumes', [], 'event'),
+  'service>place': capability(['enters', 'calls', 'dependsOn'], 'enters', []),
+  'actor>place': capability(['enters', 'uses'], 'enters', []),
+  'internet>place': capability(['enters'], 'enters', []),
+  'place>service': capability(['leaves', 'calls', 'dependsOn'], 'leaves', []),
+  'place>internet': capability(['leaves'], 'leaves', []),
+  'actor>system': capability(['uses', 'calls'], 'uses', []),
 };
 
 /** `port` never folds — a contract is not a flavour of anything, and an unlisted pairing that touched
@@ -882,11 +919,34 @@ type Relationship = { kind?: ConnectorKind; semantic?: EdgeSemantic; async?: boo
  * not here.
  */
 export function inferRelationship(source: CategorizableNode, target: CategorizableNode): Relationship | undefined {
+  if (holdsTheOther(source, target)) return undefined;
   const refined = refinementBetween(source, target);
   if (refined) return refined;
   const found = capabilityFor(categoryOf(source), categoryOf(target));
   if (!found?.defaultRelation) return undefined;
   return { semantic: found.defaultRelation, kind: found.defaultBehavior, async: found.defaultAsync };
+}
+
+/** A shape with its place, where the caller has one to give. */
+type PlacedNode = Pick<DraftNode, 'type'> & Partial<Pick<DraftNode, 'id' | 'parentId'>>;
+
+/**
+ * Whether one of two shapes stands inside the other. An arrow between a Boundary and something it
+ * holds goes neither in nor out of it, so nothing is suggested for one. Without `nodes` only the
+ * Boundary a shape stands directly in is known, which is what a caller with two shapes can say.
+ */
+export function holdsTheOther(a: PlacedNode, b: PlacedNode, nodes?: readonly DraftNode[]): boolean {
+  if (a.type !== 'group' && b.type !== 'group') return false;
+  const inside = (inner: PlacedNode, outer: PlacedNode): boolean => {
+    if (outer.type !== 'group' || outer.id === undefined) return false;
+    const seen = new Set<string>();
+    for (let at = inner.parentId; at && !seen.has(at); at = nodes?.find((node) => node.id === at)?.parentId) {
+      if (at === outer.id) return true;
+      seen.add(at);
+    }
+    return false;
+  };
+  return inside(a, b) || inside(b, a);
 }
 
 /**

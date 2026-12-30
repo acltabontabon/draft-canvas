@@ -4,6 +4,7 @@ import { describeContext, describeNode } from '../nodes/describe';
 import { serialize } from '../render/svg/element';
 import { emitDisplayList } from '../render/svg/emit';
 import { useThemeValue } from '../theme/useTheme';
+import { markTechnology } from '../nodes/technology';
 import { useTechnologyIcon } from './useTechnologyIcon';
 
 /**
@@ -35,7 +36,7 @@ export function ShapePreview({
   frame?: { width: number; height: number };
 }) {
   const theme = useThemeValue();
-  const technologyIcon = useTechnologyIcon(node.technology);
+  const technologyIcon = useTechnologyIcon(markTechnology(node));
   const markup = useMemo(() => {
     const full: DraftNode = {
       id: 'preview',

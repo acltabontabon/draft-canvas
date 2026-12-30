@@ -193,10 +193,13 @@ import { fixedIds, keepHeld } from '../document/held';
 import { keepHeldEverywhere } from '../depth/held';
 import { withProposed } from '../document/proposed';
 import { replicasField, splitReplicaCount } from '../document/replicas';
+import { boundaryHeaderRoom, BOUNDARY_PAD, fitGroups, growToHold, placeInside } from '../document/boundaryFit';
+import { accentForKindChange, defaultBoundaryAccent } from '../document/boundaryKinds';
 import { CONVERTIBLE_TYPE_NAMES, convertNodeType, isConvertibleType, type ConvertibleType } from '../document/convert';
 import { retargetCompensations } from '../document/compensation';
 import { bridgeThrough, canSpliceInto, legOf, removeAndBridge, spliceNodeIntoEdge } from '../document/splice';
 import type {
+  BoundaryPreset,
   Accent,
   AttachableType,
   Attachment,
@@ -695,6 +698,8 @@ export interface EditorStore {
    *  capability matrix already resolves for this pairing (`consumes` for a queue/stream,
    *  `deliversTo` for a topic — though this is never offered for a topic; see
    *  `commands/registry.ts`). */
+  /** Puts a new shape inside a Boundary, which grows to hold it. Answers what was made, or null. */
+  addInside: (boundaryId: string, what: Omit<CreateNodeInput, 'x' | 'y' | 'parentId'>, label: string) => DraftNode | null;
   addConsumer: (sourceId: string) => void;
   /** "Add Subscriber" — a Topic's own fan-out companion: creates a Queue connected with the
    *  matrix's `topic>queue` relation (`fansOut`). Repeatable, unlike the DLQ toggle — a topic
@@ -888,7 +893,8 @@ export interface EditorStore {
    * false when there was nothing to straighten.
    */
   straighten: () => boolean;
-  groupSelection: () => void;
+  /** Puts a boundary round the selection: a plain one, or already of the kind asked for. */
+  groupSelection: (as?: { boundaryPreset?: BoundaryPreset; text?: string; failureDomain?: string }) => void;
   ungroupSelection: () => void;
   raise: (toFront?: boolean) => void;
   lower: (toBack?: boolean) => void;
@@ -2497,7 +2503,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     // what it is put down round as well. A caller that chose the parent itself keeps its choice.
     const home = (doc: DraftDocument) => {
       if (input.parentId !== undefined) return doc;
-      return node.type === 'group' ? homeNewBoundary(doc, node.id) : reconcileMembershipOp(doc, [node.id]);
+      return node.type === 'group' ? homeNewBoundary(doc, node.id) : growToHold(reconcileMembershipOp(doc, [node.id]), [node.id]);
     };
     get().apply(`Add ${input.type}`, (doc) => home(addNodes(doc, [node])), {
       selection: { nodes: [node.id], edges: [] },
@@ -2744,6 +2750,12 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     get().apply(label, (doc) => {
       const before = doc.nodes.find((n) => n.id === id);
       let next = updateNode(doc, id, picked && before?.kindOrigin ? { ...patch, kindOrigin: undefined } : patch);
+      if (before?.type === 'group' && patch.boundaryPreset) {
+        // Its colour follows the kind while it is still the one its old kind was made with.
+        if (!('accent' in patch)) next = updateNode(next, id, accentForKindChange(before, patch.boundaryPreset));
+        // Only a cluster has a number of members: kept, a load would drop it.
+        if (before.replicas && patch.boundaryPreset !== 'cluster') next = updateNode(next, id, { replicas: undefined });
+      }
       if (before && 'serviceKind' in patch) {
         next = applyServiceAutoLabel(next, id, before, patch);
         // A card becoming a glyph (or back) takes the box that drawing needs.
@@ -2781,6 +2793,10 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         // The technology can fix the kind: Redis makes a Data Store a cache (`technologyKind.ts`).
         const kind = before && 'technology' in fields ? technologyKindPatch(before, fields.technology) : null;
         let next = updateNode(doc, id, kind ? { ...fields, ...kind } : fields);
+        // A cluster still called what its product is called is called what its new product is.
+        if (before?.type === 'group' && 'technology' in fields && fields.technology && before.textOrigin === 'auto' && before.text === before.technology) {
+          next = updateNode(next, id, { text: fields.technology });
+        }
         if (kind && before) {
           // The same follow-ups as a kind picked in the inspector: an automatic name follows the
           // kind, and connectors whose meaning was inferred are inferred again.
@@ -3229,6 +3245,20 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     });
     // Arrives as a suggestion taken does, and is brought into view like one (`useNamedInView`).
     useUiStore.getState().setSettleNodeIds([node.id]);
+  },
+
+  addInside(boundaryId, what, label) {
+    const state = get();
+    const boundary = state.document.nodes.find((n) => n.id === boundaryId);
+    if (!boundary || boundary.type !== 'group' || !roomFor(1, 0)) return null;
+    const sized = createNode({ ...what, x: 0, y: 0 });
+    // Compute runs side by side; topics and queues are a list.
+    const at = placeInside(state.document, boundary, sized, what.type !== 'queue');
+    const node = { ...sized, x: Math.round(at.x), y: Math.round(at.y), z: boundary.z, parentId: boundary.id };
+    state.apply(label, (doc) => fitGroups(addNodes(doc, [node]), node.id), { selection: { nodes: [node.id], edges: [] } });
+    // Brought into view like any new shape beside another (`useNamedInView`).
+    useUiStore.getState().setSettleNodeIds([node.id]);
+    return node;
   },
 
   addConsumer(sourceId) {
@@ -3825,7 +3855,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   },
 
   commitMove(positions, movedIds) {
-    get().apply('Move', (doc) => settleMove(doc, moveNodes(doc, positions), movedIds));
+    get().apply('Move', (doc) => growToHold(settleMove(doc, moveNodes(doc, positions), movedIds), movedIds));
   },
 
   resizeNode(id, box) {
@@ -4144,7 +4174,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     return moved;
   },
 
-  groupSelection() {
+  groupSelection(as = {}) {
     const state = get();
     const byId = new Map(state.document.nodes.map((n) => [n.id, n] as const));
     // Only the outermost selected nodes move into the new boundary. A marquee that also caught
@@ -4172,12 +4202,13 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     // clicks — on top to the order they happen to be stored in.
     const leftBehind = [...new Set(members.map((n) => n.parentId).filter((id): id is string => id !== undefined && id !== sharedParent))];
 
-    const padding = 28;
+    // The room every Boundary keeps, so one made round shapes is no tighter than one they were put into.
     const bounds = boundsOf(members)!;
-    const minX = bounds.x - padding;
-    const minY = bounds.y - padding - 12;
-    const maxX = bounds.x + bounds.width + padding;
-    const maxY = bounds.y + bounds.height + padding;
+    const minX = bounds.x - BOUNDARY_PAD;
+    const minY = bounds.y - boundaryHeaderRoom({ boundaryPreset: as.boundaryPreset ?? 'boundary' });
+    const maxX = bounds.x + bounds.width + BOUNDARY_PAD;
+    const maxY = bounds.y + bounds.height + BOUNDARY_PAD;
+    const accent = defaultBoundaryAccent(as.boundaryPreset);
     const minZ = Math.min(...members.map((n) => n.z));
 
     const boundary = createNode({
@@ -4192,7 +4223,10 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         sharedParent ? Math.max(minZ - 1, (byId.get(sharedParent)?.z ?? 0) + 1) : minZ - 1,
         ...leftBehind.map((id) => (byId.get(id)?.z ?? 0) + 1),
       ),
-      text: 'Boundary',
+      text: as.text ?? 'Boundary',
+      ...(as.boundaryPreset ? { boundaryPreset: as.boundaryPreset } : {}),
+      ...(as.failureDomain ? { failureDomain: as.failureDomain } : {}),
+      ...(accent ? { accent } : {}),
       ...(sharedParent ? { parentId: sharedParent } : {}),
     });
 

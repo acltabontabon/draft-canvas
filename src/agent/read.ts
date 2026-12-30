@@ -617,7 +617,7 @@ function project(
     // and arrange leaves it (and the boundary it is in, or what it holds) be.
     const held = node.held ? { held: true } : {};
     if (node.type === 'group') {
-      groups.push({ id: node.id, label: node.text ?? '', kind: groupKindOf(node.boundaryPreset), ...(node.failureDomain ? { failureDomain: node.failureDomain } : {}), ...(node.parentId ? { parent: node.parentId } : {}), ...(node.accent ? { color: node.accent } : {}), ...held, ...attachments, ...geometry });
+      groups.push({ id: node.id, label: node.text ?? '', kind: groupKindOf(node.boundaryPreset), ...(node.technology ? { technology: node.technology } : {}), ...(node.replicas ? { replicas: node.replicas } : {}), ...(node.failureDomain ? { failureDomain: node.failureDomain } : {}), ...(node.parentId ? { parent: node.parentId } : {}), ...(node.accent ? { color: node.accent } : {}), ...held, ...attachments, ...geometry });
       continue;
     }
     if (node.type === 'sequence') {

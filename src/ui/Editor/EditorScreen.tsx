@@ -354,7 +354,12 @@ function EditorScreen({ session }: { session: DocumentSession }) {
       const startSequence = autoEdit && preset.type === 'sequence';
       if (startSequence) editor.beginInteraction('Add sequence');
       if (spliceEdgeId) editor.beginInteraction('Insert into connector');
+      if (preset.holds) editor.beginInteraction(`Add ${preset.label}`);
       const node = editor.addNode({ ...input, ...at });
+      // A messaging cluster arrives with its first topic, and it is the topic that gets named: the
+      // cluster goes by its product already. One step to undo, the two of them.
+      const held = preset.holds ? editor.addInside(node.id, { type: preset.holds.type, text: preset.holds.text, ...preset.holds.start }, `Add ${preset.label}`) : null;
+      if (preset.holds) useEditorStore.getState().endInteraction(`Add ${preset.label}`);
       if (spliceEdgeId) {
         editor.spliceIntoEdge(node.id, spliceEdgeId);
         useEditorStore.getState().endInteraction('Insert into connector');
@@ -366,13 +371,14 @@ function EditorScreen({ session }: { session: DocumentSession }) {
       // every shape take an extra Enter before it could be named was the slowest step in drawing
       // one. Escape or a click away keeps the placeholder. A code card (it arrives with sample code
       // to edit, not a name) and a junction (an `ellipse`, nothing to name) are left as they are.
-      if (autoEdit && hasNameToType(node.type)) useUiStore.getState().requestEdit(node.id);
+      const named = held ?? node;
+      if (autoEdit && hasNameToType(named.type)) useUiStore.getState().requestEdit(named.id);
       if (startSequence) {
         sequenceActions.addDefaultParticipant(node.id);
         useUiStore.getState().setSequenceFocus(null);
         editor.endInteraction('Add sequence');
       }
-      return node;
+      return named;
     },
     [arm, theme],
   );

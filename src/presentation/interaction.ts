@@ -14,6 +14,7 @@
  * A signal is an illustration of what is drawn, never a trace of what ran: it says no rate, no
  * latency and no delivery. And a proposed connector is never shown as traffic at all.
  */
+import { clusterHolds } from '../document/boundaryKinds';
 import { capabilityFor, categoryOf } from '../document/connectorSemantics';
 import { MESSAGING_CATEGORIES, STORE_CATEGORIES } from '../document/edgeSemantics';
 import type { DraftEdge, DraftNode, EdgeSemantic } from '../document/types';
@@ -84,7 +85,7 @@ export function messagingOf(edge: DraftEdge, source: DraftNode | undefined, targ
   if (!shape) return null;
   const category = categoryOf(shape);
   if (!MESSAGING_CATEGORIES.has(category)) return null;
-  return { channel: category === 'topic' ? 'topic' : category === 'stream' ? 'stream' : 'queue', leg: traffic.class };
+  return { channel: category === 'topic' ? 'topic' : category === 'stream' || clusterHolds(shape) === 'stream' ? 'stream' : 'queue', leg: traffic.class };
 }
 
 /**

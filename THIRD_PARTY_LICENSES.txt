@@ -21329,7 +21329,7 @@ DEALINGS IN THE SOFTWARE.
 
 (The same text as icu_collections 2.4.0's LICENSE, above.)
 
-### zbus 5.19.1 — MIT
+### zbus 5.19.2 — MIT
 
 Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
 
@@ -21357,13 +21357,13 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-### zbus_macros 5.19.1 — MIT
+### zbus_macros 5.19.2 — MIT
 
-(The same text as zbus 5.19.1's LICENSE, above.)
+(The same text as zbus 5.19.2's LICENSE, above.)
 
 ### zbus_names 4.3.5 — MIT
 
-(The same text as zbus 5.19.1's LICENSE, above.)
+(The same text as zbus 5.19.2's LICENSE, above.)
 
 ### zcheapstr 1.2.0 — MIT
 
@@ -21748,14 +21748,14 @@ freely, subject to the following restrictions:
 
 (The same text as adler2 2.0.1's LICENSE-MIT, above.)
 
-### zvariant 5.15.1 — MIT
+### zvariant 5.15.2 — MIT
 
-(The same text as zbus 5.19.1's LICENSE, above.)
+(The same text as zbus 5.19.2's LICENSE, above.)
 
 ### zvariant_derive 5.15.1 — MIT
 
-(The same text as zbus 5.19.1's LICENSE, above.)
+(The same text as zbus 5.19.2's LICENSE, above.)
 
-### zvariant_utils 4.2.0 — MIT
+### zvariant_utils 4.2.1 — MIT
 
 (The same text as adler2 2.0.1's LICENSE-MIT, above.)
