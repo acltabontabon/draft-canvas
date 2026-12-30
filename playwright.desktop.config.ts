@@ -6,6 +6,7 @@ import { defineConfig, devices } from '@playwright/test';
  */
 export default defineConfig({
   testDir: './e2e/desktop',
+  globalSetup: './e2e/desktop/warm.ts',
   fullyParallel: false,
   workers: 1,
   retries: process.env.CI ? 1 : 0,
