@@ -263,7 +263,19 @@ SEMANTICS = {
 }
 KINDS = {'sync', 'async', 'event', 'callback', 'conditional', 'retry', 'failure', 'fallback', 'failover'}
 COLORS = {'neutral', 'teal', 'blue', 'violet', 'amber', 'rose', 'green'}
-GROUP_KINDS = {'system', 'domain', 'network', 'zone', 'subnet', 'public-subnet', 'private-subnet', 'cluster', 'deployment', 'group', 'boundary'}
+GROUP_KINDS = {
+    'system',
+    'domain',
+    'network',
+    'zone',
+    'subnet',
+    'public-subnet',
+    'private-subnet',
+    'cluster',
+    'deployment',
+    'group',
+    'boundary',
+}
 NOTE_KINDS = {'note', 'question', 'warning', 'decision', 'code', 'label'}
 LANGUAGES = {'plaintext', 'java', 'javascript', 'typescript', 'json', 'yaml', 'xml', 'sql', 'bash', 'http', 'log', 'diff'}
 #: A label's `style`: each field and the values it takes.
@@ -720,7 +732,10 @@ def check_view(view: View, r: Report, repo: str | None, request: dict, is_top: b
             if value in view.group_ids:
                 other = dst if end == 'from' else src
                 if value != other and value in holders(other):
-                    r.error(f'{p} relationship {rid}', f'{end} "{value}" is the group "{other}" stands in — a group holds what is in it, with no relationship')
+                    r.error(
+                        f'{p} relationship {rid}',
+                        f'{end} "{value}" is the group "{other}" stands in — a group holds what is in it, with no relationship',
+                    )
             elif value not in view.node_ids:
                 elsewhere = ' (it is in another view: a relationship joins two elements of the same view)' if value in ALL_NODE_IDS else ''
                 r.error(f'{p} relationship {rid}', f'{end} "{value}" is not an element of this view{elsewhere}')
@@ -784,7 +799,11 @@ def check_view(view: View, r: Report, repo: str | None, request: dict, is_top: b
         check_evidence(rel, f'{p} relationship {rid}', r, repo)
     if unlabelled:
         r.warn(p, f'unlabelled relationships {fmt(unlabelled)} — say what happens ("Places order", "Publishes OrderPlaced")')
-    lonely = [n.get('id') for n in view.nodes if n.get('id') not in connected and not (holders(n.get('id')) & connected) and normalized_type(n.get('type')) != 'junction']
+    lonely = [
+        n.get('id')
+        for n in view.nodes
+        if n.get('id') not in connected and not (holders(n.get('id')) & connected) and normalized_type(n.get('type')) != 'junction'
+    ]
     if lonely and view.rels:
         r.warn(p, f'{fmt(lonely)} connect to nothing — connect them or leave them out')
 
