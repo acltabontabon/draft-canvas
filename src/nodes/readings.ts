@@ -1,7 +1,7 @@
 import { categoryOf } from '../document/connectorSemantics';
 import { effectiveConnectorText } from '../document/edgeSemantics';
 import { displayNameFor } from '../document/factory';
-import type { DraftEdge, DraftNode, DraftNodeType } from '../document/types';
+import type { BoundaryPreset, DraftEdge, DraftNode, DraftNodeType } from '../document/types';
 
 /**
  * How an element is read aloud — the words a screen reader says for a shape or a connector, and
@@ -29,6 +29,21 @@ const KIND_WORDS: Record<DraftNodeType, string> = {
   artifact: 'file',
 };
 
+/** A cluster, a zone and a subnet are things with names of their own; the others are kinds of boundary. */
+export const BOUNDARY_READINGS: Record<BoundaryPreset, string> = {
+  boundary: 'boundary',
+  group: 'boundary',
+  system: 'system boundary',
+  domain: 'domain boundary',
+  network: 'network boundary',
+  deployment: 'deployment boundary',
+  zone: 'zone',
+  subnet: 'subnet',
+  'public-subnet': 'public subnet',
+  'private-subnet': 'private subnet',
+  cluster: 'cluster',
+};
+
 /** The kind of a shape, in a word or two: "service", "topic", "SQL data store", "system boundary". */
 export function kindReading(node: DraftNode): string {
   switch (node.type) {
@@ -37,9 +52,7 @@ export function kindReading(node: DraftNode): string {
     case 'note':
       return node.noteKind && node.noteKind !== 'note' ? `${node.noteKind} note` : 'note';
     case 'group':
-      return node.boundaryPreset && node.boundaryPreset !== 'boundary' && node.boundaryPreset !== 'group'
-        ? `${node.boundaryPreset} boundary`
-        : 'boundary';
+      return node.boundaryPreset ? BOUNDARY_READINGS[node.boundaryPreset] : 'boundary';
     case 'service':
       switch (node.serviceKind) {
         case 'api':

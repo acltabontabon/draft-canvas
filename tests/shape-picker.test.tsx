@@ -9,7 +9,8 @@ import { ALL_PRESETS, DEV_PRESETS, PRESETS, searchPresets } from '../src/lib/pre
 import { useEditorStore } from '../src/store/editorStore';
 import { useUiStore } from '../src/store/uiStore';
 import { Toolbar } from '../src/ui/Editor/Toolbar';
-import { SERVICE_STACKS, technologyShapes, UNLISTED_TECHNOLOGIES } from '../src/ui/Editor/toolbar/technologyShapes';
+import { UNLISTED_TECHNOLOGIES } from '../src/lib/products';
+import { SERVICE_STACKS, technologyShapes } from '../src/ui/Editor/toolbar/technologyShapes';
 
 /**
  * The rail keeps the shapes a diagram reaches for constantly; the rest are in the shape picker at
@@ -52,7 +53,7 @@ describe('searchPresets', () => {
 
 describe('technologyShapes', () => {
   it('offers the shape a technology is, with the kind it implies', () => {
-    expect(technologyShapes('kafka')[0]).toMatchObject({ label: 'Apache Kafka', type: 'queue', technology: 'Apache Kafka', hint: 'Queue · Stream' });
+    expect(technologyShapes('kafka')[0]).toMatchObject({ label: 'Apache Kafka topic', type: 'queue', technology: 'Apache Kafka', hint: 'Queue · Stream' });
     expect(technologyShapes('redis')[0]).toMatchObject({ label: 'Redis', type: 'database', hint: 'Data Store · Cache' });
     expect(technologyShapes('postgres')[0]).toMatchObject({ label: 'PostgreSQL', type: 'database', hint: 'Data Store · SQL' });
     expect(technologyShapes('stripe')[0]).toMatchObject({ label: 'Stripe', type: 'service', hint: 'Service · External' });
@@ -230,7 +231,7 @@ describe('create rail and shape picker', () => {
 
     await user.keyboard('{Enter}');
     expect(useUiStore.getState().armed).toMatchObject({ type: 'queue', technology: 'Apache Kafka' });
-    expect(screen.getByRole('button', { name: 'Apache Kafka — all shapes' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Apache Kafka topic — all shapes' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('puts a shape opened and chosen from the keyboard down at once, rather than arming it', async () => {
@@ -259,7 +260,7 @@ describe('create rail and shape picker', () => {
     expect(useUiStore.getState().armed).toMatchObject({ type: 'queue', technology: 'Apache Kafka' });
 
     // Opened from the keyboard, then picked with the pointer: the click on the canvas is still coming.
-    const trigger = screen.getByRole('button', { name: 'Apache Kafka — all shapes' });
+    const trigger = screen.getByRole('button', { name: 'Apache Kafka topic — all shapes' });
     trigger.focus();
     await user.keyboard('{Enter}');
     await user.click(screen.getByRole('option', { name: /Junction/ }));

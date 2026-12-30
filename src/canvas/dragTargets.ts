@@ -1,3 +1,4 @@
+import { holdsTheOther } from '../document/connectorSemantics';
 import { ATTACHABLE_TYPES, type DraftDocument, type DraftNode, type DraftNodeType } from '../document/types';
 import { centerOf, overlapArea, pointInBox } from '../lib/math';
 import { hasAttachmentRoom } from '../document/operations';
@@ -129,6 +130,17 @@ export function shapeAt(nodes: readonly DraftNode[], point: { x: number; y: numb
     topIsLifted = isLifted;
   }
   return top;
+}
+
+/**
+ * The boundary an arrow let go at `point` ends at: the innermost one there, unless what the arrow
+ * comes from stands in it. Bare space in your own boundary is somewhere to put the next shape, and an
+ * arrow from a shape to the frame it stands in says nothing. `nodes` may be the boundaries alone.
+ */
+export function boundaryForArrow(nodes: readonly DraftNode[], point: { x: number; y: number }, source: DraftNode | undefined, all: readonly DraftNode[] = nodes): DraftNode | undefined {
+  const at = boundaryAt(nodes, point);
+  if (!at || !source || at.id === source.id || holdsTheOther(source, at, all)) return undefined;
+  return at;
 }
 
 /** The innermost boundary round a point. */

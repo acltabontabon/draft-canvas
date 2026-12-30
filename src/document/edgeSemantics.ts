@@ -123,7 +123,7 @@ export const STORE_CATEGORIES: ReadonlySet<NodeCategory> = new Set([
 ]);
 
 /** Categories that carry messages rather than act on them. */
-export const MESSAGING_CATEGORIES: ReadonlySet<NodeCategory> = new Set(['queue', 'topic', 'stream', 'deadLetter']);
+export const MESSAGING_CATEGORIES: ReadonlySet<NodeCategory> = new Set(['queue', 'topic', 'stream', 'deadLetter', 'brokerCluster']);
 
 /**
  * A caption reads "source *verb* target", so it has to agree with the arrow. A semantic always
@@ -302,4 +302,6 @@ export const SEMANTIC_DEFAULTS: Record<EdgeSemantic, { label: string }> = {
   delegates: { label: 'delegates to' },
   escalates: { label: 'escalates to' },
   notifies: { label: 'notifies' },
+  enters: { label: 'enters' },
+  leaves: { label: 'goes out to' },
 };

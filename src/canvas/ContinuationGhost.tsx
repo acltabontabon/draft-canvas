@@ -23,6 +23,7 @@ import type { ResolvedStyle } from '../render/style/resolve';
 import { useThemeValue } from '../theme/useTheme';
 import { ghostGraph, ghostRouteFor, ghostRouteInputs, type GhostRoute } from './ghostRoutes';
 import { SvgSurface } from './SvgSurface';
+import { markTechnology } from '../nodes/technology';
 import { useTechnologyIcon } from './useTechnologyIcon';
 
 /** Gap between the ghost's box and its pill — the same breathing room a connector caption keeps
@@ -178,7 +179,7 @@ export function GhostNode({
   diagramStyle: ResolvedStyle;
   onClick?: () => void;
 }) {
-  const technologyIcon = useTechnologyIcon(node.technology);
+  const technologyIcon = useTechnologyIcon(markTechnology(node));
   const shapes = useMemo(() => {
     // Its own clip scope, so a ghost's clip-path ids can never collide with a real node's.
     beginClipScope(`ghost-${node.id}`);

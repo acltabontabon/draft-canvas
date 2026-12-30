@@ -28,6 +28,7 @@ const CATEGORY_WORDS: Partial<Record<NodeCategory, string>> = {
   topic: 'a topic',
   stream: 'a stream',
   deadLetter: 'a dead-letter queue',
+  brokerCluster: 'a messaging cluster',
 };
 
 /**

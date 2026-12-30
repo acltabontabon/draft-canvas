@@ -329,7 +329,7 @@ test('a technology typed into Shapes places the shape it is', async ({ page }) =
   await expect(page.getByRole('option', { selected: true })).toContainText('Apache Kafka');
   await page.keyboard.press('Enter');
   // No button of its own on the rail: the Shapes slot shows what is in hand.
-  await expect(page.getByRole('button', { name: 'Apache Kafka — all shapes' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Apache Kafka topic — all shapes' })).toHaveAttribute('aria-pressed', 'true');
 
   const pane = (await page.locator('.react-flow__pane').boundingBox())!;
   await page.mouse.click(pane.x + 420, pane.y + 420);

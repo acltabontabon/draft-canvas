@@ -258,10 +258,12 @@ SEMANTICS = {
     'delegates',
     'escalates',
     'notifies',
+    'enters',
+    'leaves',
 }
 KINDS = {'sync', 'async', 'event', 'callback', 'conditional', 'retry', 'failure', 'fallback', 'failover'}
 COLORS = {'neutral', 'teal', 'blue', 'violet', 'amber', 'rose', 'green'}
-GROUP_KINDS = {'system', 'domain', 'network', 'deployment', 'group', 'boundary'}
+GROUP_KINDS = {'system', 'domain', 'network', 'zone', 'subnet', 'public-subnet', 'private-subnet', 'cluster', 'deployment', 'group', 'boundary'}
 NOTE_KINDS = {'note', 'question', 'warning', 'decision', 'code', 'label'}
 LANGUAGES = {'plaintext', 'java', 'javascript', 'typescript', 'json', 'yaml', 'xml', 'sql', 'bash', 'http', 'log', 'diff'}
 #: A label's `style`: each field and the values it takes.
@@ -294,7 +296,7 @@ REQUEST_FIELDS = {
     'fallbackType',
 }
 ROOM_FIELDS = {'level', 'nodes', 'relationships', 'groups', 'flows', 'notes', 'sequences'}
-GROUP_FIELDS = {'id', 'label', 'kind', 'failureDomain', 'parent', 'color'}
+GROUP_FIELDS = {'id', 'label', 'kind', 'technology', 'replicas', 'failureDomain', 'parent', 'color'}
 ELEMENT_FIELDS = {
     'id',
     'type',
@@ -590,6 +592,8 @@ def check_view(view: View, r: Report, repo: str | None, request: dict, is_top: b
         )
 
     missing_desc, missing_tech, missing_evidence = [], [], []
+    # A topic takes its product from the cluster that holds it.
+    products = {g.get('id') for g in view.groups if g.get('kind') == 'cluster' and g.get('technology')}
     for n in view.nodes:
         nid = n.get('id')
         typ = n.get('type')
@@ -619,7 +623,8 @@ def check_view(view: View, r: Report, repo: str | None, request: dict, is_top: b
             if not n.get('description'):
                 missing_desc.append(nid)
             # A software system in a context view has no single technology; containers and components do.
-            if not n.get('technology') and normalized_type(typ) not in EXTERNAL and level != 'context':
+            in_product = n.get('group') in products and typ in ('queue', 'topic', 'stream')
+            if not n.get('technology') and not in_product and normalized_type(typ) not in EXTERNAL and level != 'context':
                 missing_tech.append(nid)
             if not n.get('evidence'):
                 missing_evidence.append(nid)
@@ -667,6 +672,8 @@ def check_view(view: View, r: Report, repo: str | None, request: dict, is_top: b
             r.error(f'{p} group {gid}', f'label longer than {MAX["groupLabel"]}')
         if g.get('kind') is not None and not is_in(g['kind'], GROUP_KINDS):
             r.error(f'{p} group {gid}', f'kind "{g["kind"]}" is not one of {sorted(GROUP_KINDS)}')
+        if g.get('replicas') is not None and g.get('kind') != 'cluster':
+            r.error(f'{p} group {gid}', 'replicas belongs to a "cluster": its brokers or nodes')
         if g.get('color') is not None and not is_in(g['color'], COLORS):
             r.error(f'{p} group {gid}', f'color "{g["color"]}" is not one of {sorted(COLORS)}')
         if g.get('parent') is not None and g['parent'] not in view.group_ids:
@@ -675,7 +682,7 @@ def check_view(view: View, r: Report, repo: str | None, request: dict, is_top: b
         nested = [h for h in view.groups if h.get('parent') == gid]
         if not inner and not nested:
             r.warn(f'{p} group {gid}', 'has no members — it would be an empty box')
-        elif len(inner) == 1 and not nested:
+        elif len(inner) == 1 and not nested and g.get('kind') != 'cluster':
             r.warn(f'{p} group {gid}', 'has one member — a boundary around one shape adds a box, not meaning')
         if len(inner) > SOFT['boundaryMembers']:
             r.warn(
@@ -690,6 +697,17 @@ def check_view(view: View, r: Report, repo: str | None, request: dict, is_top: b
                 r.warn(f'{p} group {gid}', f'external {fmt(ext)} inside a system boundary — externals belong outside it')
 
     # Relationships.
+    parent_of = {g.get('id'): g.get('parent') for g in view.groups}
+    group_of = {n.get('id'): n.get('group') for n in view.nodes}
+
+    def holders(eid) -> set:
+        held: set = set()
+        at = parent_of.get(eid) if eid in parent_of else group_of.get(eid)
+        while isinstance(at, str) and at not in held:
+            held.add(at)
+            at = parent_of.get(at)
+        return held
+
     type_of = {n.get('id'): n.get('type') for n in view.nodes}
     pairs: dict[tuple, str] = {}
     connected: set[str] = set()
@@ -700,7 +718,9 @@ def check_view(view: View, r: Report, repo: str | None, request: dict, is_top: b
         src, dst = rel.get('from'), rel.get('to')
         for end, value in (('from', src), ('to', dst)):
             if value in view.group_ids:
-                r.error(f'{p} relationship {rid}', f'{end} "{value}" is a group — a relationship joins two elements')
+                other = dst if end == 'from' else src
+                if value != other and value in holders(other):
+                    r.error(f'{p} relationship {rid}', f'{end} "{value}" is the group "{other}" stands in — a group holds what is in it, with no relationship')
             elif value not in view.node_ids:
                 elsewhere = ' (it is in another view: a relationship joins two elements of the same view)' if value in ALL_NODE_IDS else ''
                 r.error(f'{p} relationship {rid}', f'{end} "{value}" is not an element of this view{elsewhere}')
@@ -764,7 +784,7 @@ def check_view(view: View, r: Report, repo: str | None, request: dict, is_top: b
         check_evidence(rel, f'{p} relationship {rid}', r, repo)
     if unlabelled:
         r.warn(p, f'unlabelled relationships {fmt(unlabelled)} — say what happens ("Places order", "Publishes OrderPlaced")')
-    lonely = [n.get('id') for n in view.nodes if n.get('id') not in connected and normalized_type(n.get('type')) != 'junction']
+    lonely = [n.get('id') for n in view.nodes if n.get('id') not in connected and not (holders(n.get('id')) & connected) and normalized_type(n.get('type')) != 'junction']
     if lonely and view.rels:
         r.warn(p, f'{fmt(lonely)} connect to nothing — connect them or leave them out')
 

@@ -31,7 +31,7 @@ import {
   setOpenPointResolution,
 } from '../document/openPoints';
 import { OPEN_POINT_KINDS } from '../document/types';
-import { capabilityFor, categoryOf, inferRelationship, isEligibleForReinference, isSyncPairing, resolveTransparentCategory } from '../document/connectorSemantics';
+import { capabilityFor, categoryOf, holdsTheOther, inferRelationship, isEligibleForReinference, isSyncPairing, resolveTransparentCategory } from '../document/connectorSemantics';
 import { withoutJoin } from '../document/evidence';
 import { normalizeCaptionAt } from '../document/captionAt';
 import { createAttachment } from '../document/factory';
@@ -78,7 +78,7 @@ import {
   boundaryDepths,
   extrasOf,
   readDeliveryAttempts,
-  readLink, readReplicas,
+  readClusterCount, readLink, readReplicas,
   readLinks,
   readOwner,
   readStanding,
@@ -121,7 +121,8 @@ import { settleJunctionLabels } from '../junctions/groups';
 import { isRecord } from '../lib/isRecord';
 
 import { validateUpdateSet } from './contract';
-import { GROUP_KINDS, LINE_STYLE_NAMES, LINE_STYLES, NOTE_FORM_NAMES, NOTE_KIND_NAMES, resolveType, suggestTypes } from './vocabulary';
+import { accentForKindChange } from '../document/boundaryKinds';
+import { GROUP_KINDS, groupKindOf, LINE_STYLE_NAMES, LINE_STYLES, NOTE_FORM_NAMES, NOTE_KIND_NAMES, resolveType, suggestTypes } from './vocabulary';
 import { applyRoutes, readPlace, readRoute, type PlaceSpec, type RouteSpec } from './placement';
 import { applyPlaces } from './placeExplicit';
 
@@ -445,6 +446,7 @@ function applyUpdateWithin(file: DraftDocument, path: DepthPath, rawOps: unknown
       const existing = {
         elements: new Set(view.nodes.filter((n) => n.type !== 'group' && n.type !== 'note' && n.type !== 'text' && n.type !== 'code').map((n) => n.id)),
         groups: new Set(view.nodes.filter((n) => n.type === 'group').map((n) => n.id)),
+        parents: new Map(view.nodes.map((n) => [n.id, n.parentId])),
         relationships: new Set(view.edges.map((e) => e.id)),
         relationshipSemantics: new Map(view.edges.map((e) => [e.id, e.semantic])),
         pairs: pairsOf(view.edges),
@@ -1063,7 +1065,7 @@ function readEnds(r: Reader, view: DraftDocument, edge: DraftEdge, set: Json, at
     const value = set[field];
     if (value === undefined) return current;
     const node = typeof value === 'string' ? view.nodes.find((n) => n.id === value) : undefined;
-    if (!node || node.type === 'group' || isCard(node)) {
+    if (!node || isCard(node)) {
       r.problems.add('INVALID_REFERENCE', `${at}/${field}`, `no element "${String(value)}" in this view`);
       return undefined;
     }
@@ -1075,6 +1077,11 @@ function readEnds(r: Reader, view: DraftDocument, edge: DraftEdge, set: Json, at
   if (source === edge.source && target === edge.target) return undefined;
   if (source === target) {
     r.problems.add('UNSUPPORTED', at, 'a relationship from an element to itself is not supported');
+    return undefined;
+  }
+  const [from, to] = [source, target].map((id) => view.nodes.find((n) => n.id === id)!) as [DraftNode, DraftNode];
+  if (holdsTheOther(from, to, view.nodes)) {
+    r.problems.add('UNSUPPORTED', at, 'one end stands inside the other: connect it to an element, or to a boundary it is not in');
     return undefined;
   }
   const same = view.edges.filter((e) => e.id !== edge.id && e.source === source && e.target === target);
@@ -1317,7 +1324,7 @@ function updateOne(
     // A known product moves a kind nobody picked, as typing it in the editor does (`technologyKind.ts`).
     if ('technology' in patch && set.type === undefined) Object.assign(patch, technologyKindPatch(node, patch.technology) ?? {});
     if (set.replicas !== undefined) {
-      const replicas = readReplicas(r, set.replicas, `${at}/replicas`, node.type);
+      const replicas = node.type === 'group' ? readClusterCount(r, set.replicas, `${at}/replicas`, typeof set.kind === 'string' ? set.kind : groupKindOf(node.boundaryPreset)) : readReplicas(r, set.replicas, `${at}/replicas`, node.type);
       if (replicas === null) patch.replicas = undefined;
       else if (replicas !== undefined) patch.replicas = replicas;
     }
@@ -1383,7 +1390,13 @@ function updateOne(
     }
     if (set.kind !== undefined && node.type === 'group') {
       const kind = r.oneOf(set.kind, `${at}/kind`, Object.keys(GROUP_KINDS) as (keyof typeof GROUP_KINDS)[]);
-      if (kind) patch.boundaryPreset = GROUP_KINDS[kind]?.preset;
+      const preset = kind ? GROUP_KINDS[kind]?.preset : undefined;
+      if (preset) {
+        patch.boundaryPreset = preset;
+        // As a kind changed in the editor: its colour follows while nobody picked one, and only a cluster is counted.
+        if (set.color === undefined) Object.assign(patch, accentForKindChange(node, preset));
+        if (node.replicas && preset !== 'cluster') patch.replicas = undefined;
+      }
     }
     if (set.kind !== undefined && card) {
       const form = r.oneOf(set.kind, `${at}/kind`, NOTE_FORM_NAMES);
@@ -1472,11 +1485,11 @@ function updateOne(
       }
     }
     // A new kind re-derives the connectors inference owns, exactly as a kind change in the inspector does.
-    if (set.type !== undefined || 'technology' in patch) {
+    if (set.type !== undefined || 'technology' in patch || 'boundaryPreset' in patch) {
       const byId = new Map(next.nodes.map((n) => [n.id, n]));
       for (const edge of next.edges) {
         if ((edge.source !== id && edge.target !== id) || !isEligibleForReinference(edge)) continue;
-        const rel = inferRelationship(byId.get(edge.source) as DraftNode, byId.get(edge.target) as DraftNode);
+        const rel = holdsTheOther(byId.get(edge.source) as DraftNode, byId.get(edge.target) as DraftNode, next.nodes) ? undefined : inferRelationship(byId.get(edge.source) as DraftNode, byId.get(edge.target) as DraftNode);
         next = updateEdge(next, edge.id, { semantic: rel?.semantic, kind: rel?.kind, semanticsOrigin: rel?.semantic ? 'inferred' : undefined });
       }
     }

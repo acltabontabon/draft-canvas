@@ -90,6 +90,8 @@ const EDGE_SEMANTIC_LABELS: Record<EdgeSemantic, string> = {
   delegates: 'Delegates to',
   escalates: 'Escalates to',
   notifies: 'Notifies',
+  enters: 'Enters',
+  leaves: 'Goes out to',
 };
 
 const ROUTE_PREVIEWS: { value: EdgeRouting; label: string; path: string }[] = [

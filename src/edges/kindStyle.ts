@@ -1,4 +1,5 @@
-import type { Accent, DraftEdge } from '../document/types';
+import { lentAccent } from '../document/boundaryKinds';
+import type { DraftEdge, DraftNode } from '../document/types';
 import type { StyleEdgeColour } from '../document/style';
 import type { MarkerVariant } from '../render/svg/markers';
 import { accentOf, type Theme } from '../render/theme/tokens';
@@ -60,20 +61,21 @@ export function markerVariantForEdge(edge: DraftEdge): MarkerVariant {
  * the same vivid tone a manually-recoloured node uses. Absent that, the
  * connector borrows its source node's own accent at the softer `line`
  * intensity — connector-appropriate, not attention-grabbing — so tracing a
- * flow from a coloured node needs no configuration at all. A source with no
+ * flow from a coloured node needs no configuration at all. (A Boundary in its kind's own colour
+ * lends none: `lentAccent`.) A source with no
  * accent (or `neutral`, on either the edge or the node) falls back to the
  * theme's plain connector grey, exactly as an unaccented edge always has.
  */
 export function resolveEdgeColor(
   edge: Pick<DraftEdge, 'accent'> & Partial<Pick<DraftEdge, 'semantic' | 'compensationFor'>>,
-  sourceNode: { accent?: Accent } | undefined,
+  sourceNode: Partial<Pick<DraftNode, 'type' | 'accent' | 'boundaryPreset'>> | undefined,
   theme: Theme,
   /** What an uncoloured connector wears: its source's colour, or with `plain` the theme's own line. */
   rule: StyleEdgeColour = 'source',
 ): string {
   const explicit = edge.accent;
   if (explicit === undefined && edge.semantic === 'compensates' && edge.compensationFor) return theme.accents.rose.line;
-  const effective = explicit ?? (rule === 'plain' ? undefined : sourceNode?.accent) ?? 'neutral';
+  const effective = explicit ?? (rule === 'plain' ? undefined : lentAccent(sourceNode)) ?? 'neutral';
   if (effective === 'neutral') return theme.edge;
   const palette = accentOf(theme, effective);
   return explicit !== undefined ? palette.chip : palette.line;

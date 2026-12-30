@@ -11,7 +11,7 @@ the same shape.
 | Field | Contents |
 | --- | --- |
 | `format` | Always `"draft-canvas"` |
-| `version` | Format version, currently **43** (`CURRENT_VERSION`) |
+| `version` | Format version, currently **44** (`CURRENT_VERSION`) |
 | `metadata` | `id`, `title`, `createdAt`, `updatedAt`, optional `projectId`, optional `origin` (`starter`, `sha256`: the gallery starter it began as) |
 | `nodes`, `edges`, `flows`, `viewport` | The top-level graph |
 | `ink` | Optional handwritten strokes (`DraftInk`). Absent when there are none |
@@ -135,6 +135,12 @@ the same shape.
   `durability` (`durable`, `ephemeral`), and any architecture shape `recovery`: a documented
   objective in the person's own words, at most 120 characters, quoted where it applies and never
   interpreted. All of them are shared by every drawing of one thing. They came with v42.
+- A Boundary's `boundaryPreset` is `boundary`, `group`, `system`, `domain`, `network`, `zone`,
+  `subnet`, `public-subnet`, `private-subnet`, `cluster` or `deployment`. One of kind `cluster` may
+  carry `technology` (`"Amazon MSK"`) and `replicas`, read as its brokers or nodes. The topics of a
+  Kafka cluster are Queues inside it, with no technology of their own. The five kinds from `zone` to
+  `cluster`, these two fields on a Boundary, and the connector meanings `enters` and `leaves` came
+  with v44.
 - A Boundary may carry `failureDomain`: what fails together inside it (`zone`, `region`,
   `datacenter`, `site`, `rack`, `host`, `cluster`, or the person's own word, at most 24 characters).
   It is apart from `boundaryPreset`, which is only how the Boundary looks, and a Boundary without it

@@ -1,6 +1,6 @@
 import { categoryOf } from '../document/connectorSemantics';
 import type { DraftEdge, DraftNode } from '../document/types';
-import { trafficRoleOf } from './eligibility';
+import { boundaryRoleOf, trafficRoleOf } from './eligibility';
 import { behaviourClass, classifyConnector, isBaselineClass, type ClassifiedTraffic } from './classify';
 import type { PathCount, TrafficClass, TrafficInput, TrafficInteraction, TrafficLimits, TrafficRole, UncertaintyReason } from './types';
 
@@ -147,11 +147,18 @@ interface WalkStep {
 export function buildTrafficGraph(input: TrafficInput, limits: TrafficLimits): GraphResult {
   const nodes = firstNodes(input.nodes);
   const roles = new Map<string, TrafficRole>();
-  for (const [id, node] of nodes) roles.set(id, trafficRoleOf(node));
+  for (const [id, node] of nodes) roles.set(id, node.type === 'group' && categoryOf(node) === 'brokerCluster' ? 'messaging' : trafficRoleOf(node));
   const roleOf = (id: string): TrafficRole | undefined => roles.get(id);
   const isConcrete = (role: TrafficRole | undefined) => role !== undefined && role !== 'junction' && role !== 'excluded';
 
   const edgeList = selectedEdges(input);
+  // Any other Boundary takes part only where a connector ends at it.
+  for (const edge of edgeList) {
+    for (const id of [edge.source, edge.target]) {
+      const node = nodes.get(id);
+      if (node?.type === 'group' && roles.get(id) === 'excluded') roles.set(id, boundaryRoleOf(node));
+    }
+  }
   const outgoing = new Map<string, DraftEdge[]>();
   const incoming = new Map<string, DraftEdge[]>();
   const edges = new Map<string, EdgeReading>();

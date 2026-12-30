@@ -49,7 +49,7 @@ export function unknownFieldHint(key: string, allowed: readonly string[]): strin
 export const ROOM_FIELDS = ['level', 'nodes', 'relationships', 'groups', 'flows', 'notes', 'sequences'] as const;
 export const SET_FIELDS = {
   element: ['label', 'type', 'description', 'technology', 'replicas', 'link', 'color', 'group', 'evidence', 'place', 'proposed', 'owner', 'links', 'standsAs', 'standsWith', 'succession', 'successionOrder', 'durability', 'recovery'],
-  group: ['label', 'kind', 'failureDomain', 'group', 'color', 'place'],
+  group: ['label', 'kind', 'technology', 'replicas', 'failureDomain', 'group', 'color', 'place'],
   // The three free cards a note can be — a note, a code snippet, a label — and an attachment, which
   // is any of them folded onto a host. `attach` turns one into the other, keeping its id.
   note: ['label', 'text', 'kind', 'about', 'near', 'group', 'color', 'attach', 'place'],
@@ -66,7 +66,7 @@ export const SET_FIELDS = {
  *  (`skills/draft-canvas/scripts/check_diagram.py`) restates these; `tests/agent-skill.test.ts` keeps it so. */
 export const CREATE_FIELDS = {
   request: ['requestId', 'title', 'project', 'starter', ...ROOM_FIELDS, 'layout', 'open', 'picture', 'allowDuplicateTitle', 'fallbackType'],
-  group: ['id', 'label', 'kind', 'failureDomain', 'parent', 'color'],
+  group: ['id', 'label', 'kind', 'technology', 'replicas', 'failureDomain', 'parent', 'color'],
   element: ['id', 'type', 'label', 'description', 'technology', 'replicas', 'link', 'group', 'color', 'attachments', 'inside', 'evidence', 'place', 'proposed', 'owner', 'links', 'standsAs', 'standsWith', 'succession', 'successionOrder', 'durability', 'recovery'],
   relationship: ['id', 'from', 'to', 'label', 'semantic', 'kind', 'directed', 'async', 'condition', 'color', 'lineStyle', 'response', 'deliveryAttempts', 'compensationFor', 'compensationVisible', 'compensationName', 'compensationProtocol', 'compensationDescription', 'attachments', 'evidence', 'route', 'proposed', 'replicationMode', 'delivery'],
   flow: ['id', 'title', 'color', 'variantOf', 'buildUp', 'steps'],

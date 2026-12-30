@@ -38,6 +38,21 @@ export function trafficRoleOf(node: DraftNode): TrafficRole {
   }
 }
 
+/**
+ * What a Boundary is to work that arrives at its edge, where a connector ends at one. A messaging
+ * cluster is a runtime thing of its own, with or without a topic drawn in it. A network, a zone, a
+ * subnet, a compute cluster or a system is one only as far as a connector says so: it takes part
+ * because something was drawn to it, and what stands inside it is never answered for.
+ */
+export function boundaryRoleOf(node: DraftNode): TrafficRole {
+  if (node.type !== 'group') return 'excluded';
+  const category = categoryOf(node);
+  return category === 'brokerCluster' ? 'messaging' : category === 'place' || category === 'system' ? 'compute' : 'excluded';
+}
+
+/** A shape's role as the end of a connector: its own, or a Boundary's. */
+const roleAtEnd = (node: DraftNode): TrafficRole => (node.type === 'group' ? boundaryRoleOf(node) : trafficRoleOf(node));
+
 export function trafficGroupOf(node: DraftNode): TrafficGroup | undefined {
   switch (trafficRoleOf(node)) {
     case 'compute':
@@ -52,7 +67,7 @@ export function trafficGroupOf(node: DraftNode): TrafficGroup | undefined {
 }
 
 function isRuntime(node: DraftNode | undefined): boolean {
-  const role = node === undefined ? 'excluded' : trafficRoleOf(node);
+  const role = node === undefined ? 'excluded' : roleAtEnd(node);
   return role === 'compute' || role === 'messaging' || role === 'data' || role === 'origin';
 }
 

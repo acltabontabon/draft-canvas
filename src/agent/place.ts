@@ -19,7 +19,7 @@ import { anchorBandOf, bandOf, bandPoint, bandSpan, middlePointsOnly } from '../
 import { roomOf } from '../depth/tree';
 import { mayTakeDown } from '../traffic/outage';
 import { layoutGraph, LayoutError, type Direction, type LayoutEdge } from '../layout/layered';
-import { assignAnchors, MIN_LABELLED_FAN, type AnchorRect, type TitleSpan } from '../layout/anchors';
+import { assignAnchors, MIN_LABELLED_FAN, type Anchors, type AnchorRect, type TitleSpan } from '../layout/anchors';
 import { compatibilityKey } from '../edges/bundles';
 import { routedCaption, routedLabel } from '../edges/edgeRoutes';
 import { connectorWordsSize } from '../edges/labelLayout';
@@ -31,6 +31,7 @@ import { AgentError } from './errors';
 import type { AttachmentSpec, FlowSpec, LayoutSpec, NodeSpec, NoteSpec, RelationshipSpec, RoomSpec } from './input';
 import { sequenceNode } from './sequences';
 import { drawnRoute, repairAnchors, segmentHitsBox } from './route';
+import { defaultBoundaryAccent } from '../document/boundaryKinds';
 import { GROUP_KINDS, LINE_STYLES } from './vocabulary';
 import { applyRoutes } from './placement';
 import { applyPlaces } from './placeExplicit';
@@ -601,6 +602,12 @@ function companionsOf(elements: Map<string, DraftNode>, edges: readonly DraftEdg
   return byHost;
 }
 
+export function applyLayoutAnchors(edge: DraftEdge, anchors: Anchors | undefined): void {
+  if (!anchors) return;
+  if (!edge.sourceAnchor?.participantId) edge.sourceAnchor = anchors.sourceAnchor;
+  if (!edge.targetAnchor?.participantId) edge.targetAnchor = anchors.targetAnchor;
+}
+
 /**
  * The deterministic arrangement shared by a new diagram and an `arrange` of an existing one: the
  * layered layout (boundaries sized around what they hold, captions given room), anchors chosen from
@@ -608,6 +615,36 @@ function companionsOf(elements: Map<string, DraftNode>, edges: readonly DraftEdg
  * place — they are the caller's fresh copies — and returns the size of what it arranged, from (0, 0).
  */
 export function arrangeParts(parts: RoomParts, layout: LayoutSpec, ctx: DescribeContext): { width: number; height: number } {
+  const { elements, groups, edges } = parts;
+  const ended = edges.filter((edge) => groups.has(edge.source) || groups.has(edge.target));
+  if (ended.length === 0) return arrangeElements(parts, layout, ctx);
+  // The layout ranks shapes. A connector that ends at a boundary pulls the boundary to its side of
+  // the view through the first shape in it, and is then drawn to the boundary itself. One to an empty
+  // boundary, or between two that hold the same shape, says nothing about where things go.
+  const first = (id: string): string | undefined => {
+    if (elements.has(id)) return id;
+    for (const node of elements.values()) {
+      const seen = new Set<string>();
+      for (let at = node.parentId; at && !seen.has(at); at = groups.get(at)?.parentId) {
+        if (at === id) return node.id;
+        seen.add(at);
+      }
+    }
+    return undefined;
+  };
+  const standing = edges.flatMap((edge) => {
+    if (!ended.includes(edge)) return [edge];
+    const [source, target] = [first(edge.source), first(edge.target)];
+    return source && target && source !== target ? [{ ...edge, source, target }] : [];
+  });
+  const size = arrangeElements({ ...parts, edges: standing }, layout, ctx);
+  const rects = new Map([...elements.values(), ...groups.values()].map((node) => [node.id, anchorRectOf(node)]));
+  const anchors = assignAnchors(ended, rects, layout.direction, undefined, undefined, { titles: titlesOf([...elements.values(), ...groups.values()], ctx), ...(layout.fans ? { fans: layout.fans } : {}) });
+  for (const edge of ended) applyLayoutAnchors(edge, anchors.get(edge.id));
+  return size;
+}
+
+function arrangeElements(parts: RoomParts, layout: LayoutSpec, ctx: DescribeContext): { width: number; height: number } {
   const { elements, groups, memberNotes, edges, primaryEdges } = parts;
   const besideNotes = parts.besideNotes ?? new Map<string, DraftNode[]>();
   if (layout.normalizePeerSizes) peerNormalize(elements, edges, ctx);
@@ -797,6 +834,18 @@ export function arrangeParts(parts: RoomParts, layout: LayoutSpec, ctx: Describe
   return { width: placed.width, height: placed.height };
 }
 
+/** A native Boundary for a spec: of its kind, in the colour the editor makes that kind with. */
+export function boundaryFor(g: RoomSpec['groups'][number]): DraftNode {
+  const boundaryPreset = GROUP_KINDS[g.kind]?.preset ?? 'boundary';
+  const accent = g.color ?? defaultBoundaryAccent(boundaryPreset);
+  return {
+    ...createNode({ id: g.id, type: 'group', x: 0, y: 0, text: g.label, boundaryPreset, ...(g.parent ? { parentId: g.parent } : {}), ...(accent ? { accent } : {}) }),
+    ...(g.technology ? { technology: g.technology } : {}),
+    ...(g.replicas ? { replicas: g.replicas } : {}),
+    ...(g.failureDomain ? { failureDomain: g.failureDomain } : {}),
+  };
+}
+
 /** Lays out one room (and, recursively, every inside view it declares). */
 export function placeRoom(room: RoomSpec, layout: LayoutSpec, ctx: DescribeContext, primaryFlow?: string, insideRooms?: ReadonlyMap<RoomSpec, PlacedRoom>): PlacedRoom {
   const advisories: string[] = [];
@@ -804,7 +853,7 @@ export function placeRoom(room: RoomSpec, layout: LayoutSpec, ctx: DescribeConte
   for (const g of room.groups) {
     groupNodes.set(
       g.id,
-      { ...createNode({ id: g.id, type: 'group', x: 0, y: 0, text: g.label, boundaryPreset: GROUP_KINDS[g.kind]?.preset ?? "boundary", ...(g.parent ? { parentId: g.parent } : {}), ...(g.color ? { accent: g.color } : {}) }), ...(g.failureDomain ? { failureDomain: g.failureDomain } : {}) },
+      boundaryFor(g),
     );
   }
   const elements = new Map<string, DraftNode>();
@@ -820,7 +869,7 @@ export function placeRoom(room: RoomSpec, layout: LayoutSpec, ctx: DescribeConte
   }
   let edges: DraftEdge[] = [];
   for (const spec of room.relationships) {
-    edges.push(connectorFor(spec, elements.get(spec.from)!, elements.get(spec.to)!, advisories));
+    edges.push(connectorFor(spec, (elements.get(spec.from) ?? groupNodes.get(spec.from))!, (elements.get(spec.to) ?? groupNodes.get(spec.to))!, advisories));
   }
   // A note attached to an element or connector rides on it; one inside a boundary is laid out as a
   // member of it, so the boundary is sized to hold it. The rest are placed after (`placeNotes`).

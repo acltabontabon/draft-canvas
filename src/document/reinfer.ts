@@ -8,6 +8,7 @@
 import {
   capabilityFor,
   categoryOf,
+  holdsTheOther,
   inferredJunctionSemantic,
   inferRelationship,
   isEligibleForReinference,
@@ -35,6 +36,7 @@ export function inferRelationshipThroughJunctions(
 ): ReturnType<typeof inferRelationship> {
   const refined = refinementBetween(sourceNode, targetNode);
   if (refined) return refined;
+  if (holdsTheOther(sourceNode, targetNode, graph.nodes)) return undefined;
   const sourceCategory = resolveTransparentCategory(graph, sourceNode.id, 'source');
   const targetCategory = resolveTransparentCategory(graph, targetNode.id, 'target');
   const capability = capabilityFor(sourceCategory, targetCategory);

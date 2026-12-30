@@ -21,6 +21,7 @@ import { CONTRAST } from '../render/style/scheme';
 import { artShapes, drawnBounds, isWords } from '../render/style/art';
 import { artSlotOf, shapeKindOf } from '../document/style';
 import { BOUNDARY_HEADER_HEIGHT } from '../document/boundaryHeader';
+import { clusterCount } from '../document/boundaryKinds';
 import { ADAPTER_BODY_INSET, ADAPTER_CUP, ADAPTER_PLUG, ARTIFACT_GLYPH_WIDTH, BALANCER_RING, FUNCTION_CUT, PARCEL_DEPTH_X, PARCEL_DEPTH_Y, DS_GLYPH_HEIGHT, DS_GLYPH_TOP, MODULE_GLYPH_WIDTH, PHONE_GLYPH_WIDTH, PORT_BALL, PORT_GLYPH_WIDTH, PROXY_GAP, PROXY_PLATE, SCHEDULER_GLYPH_WIDTH, SERVER_GLYPH_WIDTH, dataStoreGlyphTop, dataStoreScale, hasKindWord, isGlyphComponentKind, isGlyphServiceKind, isGlyphShape, setWordsMeasure } from '../document/dataStoreGeometry';
 import { ACTOR_FIGURE_HEIGHT, ACTOR_FIGURE_REACH, ACTOR_FIGURE_TOP, setActorStanding } from '../document/actorGeometry';
 import { queueTubeOf, tubeCapOf } from '../document/queueGeometry';
@@ -38,7 +39,7 @@ import { isArchitecture } from '../document/architectureShapes';
 import { markerRail, RAIL_SIZE } from '../document/markerRail';
 import { failureDomainLabel, roleLabel } from '../document/standing';
 import { clamp } from '../lib/math';
-import { nodeTechnologyIcon, technologyIconSnapshot, technologyMarkBounds, technologyWritten, TECHNOLOGY_MARK_SIZE, type TechnologyIconSnapshot } from './technology';
+import { boundaryLogo, boundaryProductWritten, nodeTechnologyIcon, technologyIconSnapshot, technologyMarkBounds, technologyWritten, TECHNOLOGY_MARK_SIZE, type TechnologyIconSnapshot } from './technology';
 import { NOTE_ACCENTS, NOTE_LABELS } from './noteKinds';
 import { describeSequence, naturalSequenceSize, sequenceFrame, sequenceLayoutOf, type SequenceKit } from './sequence';
 import type { SequenceLayout } from '../sequence/layout';
@@ -118,8 +119,8 @@ export { NOTE_ACCENTS, NOTE_LABELS };
 
 /**
  * How each boundary kind says what it is — through its outline, its header and a small marker,
- * never through colour alone (colour is the user's, and every kind wears every accent). The six
- * are one family: the same corner, inset, header row and type sizes, differing only in these few
+ * never through colour alone (colour is the user's, and every kind wears every accent, whatever
+ * `boundaryKinds.ts` starts it with). They are one family: the same corner, inset, header row and type sizes, differing only in these few
  * deliberate places.
  *
  * - `dash`: the outline's stroke pattern (`undefined` = solid). Group's near-zero dash with round
@@ -128,6 +129,10 @@ export { NOTE_ACCENTS, NOTE_LABELS };
  * - `header`: `plain` sets the title on the header row; `tab` puts it in a corner tab (Domain —
  *   the name *is* the point); `band` rules the header off from the contents (Deployment — a
  *   runtime scope reads as infrastructure with a label plate).
+ * - `behind`: a second edge at the right and bottom, inside the box: a cluster is several machines
+ *   run as one, drawn the way a Service with several instances is.
+ * - `wash`: how much of the faint fill it has. A zone has none: it stands between a network and its
+ *   subnets, and a third layer of tint there only muddied both.
  * - `caption`: the kind, after the title and quieter than it. The generic Boundary and Group have
  *   none — one means "no stated meaning", the other wants the least chrome possible.
  */
@@ -137,7 +142,9 @@ interface BoundaryStyle {
   /** Group only — its outline sits back from the rest of the family on purpose. */
   strokeOpacity?: number;
   header: 'plain' | 'tab' | 'band';
-  marker?: 'system' | 'network' | 'deployment';
+  marker?: 'system' | 'network' | 'deployment' | 'cluster' | 'subnet' | 'public-subnet' | 'private-subnet';
+  behind?: true;
+  wash?: number;
   caption?: string;
   /** Group only — the title is muted along with the outline. */
   quietTitle?: boolean;
@@ -149,8 +156,16 @@ export const BOUNDARY_STYLES: Record<BoundaryPreset, BoundaryStyle> = {
   system: { width: 1.25, header: 'plain', marker: 'system', caption: 'SYSTEM' },
   domain: { dash: [9, 4], width: 1.25, header: 'tab', caption: 'DOMAIN' },
   network: { dash: [10, 4, 0.01, 4], width: 1.25, header: 'plain', marker: 'network', caption: 'NETWORK' },
+  zone: { dash: [16, 6], width: 1.25, header: 'plain', wash: 0, caption: 'ZONE' },
+  subnet: { width: 1, header: 'plain', marker: 'subnet', caption: 'SUBNET' },
+  'public-subnet': { width: 1, header: 'plain', marker: 'public-subnet', caption: 'PUBLIC SUBNET' },
+  'private-subnet': { width: 1, header: 'plain', marker: 'private-subnet', caption: 'PRIVATE SUBNET' },
+  cluster: { width: 1.25, header: 'band', marker: 'cluster', behind: true, caption: 'CLUSTER' },
   deployment: { width: 1, header: 'band', marker: 'deployment', caption: 'DEPLOYMENT' },
 };
+
+/** How far a cluster's second edge shows past its first. */
+const CLUSTER_BEHIND = 5;
 
 /**
  * Sub-kind captions for Service/Database/Queue. Unlike a `NoteKind` (which
@@ -3734,9 +3749,12 @@ function topLeftCorner(radius: number): string {
   return `M1 ${1 + radius} C1 ${k} ${k} 1 ${1 + radius} 1`;
 }
 
-function group(node: DraftNode, ctx: DescribeContext): Shape[] {
-  const palette = accentOf(ctx.theme, node.accent);
-  const style = BOUNDARY_STYLES[node.boundaryPreset ?? 'boundary'];
+function group(box: DraftNode, ctx: DescribeContext): Shape[] {
+  const palette = accentOf(ctx.theme, box.accent);
+  const style = BOUNDARY_STYLES[box.boundaryPreset ?? 'boundary'];
+  // The front of a cluster gives up the strip its second edge shows in, so the pair fills the box
+  // exactly: what the connectors meet is still the box's own edge.
+  const node = style.behind ? { ...box, width: box.width - CLUSTER_BEHIND, height: box.height - CLUSTER_BEHIND } : box;
   const profile = ctx.style.hand;
   const boost = profile.boundaryBoost;
   const radius = boundaryRadius(node, ctx);
@@ -3754,10 +3772,18 @@ function group(node: DraftNode, ctx: DescribeContext): Shape[] {
   const shapes: Shape[] = [
     outlineShape(node.id, ctx, rect, {
       fill: node.accent && node.accent !== 'neutral' ? palette.fill : ctx.theme.surface,
-      opacity: node.accent && node.accent !== 'neutral' ? 0.55 : 0.3,
+      opacity: (node.accent && node.accent !== 'neutral' ? 0.55 : 0.3) * (style.wash ?? 1),
     }, boost),
     outlineShape(node.id, ctx, rect, { fill: 'none', stroke, opacity: style.strokeOpacity }, boost),
   ];
+  if (style.behind) {
+    shapes.push({
+      t: 'path',
+      d: roughOutline(edgeBehind(box.width, box.height, radius), `${node.id}:behind`, ctx),
+      fill: 'none',
+      stroke: { ...stroke, width: 1 },
+    });
+  }
 
   // Only the boldest primitive in the whole system gets both of these: a second,
   // independently-seeded retrace pass, and a corner-overshoot pass — "someone just circled this
@@ -3783,6 +3809,26 @@ function group(node: DraftNode, ctx: DescribeContext): Shape[] {
   shapes.push(...boundaryHeader(node, ctx, style, palette));
   if (node.failureDomain) shapes.push(...failureScopeCorners(node, ctx, rect, stroke.color));
   return shapes;
+}
+
+/**
+ * What shows of a second frame standing `CLUSTER_BEHIND` down and right of the first: from where it
+ * comes out past the first's right edge, round its own corner, to where it goes in under the bottom one.
+ */
+function edgeBehind(width: number, height: number, radius: number): string {
+  const right = width - 1;
+  const bottom = height - 1;
+  const start = 1 + CLUSTER_BEHIND;
+  const k = radius * (1 - KAPPA);
+  // Where the first frame's edge cuts the second's rounded corner.
+  const hidden = right - CLUSTER_BEHIND;
+  const cut = radius > CLUSTER_BEHIND ? radius - Math.sqrt(Math.max(0, radius ** 2 - (radius - CLUSTER_BEHIND) ** 2)) : 0;
+  const low = bottom - CLUSTER_BEHIND;
+  return (
+    `M${hidden} ${start + cut} Q${right} ${start + cut + 2} ${right} ${start + radius} L${right} ${bottom - radius} ` +
+    `C${right} ${bottom - k} ${right - k} ${bottom} ${right - radius} ${bottom} L${start + radius} ${bottom} ` +
+    `Q${start + cut + 2} ${bottom} ${start + cut} ${low}`
+  );
 }
 
 /** How far a failure scope's corner mark runs along each edge from the corner's curve. */
@@ -3828,11 +3874,31 @@ function failureScopeCorners(node: DraftNode, ctx: DescribeContext, rect: { x: n
 /** Where a boundary's title starts: after its kind mark when it has one. The rename editor sits there
  *  even while the title is empty and no label shape exists to read it from. */
 export function boundaryTitleX(node: DraftNode): number {
-  return BOUNDARY_STYLES[node.boundaryPreset ?? 'boundary'].marker ? 1 + BOUNDARY_PLATE_GAP + BOUNDARY_PLATE + BOUNDARY_TEXT_GAP : BOUNDARY_INSET_X;
+  return BOUNDARY_STYLES[node.boundaryPreset ?? 'boundary'].marker || boundaryLogo(node) ? 1 + BOUNDARY_PLATE_GAP + BOUNDARY_PLATE + BOUNDARY_TEXT_GAP : BOUNDARY_INSET_X;
 }
 
 /** A boundary's name as its one line: a break typed into it reads as a space, not as an ellipsis with the rest unseen. */
 const boundaryTitle = (node: DraftNode) => (node.text ?? '').trim().replace(/\s*\n\s*/g, ' ');
+
+/**
+ * What follows a boundary's title, fullest first: its kind, its product, how many members it has.
+ * A cluster that names its product says that instead of its kind: "AMAZON MSK" is a cluster already.
+ */
+/** Kinds whose word is left out where the name already says it. */
+const SAYS_ITSELF: ReadonlySet<DraftNode['boundaryPreset']> = new Set(['zone', 'subnet', 'public-subnet', 'private-subnet', 'cluster']);
+
+function boundaryCaptions(node: DraftNode, style: BoundaryStyle): string[] {
+  const product = boundaryProductWritten(node);
+  // A zone whose contents are said to fail together says ZONE above its corner already.
+  // Nor does "Private subnet" need PRIVATE SUBNET after it. (The older kinds keep their word always:
+  // a diagram drawn before these is drawn as it was.)
+  const named = SAYS_ITSELF.has(node.boundaryPreset) && boundaryTitle(node).toLowerCase().includes(style.caption!.toLowerCase());
+  const said = named || (node.boundaryPreset === 'cluster' ? node.technology : node.failureDomain === node.boundaryPreset);
+  const kind = said ? undefined : style.caption;
+  const count = clusterCount(node);
+  const line = (...parts: (string | undefined)[]) => parts.filter(Boolean).join(' · ').toUpperCase();
+  return [...new Set([line(kind, product, count), line(kind, product), line(kind)])].filter(Boolean);
+}
 
 /** A boundary's title shares a row with its children below, so grow its width rather than
  *  wrapping the title into their space. Use the same font and insets as its display list. */
@@ -3844,7 +3910,7 @@ export function naturalBoundaryWidth(node: DraftNode, ctx: DescribeContext): num
     lineHeight: FONTS.groupTitle.size * LINE_HEIGHTS.label,
     measurer: ctx.measurer,
   });
-  const rightInset = style.header === 'tab' ? 1 + BOUNDARY_RADIUS + BOUNDARY_INSET_X : BOUNDARY_INSET_X;
+  const rightInset = (style.header === 'tab' ? 1 + BOUNDARY_RADIUS + BOUNDARY_INSET_X : BOUNDARY_INSET_X) + (style.behind ? CLUSTER_BEHIND : 0);
   return Math.ceil(boundaryTitleX(node) + title.width + rightInset);
 }
 
@@ -3880,7 +3946,8 @@ function boundaryHeader(node: DraftNode, ctx: DescribeContext, style: BoundarySt
   const right = style.header === 'tab' ? node.width - 1 - BOUNDARY_RADIUS - BOUNDARY_INSET_X : node.width - BOUNDARY_INSET_X;
 
   const x = boundaryTitleX(node);
-  if (style.marker) {
+  const logo = boundaryLogo(node, ctx.technologyIcons);
+  if (style.marker || logo) {
     // The glyph sits on a small plate tinted with the boundary's own colour — a stamped kind mark
     // rather than an icon floating in the corner, and the first place a recolour shows.
     const plate = 1 + BOUNDARY_PLATE_GAP;
@@ -3895,7 +3962,18 @@ function boundaryHeader(node: DraftNode, ctx: DescribeContext, style: BoundarySt
       opacity: ctx.theme.name === 'dark' ? 0.18 : 0.13,
     });
     const inset = (BOUNDARY_PLATE - BOUNDARY_MARKER) / 2;
-    shapes.push(boundaryMarker(style.marker, plate + inset, plate + inset, palette.chip));
+    // The product's own mark says more than its kind's would: a cluster that is Kafka wears Kafka's.
+    shapes.push(
+      logo
+        ? {
+            t: 'group',
+            title: node.technology,
+            translate: { x: plate + inset, y: plate + inset },
+            scale: BOUNDARY_MARKER / 24,
+            children: [{ t: 'path', d: logo.path, fill: palette.chip }],
+          }
+        : boundaryMarker(style.marker!, plate + inset, plate + inset, palette.chip),
+    );
   }
 
   const title = boundaryTitle(node);
@@ -3917,15 +3995,20 @@ function boundaryHeader(node: DraftNode, ctx: DescribeContext, style: BoundarySt
   const captionX = fitted ? titleEnd + BOUNDARY_TEXT_GAP : x;
 
   let caption: TextLayout | null = null;
-  if (style.caption) {
-    const measured = layoutText(style.caption, {
+  // The most it can say that fits whole: a member count goes before the product, and all of it
+  // before a letter of the title.
+  for (const words of boundaryCaptions(node, style)) {
+    const measured = layoutText(words, {
       font: FONTS.presetTag,
       maxWidth: Number.POSITIVE_INFINITY,
       lineHeight: FONTS.presetTag.size * LINE_HEIGHTS.label,
       maxLines: 1,
       measurer: ctx.measurer,
     });
-    if (!fitted?.layout.truncated && captionX + measured.width <= right) caption = measured;
+    if (!fitted?.layout.truncated && captionX + measured.width <= right) {
+      caption = measured;
+      break;
+    }
   }
   const headerEnd = caption ? captionX + caption.width : titleEnd;
 
@@ -4028,6 +4111,38 @@ function boundaryMarker(marker: NonNullable<BoundaryStyle['marker']>, x: number,
           { t: 'ellipse', cx: x + 6, cy: y + 2.5, rx: 2, ry: 2, fill: color },
           { t: 'ellipse', cx: x + 2, cy: y + 9.5, rx: 2, ry: 2, fill: color },
           { t: 'ellipse', cx: x + 10, cy: y + 9.5, rx: 2, ry: 2, fill: color },
+        ],
+      };
+    case 'cluster':
+      // Four of the same thing, run as one.
+      return {
+        t: 'group',
+        children: [[1, 1], [7, 1], [1, 7], [7, 7]].map(([px, py]) => ({ t: 'rect' as const, x: x + px!, y: y + py!, w: 4, h: 4, r: 1, fill: 'none', stroke: s })),
+      };
+    case 'subnet':
+      // One range out of a network: a frame with a part ruled off.
+      return {
+        t: 'group',
+        children: [
+          { t: 'rect', x: x + 0.75, y: y + 1.25, w: 10.5, h: 9.5, r: 2, fill: 'none', stroke: s },
+          { t: 'path', d: `M${at(6, 1.25)} V${y + 10.75}`, fill: 'none', stroke: s },
+        ],
+      };
+    case 'public-subnet':
+      // A way through the frame's side: traffic can come from outside.
+      return {
+        t: 'path',
+        d: `M${at(8, 1.25)} H${x + 2.75} Q${at(0.75, 1.25)} ${at(0.75, 3.25)} V${y + 8.75} Q${at(0.75, 10.75)} ${at(2.75, 10.75)} H${x + 8} M${at(4.5, 6)} H${x + 11.5} M${at(9, 3.5)} L${at(11.5, 6)} L${at(9, 8.5)}`,
+        fill: 'none',
+        stroke: s,
+      };
+    case 'private-subnet':
+      // The same frame closed: what moves in it stays in it.
+      return {
+        t: 'group',
+        children: [
+          { t: 'rect', x: x + 0.75, y: y + 1.25, w: 10.5, h: 9.5, r: 2, fill: 'none', stroke: s },
+          { t: 'path', d: `M${at(3.5, 6)} H${x + 8.5}`, fill: 'none', stroke: s },
         ],
       };
     case 'deployment':

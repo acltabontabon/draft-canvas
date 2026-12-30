@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { LIMITS } from '../document/limits';
 import { isImeKeyEvent } from '../lib/isEditableTarget';
-import { GENERIC_TECHNOLOGY_ICON, meansTechnology, technologyIcon, technologySuggestions, type TechnologyIcon } from '../nodes/technology';
+import { clusterProducts, unlistedProducts } from '../lib/products';
+import { GENERIC_TECHNOLOGY_ICON, markTechnology, meansTechnology, technologyIcon, technologySuggestions, type TechnologyIcon } from '../nodes/technology';
 import { useTechnologyIcon } from './useTechnologyIcon';
 
 function Icon({ icon: candidate }: { icon: TechnologyIcon }) {
@@ -9,13 +10,27 @@ function Icon({ icon: candidate }: { icon: TechnologyIcon }) {
   return <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d={icon.path} fill="currentColor" /></svg>;
 }
 
-/** Suggestions only advertise bundled brand icons. Typing a custom value is always allowed;
+/** How many products without a logo of their own are listed under the ones that have one. */
+const UNLISTED_SHOWN = 4;
+
+/** What a value can be completed to: for a cluster what a cluster can be, else the logos and then
+ *  the cloud products the catalogue has no logo for. */
+function suggestionsFor(draft: string, cluster: boolean): { value: string; icon: TechnologyIcon }[] {
+  if (cluster) return clusterProducts(draft).map((value) => ({ value, icon: technologyIcon(markTechnology({ type: 'group', technology: value })) ?? GENERIC_TECHNOLOGY_ICON }));
+  const known = technologySuggestions(draft);
+  if (!draft.trim()) return known;
+  return [...known, ...unlistedProducts(draft).slice(0, UNLISTED_SHOWN).map((value) => ({ value, icon: GENERIC_TECHNOLOGY_ICON }))];
+}
+
+/** Suggestions only advertise bundled brand icons and named cloud products. Typing a custom value is always allowed;
  * draft text stays local until selection, Enter or blur, so browsing never creates undo steps. */
-export function TechnologyInput({ value, onCommit, onConfirm, autoFocus }: {
+export function TechnologyInput({ value, onCommit, onConfirm, autoFocus, cluster = false }: {
   value: string;
   onCommit: (value: string) => void;
   onConfirm?: () => void;
   autoFocus?: boolean;
+  /** The product of a cluster: what it can be is a short list, offered from the start. */
+  cluster?: boolean;
 }) {
   const [draft, setDraft] = useState(value);
   const [previousValue, setPreviousValue] = useState(value);
@@ -33,7 +48,7 @@ export function TechnologyInput({ value, onCommit, onConfirm, autoFocus }: {
   const rootRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const id = useId();
-  const suggestions = technologySuggestions(draft);
+  const suggestions = suggestionsFor(draft, cluster);
   const expanded = open && suggestions.length > 0;
   /** What Enter takes from the list; -1 takes what was typed, as it was typed. */
   const active = picked ?? (suggestions[0] && meansTechnology(draft, suggestions[0].icon) ? 0 : -1);
@@ -73,7 +88,7 @@ export function TechnologyInput({ value, onCommit, onConfirm, autoFocus }: {
 
   return (
     <div className="dc-c4-field">
-      <label htmlFor={id}>Technology</label>
+      <label htmlFor={id}>{cluster ? 'Product' : 'Technology'}</label>
       <div className="dc-technology-input" ref={rootRef}>
         <span className="dc-technology-input-icon"><Icon icon={technologyIcon(draft) ?? GENERIC_TECHNOLOGY_ICON} /></span>
         <input
@@ -87,7 +102,7 @@ export function TechnologyInput({ value, onCommit, onConfirm, autoFocus }: {
           className="dc-inspector-control"
           value={draft}
           maxLength={LIMITS.maxTechnologyLength}
-          placeholder="Spring Boot, PostgreSQL…"
+          placeholder={cluster ? 'Amazon MSK, Kubernetes…' : 'Spring Boot, PostgreSQL…'}
           spellCheck={false}
           autoComplete="off"
           autoFocus={autoFocus}
@@ -135,7 +150,7 @@ export function TechnologyInput({ value, onCommit, onConfirm, autoFocus }: {
             {suggestions.map((suggestion, index) => (
               <li
                 id={`${id}-option-${index}`}
-                key={suggestion.icon.slug}
+                key={suggestion.value}
                 role="option"
                 aria-selected={active === index}
                 onPointerMove={() => setPicked(index)}

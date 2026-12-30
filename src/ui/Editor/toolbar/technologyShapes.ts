@@ -1,26 +1,12 @@
 import { shapeForTechnology } from '../../../document/technologyKind';
 import { ALL_PRESETS, type Preset } from '../../../lib/presets';
+import { clusterProduct } from '../../../document/boundaryKinds';
+import { answersName, clusterProducts, UNLISTED_TECHNOLOGIES } from '../../../lib/products';
 import { DATABASE_KIND_OPTION_LABELS, QUEUE_KIND_OPTION_LABELS, SERVICE_KIND_OPTION_LABELS } from '../../../lib/nodeKindLabels';
 import { GENERIC_TECHNOLOGY_ICON, technologyIcon, technologySuggestions } from '../../../nodes/technology';
 
 /** How many technologies a search offers: a few good answers, not the catalog. */
 const LIMIT = 5;
-
-/**
- * Products `technologyKind.ts` knows the shape of but the logo catalog has no mark for (it carries
- * no AWS or Azure service logos). Spelled the way they should read on the shape; each has to be a
- * name that table recognises, which `tests/shape-picker.test.tsx` holds it to.
- */
-export const UNLISTED_TECHNOLOGIES = [
-  'Amazon S3', 'Amazon SQS', 'Amazon SNS', 'Amazon DynamoDB', 'Amazon Kinesis', 'Amazon EventBridge', 'Amazon RDS',
-  'Amazon Redshift', 'Amazon MSK', 'Amazon ElastiCache', 'Amazon OpenSearch', 'Amazon API Gateway', 'AWS Glue',
-  'Azure Service Bus', 'Azure Event Hubs', 'Azure Event Grid', 'Azure Cosmos DB', 'Azure Blob Storage', 'Azure Synapse',
-  'Azure API Management', 'Application Load Balancer', 'Network Load Balancer', 'Amazon CloudFront', 'Google Pub/Sub', 'Google Cloud Storage', 'Google Cloud SQL', 'Google BigQuery', 'Google Dataflow',
-  'Amazon Aurora', 'Amazon EFS', 'Amazon DocumentDB', 'Amazon Neptune', 'Amazon MQ', 'AWS DMS', 'AWS AppSync', 'Azure SQL',
-  'Azure Files', 'Azure Front Door', 'Debezium', 'Redpanda', 'Pinecone', 'Weaviate', 'pgvector', 'NATS JetStream',
-  'AWS Lambda', 'Azure Functions', 'Google Cloud Functions', 'Cloudflare Workers', 'AWS WAF', 'Azure Firewall', 'Google Cloud Armor',
-  'Amazon EC2', 'Google Compute Engine', 'Azure Virtual Machines', 'React Native', 'SwiftUI',
-];
 
 /**
  * What services are written in and built on: languages, frameworks and runtimes. None of them is a
@@ -54,7 +40,10 @@ function presetFor(technology: string, slug: string): { preset: Preset; known: b
         : SERVICE_KIND_OPTION_LABELS[shape.serviceKind];
   // Two logos share a title ("Spring"): the catalog tells them apart as "Spring (spring)", which
   // the shape has to keep to get the right logo — but nobody needs to read it in a list.
-  const name = technology.endsWith(` (${slug})`) ? technology.slice(0, -slug.length - 3) : technology;
+  const product = technology.endsWith(` (${slug})`) ? technology.slice(0, -slug.length - 3) : technology;
+  // A product that is a cluster is offered as one too: this one is a single topic or queue in it.
+  const holds = shape?.type === 'queue' ? clusterProduct(technology)?.holds : undefined;
+  const name = holds ? `${product} ${holds === 'stream' ? 'topic' : 'queue'}` : product;
   return {
     known: shape !== null,
     preset: {
@@ -68,6 +57,31 @@ function presetFor(technology: string, slug: string): { preset: Preset; known: b
         : `A ${base.label} built with ${name}, with its logo.`,
       technology,
     },
+  };
+}
+
+/** Self-hosted brokers people name when they mean a topic or a queue; a managed service is a cluster first. */
+const TOPIC_FIRST = new Set(['Apache Kafka', 'Redpanda', 'RabbitMQ']);
+
+/**
+ * A product that runs as a cluster, as the Boundary it is: Amazon MSK holding its first topic, or
+ * Amazon EKS waiting for what runs on it.
+ */
+function clusterPreset(name: string): Preset {
+  const { holds } = clusterProduct(name)!;
+  const base = ALL_PRESETS.find((preset) => preset.type === 'group')!;
+  const held = holds === 'stream' ? 'topic' : 'queue';
+  return {
+    id: `cluster:${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+    label: `${name} cluster`,
+    type: 'group',
+    shortcut: '',
+    hint: holds ? `Boundary · Cluster with a ${held}` : 'Boundary · Cluster',
+    description: holds ? `A cluster of ${name}, holding its first ${held}. Add more from the cluster.` : `A cluster of ${name}, for what runs on it.`,
+    glyph: base.id,
+    technology: name,
+    start: { boundaryPreset: 'cluster' },
+    ...(holds ? { holds: { type: 'queue' as const, text: holds === 'stream' ? 'Topic' : 'Queue', start: { queueKind: holds } } } : {}),
   };
 }
 
@@ -94,7 +108,11 @@ export function technologyShapes(query: string, { guess = true }: { guess?: bool
   const exact = technologyIcon(typed);
   const exactSlug = exact && exact !== GENERIC_TECHNOLOGY_ICON ? exact.slug : undefined;
   const first = words(typed)[0] ?? typed;
-  const starts = (name: string) => words(name).some((word) => word.startsWith(first));
+  // Every word typed where some name answers to them all ("amazon msk"); otherwise the first, so a
+  // query that has gone on past the name ("kafka orders") still finds it.
+  const pool = [...technologySuggestions(typed).map(({ value }) => value), ...UNLISTED_TECHNOLOGIES, ...SERVICE_STACKS];
+  const whole = pool.some((name) => answersName(name, typed));
+  const starts = (name: string) => (whole ? answersName(name, typed) : words(name).some((word) => word.startsWith(first)));
 
   const known: Preset[] = [];
   let named: Preset | null = null;
@@ -106,12 +124,22 @@ export function technologyShapes(query: string, { guess = true }: { guess?: bool
     else if (isExact && guess && !named) named = entry.preset;
   }
   for (const name of UNLISTED_TECHNOLOGIES) {
-    if (!starts(name) || known.some((preset) => preset.label.toLowerCase() === name.toLowerCase())) continue;
+    if (!starts(name) || known.some((preset) => preset.technology?.toLowerCase() === name.toLowerCase())) continue;
     known.push(presetFor(name, slugOf(name)).preset);
   }
   const taken = new Set([...known, ...(named ? [named] : [])].map((preset) => preset.label.toLowerCase()));
   const stacks = SERVICE_STACKS.filter((name) => starts(name) && !taken.has(name.toLowerCase())).map((name) => presetFor(name, slugOf(name)).preset);
+  // What runs as a cluster is one, and is never also guessed to be a Service "built with" it.
+  const asked = /\bcluster$/.test(typed) ? typed.replace(/\s*\bcluster$/, '') : typed;
+  const products = asked ? clusterProducts(asked) : [];
+  const clusters = products.map(clusterPreset);
+  if (named && products.includes(named.technology ?? '')) named = null;
+  const [after, before] = [clusters.filter((preset) => TOPIC_FIRST.has(preset.technology!) && asked === typed), clusters.filter((preset) => !TOPIC_FIRST.has(preset.technology!) || asked !== typed)];
+  // One named by what was typed leads. A vendor's name alone ("amazon") names none of them, and its
+  // clusters must not bury everything else it sells.
+  const leads = before.length > 0 && (known.length === 0 || clusters.length <= 2) && !known.some((preset) => TOPIC_FIRST.has(preset.technology ?? ''));
+  const shapes = leads ? [...before, ...known, ...after] : known.some((preset) => TOPIC_FIRST.has(preset.technology ?? '')) ? [...known.slice(0, 1), ...after, ...before, ...known.slice(1)] : [...known.slice(0, 3), ...before, ...after, ...known.slice(3)];
   // Named outright, it is what was asked for: ahead of names that merely start the same way. Then
   // what is a shape of its own, then what a Service is built with.
-  return [...(named ? [named] : []), ...known, ...stacks].slice(0, LIMIT);
+  return [...(named ? [named] : []), ...shapes, ...stacks].slice(0, LIMIT);
 }

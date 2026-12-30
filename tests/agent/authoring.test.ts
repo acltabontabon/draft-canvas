@@ -323,7 +323,7 @@ describe('connector options and ends', () => {
     expect(flowOf(moved).steps.map((s) => s.id)).toEqual(stepIds);
     expect(refusal(() => update(file, [{ op: 'update', id: 'p', set: { to: 'api' } }])).message).toContain('to itself');
     expect(refusal(() => update(file, [{ op: 'update', id: 'p', set: { from: 'user', to: 'api' } }])).message).toContain('already runs');
-    expect(refusal(() => update(file, [{ op: 'update', id: 'p', set: { to: 'sys' } }])).code).toBe('INVALID_REFERENCE');
+    expect(refusal(() => update(file, [{ op: 'update', id: 'p', set: { to: 'sys' } }])).message).toContain('one end stands inside the other');
   });
 
   it('infers an inferred relationship again for what it now connects, and leaves a chosen one alone', () => {

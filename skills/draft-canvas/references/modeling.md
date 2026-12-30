@@ -40,8 +40,29 @@ A group is declared once and named by each member:
 "nodes": [{ "id": "orders", "type": "api", "label": "Orders API", "group": "platform" }]
 ```
 
-`kind`: `system` (a C4 software system), `domain` (a bounded context), `network`, `deployment`, or
-`group`/`boundary` (purely visual). `parent` nests one group in another.
+`kind`: `system` (a C4 software system), `domain` (a bounded context), `network` (a VPC), `zone`,
+`public-subnet`/`private-subnet` (`subnet` when nobody says which), `cluster`, `deployment` (a
+region, a host), or `group`/`boundary` (purely visual). `parent` nests one group in another. Leave
+`color` out: networks, subnets and clusters have their own.
+
+**A managed broker is a cluster, and its topics are the elements in it.** The product goes on the
+cluster once, never on each topic. EKS or ECS is a cluster holding the services it runs.
+
+```json
+"groups": [
+  { "id": "vpc", "label": "Shop VPC", "kind": "network" },
+  { "id": "private", "label": "Private subnet", "kind": "private-subnet", "parent": "vpc" },
+  { "id": "msk", "label": "Amazon MSK", "kind": "cluster", "technology": "Amazon MSK", "replicas": 3, "parent": "private" }
+],
+"nodes": [
+  { "id": "orders", "type": "api", "label": "Orders API", "group": "private" },
+  { "id": "placed", "type": "stream", "label": "orders.placed", "group": "msk" }
+],
+"relationships": [{ "id": "r1", "from": "orders", "to": "placed" }]
+```
+
+Connect to the topic when the source names it. A relationship may end at a group neither end is in
+(`to: "msk"`, `to: "vpc"`), for what is known only to reach the cluster or enter the network.
 
 In a view one level down, draw the people and external systems the containers talk to *again*, as
 their own elements with their own ids (`c.shopper`, `c.stripe`): a view only connects what is in it,

@@ -69,6 +69,17 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   `baseCategory`, which folds the finer kinds; `internet` folds into nothing, has no caption and is
   passed through by an outage. A kind with a drawing of its own is in `PICTURED_SERVICES`, and
   `countsInstances` says whether a number of it is ever asked for.
+- What a Boundary is comes from `boundaryPreset`, never its name. `document/boundaryKinds.ts` holds
+  what each kind says: the products a `cluster` may be, what it holds and counts, and the colour a
+  kind starts in. That colour is stamped when a Boundary is made or its kind is changed
+  (`accentForKindChange`, only while nobody picked another), never worked out when drawn or on open,
+  and is never lent to a connector (`lentAccent`). Kinds must differ without colour. A topic's
+  product is read from its cluster (`technologyRead`), never written on it.
+- A connector may end at a Boundary, never at one that holds its other end (`holdsTheOther`): the
+  editor, agents and Mermaid ask the same question. What it means is a row in `MATRIX`; it says
+  nothing of what is inside, so a reading that depends on that says it is unknown. The ring it wears
+  is `edges/entry.ts`, in both renderers.
+- A kind read from a name being typed (`lib/boundaryOffer.ts`) is offered and never applied by itself.
 - Wrap text only in `src/render/text/layout.ts`. The DOM renders the lines it produces.
 - No network calls, dynamic code execution or webfonts in `src/`. The privacy test rejects `fetch`,
   `XMLHttpRequest`, `EventSource`, `sendBeacon`, `eval` and `new Function` everywhere, and
@@ -181,6 +192,10 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   `NOTHING_IN_HAND` (`store/uiStore.ts`), which taking up anything else puts down, and is put down in
   `setDocument` and `putDownAuthoring` too. What the browser still sends once a gesture is over (a
   click, a context menu) is kept from the page by `canvas/strayEvents.ts`, never by a flag.
+- A connector let go over a Boundary lands on it (`boundaryForArrow` in `canvas/dragTargets.ts`),
+  unless its own shape stands in there or `⌥` is held: then the picker opens. A shape dropped over the
+  edge of the Boundary it joins grows it in the same step (`growToHold`): never a locked one, never
+  over a stranger, and nothing shrinks.
 - Where a new shape goes is asked of `placeNewShape`, `placeNear` or `clearSpotNear`
   (`document/operations.ts`), and `canvas/keepInView.ts` keeps one being named, or just added
   (`settleNodeIds`), on screen. Never add an offset to a neighbour by hand. What an agent or a source

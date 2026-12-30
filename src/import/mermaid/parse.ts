@@ -594,7 +594,9 @@ export function parseMermaidFlowchart(text: string): MermaidParse {
         unsupported.add(`a line that couldn’t be read: "${statement.slice(0, 40)}"`);
         continue;
       }
-      let sources = first.refs.map(declare);
+      /** A shape, or the subgraph an arrow names: the arrow then ends at the boundary. */
+      const end = (ref: NodeRef) => declare(ref) ?? { id: ref.id };
+      let sources = first.refs.map(end);
       let rest = first.rest;
       for (;;) {
         const arrow = readArrow(rest, unsupported);
@@ -604,13 +606,9 @@ export function parseMermaidFlowchart(text: string): MermaidParse {
           unsupported.add(`an arrow with nothing after it: "${statement.slice(0, 40)}"`);
           break;
         }
-        const targets = next.refs.map(declare);
+        const targets = next.refs.map(end);
         for (const from of sources) {
           for (const to of targets) {
-            if (!from || !to) {
-              unsupported.add('arrows to or from a subgraph');
-              continue;
-            }
             if (arrow.arrow.invisible) {
               unsupported.add('invisible links (~~~)');
               continue;
@@ -657,6 +655,23 @@ export function parseMermaidFlowchart(text: string): MermaidParse {
   let g = 0;
   for (const id of subgraphs.keys()) groupIds.set(id, `g${(g += 1)}`);
 
+  /** Whether `id` stands in the subgraph `inside`: an arrow between the two says nothing. */
+  const standsIn = (id: string, inside: string) => {
+    const seen = new Set<string>();
+    for (let at = nodes.get(id)?.group ?? subgraphs.get(id)?.parent; at && !seen.has(at); at = subgraphs.get(at)?.parent) {
+      if (at === inside) return true;
+      seen.add(at);
+    }
+    return false;
+  };
+  const endOf = (id: string) => nodeIds.get(id) ?? groupIds.get(id);
+  const drawable = relationships.filter(({ from, to }) => {
+    if (!endOf(from) || !endOf(to)) unsupported.add('arrows to or from a subgraph nested too deep to keep');
+    else if (standsIn(from, to) || standsIn(to, from)) unsupported.add('arrows between a subgraph and what is inside it');
+    else return true;
+    return false;
+  });
+
   const groups: MermaidGroup[] = [];
   for (const sub of subgraphs.values()) {
     const group: MermaidGroup = { id: groupIds.get(sub.id)!, label: fit(sub.label, MERMAID_LIMITS.groupLabelLength, unsupported), kind: 'group' };
@@ -672,8 +687,8 @@ export function parseMermaidFlowchart(text: string): MermaidParse {
   }
 
   let e = 0;
-  const out: MermaidRelationship[] = relationships.map(({ from, to, arrow }) => {
-    const relationship: MermaidRelationship = { id: `e${(e += 1)}`, from: nodeIds.get(from)!, to: nodeIds.get(to)! };
+  const out: MermaidRelationship[] = drawable.map(({ from, to, arrow }) => {
+    const relationship: MermaidRelationship = { id: `e${(e += 1)}`, from: endOf(from)!, to: endOf(to)! };
     if (arrow.label) relationship.label = fit(arrow.label, MERMAID_LIMITS.relationshipLabelLength, unsupported);
     if (arrow.dotted) relationship.async = true;
     if (!arrow.headed) relationship.directed = false;

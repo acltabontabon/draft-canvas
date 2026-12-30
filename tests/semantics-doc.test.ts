@@ -48,6 +48,9 @@ const NAMES: Record<NodeCategory, string> = {
   schema: 'Schema',
   policy: 'Policy',
   model: 'Model',
+  brokerCluster: 'Messaging cluster',
+  place: 'Network or compute cluster',
+  system: 'System boundary',
   generic: 'Generic',
 };
 

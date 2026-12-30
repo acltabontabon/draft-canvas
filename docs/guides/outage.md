@@ -103,6 +103,10 @@ view.
 
 ### Several at once
 
+An arrow that ends at a Boundary is lost when that Boundary is taken down. When only something inside
+it is, the walk says it doesn't know: which part the arrow needs is not drawn. A topic in an Amazon MSK or Kafka
+cluster is read with the facts of that product.
+
 Right-click another shape or Boundary → **Also take down** to lose it together with what is
 already down. The card lists what is down; click a name there to bring that one back.
 

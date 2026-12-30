@@ -7,6 +7,7 @@
  * assigned, a source reading is the reference's own, and "proposed" is how the connector is drawn.
  */
 import type { DraftEdge, DraftNode } from '../document/types';
+import { BOUNDARY_READINGS } from '../nodes/readings';
 import { citedOf, citedWords } from './evidence';
 import { waitsOf } from './interaction';
 
@@ -60,8 +61,8 @@ export function chipsFor(edge: DraftEdge | undefined, parallel: number, crossed:
 function boundaryName(boundary: DraftNode): string {
   const name = boundary.text?.trim();
   if (name) return name;
-  const preset = boundary.boundaryPreset ?? 'boundary';
-  return preset === 'boundary' || preset === 'group' ? 'a boundary' : `the ${preset} boundary`;
+  const reading = BOUNDARY_READINGS[boundary.boundaryPreset ?? 'boundary'];
+  return reading === 'boundary' ? 'a boundary' : `the ${reading}`;
 }
 
 /** What `PresentationState.detail` holds for a step whose detail is open. */

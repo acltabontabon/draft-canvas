@@ -101,7 +101,7 @@ const CONCEPTS: Concept[] = [
   // Queue kinds.
   { label: 'Topic', type: 'queue', start: { queueKind: 'topic' }, description: 'Every subscriber gets every message.', keywords: ['pub/sub', 'pubsub', 'publish subscribe', 'fan out'] },
   { label: 'Stream', type: 'queue', start: { queueKind: 'stream' }, description: 'An ordered log that consumers read at their own pace.', keywords: ['event stream', 'log', 'partition'] },
-  { label: 'Event Bus', type: 'queue', start: { queueKind: 'topic' }, named: true, description: 'The shared channel events are published to.', keywords: ['bus', 'message bus', 'broker', 'message broker'] },
+  { label: 'Event Bus', type: 'queue', start: { queueKind: 'topic' }, named: true, description: 'The shared channel events are published to.', keywords: ['bus', 'message bus'] },
 
   // Actor kinds.
   { label: 'User', type: 'actor', start: { actorKind: 'human' }, description: 'A person using the system.', keywords: ['customer', 'admin', 'administrator', 'operator', 'employee', 'visitor', 'human'] },
@@ -153,10 +153,14 @@ const CONCEPTS: Concept[] = [
   { label: 'Public Cloud', type: 'group', start: { boundaryPreset: 'deployment' }, named: true, description: 'Everything that runs with one cloud provider.', keywords: ['cloud provider', 'cloud account', 'subscription'] },
   { label: 'On-Premises', type: 'group', start: { boundaryPreset: 'deployment' }, named: true, description: 'What runs on machines of your own.', keywords: ['on prem', 'onprem', 'own data center', 'a private cloud'] },
   { label: 'Pod', type: 'group', start: { boundaryPreset: 'deployment' }, named: true, description: 'Containers deployed together: a service and its sidecars.', keywords: ['kubernetes', 'k8s', 'service and sidecar', 'containers', 'deployment'] },
-  { label: 'Cluster', type: 'group', start: { boundaryPreset: 'deployment' }, named: true, description: 'Everything that runs in one cluster.', keywords: ['kubernetes', 'k8s', 'ecs', 'nodes'] },
-  { label: 'VPC', type: 'group', start: { boundaryPreset: 'network' }, named: true, description: 'One private network.', keywords: ['virtual private cloud', 'vnet', 'isolated network', 'subnet'] },
+  { label: 'Cluster', type: 'group', start: { boundaryPreset: 'cluster' }, named: true, description: 'Several machines working as one, and what they hold or run.', keywords: ['kubernetes', 'k8s', 'nodes'] },
+  { label: 'VPC', type: 'group', start: { boundaryPreset: 'network' }, named: true, description: 'One private network.', keywords: ['virtual private cloud', 'vnet', 'isolated network'] },
+  { label: 'Subnet', type: 'group', start: { boundaryPreset: 'subnet' }, named: true, description: 'One part of a network.', keywords: ['cidr block', 'subnetwork'] },
+  { label: 'Public Subnet', type: 'group', start: { boundaryPreset: 'public-subnet' }, named: true, description: 'A part of a network the internet can reach.', keywords: ['public facing', 'web facing subnet'] },
+  { label: 'Private Subnet', type: 'group', start: { boundaryPreset: 'private-subnet' }, named: true, description: 'A part of a network nothing outside reaches directly.', keywords: ['internal subnet', 'isolated subnet'] },
+  { label: 'Availability Zone', type: 'group', start: { boundaryPreset: 'zone', failureDomain: 'zone' }, named: true, description: 'One zone of a region: what stands in it fails together.', keywords: ['az', 'fault domain'] },
   { label: 'DMZ', type: 'group', start: { boundaryPreset: 'network' }, named: true, description: 'The network zone between the internet and the inside.', keywords: ['perimeter', 'edge network', 'a public subnet'] },
-  { label: 'Region', type: 'group', start: { boundaryPreset: 'deployment' }, named: true, description: 'Everything that runs in one region.', keywords: ['availability zone', 'az', 'datacenter', 'data center'] },
+  { label: 'Region', type: 'group', start: { boundaryPreset: 'deployment', failureDomain: 'region' }, named: true, description: 'Everything that runs in one region.', keywords: ['datacenter', 'data center'] },
 ];
 
 const KIND_LABEL = (concept: Concept): string | undefined => {

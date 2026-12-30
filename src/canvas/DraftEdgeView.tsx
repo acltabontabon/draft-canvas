@@ -10,6 +10,7 @@ import { anchorOnShape } from '../document/queueGeometry';
 import { visibleEdgesForPlayback } from '../presentation/visibleEdges';
 import { useInternalNode, useReactFlow, useReactFlowStoreApi, type EdgeProps } from '@xyflow/react';
 import { useShallow } from 'zustand/react/shallow';
+import { lentAccent } from '../document/boundaryKinds';
 import type { DraftEdge, DraftNode, DraftPoint, EdgeRouting } from '../document/types';
 import { sequenceLayoutFor, sizingContext } from '../nodes/describe';
 import { columnNear, offsetOnLifeline, participantAt } from '../sequence/layout';
@@ -47,6 +48,7 @@ import { wordsYield, wordsYieldStyle } from './wordsYield';
 import { CAPTION_PADDING_X, CAPTION_PADDING_Y, LABEL_PADDING_X, LABEL_PADDING_Y, fittedConnectorCaption, labelChipSize, layoutEdgeLabel, layoutEdgeResponse, layoutRecoveryLabel } from '../edges/labelLayout';
 import { RESPONSE_DASH, dashForEdge, markerVariantForEdge, resolveEdgeColor } from '../edges/kindStyle';
 import { proposedSleeve } from '../edges/proposed';
+import { ENTRY_RADIUS, ENTRY_WIDTH, entryRings } from '../edges/entry';
 import { RESERVE_LANE_OPACITY, heldInReserve, reserveLane, reserveLine } from '../edges/reserve';
 import { drawnAsProposed } from '../store/proposed';
 import { compensationLabelParts } from '../edges/compensationMarker';
@@ -260,7 +262,7 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
   // A primitive (an accent, or undefined), not the node object — so this
   // connector only re-renders when its *source's* colour actually changes,
   // and automatically follows both a recoloured source and a reconnected one.
-  const sourceAccent = useEditorStore((state) => selectNode(state.document, edge?.source ?? '')?.accent);
+  const sourceAccent = useEditorStore((state) => lentAccent(selectNode(state.document, edge?.source ?? '')));
   // A primitive, same reasoning as `sourceAccent` above — only re-renders when the pairing's
   // opinion of itself actually changes (e.g. a reconnect), not on every unrelated node edit. Not
   // Junction-transparent (unlike `EdgeInspectorPopover.tsx`'s own resolution): a false negative
@@ -1275,6 +1277,12 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
           <circle className="dc-edge-portal-ring" cx={portal.into.ring.x} cy={portal.into.ring.y} r={PORTAL_RING} fill="none" stroke={strokeColor} strokeWidth={CONNECTOR_STYLE.openArrowWidth} />
         </>
       )}
+      {/* Where it goes through a Boundary's edge. Mirrors `edges/describe.ts`. */}
+      {!portal &&
+        atBoundary &&
+        entryRings(sourceShape, targetShape, route).map((ring, index) => (
+          <circle key={index} className="dc-edge-entry" cx={ring.x} cy={ring.y} r={ENTRY_RADIUS} fill="none" stroke={strokeColor} strokeWidth={ENTRY_WIDTH} pointerEvents="none" />
+        ))}
       {!portal && !hasLabel && !badgeOverMidpoint && edge.kind === 'event' && (
         <circle cx={labelX} cy={labelY} r={3} fill={strokeColor} />
       )}

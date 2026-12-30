@@ -16,7 +16,7 @@ export type NodeKept = 'kind' | 'name' | 'presence' | 'technology';
 export type EdgeKept = 'meaning' | 'presence';
 
 /** Bump when the on-disk shape changes, and add a migration in `migrate.ts`. */
-export const CURRENT_VERSION = 43;
+export const CURRENT_VERSION = 44;
 
 export type DraftFormat = typeof DRAFT_FORMAT;
 
@@ -254,9 +254,14 @@ export type ComponentKind = (typeof COMPONENT_KINDS)[number];
 export const ARTIFACT_KINDS = ['file', 'config', 'secret', 'certificate', 'package', 'schema', 'policy', 'model'] as const;
 export type ArtifactKind = (typeof ARTIFACT_KINDS)[number];
 
-/** Loose, technology-neutral presets for a `group` boundary. A preset only
- *  changes a small secondary caption — never the node's own `text`. */
-export const BOUNDARY_PRESETS = ['boundary', 'system', 'domain', 'network', 'deployment', 'group'] as const;
+/**
+ * What a `group` boundary is a boundary of. A kind changes its outline, header and marker, never
+ * the node's own `text`, and says what an arrow that ends at it is likely to mean
+ * (`connectorSemantics.ts`). A subnet is `public-subnet` or `private-subnet` only where somebody
+ * said which; `subnet` says nothing about it. A `cluster` may name its product (`technology`) and
+ * how many members it has (`replicas`): see `boundaryKinds.ts`.
+ */
+export const BOUNDARY_PRESETS = ['boundary', 'system', 'domain', 'network', 'zone', 'subnet', 'public-subnet', 'private-subnet', 'cluster', 'deployment', 'group'] as const;
 export type BoundaryPreset = (typeof BOUNDARY_PRESETS)[number];
 
 /** Optional convenience defaults for a connection's label. Never mandatory,
@@ -320,6 +325,11 @@ export const EDGE_SEMANTICS = [
   /** Telling a participant something happened, without asking anything back — an email, a push
    *  notification, an alert. */
   'notifies',
+  /** Traffic crossing into a Boundary (a VPC, a subnet, a compute cluster), where the diagram stops
+   *  at its edge: it says nothing about which part inside receives it. */
+  'enters',
+  /** The same the other way: traffic going out from a Boundary, whatever inside it sent it. */
+  'leaves',
 ] as const;
 export type EdgeSemantic = (typeof EDGE_SEMANTICS)[number];
 
@@ -533,6 +543,7 @@ export interface DraftNode {
    * Architecture shapes only (`C4_TEXT_TYPES`). Setting a known product can set the kind as well —
    * Redis makes a Data Store a cache, Kafka a Queue a stream (`technologyKind.ts`) — but only a kind
    * still at its default or one an earlier technology set (`kindOrigin`); a picked kind stays.
+   * On a Boundary it is the product the Boundary is ("Amazon MSK" on a cluster), drawn in its header.
    */
   technology?: string;
   /**
@@ -564,8 +575,9 @@ export interface DraftNode {
   /** `service` nodes only. */
   serviceKind?: ServiceKind;
   /**
-   * `service` nodes only. How many instances of it run — 2 to `LIMITS.maxReplicas`, drawn as a
-   * stack with a small ×N. Absent is one. Read by an outage walk: a
+   * `service` nodes, and a `cluster` Boundary, whose header says how many brokers or nodes it has.
+   * How many instances of it run — 2 to `LIMITS.maxReplicas`, drawn on a Service as a
+   * stack with a small ×N. Absent is one, or on a cluster not said. Read by an outage walk: a
    * Service with several loses one instance before it loses them all.
    */
   replicas?: number;

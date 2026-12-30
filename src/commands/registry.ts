@@ -22,7 +22,7 @@ import { bridgeProblems } from '../document/splice';
 import { CONVERTIBLE_TYPES, CONVERTIBLE_TYPE_NAMES, isConvertibleType } from '../document/convert';
 import { proposedStanding } from '../document/proposed';
 import { reconnectProblem } from '../document/reconnect';
-import { baseCategory, capabilityFor, categoryOf, edgeRelationLabel, isServiceInteraction } from '../document/connectorSemantics';
+import { baseCategory, capabilityFor, categoryOf, edgeRelationLabel, holdsTheOther, isServiceInteraction } from '../document/connectorSemantics';
 import { relationLabel } from '../document/edgeSemantics';
 import { createAttachment, defaultSizeFor, displayNameFor } from '../document/factory';
 import { stepIndexOf } from '../document/flow';
@@ -54,7 +54,8 @@ import { fileOf, fileWithLiveViewport, outermostSelected, ownsData, useEditorSto
 import { pointer, pointerFlow, type UiStore } from '../store/uiStore';
 import { authoringIn } from '../store/authoring';
 import { deleteSelected } from './deleting';
-import { groupSelected } from './grouping';
+import { GROUP_KINDS, groupSelected } from './grouping';
+import { insideBoundaryCommands } from './insideBoundary';
 import { pasteHeld } from './pasting';
 import { colourStage } from './recolour';
 import { setViewOnly } from './experience';
@@ -1270,9 +1271,12 @@ function captionFor(node: DraftNode): string {
   return TYPE_CAPTIONS[node.type] ?? node.type;
 }
 
-/** Nodes worth offering as a connector endpoint — everything but boundaries and the node itself. */
+/** Nodes worth offering as a connector endpoint: everything but the node itself and a boundary it
+ *  stands in, which an arrow from inside says nothing to. */
 function endpointCandidates(ctx: CommandContext, exclude: string[]): DraftNode[] {
-  return ctx.editor.document.nodes.filter((node) => node.type !== 'group' && !exclude.includes(node.id));
+  const { nodes } = ctx.editor.document;
+  const from = nodes.filter((node) => exclude.includes(node.id));
+  return nodes.filter((node) => !exclude.includes(node.id) && !(node.type === 'group' && from.some((other) => holdsTheOther(other, node, nodes))));
 }
 
 function nodeOptions(nodes: DraftNode[], prefix: string, run: (node: DraftNode, ctx: CommandContext) => void): CommandOption[] {
@@ -1849,7 +1853,7 @@ export function primaryCommandsFor(ctx: CommandContext, node: DraftNode): Comman
   // it goes, are chosen in its preview. Everything else keeps the tiles it had: a standby or a peer
   // is in the shape's menu and the palette.
   if (node.type === 'database') return [...inside, ...standInCommands(ctx, [node.id], 'replica').filter((command) => command.primary)];
-  if (node.type === 'group') return [boundaryUngroupCommand()];
+  if (node.type === 'group') return [...insideBoundaryCommands(node), boundaryUngroupCommand()];
   if (node.type === 'sequence') return sequenceQuickCommands(node).filter((command) => command.primary);
   // Where it continues, and the way to give it somewhere to continue.
   if (node.type === 'ellipse') return junctionCommands(ctx, node).filter((command) => command.primary);
@@ -2044,6 +2048,7 @@ export function nodeCommands(ctx: CommandContext, node: DraftNode): Command[] {
     sendToBackCommand(),
   );
   if (isBoundary) {
+    commands.push(...insideBoundaryCommands(node));
     const descendantIds = descendantsOf(ctx.editor.document, node.id);
     if (descendantIds.length > 0) {
       const descendantSet = new Set(descendantIds);
@@ -2078,7 +2083,7 @@ export function nodeCommands(ctx: CommandContext, node: DraftNode): Command[] {
     }
   }
   // Wrapping one shape is how a boundary is often started, as ⌘G already does.
-  commands.push(groupCommand(1));
+  commands.push(groupCommand(1), ...groupAsCommands());
   commands.push(...turnIntoCommands(ctx));
   commands.push(deleteCommand('Delete'));
   const keepingLines = deleteKeepingLinesCommand(ctx);
@@ -2098,8 +2103,20 @@ function groupCommand(members: number): Command {
     keywords: ['boundary', 'system', 'domain', 'container', 'wrap'],
     shortcut: `${MOD_SYMBOL} G`,
     hint: count(members, 'shape'),
-    run: groupSelected,
+    run: () => groupSelected(),
   };
+}
+
+/** The same, already the kind that was asked for: found by typing it, and in no menu. */
+function groupAsCommands(): Command[] {
+  return GROUP_KINDS.map(({ id, title, keywords, ...as }) => ({
+    id: `group-as-${id}`,
+    title: `Group as ${title}`,
+    group: 'selection' as const,
+    glyph: 'boundary' as const,
+    keywords: ['group', 'wrap', 'boundary', ...keywords],
+    run: () => groupSelected(as),
+  }));
 }
 
 function deleteCommand(title: string): Command {
@@ -2467,7 +2484,7 @@ export function multiCommands(ctx: CommandContext): Command[] {
   const outer = outermostSelected(document.nodes, selection.nodes);
   const commands: Command[] = [];
   // One is enough: a boundary and its own contents selected together wrap as the boundary alone.
-  if (outer.length >= 1) commands.push(groupCommand(outer.length));
+  if (outer.length >= 1) commands.push(groupCommand(outer.length), ...groupAsCommands());
   if (nodes.some((node) => node.type === 'group')) {
     commands.push({
       id: 'ungroup',

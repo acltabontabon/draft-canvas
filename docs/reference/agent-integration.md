@@ -830,8 +830,10 @@ attachments and flow steps stay.
   flow moves with it or the move is refused. A view pinned on a moved step shifts with the shapes.
 - **Text.** Services, data stores, queues, actors and components take `description` and
   `technology`.
-- **Boundaries** are groups of kind `system`, `domain`, `network`, `deployment`, `group` or
-  `boundary`, nested by `parent`.
+- **Boundaries** are groups of kind `system`, `domain`, `network`, `zone`, `subnet`,
+  `public-subnet`, `private-subnet`, `cluster`, `deployment`, `group` or `boundary`, nested by
+  `parent`. A `cluster` takes `technology` and `replicas` (its brokers or nodes). A relationship may
+  end at a group neither end is in.
 - **Relationship technology** goes in the label, as in "Makes API calls [JSON/HTTPS]"; there is no
   relationship `technology` field.
 

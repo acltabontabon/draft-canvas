@@ -480,6 +480,13 @@ export function normalizeDocument(raw: unknown, repairs: string[] = [], parent?:
       if (technology) node.technology = technology;
     }
 
+    if (type === 'group') {
+      // The product a Boundary is, one line like any technology. No description: a Boundary has a
+      // title and nothing under it.
+      const technology = typeof candidate.technology === 'string' ? cleanTechnology(candidate.technology) : undefined;
+      if (technology) node.technology = technology;
+    }
+
     // Absent stays absent, same reasoning as `semanticsOrigin` below: a document saved before
     // this field existed has no way to say its label was auto-generated, so it's left with no
     // marker at all — `DraftNode.textOrigin`'s own doc comment covers why that reads as
@@ -510,8 +517,8 @@ export function normalizeDocument(raw: unknown, repairs: string[] = [], parent?:
     if (type === 'group') {
       node.boundaryPreset = oneOf<BoundaryPreset>(candidate.boundaryPreset, BOUNDARY_PRESETS, 'boundary');
     }
-    if (type === 'service') {
-      node.serviceKind = oneOf<ServiceKind>(candidate.serviceKind, SERVICE_KINDS, 'generic');
+    if (type === 'service') node.serviceKind = oneOf<ServiceKind>(candidate.serviceKind, SERVICE_KINDS, 'generic');
+    if (type === 'service' || node.boundaryPreset === 'cluster') {
       const replicas = candidate.replicas;
       if (typeof replicas === 'number' && Number.isInteger(replicas) && replicas >= 2) {
         node.replicas = Math.min(replicas, LIMITS.maxReplicas);

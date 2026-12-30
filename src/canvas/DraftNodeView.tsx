@@ -7,6 +7,7 @@ import { builtInKeyStands } from '../commands/keymap';
 import { displayNameFor, maxSizeFor } from '../document/factory';
 import { lensNodeTier, nodeTierInPlayback, type ExplainTier } from '../document/flow';
 import { REVEAL_MOST_MS } from '../camera/moves';
+import { boundaryOffer, type BoundaryOffer } from '../lib/boundaryOffer';
 import { leaveField } from '../lib/leaveField';
 import { motionMs, prefersReducedMotion } from '../lib/motion';
 import { nodeBuildUp, nodeRevealWait, type RevealWait } from '../presentation/buildUp';
@@ -77,7 +78,7 @@ import { count } from '../lib/plural';
 import { returnFocusToCanvas } from './canvasFocus';
 import { TechnologyDetails } from './TechnologyDetails';
 import { useTechnologyIcon, useTechnologyRevision } from './useTechnologyIcon';
-import { nodeTechnologyIcon } from '../nodes/technology';
+import { markTechnology, nodeTechnologyIcon } from '../nodes/technology';
 import { presentationScope, toggledReveal } from '../presentation/presentationAttachments';
 
 /**
@@ -316,9 +317,12 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
   // has gone: focused while it is still there, its blur would commit a name Escape is reverting. A
   // blur (a click or Tab elsewhere) has already put focus where it was going, and is left alone.
   const returnFocus = useRef(false);
+  /** What the name being typed on a Boundary says it could be (`lib/boundaryOffer.ts`). */
+  const [offer, setOffer] = useState<BoundaryOffer | undefined>(undefined);
   const stopEditing = useCallback(() => {
     returnFocus.current = editorRef.current !== null && editorRef.current === window.document.activeElement;
     setEditing(false);
+    setOffer(undefined);
   }, []);
   useLayoutEffect(() => {
     // Left or taken away, its words are in the diagram or were taken back.
@@ -427,7 +431,7 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
   // While a note is being edited its body belongs to the textarea alone: drawing the committed
   // text underneath as well would show two copies wherever the two wrap differently by a word.
   const editingNote = editing && (isNote || isText);
-  const technologyIcon = useTechnologyIcon(node?.technology);
+  const technologyIcon = useTechnologyIcon(node && markTechnology(node));
   // A sequence's heads carry their participants' logos; it draws again as each arrives.
   const participants = node?.sequence?.participants;
   const participantTechnologies = useMemo(
@@ -612,6 +616,13 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
     } else if (value !== (node.text ?? '')) {
       useEditorStore.getState().updateNodeText(node.id, value);
     }
+  };
+
+  /** The name and the kind it says, as one step. */
+  const takeOffer = (taken: BoundaryOffer) => {
+    useEditorStore.getState().updateNodeById(node.id, { ...taken.patch, textOrigin: 'explicit' }, `Make it: ${taken.label}`);
+    if (editorRef.current) editorRef.current.value = taken.patch.text;
+    stopEditing();
   };
 
   const growToFit = (el: HTMLTextAreaElement) => {
@@ -917,6 +928,7 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
           onInput={(event) => {
             untouched.current = false;
             if (isNote || isText) growToFit(event.currentTarget);
+            if (node.type === 'group') setOffer(boundaryOffer(event.currentTarget.value, node));
             keepWords(event.currentTarget.value);
           }}
           onBlur={(event) => {
@@ -950,6 +962,12 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
               useEditorStore.getState().undo();
               return;
             }
+            // Tab takes what a Boundary's name offers; with nothing offered it leaves the field, as ever.
+            if (offer && event.key === 'Tab' && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey) {
+              event.preventDefault();
+              takeOffer(offer);
+              return;
+            }
             // Markdown: format shortcuts on a selection, list continuation, Tab to nest.
             if (isText && handleMarkdownKey(event)) return;
             // With nothing selected, bold and italic stay whole-element toggles: they apply without
@@ -976,6 +994,31 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
             stopEditing();
           }}
         />
+      )}
+      {editing && offer && (
+        <button
+          type="button"
+          className="dc-boundary-offer dc-overlay nodrag"
+          style={offerStyle(node)}
+          tabIndex={-1}
+          // The field keeps the focus: losing it would keep the plain name first.
+          onPointerDown={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+          }}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={(event) => {
+            event.stopPropagation();
+            takeOffer(offer);
+          }}
+        >
+          Make it: {offer.label} <kbd>Tab</kbd>
+        </button>
+      )}
+      {node.type === 'group' && editing && (
+        <span className="dc-sr-only" aria-live="polite">
+          {offer ? `Press Tab to make it: ${offer.label}` : ''}
+        </span>
       )}
 
       {/*
@@ -1082,6 +1125,11 @@ function placeholderStyle(node: DraftNode): React.CSSProperties {
  * The editor overlays the text it replaces, matching its font and metrics so
  * that committing an edit does not make the text visibly jump.
  */
+/** The offer hangs under the name being typed, where the header ends (`BOUNDARY_HEADER`). */
+function offerStyle(node: DraftNode): React.CSSProperties {
+  return { top: 34, left: boundaryTitleX(node) - 4 };
+}
+
 function editorStyle(
   node: DraftNode,
   atGrowthCap: boolean,

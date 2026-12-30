@@ -71,7 +71,7 @@ export function readSelectionContext(file: DraftDocument, path: DepthPath, selec
       continue;
     }
     if (node.type === 'group') {
-      groups.push({ id: node.id, label: node.text ?? '', role, ...(node.parentId ? { parent: node.parentId } : {}) });
+      groups.push({ id: node.id, label: node.text ?? '', ...(node.technology ? { technology: node.technology } : {}), role, ...(node.parentId ? { parent: node.parentId } : {}) });
       continue;
     }
     const systemBoundary = systemBoundaryOf(node.id);

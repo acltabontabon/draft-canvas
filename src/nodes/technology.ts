@@ -1,5 +1,6 @@
 import type { SimpleIcon } from 'simple-icons';
 import { artifactGlyphBounds, dataStoreGlyphBounds } from '../document/dataStoreGeometry';
+import { clusterProduct } from '../document/boundaryKinds';
 import { RAIL_SIZE, markerRail, technologyInRail } from '../document/markerRail';
 import { C4_TEXT_TYPES, type DraftNode } from '../document/types';
 import catalog from './technologyCatalog/index.json';
@@ -220,6 +221,7 @@ export function technologiesIn(nodes: readonly DraftNode[]): Set<string | undefi
   const values = new Set<string | undefined>();
   for (const node of nodes) {
     if ((C4_TEXT_TYPES as readonly string[]).includes(node.type)) values.add(node.technology);
+    else if (node.type === 'group') values.add(markTechnology(node));
     for (const participant of node.sequence?.participants ?? []) values.add(participant.technology);
   }
   return values;
@@ -271,6 +273,28 @@ export function meansTechnology(typed: string, icon: TechnologyIcon): boolean {
 
 export function nodeTechnologyIcon(node: DraftNode, snapshot: TechnologyIconSnapshot = bySlug): TechnologyIcon | undefined {
   return (C4_TEXT_TYPES as readonly string[]).includes(node.type) ? technologyIcon(node.technology, snapshot) : undefined;
+}
+
+/**
+ * The technology whose artwork a shape wears. Its own, except on a Boundary whose product has no
+ * logo in the catalogue and runs one that does: Amazon MSK wears Kafka's, with its own name written
+ * beside it. Only a Boundary: a shape keeps the plain mark it always had.
+ */
+export function markTechnology(node: Pick<DraftNode, 'type' | 'technology'>): string | undefined {
+  return node.type === 'group' ? (clusterProduct(node.technology)?.logo ?? node.technology) : node.technology;
+}
+
+/** The logo a Boundary wears in its header in place of its kind's mark, when its product has one. */
+export function boundaryLogo(node: Pick<DraftNode, 'type' | 'technology'>, snapshot: TechnologyIconSnapshot = bySlug): TechnologyIcon | undefined {
+  if (node.type !== 'group' || !node.technology) return undefined;
+  const icon = technologyIcon(markTechnology(node), snapshot);
+  return icon === GENERIC_TECHNOLOGY_ICON ? undefined : icon;
+}
+
+/** Whether a Boundary's product is written after its title: unless the title already says it. */
+export function boundaryProductWritten(node: Pick<DraftNode, 'text' | 'technology'>): string | undefined {
+  const technology = node.technology?.trim();
+  return technology && !namesTechnology(node.text, technology) ? technology : undefined;
 }
 
 export const TECHNOLOGY_MARK_SIZE = RAIL_SIZE;

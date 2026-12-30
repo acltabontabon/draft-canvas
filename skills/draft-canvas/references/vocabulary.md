@@ -30,7 +30,7 @@ signals that point to each one.
 | A shared volume or file drop | `file-system` | `NFS` · `EFS` |
 | SQS, RabbitMQ queue, Azure Service Bus queue, BullMQ/Sidekiq queue | `queue` | `Amazon SQS` |
 | SNS, a RabbitMQ fanout exchange, Google Pub/Sub topic, EventBridge bus | `topic` | `Amazon SNS` |
-| Kafka/Kinesis/Redpanda topic, Redis Streams (retained log) | `stream` | `Kafka` |
+| Kafka/Kinesis/Redpanda topic, Redis Streams (retained log) | `stream`, in a `cluster` group when the broker is drawn | `Kafka`; none inside a cluster |
 | A dead-letter queue/topic | `dead-letter-queue` | `Amazon SQS` |
 | End users, admins, operators | `person` (`user-group` for a team) | |
 | A partner or provider that *starts* interactions (a webhook sender) | `external-actor` | |

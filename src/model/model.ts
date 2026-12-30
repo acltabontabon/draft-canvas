@@ -140,6 +140,10 @@ export interface Boundary {
   preset: BoundaryPreset;
   /** What fails together inside it, where someone said (`DraftNode.failureDomain`). */
   failureDomain?: string;
+  /** The product it is ("Amazon MSK"), as written. */
+  technology?: string;
+  /** How many members a cluster was said to have. */
+  replicas?: number;
   /** The boundary this one sits in. */
   parent?: string;
 }
@@ -635,7 +639,7 @@ function readRoom(nodes: readonly DraftNode[], edges: readonly DraftEdge[], path
   for (const node of nodes) {
     if (node.type === 'group') {
       const parent = chainOf(node)[0];
-      boundaries.push({ id: node.id, room: path, name: nameOf(node), preset: node.boundaryPreset ?? 'boundary', ...(node.failureDomain ? { failureDomain: node.failureDomain } : {}), ...(parent ? { parent } : {}) });
+      boundaries.push({ id: node.id, room: path, name: nameOf(node), preset: node.boundaryPreset ?? 'boundary', ...(node.failureDomain ? { failureDomain: node.failureDomain } : {}), ...(node.technology ? { technology: node.technology } : {}), ...(node.replicas ? { replicas: node.replicas } : {}), ...(parent ? { parent } : {}) });
       continue;
     }
     if (PART_TYPES.has(node.type)) entities.push(entityOf(node, part));

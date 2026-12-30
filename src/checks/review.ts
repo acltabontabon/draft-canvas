@@ -95,6 +95,16 @@ export function reviewView(nodes: readonly DraftNode[], edges: readonly DraftEdg
     }
   }
   const at = (id: string) => touching.get(id) ?? [];
+  /** The connectors that end at a Boundary a shape is in: which thing inside they are for is not drawn. */
+  const around = (id: string): DraftEdge[] => {
+    const seen = new Set<string>();
+    const met: DraftEdge[] = [];
+    for (let up = byId.get(id)?.parentId; up && !seen.has(up); up = byId.get(up)?.parentId) {
+      seen.add(up);
+      met.push(...at(up));
+    }
+    return met;
+  };
   const cat = (id: string) => category.get(id)!;
   const name = (id: string) => nameOf(byId.get(id)!, cat(id));
   /** "Queue "Orders"", or "An unnamed queue" — the subject a sentence starts with. */
@@ -116,8 +126,11 @@ export function reviewView(nodes: readonly DraftNode[], edges: readonly DraftEdg
       if (isItselfDeadLetter) continue;
       const producers = new Set<string>();
       const consumers = new Set<string>();
-      let unknown = false;
-      let opaque = false;
+      // An arrow at the edge of the cluster it is in may be this one's consumer or its producer. One
+      // that enters a network round it is no consumer, and may be what sends.
+      const edges = around(node.id);
+      let unknown = edges.some((e) => e.semantic !== 'enters');
+      let opaque = unknown;
       let deadLetterLinked = false;
       for (const edge of own) {
         const outbound = edge.source === node.id;
@@ -159,7 +172,7 @@ export function reviewView(nodes: readonly DraftNode[], edges: readonly DraftEdg
       }
       // Queues only: a stream or topic is often where a pipeline begins, fed from outside the diagram
       // (change data capture, ingestion), and flagging every such entry point was noise.
-      if (!unknown && !options.nested && c === 'queue' && consumers.size > 0 && producers.size === 0) {
+      if (!unknown && edges.length === 0 && !options.nested && c === 'queue' && consumers.size > 0 && producers.size === 0) {
         found.push({
           code: 'no-producer',
           ids: [node.id, ...consumers],
@@ -193,7 +206,7 @@ export function reviewView(nodes: readonly DraftNode[], edges: readonly DraftEdg
     if (detail && c === 'cache') {
       const readers = new Set<string>();
       let fills = false;
-      let unknown = false;
+      let unknown = around(node.id).length > 0;
       for (const edge of at(node.id)) {
         const outbound = edge.source === node.id;
         const other = outbound ? edge.target : edge.source;
