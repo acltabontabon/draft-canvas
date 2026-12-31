@@ -145,7 +145,8 @@ export function runJob(job: Job, deadline: number, report: Report = silent): Job
       if (issues.length || pastDeadline()) return false;
       try {
         const tried = viewOf(applyUpdate(result.file, job.path, [op], undefined).file, job.path);
-        const after = tried && legibilityOf(tried.nodes, tried.edges);
+        const seen = tried && asSeen(tried);
+        const after = seen && legibilityOf(seen.nodes, seen.edges);
         return Boolean(after && legibility && after.crossings + after.detours.length + after.unresolved.length < legibility.crossings + legibility.detours.length + legibility.unresolved.length);
       } catch {
         return false;

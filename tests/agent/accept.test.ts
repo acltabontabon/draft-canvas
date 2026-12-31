@@ -44,6 +44,22 @@ describe('a request in the words agents use', () => {
     expect(suggestTypes('flibbertigibbet')).toEqual([]);
   });
 
+  it('draws a pooler and a change log sent by the names of what does them', () => {
+    const { file } = create({
+      nodes: [
+        { id: 'api', type: 'api', label: 'Orders API' }, { id: 'pool', type: 'pgbouncer', label: 'Pooler' }, { id: 'db', type: 'postgresql', label: 'Orders' },
+        { id: 'cdc', type: 'cdc-connector', label: 'Orders CDC' }, { id: 'changes', type: 'kafka', label: 'orders.changes' },
+      ],
+      relationships: [{ from: 'api', to: 'pool' }, { from: 'pool', to: 'db' }, { from: 'db', to: 'cdc' }, { from: 'cdc', to: 'changes' }],
+    });
+    const kind = (id: string) => file.nodes.find((n) => n.id === id)?.serviceKind;
+    expect([kind('pool'), kind('cdc')]).toEqual(['database-proxy', 'worker']);
+    expect(file.edges.find((e) => e.id === 'db-cdc')?.semantic).toBe('cdc');
+    // A product name longer than the one known is still that one, and never an ordinary proxy.
+    for (const word of ['Amazon RDS Proxy', 'rds-proxy', 'ProxySQL', 'connection pooler']) expect(resolveType(word), word).toEqual({ type: 'service', serviceKind: 'database-proxy' });
+    for (const word of ['Debezium', 'source connector', 'sink-connector']) expect(resolveType(word), word).toEqual({ type: 'service', serviceKind: 'worker' });
+  });
+
   it('gives each relationship without an id one of its own', () => {
     const { file } = create({ nodes: [{ id: 'a', type: 'service', label: 'A' }, { id: 'b', type: 'service', label: 'B' }], relationships: [{ from: 'a', to: 'b' }, { id: 'b-a', from: 'b', to: 'a' }] });
     expect(file.edges.map((e) => e.id).sort()).toEqual(['a-b', 'b-a']);

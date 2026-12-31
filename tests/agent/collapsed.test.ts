@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { compose } from '../../src/agent/compile';
 import { AgentError } from '../../src/agent/errors';
+import { runJob } from '../../src/agent/jobs';
+import { legibilityOf } from '../../src/agent/legibility';
 import { applyUpdate, type PatchResult } from '../../src/agent/patch';
 import { diffForPreview, diffForReview } from '../../src/agent/proposal';
 import { readDiagram } from '../../src/agent/read';
 import { readSelectionContext } from '../../src/agent/selection';
 import { asSeen, drawnLookup, foldedAway, isFolded, type FoldedCard } from '../../src/document/folding';
+import { rectsOverlap } from '../../src/document/operations';
 import type { DraftDocument, DraftNode } from '../../src/document/types';
 import { deserializeDocument } from '../../src/export/project';
 
@@ -38,6 +41,12 @@ function bus(): DraftDocument {
 }
 
 const update = (file: DraftDocument, ...ops: Record<string, unknown>[]): PatchResult => applyUpdate(file, [], ops, undefined);
+/** The same, as the app runs it: with what the receipt counts and advises. */
+const run = (file: DraftDocument, ops: unknown[]) => {
+  const result = runJob({ kind: 'update', file, path: [], ops, layout: undefined }, Infinity);
+  if (result.kind !== 'update') throw new Error('not an update');
+  return result;
+};
 const set = (id: string, fields: Record<string, unknown>) => ({ op: 'update', id, set: fields });
 const node = (file: DraftDocument, id: string): DraftNode => file.nodes.find((entry) => entry.id === id)!;
 const edge = (file: DraftDocument, id: string) => file.edges.find((entry) => entry.id === id)!;
@@ -127,6 +136,56 @@ describe('update_diagram and a collapsed boundary', () => {
     expect(fits(renamed.file)).toBe(true);
     // The name it is drawn by is on the line that leads to it, as ever.
     expect(isFolded(node(renamed.file, 'bus'))).toBe(true);
+  });
+
+  it('takes a shape out of one, clear of the card and of what stands beside it now', () => {
+    const file = closed();
+    const taken = update(file, set('refunds', { group: null }));
+    expect(taken.quality.errors).toEqual([]);
+    expect(node(taken.file, 'refunds').parentId).toBeUndefined();
+    expect(holds(taken.file)).toBe('1 topic');
+    // The room the cluster gave up when it was collapsed is somebody else's by now.
+    const { x, y } = node(file, 'refunds');
+    const crowded = update(file, { op: 'add', nodes: [{ id: 'audit', type: 'worker', label: 'Audit' }] }, set('audit', { place: { x, y } })).file;
+    const clear = update(crowded, set('refunds', { group: null }));
+    expect(clear.quality.errors).toEqual([]);
+    expect(box(clear.file, 'audit')).toEqual(box(crowded, 'audit'));
+    expect(rectsOverlap(node(clear.file, 'refunds'), node(clear.file, 'audit'))).toBe(false);
+    expect(rectsOverlap(node(clear.file, 'refunds'), node(clear.file, 'bus'))).toBe(false);
+  });
+
+  it('sets a shape taken out of an open one down by what is drawn, not by what a card hides', () => {
+    // A network drawn right under the card, where the open cluster would be.
+    const file = closed();
+    const { x, y } = node(file, 'bus');
+    const groups = [{ id: 'vpc', label: 'Shop VPC', kind: 'network' }];
+    const beside = update(file, { op: 'add', groups, nodes: [{ id: 'jobs', type: 'worker', label: 'Jobs', group: 'vpc' }] }, set('vpc', { place: { x, y: y + 200 } })).file;
+    const taken = update(beside, set('jobs', { group: null }));
+    expect(taken.quality.errors).toEqual([]);
+    // As near as it goes with an empty boundary of the card's size there, and no topics anywhere.
+    const bare: DraftDocument = {
+      ...beside,
+      nodes: beside.nodes.filter((entry) => entry.parentId !== 'bus').map((entry) => (entry.id === 'bus' ? { ...entry, folded: undefined } : entry)),
+      edges: beside.edges.filter((entry) => entry.id === 'r4'),
+    };
+    expect(box(taken.file, 'jobs')).toEqual(box(update(bare, set('jobs', { group: null })).file, 'jobs'));
+  });
+
+  it('offers what makes the drawn lines read better, whatever the hidden ones do', () => {
+    const file = closed();
+    const round = run(file, [{ op: 'add', relationships: [{ id: 'r5', from: 'orders', to: 'ledger', route: { from: 'left', to: 'right' } }] }]);
+    const again = { op: 'arrange', move: false };
+    expect(round.advisories.join()).toContain(JSON.stringify(again));
+    const lines = (at: DraftDocument) => (({ crossings, detours, unresolved }) => crossings + detours.length + unresolved.length)(legibilityOf(asSeen(at).nodes, asSeen(at).edges));
+    expect(lines(run(round.file, [again]).file)).toBeLessThan(lines(round.file));
+  });
+
+  it('counts what an arrange changed by what is drawn', () => {
+    const once = run(closed(), [{ op: 'arrange' }]);
+    expect(once.counts.arranged).toBeLessThanOrEqual(asSeen(once.file).nodes.length + asSeen(once.file).edges.length);
+    const twice = run(once.file, [{ op: 'arrange' }]);
+    expect(twice.counts.arranged).toBe(0);
+    expect(twice.unchanged).toBe(true);
   });
 
   it('arranges what is drawn, and brings what is inside along', () => {

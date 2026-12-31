@@ -107,7 +107,8 @@ function moveInside(root: Json, op: Json, at: string, problems: Problems): void 
   let target = owner.item;
   if (boundary) {
     const type = room.level === 'component' ? 'component' : 'service';
-    target = { id: ownerId, type, label: owner.item.label ?? ownerId, ...(owner.item.parent !== undefined ? { group: owner.item.parent } : {}) };
+    const { label = ownerId, parent, classifications } = owner.item;
+    target = { id: ownerId, type, label, ...(parent !== undefined ? { group: parent } : {}), ...(classifications !== undefined ? { classifications } : {}) };
     // Where the first of its members stood, so the view still reads in the order it was sent.
     nodes.splice(Math.max(0, nodes.findIndex((node) => moving.has(String(node.id)))), 0, target);
   }

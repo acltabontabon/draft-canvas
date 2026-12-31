@@ -57,6 +57,12 @@ describe('a refused create, amended', () => {
     expect((out.flows as Json[]).map((f) => f.id)).toEqual(['all']);
   });
 
+  it('keeps what a boundary was declared to be on the element that stands for it', () => {
+    const declared = { 'Security zone': 'CDE' };
+    const out = amend([{ op: 'update', id: 'fulfil', set: { classifications: declared } }, { op: 'moveInside', owner: 'fulfil' }]);
+    expect((out.nodes as Json[]).find((n) => n.id === 'fulfil')).toMatchObject({ type: 'service', classifications: declared });
+  });
+
   it('reaches into an inside view, and adds to one', () => {
     const inside = amendRequest(amend([{ op: 'moveInside', owner: 'fulfil' }]), { requestId: 'three', title: 'Store', amend: 'two', ops: [
       { op: 'update', id: 'pack', set: { label: 'Pack' } },

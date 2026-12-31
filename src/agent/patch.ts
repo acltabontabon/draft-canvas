@@ -59,6 +59,7 @@ import {
 import { reinferIfEligible } from '../document/reinfer';
 import { technologyKindPatch } from '../document/technologyKind';
 import { freeOriginFor } from '../document/geometry';
+import { isFolded, shownNodes } from '../document/folding';
 import { fixedIds, keepHeld } from '../document/held';
 import { syncLinks } from '../document/sequenceLinks';
 import { messagesOf, sequenceOf } from '../document/sequenceModel';
@@ -1019,10 +1020,11 @@ function outOfBoundary(view: DraftDocument, id: string, from: string): DraftDocu
   if (!node || node.held) return view;
   const holders = new Set(above(node.parentId));
   const left = above(from).filter((group) => !holders.has(group)).map((group) => byId.get(group)).filter((group) => group !== undefined);
-  const outer = left.at(-1);
-  if (!outer || !left.some((group) => rectsOverlap(node, group))) return view;
+  if (left.length === 0) return view;
   const mine = new Set([id, ...descendantsOf(view, id)]);
-  const obstacles = view.nodes.filter((n) => !mine.has(n.id) && !holders.has(n.id));
+  const obstacles = shownNodes(view.nodes).filter((n) => !mine.has(n.id) && !holders.has(n.id));
+  // Out of a collapsed one it was not drawn where it stood, and anything may stand there by now.
+  if (!(left.some(isFolded) ? obstacles : left).some((n) => rectsOverlap(node, n))) return view;
   const gap = LEFT_BOUNDARY_GAP;
   const clear = (at: { x: number; y: number }) => !obstacles.some((n) => rectsOverlap({ x: at.x - gap / 2, y: at.y - gap / 2, width: node.width + gap, height: node.height + gap }, n));
   // Beside a box is the nearest clear place along each way out, so only those are tried.
