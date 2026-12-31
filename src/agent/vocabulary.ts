@@ -8,6 +8,7 @@
  * doesn't already understand.
  */
 
+import { EDGE_SEMANTICS } from '../document/types';
 import type {
   ActorKind,
   ArtifactKind,
@@ -17,6 +18,7 @@ import type {
   DraftNode,
   DraftNodeType,
   EdgeRouting,
+  EdgeSemantic,
   QueueKind,
   ServiceKind,
 } from '../document/types';
@@ -188,7 +190,84 @@ const ALIASES: Record<string, string> = {
   admin: 'person',
   'identity-provider': 'external-system',
   idp: 'external-system',
+  saas: 'external-system',
+  // Named by the product, or by a word for the same thing: each refused a whole diagram once.
+  webapp: 'web-app',
+  dashboard: 'web-app',
+  graphql: 'api',
+  bff: 'service',
+  auth: 'service',
+  nginx: 'proxy',
+  etl: 'worker',
+  batch: 'worker',
+  faas: 'function',
+  postgresql: 'sql-database',
+  mariadb: 'sql-database',
+  oracle: 'sql-database',
+  sqlite: 'sql-database',
+  snowflake: 'sql-database',
+  bigquery: 'sql-database',
+  redshift: 'sql-database',
+  mongodb: 'nosql-database',
+  mongo: 'nosql-database',
+  dynamodb: 'nosql-database',
+  cassandra: 'nosql-database',
+  'key-value-store': 'nosql-database',
+  'vector-store': 'database',
+  memcached: 'cache',
+  opensearch: 'search-index',
+  'data-lake': 'object-storage',
+  datalake: 'object-storage',
+  rabbitmq: 'queue',
+  eventbus: 'topic',
+  eventbridge: 'topic',
+  kinesis: 'stream',
+  secrets: 'secret',
+  'feature-flags': 'config',
 };
+
+/**
+ * What a relationship means, by the words an agent writes for it. Only a word with one reading is
+ * here: "sends" may be a call, a command or an event, so it is still asked about.
+ */
+const SEMANTIC_ALIASES: Readonly<Record<string, EdgeSemantic>> = {
+  call: 'calls',
+  invoke: 'calls',
+  invokes: 'calls',
+  requests: 'calls',
+  use: 'uses',
+  https: 'http',
+  rest: 'http',
+  read: 'reads',
+  queries: 'query',
+  write: 'writes',
+  stores: 'writes',
+  persists: 'writes',
+  'reads-writes': 'readsWrites',
+  'read-write': 'readsWrites',
+  'reads-and-writes': 'readsWrites',
+  publish: 'publishes',
+  produces: 'publishes',
+  emits: 'publishes',
+  consume: 'consumes',
+  subscribes: 'consumes',
+  'subscribes-to': 'consumes',
+  subscribesto: 'consumes',
+  'listens-to': 'consumes',
+  'depends-on': 'dependsOn',
+  'delivers-to': 'deliversTo',
+  delivers: 'deliversTo',
+  'routes-to': 'routes',
+  trigger: 'triggers',
+  'replicates-to': 'replicates',
+};
+
+/** The semantic a word names: itself, or the one it is another word for. */
+export function semanticNameOf(word: string): EdgeSemantic | undefined {
+  if ((EDGE_SEMANTICS as readonly string[]).includes(word)) return word as EdgeSemantic;
+  const key = word.trim().toLowerCase().replace(/[\s_]+/g, '-');
+  return Object.hasOwn(SEMANTIC_ALIASES, key) ? SEMANTIC_ALIASES[key] : EDGE_SEMANTICS.find((name) => name.toLowerCase() === key);
+}
 
 export const ELEMENT_TYPE_NAMES = Object.keys(ELEMENT_TYPES);
 
@@ -231,11 +310,18 @@ export function resolveType(word: string): NativeShape | undefined {
   return shape;
 }
 
-/** Up to three real type names nearest to an unknown word, for the error that refuses it. */
+/**
+ * Up to three real type names a refused word may be a slip of, nearest first. Only near ones: with
+ * no limit "nginx" was answered "did you mean ai-agent, person, api?", and an agent took one of them.
+ */
 export function suggestTypes(word: string): string[] {
   const key = word.trim().toLowerCase();
-  const scored = [...ELEMENT_TYPE_NAMES, ...Object.keys(ALIASES)].map((name) => ({ name, d: distance(key, name) }));
-  scored.sort((a, b) => a.d - b.d || a.name.localeCompare(b.name));
+  const near = Math.min(3, Math.floor(key.length / 3));
+  const scored = [...ELEMENT_TYPE_NAMES, ...Object.keys(ALIASES)]
+    .filter((name) => Math.abs(name.length - key.length) <= near)
+    .map((name) => ({ name, d: distance(key, name) }))
+    .filter(({ d }) => d <= near);
+  scored.sort((a, b) => a.d - b.d || (a.name < b.name ? -1 : 1));
   const out: string[] = [];
   for (const { name } of scored) {
     const real = ELEMENT_TYPES[name] ? name : ALIASES[name];

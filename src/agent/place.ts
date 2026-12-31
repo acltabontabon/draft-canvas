@@ -351,6 +351,7 @@ export function connectorFor(spec: RelationshipSpec, source: DraftNode, target: 
       );
     }
   }
+  if (spec.turned) advisories.push(`${spec.id}: a topic delivers to what reads it, so this is drawn from the topic ("deliversTo").`);
   let kind = inferred?.kind;
   if (spec.kind) {
     if (!offered || offered.behaviors.length === 0 || offered.behaviors.includes(spec.kind)) {

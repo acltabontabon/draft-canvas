@@ -58,14 +58,14 @@ Started with `--entry-tool`, the sidecar advertises one dispatcher instead,
 | Tool | Kind | Purpose |
 | --- | --- | --- |
 | `get_capabilities({tool?, topics?, starter?})` | read | With `tool`, that tool's complete input schema; with `starter`, one starter's element keys and flows. Otherwise an index of topics and common word lists, plus each of `topics` in full (`types`, `relationships`, `c4`, `flows`, `notes`, `sequences`, `starters`, `limits`, `layout`, `readability`, `resilience`). Starters are only those the person downloaded from the [starters gallery](../guides/getting-started.md#start-from-a-starter). |
-| `list_diagrams({query?, project?, cursor?, limit?})` | read | Diagrams in allowed folders, plus `active` (the open one) and `thisSession` (ones this session changed). |
+| `list_diagrams({query?, project?, cursor?, limit?})` | read | Diagrams in allowed folders, plus `active` (the open one, or `savedToFile: false` for a draft with no file) and `thisSession` (ones this session changed), each with its current revision. 25 a page unless `limit` says otherwise, with `total`. |
 | `read_diagram({diagramId, query?, view?, focus?, include?, outage?, impact?, cursor?, format?})` | read | One view, semantically ([Reading](#reading)). |
 | `read_attachment({diagramId, expectedRevision, attachmentId, offset?, view?})` | read | Full note or code text in 8,192-character chunks: repeat with `offset: nextOffset` until `nextOffset` is `null`. A changed revision is refused. |
-| `read_selection({diagramId})` | read | The current selection ([Selection-aware editing](#selection-aware-editing)). |
-| `diagram_history({diagramId, action, revision?, against?, alternative?, name?, query?, limit?})` | read | The open diagram's history. `action`: `summary`, `list`, `compare`, `read` (only when the person allows it), `preview_restore`, `preview_merge` or `suggest_milestone` ([ADR-13](evolution.md#adr-13-diagram_history-a-reviewed-view-for-agents)). |
+| `read_selection({diagramId?})` | read | The current selection ([Selection-aware editing](#selection-aware-editing)). |
+| `diagram_history({diagramId?, action, revision?, against?, alternative?, name?, query?, limit?})` | read | The open diagram's history. `action`: `summary`, `list`, `compare`, `read` (only when the person allows it), `preview_restore`, `preview_merge` or `suggest_milestone` ([ADR-13](evolution.md#adr-13-diagram_history-a-reviewed-view-for-agents)). |
 | `get_implementation_context({diagramId, view?, focus?})` | read | What to implement, in order ([Reading](#reading)). |
 | `render_diagram({diagramId, view?, format?, scale?, theme?, previewId?, focus?})` | read | PNG (`scale` 1–3, `light`/`dark`) or SVG from the export renderer, at most 8 MB. `focus`: `{nodes}`, `{group}`, `{flow}` or `{selection: true}`, with optional `neighbors`. |
-| `create_diagram({requestId, title, nodes?, relationships?, groups?, flows?, notes?, sequences?, level?, starter?, layout?, project?, open?, picture?, allowDuplicateTitle?, fallbackType?})` | write | A new file ([Creating a diagram](#creating-a-diagram)). |
+| `create_diagram({requestId, title, nodes?, relationships?, groups?, flows?, notes?, sequences?, level?, starter?, layout?, project?, open?, picture?, allowDuplicateTitle?, fallbackType?, amend?, ops?})` | write | A new file ([Creating a diagram](#creating-a-diagram)). |
 | `update_diagram({requestId, diagramId, expectedRevision?, ops?, previewId?, rename?, intent?, view?, scope?, layout?, activate?, onConflict?})` | write | Every follow-up ([Changing a diagram](#changing-a-diagram)). |
 | `preview_diagram({diagramId, expectedRevision, ops, view?, layout?, scope?})` | read | An unsaved candidate: `previewId`, diff and quality ([Changing a diagram](#changing-a-diagram)). |
 | `submit_proposal({requestId, diagramId, expectedRevision?, summary, ops?, rename?, intent?, rationale?, assumptions?, openQuestions?, view?, layout?, scope?, sourceRef?, revises?})` | write | Changes for a person to review ([Proposals](#proposals-review-before-applying)). |
@@ -138,7 +138,12 @@ diagram, in order:
 2. The diagram this conversation created or last changed (`list_diagrams.thisSession`, per sidecar
    process).
 3. "The current diagram": `list_diagrams.active`.
-4. A title: `list_diagrams({query})`. If several match, the agent asks.
+4. A title: `list_diagrams({query})`. If several match, the agent asks. A title that holds the query
+   comes first; failing that, one with all its words in any order. No match says how many diagrams
+   there are.
+
+Two files with one id (a copied file) are `AMBIGUOUS_DIAGRAM`, unless one of them is open: then that
+one is used.
 
 A deleted or moved diagram is `NOT_FOUND`. A failed update never becomes a create.
 
@@ -156,7 +161,7 @@ is bound to the revision and read options; a change answers `CURSOR_STALE`.
 | Option | Effect |
 | --- | --- |
 | `view.inside: [ids…]` | A nested view. A service or component with none reads as empty. |
-| `focus` | Elements, a group or a flow. Adds `partial: true` and the relationships crossing the edge. |
+| `focus` | Elements, a group or a flow. A relationship's id among `nodes` means its two ends. Adds `partial: true` and the relationships crossing the edge, and gives the flows told through them; `otherFlows` names the rest. `notInView` lists ids this view doesn't hold, with the view that does; when none is in it, the read is `NOT_FOUND`. |
 | `include: ["geometry"]` | Boxes, and relationship `geometry: {from, to, path, pins?, via?}`: the numbers `place` and `route` take. |
 | `include: ["attachments"]` / `["fullText"]` | Attachment previews, or complete text. |
 | `include: ["suggestions"]` | Up to 5 next-step suggestions per element. Never applied. |
@@ -171,7 +176,7 @@ is bound to the revision and read options; a change answers `CURSOR_STALE`.
 | `format` | Returns |
 | --- | --- |
 | `"draft"` (default) | The semantic view, with the options above. |
-| `"edit"` | An editing index: ids, types, labels and `view.inside` paths, relationships with both ends, 20 a page, plus patch syntax. Takes `query` (one name or up to 8) across every room, or `view`, and `cursor`; not `focus` or `include`. No review. |
+| `"edit"` | An editing index: ids, types, labels and `view.inside` paths, relationships with both ends, and flows, plus patch syntax on the first page. A page holds about 12 KB, enough for an ordinary view. A read of one `view` says it once and gives ends as ids; a search gives each match its own `view` and its ends by name. Takes `query` (one name or up to 8) across every room, or `view`, and `cursor`; not `focus` or `include`. No review. |
 | `"outline"` | File title and revision, plus paths, owners, levels and counts for up to 100 inside views (`viewsTruncated` marks a longer outline). |
 
 `outline` covers the file and ignores `view`, `focus`, `include` and `cursor`.
@@ -184,7 +189,8 @@ gives a picture.
 **Search.** `read_diagram({diagramId, query})` matches ids, labels and Junctions' `link`
 (case-insensitive substring) in every room: shapes, free notes, groups, relationships and flows, not
 attachment bodies or ink. It returns at most 20 matches with ids, types, labels and `view.inside`
-paths, plus the file revision; `total` counts all matches, and `truncated` means refine the query.
+paths, plus the file revision; `total` counts all matches, and `truncated` means refine the query. With no
+such match, names holding every word of the query in any order are given, with `near: true`.
 A label over 200 characters has `labelTruncated: true`. Without `format: "edit"`, `query` takes no
 other read option. Edit a match by its id, view and revision; the receipt verifies the change
 without another read.
@@ -231,6 +237,18 @@ raise with the person, not a change to make. A focused read keeps the findings a
 - A type may be written as the thing is called: `mobile-app`, `orders-db` and `payments-api` are
   read by the type they end in (`external-…` is an external system). A word that ends in no type
   is `UNSUPPORTED_TYPE`.
+- Other common names for a field or a meaning (`edges`, `source`/`target`, `name`, `postgresql`,
+  `write`) are read as the one meant. A field sent under its own name is never replaced.
+- A relationship's `id` may be left out: it is then `<from>-<to>`.
+- A relationship sent from a service to a topic it `consumes` or `reads` is drawn from the topic, with
+  an advisory.
+- Without `project`, and with several folders allowed, the diagram goes beside the last one this
+  session made or changed, else beside the open one; the receipt's `project` says which.
+- A refused create is kept for 30 minutes, in memory, for the session that sent it. `amend: "<its
+  requestId>"` with `ops` (`update`, `add`, `remove`, `moveInside`) corrects it under a new
+  `requestId`, without sending the diagram again. Nothing is dropped by it: a boundary moved inside
+  becomes one element holding what it held, and connectors that crossed it end at that element.
+  A request refused before it reaches the editor (`DUPLICATE_TITLE`, `OUT_OF_SCOPE`) is not kept.
 - `fallbackType` draws unknown types as that type instead of refusing them.
 - `starter` begins from a gallery starter the person downloaded. Its elements keep the file's ids
   under `starter.prefix`, in every view; an id in the request that one of them has is

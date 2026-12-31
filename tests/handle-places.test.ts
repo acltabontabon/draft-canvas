@@ -36,6 +36,23 @@ describe('the dots a shape shows', () => {
   });
 });
 
+// Below 60% three targets that kept their size on screen met, and a selected Service's side was all dots.
+describe('how much of its side a dot may take', () => {
+  const pitch = (node: DraftNode) => {
+    const { width, height, type } = node;
+    return handleLayout(node, anchorBandOf({ ...bandWords(node), type, x: 0, y: 0, width, height }), resolveStyle(undefined)).pitch;
+  };
+
+  it('is told by the way to the next dot, on the side where they are nearest', () => {
+    expect(pitch(made({ type: 'service', text: 'Orders', width: 176, height: 68 }))).toEqual({ x: 44, y: 17 });
+    expect(pitch(made({ type: 'group', width: 400, height: 300 }))).toEqual({ x: 100, y: 75 });
+  });
+
+  it('is told by the way to the corner where the side shows one', () => {
+    expect(pitch(made({ type: 'text', text: 'A line', width: 200, height: 36 }))).toEqual({ x: 50, y: 18 });
+  });
+});
+
 describe("how far a connector's end is from the next dot of its side", () => {
   const service = rectOf(made({ type: 'service', text: 'Orders', width: 176, height: 64 }));
   const right = (y: number) => ({ x: 176, y, side: 'right' as const });

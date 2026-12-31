@@ -124,8 +124,10 @@ export function setUpFilm() {
   film.controls = false;
 
   if (!('IntersectionObserver' in window)) return;
-  new IntersectionObserver(([entry]) => {
-    inView = entry.intersectionRatio >= 0.5;
+  new IntersectionObserver((looks) => {
+    // A busy page hands over several looks at once, oldest first, and only the last is still true:
+    // read the first, and a film just scrolled to was paused with nothing left to resume it.
+    inView = looks.at(-1).intersectionRatio >= 0.5;
     if (inView) { if (!held && film.paused && !film.ended) void play(); }
     else if (document.fullscreenElement !== stage) film.pause();
   }, { threshold: [0, 0.5, 1] }).observe(stage);

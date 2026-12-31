@@ -34,6 +34,13 @@ export interface HandleLayout {
    * is there to aim at (`.dc-handle-spare` in `canvas.css`).
    */
   spare: ReadonlySet<string>;
+  /**
+   * How far it is along an upright side (`y`) and a level one (`x`) from one dot to the next, or to
+   * the corner where a side shows only one. While the shape is selected a dot answers for half of that
+   * at most: a target that kept its size on screen met the next one below 60%, and a Service's whole
+   * side drew arrows. There was no resize pointer on it, and nothing to pull it wider by.
+   */
+  pitch: { x: number; y: number };
 }
 
 /**
@@ -49,13 +56,18 @@ export function handleLayout(node: DraftNode, band: AnchorBand | undefined, styl
   // between two shapes runs level more often than not.
   const shown = dots.filter((dot) => dot.anchor.offset === 0.5);
   const spare = new Set<string>();
+  const pitch = { x: Infinity, y: Infinity };
   for (const side of SIDES_FIRST) {
     const outer = dots.filter((dot) => dot.anchor.side === side && dot.anchor.offset !== 0.5);
     const fits = outer.every((dot) => shown.every((other) => apart(other.at, dot.at) >= (other.anchor.side === side ? PITCH : CLEAR)));
     if (fits) shown.push(...outer);
     else for (const dot of outer) spare.add(dot.anchor.id);
+    const axis = side === 'left' || side === 'right' ? 'y' : 'x';
+    const middle = dots.find((dot) => dot.anchor.side === side && dot.anchor.offset === 0.5)!.at[axis];
+    const next = fits ? outer.map((dot) => dot.at[axis]) : [0, axis === 'y' ? node.height : node.width];
+    pitch[axis] = Math.min(pitch[axis], ...next.map((at) => Math.abs(at - middle)));
   }
-  if (!band && !drawn) return { places: BOX_HANDLES, spare };
+  if (!band && !drawn) return { places: BOX_HANDLES, spare, pitch };
   const places = new Map(
     dots.map(({ anchor, at: { x, y } }) => {
       // `right` and `bottom` are distances from the box's own right and bottom edges, which is what
@@ -66,7 +78,7 @@ export function handleLayout(node: DraftNode, band: AnchorBand | undefined, styl
       return [anchor.id, place] as const;
     }),
   );
-  return { places, spare };
+  return { places, spare, pitch };
 }
 
 /**
@@ -84,7 +96,7 @@ export function roomBeside(rect: Rect, end: Anchor): number | undefined {
 }
 
 /** For a shape that is not there to be drawn. */
-export const NO_HANDLES: HandleLayout = { places: BOX_HANDLES, spare: new Set() };
+export const NO_HANDLES: HandleLayout = { places: BOX_HANDLES, spare: new Set(), pitch: { x: 0, y: 0 } };
 
 /** Shapes whose handles moved in this turn, for each canvas that has any. */
 const waiting = new WeakMap<object, Set<string>>();

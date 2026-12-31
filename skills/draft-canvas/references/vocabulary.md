@@ -115,7 +115,8 @@ when the person wants the recovery line folded on the canvas.
 
 Not every meaning fits every pair: a gateway `routes` to a service rather than `grpc`, a topic
 `deliversTo` its subscribers rather than being `consumes`d. A meaning the pair doesn't offer is
-replaced on create with an advisory; `check_diagram.py` warns first, naming the ones that fit.
+replaced on create with an advisory, and a `consumes` or `reads` sent from a service to a topic is
+drawn from the topic, which is what it means; `check_diagram.py` warns first, naming the ones that fit.
 
 **Event or command?** Name it by what the message means in the code, not by the broker's routing:
 `OrderPlaced` (something that happened, past tense, any number of listeners) is an event — `publishes`

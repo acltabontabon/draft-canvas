@@ -269,39 +269,48 @@ impl DiagramIndex {
             if !dunce::canonicalize(&path).is_ok_and(|p| p.starts_with(&project.root)) {
                 continue;
             }
-            let Some(read) = read_document(&path).ok() else {
+            let Some(diagram) = read_at(project, &path).filter(|d| d.diagram_id == id) else {
                 continue;
             };
-            let Some((read_id, title)) = identity_of(&read.text) else {
-                continue;
-            };
-            if read_id != id {
-                continue;
-            }
-            let rel = path.strip_prefix(&project.root).ok()?;
-            let rel_path = rel
-                .components()
-                .map(|c| c.as_os_str().to_string_lossy().into_owned())
-                .collect::<Vec<_>>()
-                .join("/");
             if found.is_some() {
                 return None; // two remembered files claim it: ambiguity is for a full walk to report
             }
-            found = Some(Diagram {
-                diagram_id: read_id,
-                title: if title.is_empty() {
-                    rel_path.clone()
-                } else {
-                    title
-                },
-                project: project.name.clone(),
-                path: rel_path,
-                revision: file_revision_of_stamp(&read.stamp).unwrap_or_default(),
-                absolute: path.clone(),
-            });
+            found = Some(diagram);
         }
         found
     }
+}
+
+/// The diagram in one file already known to be inside `project`.
+fn read_at(project: &Project, path: &Path) -> Option<Diagram> {
+    let read = read_document(path).ok()?;
+    let (diagram_id, title) = identity_of(&read.text)?;
+    let rel_path = path
+        .strip_prefix(&project.root)
+        .ok()?
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect::<Vec<_>>()
+        .join("/");
+    Some(Diagram {
+        diagram_id,
+        title: if title.is_empty() {
+            rel_path.clone()
+        } else {
+            title
+        },
+        project: project.name.clone(),
+        path: rel_path,
+        revision: file_revision_of_stamp(&read.stamp).unwrap_or_default(),
+        absolute: path.to_path_buf(),
+    })
+}
+
+/// The diagram at `path`, when that is in a folder agents may use. For the document the app itself has
+/// open: a walk stops at its depth, and what is on screen was "not found" for being deeper than that.
+pub fn diagram_at(projects: &[Project], path: &Path) -> Option<Diagram> {
+    let canonical = dunce::canonicalize(path).ok()?;
+    read_at(&in_scope(projects, &canonical)?, &canonical)
 }
 
 /// What `DiagramIndex::listing` found.

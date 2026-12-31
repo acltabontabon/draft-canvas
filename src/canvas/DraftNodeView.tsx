@@ -405,7 +405,7 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
   // The words are one of those things under a drawing: the bottom dots stand below the last line.
   const handleKey = liveNode ? `${liveNode.type}:${shapeKindOf(liveNode) ?? ''}:${effectiveWidth}x${effectiveHeight}:${bandKey(handleBand)}:${handleBand && liveNode.type !== 'ellipse' ? wordsFoot(liveNode) : ''}` : '';
   const art = liveNode ? diagramStyle.shape(liveNode).art : undefined;
-  const { places: handleStyles, spare } = useMemo(
+  const { places: handleStyles, spare, pitch } = useMemo(
     () => (liveNode ? handleLayout(liveNode, handleBand, diagramStyle) : NO_HANDLES),
     // The shape and its style are read only through what is listed here.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
@@ -717,6 +717,8 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
         {
           width: effectiveWidth,
           height: effectiveHeight,
+          // How much of its sides the dots may take from a resize (`canvas.css`).
+          ...(selected ? { ['--dc-dot-pitch-x']: `${pitch.x}px`, ['--dc-dot-pitch-y']: `${pitch.y}px` } : {}),
           ...(lensAccent ? { ['--dc-lens-accent']: lensAccent } : {}),
           ...(sameMark ? { ['--dc-same-x']: `${sameMark.x}px`, ['--dc-same-y']: `${sameMark.y}px` } : {}),
         } as CSSProperties

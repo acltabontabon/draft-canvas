@@ -34,7 +34,7 @@ import {
   type QualityIssue,
   type QualityReport,
 } from './quality';
-import { CAPTION_BACKSTOP_MS, comparingArrangements, pastDeadline, relaxLayoutAnchors, repairAnchors, withBudget, withDeadline, type KeptPin } from './route';
+import { CAPTION_BACKSTOP_MS, comparingArrangements, pastDeadline, relaxLayoutAnchors, repairAnchors, withBudget, withDeadline } from './route';
 import { repairCaptions } from './captions';
 import { visibleEdges } from '../document/compensation';
 import { buildFromStarter, starterKeptIds, type AgentStarter } from './starter';
@@ -97,11 +97,11 @@ function composeWithin(raw: unknown, diagramId: string, report: Report, starter?
   const { layout: used } = candidate;
   // Release provisional layout pins for the same or a measurably simpler readable picture, so
   // generated diagrams follow moved shapes. A starter's pins are authored; kept.
-  const relaxed = spec.starter ? { placed: candidate.placed, kept: [] } : relaxPlaced(spec, candidate.placed, ctx);
+  const relaxed = spec.starter ? candidate.placed : relaxPlaced(spec, candidate.placed, ctx);
   // Words next: a caption that sits on other words, a shape or a boundary's header is moved along its
   // own line (or a shape at its end nudged) before anything is judged. A starter's drawing is its own.
   const explicit = explicitIds(spec);
-  const worded = spec.starter ? { placed: relaxed.placed, moved: 0 } : repairPlacedCaptions(relaxed.placed, ctx, explicit);
+  const worded = spec.starter ? { placed: relaxed, moved: 0 } : repairPlacedCaptions(relaxed, ctx, explicit);
   const placed = worded.placed;
   // Judged as the canvas will draw it (`asDrawn`): the repairs above re-anchored connectors in place.
   const found = qualityOfEveryRoom(asDrawnRoom(placed), ctx, explicit);
@@ -133,7 +133,7 @@ function composeWithin(raw: unknown, diagramId: string, report: Report, starter?
     const why = outOfTime || pastDeadline() ? ' (it ran out of time before every repair could be tried)' : '';
     throw new AgentError('LAYOUT_FAILED', `The arranged diagram still has ${issues.length} problem(s) with what is drawn after ${repaired} repair attempt(s)${why}: ${issues[0]!.message}`, {
       hint: `Nothing was created. ${RETRY_NOTE}`,
-      details: { problems: problemDetails(issues), recovery: recoveryFor(issues, (view) => { const room = roomSpecAt(spec, view); return room && shapeOfSpec(room); }) },
+      details: { problems: problemDetails(issues, 10), ...(issues.length > 10 ? { moreProblems: issues.length - 10 } : {}), recovery: recoveryFor(issues, (view) => { const room = roomSpecAt(spec, view); return room && shapeOfSpec(room); }) },
     });
   }
   if (fit && !fit.readable && !spec.layout.allowDegraded) {
@@ -183,7 +183,6 @@ function composeWithin(raw: unknown, diagramId: string, report: Report, starter?
         ...(insides.length ? { views: insides.map(({ path, legibility: l, proportion: p }) => ({ view: path, ...legibilityReceipt(l, p) })) } : {}),
       },
       ...(fit ? { fit } : {}),
-      ...(relaxed.kept.length ? { pinned: relaxed.kept.slice(0, 20) } : {}),
       ...advisoriesReceipt(advice, 10),
       ...(review.length ? { review } : {}),
     },
@@ -429,11 +428,27 @@ function bestArrangement(
 }
 
 /**
+ * Advisories that say the same of several things, said once with every id: five connectors each told
+ * that "deliversTo" is not offered from a stream took half the list, and the advice after them went
+ * unsaid. Each keeps the place of the first that said it.
+ */
+function said(advisories: readonly string[]): string[] {
+  const ids = new Map<string, string[]>();
+  for (const advisory of advisories) {
+    const [, id, rest] = /^([A-Za-z][\w.-]*): ([^]*)$/.exec(advisory) ?? [];
+    const key = rest ?? advisory;
+    ids.set(key, [...(ids.get(key) ?? []), ...(id ? [id] : [])]);
+  }
+  return [...ids].map(([rest, named]) => (named.length ? `${named.join(', ')}: ${rest}` : rest));
+}
+
+/**
  * Advisories as a receipt carries them: the first `cap`, and — when there were more — how many were
  * left out, as `advisoriesDropped`. A list cut to five that said nothing about the rest read as "that
  * is all"; an agent that applied them and asked again would never know why new ones kept appearing.
  */
-export function advisoriesReceipt(advisories: readonly string[], cap: number): { advisories?: string[]; advisoriesDropped?: number } {
+export function advisoriesReceipt(all: readonly string[], cap: number): { advisories?: string[]; advisoriesDropped?: number } {
+  const advisories = said(all);
   if (!advisories.length) return {};
   return {
     advisories: advisories.slice(0, cap),
@@ -630,22 +645,21 @@ function requestedEnds(room: RoomSpec): Set<string> {
 }
 
 /** A placed room, and every inside view in it, with `relaxLayoutAnchors` applied to the connectors
- *  the request drew; and the ends kept pinned, with the view each is in. */
-function relaxPlaced(room: RoomSpec, placed: PlacedRoom, ctx: ReturnType<typeof measureContext>): { placed: PlacedRoom; kept: (KeptPin & { view?: string[] })[] } {
-  const kept: (KeptPin & { view?: string[] })[] = [];
-  const visit = (spec: RoomSpec, nodes: readonly DraftNode[], edges: readonly DraftEdge[], path: string[]): { nodes: DraftNode[]; edges: DraftEdge[] } => {
+ *  the request drew. Which ends stayed pinned is not in the receipt: it was two thirds of some, and
+ *  nothing an agent could act on. A read with "geometry" has each connector's pins. */
+function relaxPlaced(room: RoomSpec, placed: PlacedRoom, ctx: ReturnType<typeof measureContext>): PlacedRoom {
+  const visit = (spec: RoomSpec, nodes: readonly DraftNode[], edges: readonly DraftEdge[]): { nodes: DraftNode[]; edges: DraftEdge[] } => {
     const done = relaxLayoutAnchors(new Set(edges.map((e) => e.id)), nodes, edges, requestedEnds(spec), { polish: true, caption: captionSizer(nodes, ctx) });
-    kept.push(...done.kept.map((pin) => (path.length ? { ...pin, view: path } : pin)));
     const next = nodes.map((node) => {
       const inner = node.inside && spec.nodes.find((n) => n.id === node.id)?.inside;
       if (!node.inside || !inner) return node;
-      const inside = visit(inner, node.inside.nodes, node.inside.edges, [...path, node.id]);
+      const inside = visit(inner, node.inside.nodes, node.inside.edges);
       return { ...node, inside: { ...node.inside, nodes: inside.nodes, edges: inside.edges } };
     });
     return { nodes: next, edges: done.edges };
   };
-  const { nodes, edges } = visit(room, placed.nodes, placed.edges, []);
-  return { placed: { ...placed, nodes, edges }, kept };
+  const { nodes, edges } = visit(room, placed.nodes, placed.edges);
+  return { ...placed, nodes, edges };
 }
 
 /** What a receipt says about legibility: the counts, and which connectors or notes to look at. */

@@ -195,7 +195,10 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   neighbour's size. A grip starts from what React Flow last measured, so `DraftNodeView`'s
   `onGripPress` takes the open field's words in and measures the box (`measureNow`) before it does.
 - What a press takes hold of is `canvas/hitRings.ts`, and which dots show is `canvas/handlePlaces.ts`:
-  three on a side or one, never two, and all twelve on the shape a connector is drawn over. This
+  three on a side or one, never two, and all twelve on the shape a connector is drawn over. On a
+  selected shape a dot takes at most half the way to the next one (`HandleLayout.pitch`), at any zoom:
+  the rest of the side is the resize's, and wears its pointer. A selected boundary comes in front of the
+  boundaries over its edge, with those in it (`boundaryLift` in `projection.ts`), or its grips are dead. This
   version of React Flow never marks the canvas `.connecting`; ask `data-connect-over` and
   `data-connect-from`. Its edge pan is so far a frame, so `canvas/edgePan.ts` sets it by the display.
   Its lift for the connectors of a selected shape is off (`elevateEdgesOnSelect`): one never lies in

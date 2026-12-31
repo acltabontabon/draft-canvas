@@ -42,7 +42,7 @@
   {
     "name": "list_diagrams",
     "title": "List diagrams",
-    "description": "Find diagrams by title/query: ids, revisions, active diagram and thisSession. Disambiguate matches.",
+    "description": "Find diagrams by query: ids, revisions, active diagram and thisSession. Disambiguate matches.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -215,9 +215,6 @@
           "type": "string"
         }
       },
-      "required": [
-        "diagramId"
-      ],
       "additionalProperties": false
     },
     "annotations": {
@@ -517,7 +514,6 @@
               }
             },
             "required": [
-              "id",
               "from",
               "to"
             ]
@@ -527,7 +523,7 @@
           "type": "array",
           "items": {
             "type": "object",
-            "description": "Full fields: get_capabilities({tool:\"create_diagram\"})."
+            "description": "Full fields: get_capabilities."
           }
         },
         "flows": {
@@ -567,14 +563,14 @@
           "type": "array",
           "items": {
             "type": "object",
-            "description": "Full fields: get_capabilities({tool:\"create_diagram\"})."
+            "description": "Full fields: get_capabilities."
           }
         },
         "sequences": {
           "type": "array",
           "items": {
             "type": "object",
-            "description": "Full fields: get_capabilities({tool:\"create_diagram\"})."
+            "description": "Full fields: get_capabilities."
           }
         },
         "layout": {
@@ -592,6 +588,16 @@
         },
         "fallbackType": {
           "type": "string"
+        },
+        "amend": {
+          "type": "string"
+        },
+        "ops": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          },
+          "description": "With amend: a refusal says how."
         }
       },
       "required": [

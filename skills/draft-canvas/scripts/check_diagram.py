@@ -172,6 +172,39 @@ ALIASES = {
     'admin',
     'identity-provider',
     'idp',
+    'saas',
+    'webapp',
+    'dashboard',
+    'graphql',
+    'bff',
+    'auth',
+    'nginx',
+    'etl',
+    'batch',
+    'faas',
+    'postgresql',
+    'mariadb',
+    'oracle',
+    'sqlite',
+    'snowflake',
+    'bigquery',
+    'redshift',
+    'mongodb',
+    'mongo',
+    'dynamodb',
+    'cassandra',
+    'key-value-store',
+    'vector-store',
+    'memcached',
+    'opensearch',
+    'data-lake',
+    'datalake',
+    'rabbitmq',
+    'eventbus',
+    'eventbridge',
+    'kinesis',
+    'secrets',
+    'feature-flags',
 }
 CAN_HAVE_INSIDE = {
     'service',
@@ -426,6 +459,17 @@ class View:
         self.notes: list[dict] = [n for n in body.get('notes') or [] if isinstance(n, dict)]
         self.sequences: list[dict] = [s for s in body.get('sequences') or [] if isinstance(s, dict)]
         self.node_ids = {n.get('id') for n in self.nodes}
+        named = {r.get('id') for r in self.rels}
+        for rel in self.rels:
+            # Left out, a relationship's id is its ends, as the app names it.
+            if 'id' not in rel and isinstance(rel.get('from'), str) and isinstance(rel.get('to'), str):
+                base = f'{rel["from"]}-{rel["to"]}'[:60]
+                ident, n = base, 1
+                while ident in named:
+                    n += 1
+                    ident = f'{base}-{n}'
+                rel['id'] = ident
+                named.add(ident)
         self.rel_ids = {r.get('id') for r in self.rels}
         self.group_ids = {g.get('id') for g in self.groups}
         self.flow_ids = {f.get('id') for f in self.flows}

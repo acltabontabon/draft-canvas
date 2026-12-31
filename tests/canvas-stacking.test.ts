@@ -33,6 +33,36 @@ describe('canvas stacking', () => {
     expect(z).toEqual(stacking([]));
   });
 
+  // Its grips were drawn under the other one: no resize pointer, and a press took the other boundary.
+  it('brings a selected boundary in front of one that lies over its edge, with what is in it', () => {
+    const boundary = (id: string, x: number, y: number, width: number, height: number, z: number) => createNode({ id, type: 'group', x, y, width, height, z });
+    const nodes = [
+      boundary('zone', 0, 0, 300, 300, 0),
+      boundary('subnet', 40, 60, 120, 120, 1),
+      boundary('region', 200, 100, 400, 300, 5),
+      boundary('elsewhere', 2000, 2000, 300, 300, 9),
+      createNode({ id: 'svc', type: 'service', x: 60, y: 80, z: 0 }),
+    ];
+    const z = (selected: string[], of = nodes, previous: ReturnType<typeof projectNodes> = []) => {
+      const projected = projectNodes({ ...createDocument('Stacking'), nodes: of }, previous, { selectedNodes: new Set(selected), selectedEdges: new Set(), interactive: true });
+      return { projected, at: Object.fromEntries(projected.map((node) => [node.id, node.zIndex! + (node.selected ? SELECTED_LIFT : 0)])) };
+    };
+    const resting = z([]);
+    const { projected, at } = z(['zone'], nodes, resting.projected);
+    expect(at.zone).toBeGreaterThan(at.region!);
+    expect(at.subnet! - at.zone!).toBe(1);
+    // Behind every shape and connector still, and nothing that is not in the way is touched.
+    expect(Math.max(at.zone!, at.subnet!)).toBeLessThan(0);
+    for (const id of [2, 3, 4]) expect(projected[id]).toBe(resting.projected[id]);
+    expect(z([], nodes, projected).at).toEqual(resting.at);
+
+    // Inside another that was drawn later, and the very same size as it.
+    expect(z(['inner'], [boundary('inner', 50, 50, 100, 100, 0), boundary('outer', 0, 0, 400, 400, 0)]).at.inner).toBeGreaterThan(-1000);
+    expect(z(['a'], [boundary('a', 0, 0, 400, 400, 0), boundary('b', 0, 0, 400, 400, 0)]).at.a).toBeGreaterThan(-1000);
+    // Numbered so far apart that it would come up among the shapes: it stays where it was.
+    expect(z(['a'], [boundary('a', 0, 0, 400, 400, 0), boundary('b', 100, 100, 400, 400, 1200)]).at.a).toBe(-1000);
+  });
+
   it('still lifts a selected shape over its neighbours', () => {
     expect(stacking(['svc']).svc).toBe(stacking([]).svc! + SELECTED_LIFT);
   });

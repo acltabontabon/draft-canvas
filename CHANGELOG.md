@@ -51,10 +51,27 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
   stacked close together.
 - `kafka` offers a topic and a cluster, and `amazon msk` finds exactly that.
 - Mermaid arrows to a subgraph are kept, and end at its boundary.
+- Agents draw and edit with far less back and forth: a refused diagram is corrected in a few words
+  instead of sent again, common names like `postgresql` or `webapp` are understood, and reading a view
+  to edit it takes one call instead of several.
+- Agents find a diagram by any words of its title, and are told what they cannot see when a draft
+  isn't saved yet.
 - PgBouncer and other database proxies are no longer called unusual in front of a database. A Proxy
   there forwards queries.
 - **Upgrading** — Diagrams are now file format 45. Every earlier diagram opens as it was; one saved by
   this version does not open in 2.1.
+
+#### Fixed
+
+- The resize pointer went missing on a selected shape: along its sides when zoomed out, where only the
+  connection dots answered, and all round a boundary with another one over its edge. Both now show it
+  and can be pulled.
+- A resize begun where a connector meets the shape kept the hand instead of the resize pointer.
+- An agent saying a service consumes a topic drew it publishing to the topic instead.
+- An agent taking a shape out of a boundary was refused; the shape now moves clear of it.
+- An agent replacing a shape under the same id in one change was refused.
+- Agents are told when removing a connector takes steps out of a flow.
+- An agent's arrange that moved nothing no longer adds an undo step.
 
 ## [2.1.0] - 2026-12-29
 

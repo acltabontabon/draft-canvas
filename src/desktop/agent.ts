@@ -30,6 +30,9 @@
  */
 
 import { proposedIn } from '../document/proposed';
+import { asMeant } from '../agent/accept';
+import { amendRequest } from '../agent/amend';
+import { holdRefused, refusedCreate } from './refusedCreates';
 import { validateToolInput } from '../agent/contract';
 import { renderFocus } from '../agent/focus';
 import { diffForPreview } from '../agent/proposal';
@@ -37,7 +40,7 @@ import { holdPreview, readPreview, clearPreviews } from './agentPreviews';
 import { capabilities } from '../agent/capabilities';
 import { constrainedHint } from '../agent/advice';
 import { advisoriesReceipt, gate, gateChange, legibilityReceipt, qualityReceipt } from '../agent/compile';
-import { AgentError, toAgentError } from '../agent/errors';
+import { AgentError, toAgentError, type AgentErrorCode } from '../agent/errors';
 import { HistoryToolError, historyTool, type HistoryToolArgs } from '../store/evolution/agentTool';
 import type { JobResult } from '../agent/jobs';
 import { runOffThread, type Progress } from '../agent/offThread';
@@ -231,7 +234,42 @@ const REMOVED_READ_FORMATS: readonly unknown[] = ['mermaid', 'plantuml', 'c4'];
 const REMOVED_READ_FORMAT_HINT =
   'This read format was removed. Use "draft" for the architecture (elements, relationships, flows, and each native sequence as Mermaid text), "edit" for ids and patch syntax, or "outline" for the views. render_diagram gives a picture.';
 
-async function run(api: DesktopApi, host: AgentHost, event: Request): Promise<unknown> {
+async function run(api: DesktopApi, host: AgentHost, sent: Request): Promise<unknown> {
+  const event = { ...sent, args: asMeant(sent.tool, sent.args) };
+  return sent.tool === 'create_diagram' ? amendable(event, (request) => answer(api, host, request)) : answer(api, host, event);
+}
+
+/**
+ * A create, from the refused one it amends when it names one. Refused itself, it is kept, and the
+ * refusal says how to correct it in a few ops: forty shapes were written out again to shorten a name.
+ */
+async function amendable(event: Request, create: (event: Request) => Promise<unknown>): Promise<unknown> {
+  const session = event.context.session ?? '';
+  let { args } = event;
+  if (args.amend !== undefined || args.ops !== undefined) {
+    validateToolInput('create_diagram', args);
+    if (args.amend === undefined || args.ops === undefined) throw new AgentError('INVALID_INPUT', 'amend and ops go together: amend names the refused create, ops change it.', { path: args.amend === undefined ? '/amend' : '/ops' });
+    args = asMeant('create_diagram', amendRequest(refusedCreate(session, args.amend), args));
+  }
+  try {
+    return await create({ ...event, args });
+  } catch (error) {
+    if (!(error instanceof AgentError) || !CORRECTABLE.has(error.code)) throw error;
+    const amend = holdRefused(session, args);
+    if (!amend) throw error;
+    throw new AgentError(error.code, error.message, {
+      // In place of "send it again", and short: the shell passes on 500 characters of a hint.
+      hint: `Nothing was created. Correct what ${error.details?.recovery ? 'details.recovery' : 'the error'} names, without writing the diagram out again: create_diagram({requestId, title, amend: ${JSON.stringify(amend)}, ops: [...]}) changes this request, kept for 30 minutes. ops: {op:"update",id,set}, {op:"add",nodes,relationships,...}, {op:"remove",ids}, {op:"moveInside",owner,ids}.`,
+      retryable: error.retryable,
+      details: error.details,
+    });
+  }
+}
+
+/** Refusals that a change to the request answers. */
+const CORRECTABLE: ReadonlySet<AgentErrorCode> = new Set(['INVALID_INPUT', 'UNSUPPORTED_TYPE', 'INVALID_REFERENCE', 'DUPLICATE_ID', 'CONTAINMENT_CYCLE', 'LIMIT_EXCEEDED', 'LAYOUT_FAILED', 'DUPLICATE_FLOW', 'UNSUPPORTED']);
+
+async function answer(api: DesktopApi, host: AgentHost, event: Request): Promise<unknown> {
   const { args, context } = event;
   try {
     validateToolInput(event.tool, event.tool !== 'create_diagram' && context.diagramId ? { diagramId: context.diagramId, ...args } : args, { deferUpdateSet: true });
@@ -412,10 +450,10 @@ function withCollaborators(result: Record<string, unknown>, snapshot: ReadSnapsh
   if (typeof result.title === 'string') show('title', result.diagramId, 'title');
   for (const item of items('matches')) {
     show(item.type === 'relationship' ? 'edge' : item.type === 'flow' ? 'flow' : 'node', item.id);
-    for (const end of ['from', 'to']) show('node', (item[end] as { id?: string } | undefined)?.id);
+    for (const end of ['from', 'to']) show('node', typeof item[end] === 'string' ? item[end] : (item[end] as { id?: string } | undefined)?.id);
   }
-  const view = result.view as { path: string[]; owner?: { id: string } } | undefined;
-  const edges = new Set(view && viewOf(snapshot.file, view.path)?.edges.map((edge) => edge.id));
+  const view = result.view as { path?: string[]; owner?: { id: string } } | undefined;
+  const edges = new Set(view?.path && viewOf(snapshot.file, view.path)?.edges.map((edge) => edge.id));
   for (const name of ['elements', 'groups', 'boundaries', 'outsideEndpoints']) for (const item of items(name)) showItem('node', item);
   for (const item of items('relationships')) showItem('edge', item);
   for (const item of items('openPoints')) show('point', item.id);
@@ -654,7 +692,7 @@ function receiptCounts(result: Extract<JobResult, { kind: 'update' }>) {
 
 function layoutConstrained(result: Extract<JobResult, { kind: 'update' }>) {
   return new AgentError('LAYOUT_CONSTRAINED', `The change would leave the diagram unreadable: ${result.problems[0]}`, {
-    hint: constrainedHint(result.elsewhere, result.arranged),
+    hint: constrainedHint(result.elsewhere, result.arranged, result.noArrange),
     details: {
       problems: result.refusal?.problems ?? result.problems.slice(0, 10),
       ...(result.refusal?.recovery.length ? { recovery: result.refusal.recovery } : {}),
