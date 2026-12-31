@@ -50,9 +50,6 @@ A create or update answers with:
   (`unresolved`) and shape sides too crowded to give each end its own point (`crowded`):
   the top view's at the top level, and every inside view's under `views`, each with its `view` path.
   Advice about an inside view starts "Inside <path>:".
-- `pinned` (create) — connector ends the layout kept pinned because an automatic end would draw them
-  differently. Every other end is automatic: it faces its shape and follows it when the person moves
-  shapes, so leave ends alone unless the person wants one fixed.
 - `legibility` also carries, only when found: `hiddenCaptions` (a connector's words cut short or
   left out: shorten the label, or arrange for a longer gap), `stackedNames` (a name wrapped into a
   column: shorten it), `columnCards` (a description held as a column of short lines: shorten it or
@@ -92,7 +89,7 @@ Judge it as a reader:
 - Is a note chip or caption sitting on top of another label?
 
 Fixes, smallest first: a shorter label (`set.label`); `{op: "update", id, set: {group: null}}` to take
-an external out of a boundary; `set.route` to bend one connector by hand; `{op: "arrange"}` to lay the
+an external out of a boundary (it is set down clear of it); `set.route` to bend one connector by hand; `{op: "arrange"}` to lay the
 whole view out again (ids, notes and flows kept). The input order of a create can't be changed
 afterwards, so get it right before the first `create_diagram`.
 
@@ -113,7 +110,29 @@ update_diagram({ "requestId": "<new uuid>", "diagramId": "…", "expectedRevisio
 Arranging around one flow can make other lines worse; the render is how you know. A preview expires
 after ten minutes and is never saved.
 
+## Correct a refused create
+
+A refused `create_diagram` is kept for 30 minutes. Send only what changes, never the diagram again:
+
+```json
+create_diagram({ "requestId": "<new uuid>", "title": "Online store", "amend": "<the refused requestId>",
+                 "ops": [{ "op": "update", "id": "orders", "set": { "description": "Creates and tracks orders" } },
+                         { "op": "moveInside", "owner": "fulfilment" }] })
+```
+
+- `update` sets fields by id (`null` clears one), `add` takes what a create takes (`view.inside` for a
+  nested view), `remove` takes `ids`. Other top-level fields, such as `layout`, replace the kept ones.
+- `moveInside` with a boundary as `owner` turns it into one element with all it held in its inside
+  view; with an element, name the `ids` to move. A connector that crosses then ends at the owner. Two
+  that now join the same ends are drawn once: `remove` one and keep what it said in the other's label
+  or a flow step. A flow told in both views is split: `update` its `steps` in each.
+- Refused again, amend the new `requestId`: it holds the request as amended.
+
 ## Update ops
+
+Add an element and its relationships in one `add`: it is placed by what it connects to, and an element
+added on its own first is placed without knowing. Removing a relationship takes its flow steps with
+it; the receipt names them, so set the flow's `steps` again when the path still exists.
 
 ```json
 { "op": "add", "nodes": [...], "relationships": [...], "groups": [...], "flows": [...], "notes": [...] }
@@ -173,12 +192,12 @@ Read the message and any `hint` before trying again.
 
 | Code | Meaning | Do |
 | --- | --- | --- |
-| `INVALID_INPUT` | A field is wrong. The message names it by path (`/ops/1/set/color`) and says what is accepted there. `details.problems` can list up to 20 problems | Fix those fields and resend. Nothing changed; the same request fails the same way |
+| `INVALID_INPUT` | A field is wrong. The message names it by path (`/ops/1/set/color`) and says what is accepted there. `details.problems` can list up to 20 problems | Fix those fields and resend; for a create, with `amend` (below). Nothing changed; the same request fails the same way |
 | `INVALID_REFERENCE` | An id is not in the view the request addresses. The message says when it is a label (and whose), or which view holds it | Use the id, or pass that `view`, and resend. Don't change the fields: they were not the problem |
 | `DUPLICATE_ID` | An id is taken (ids are file-wide) | Rename it |
 | `UNSUPPORTED_TYPE` | Unknown element type | Use a listed type, or set `fallbackType` |
 | `DUPLICATE_TITLE` | A diagram with that title exists | Update that one, or ask the person; `allowDuplicateTitle` only on their say-so |
-| `LAYOUT_FAILED` | No readable layout. `details.problems` says what (`kind`, `class`, `ids`); `details.recovery` says what to change: most often `move-inside`, a boundary to draw one level down (one element for it here, its members in that element's inside view, the boundary kept) | Change what `recovery` names, then resend; the same request gives the same answer. Never drop boundaries, elements or labels to get through. There is no `allowDegraded`: it was removed |
+| `LAYOUT_FAILED` | No readable layout. `details.problems` says what (`kind`, `class`, `ids`); `details.recovery` says what to change: most often `move-inside`, a boundary to draw one level down (one element for it here, its members in that element's inside view, the boundary kept) | Change what `recovery` names, with `amend` (below) and not the whole diagram again; the same request gives the same answer. Never drop boundaries, elements or labels to get through. There is no `allowDegraded`: it was removed |
 | `LAYOUT_CONSTRAINED` | The change brings in, or makes materially worse, a problem with what is drawn (problems the view already had don't count). A problem in another view (a linked junction renamed there) names that view and has no `suggestedOp` | Add the `suggestedOp` (an arrange) to the same update, or what `details.recovery` names. Another view: arrange it in a request with that `view` first, then resend |
 | `REVISION_CONFLICT` | The person edited meanwhile | `read_diagram`, rebuild the change on the new revision; or `onConflict: "rebase"` when your change doesn't touch what they edited |
 | `LIMIT_EXCEEDED` | Too much in one request | Split it into a create plus updates |

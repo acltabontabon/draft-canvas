@@ -40,6 +40,8 @@ import {
   attachToEdge,
   attachToNode,
   descendantsOf,
+  moveNodes,
+  rectsOverlap,
   detachFromEdge,
   detachFromNode,
   fitsGroupDepth,
@@ -323,6 +325,10 @@ function applyUpdateWithin(file: DraftDocument, path: DepthPath, rawOps: unknown
 
   const ctx = measureContext();
   const taken = idsInFile(file);
+  // What an earlier op of this request removed, by that op: named, cascaded or carried inside.
+  const gone = new Map<string, number>();
+  // What each flow lost with something removed, said once every op has run: a later op may retell it.
+  const shortened = new Map<string, string>();
   // The file the view is written back into: the original, until a `moveOutside` changes the view
   // around this one too.
   let base = file;
@@ -339,6 +345,7 @@ function applyUpdateWithin(file: DraftDocument, path: DepthPath, rawOps: unknown
       ? inside.length
         ? `; it is in another view: send this op in a request with view: {inside: ${JSON.stringify(inside)}}`
         : '; it is in the top view: send this op in a request without view'
+      : gone.has(id) ? `; it went with what ops/${gone.get(id)} removed`
       : explainOrder({ path: at, message }) ?? (taken.has(id) ? '' : labelHint(current, id));
     problems.add('INVALID_REFERENCE', at, message + hint);
   };
@@ -435,10 +442,15 @@ function applyUpdateWithin(file: DraftDocument, path: DepthPath, rawOps: unknown
       }
       const arranged = arrangeView(view, request, ctx, problems, at);
       if (!arranged) return;
+      const was = new Map([...view.nodes, ...view.edges].map((item) => [item.id, item]));
       view = arranged.view;
       advisories.push(...(arranged.advisories ?? []));
       for (const id of arranged.touched) touched.add(id);
-      counts.arranged = (counts.arranged ?? 0) + arranged.touched.size;
+      // What it looked at is not what it changed: a second arrange said "arranged: 14" and moved nothing.
+      counts.arranged = (counts.arranged ?? 0) + [...view.nodes, ...view.edges].filter((item) => {
+        const earlier = was.get(item.id);
+        return earlier !== item && JSON.stringify(earlier) !== JSON.stringify(item);
+      }).length;
       return;
     }
     if (kind === 'add') {
@@ -448,13 +460,14 @@ function applyUpdateWithin(file: DraftDocument, path: DepthPath, rawOps: unknown
         groups: new Set(view.nodes.filter((n) => n.type === 'group').map((n) => n.id)),
         parents: new Map(view.nodes.map((n) => [n.id, n.parentId])),
         relationships: new Set(view.edges.map((e) => e.id)),
+        messaging: new Map(view.nodes.flatMap((n) => (n.type === 'queue' ? [[n.id, n.queueKind ?? 'queue'] as const] : []))),
         relationshipSemantics: new Map(view.edges.map((e) => [e.id, e.semantic])),
         pairs: pairsOf(view.edges),
         flows: new Map(view.flows.map((f) => [f.id, f.variantOf])),
         groupDepths: boundaryDepths(view.nodes),
       };
       const room = readRoom(r, op, at, { taken, depth: path.length, existing, junctionLabels });
-      const anchorable = new Set([...existing.elements, ...existing.relationships, ...room.nodes.map((n) => n.id), ...room.relationships.map((e) => e.id)]);
+      const anchorable = new Set([...existing.elements, ...existing.groups, ...room.groups.map((g) => g.id), ...existing.relationships, ...room.nodes.map((n) => n.id), ...room.relationships.map((e) => e.id)]);
       const newPoints = readOpenPoints(r, op.openPoints, `${at}/openPoints`, taken, anchorable);
       // One flow per title: a second "Main flow" is almost always the first one asked for again.
       room.flows.forEach((flow, j) => {
@@ -564,6 +577,7 @@ function applyUpdateWithin(file: DraftDocument, path: DepthPath, rawOps: unknown
       const cascade = r.bool(op.cascade, `${at}/cascade`) ?? false;
       const nodeIds: string[] = [];
       const edgeIds: string[] = [];
+      const named = new Set<unknown>(ids);
       for (const [index, id] of ids.entries()) {
         if (typeof id !== 'string') {
           problems.add('INVALID_INPUT', `${at}/ids/${index}`, 'must be a string');
@@ -575,7 +589,8 @@ function applyUpdateWithin(file: DraftDocument, path: DepthPath, rawOps: unknown
             refuseOutOfScope(r, `${at}/ids`, [id]);
             continue;
           }
-          const children = view.nodes.filter((n) => n.parentId === id);
+          // One named here too needs no cascade: it goes because it was asked for.
+          const children = view.nodes.filter((n) => n.parentId === id && !named.has(n.id));
           if (node.type === 'group' && children.length && !cascade) {
             problems.add('INVALID_INPUT', `${at}/ids`, `boundary "${id}" still holds ${children.length} element(s); pass cascade: true to remove them too, or move them out first`);
             continue;
@@ -611,6 +626,7 @@ function applyUpdateWithin(file: DraftDocument, path: DepthPath, rawOps: unknown
           // `deleteFlow`, not a filter: a variant of this flow would otherwise keep a `variantOf`
           // pointing at nothing.
           view = deleteFlow(view, id);
+          shortened.delete(id);
           counts.removed += 1;
           continue;
         }
@@ -636,11 +652,17 @@ function applyUpdateWithin(file: DraftDocument, path: DepthPath, rawOps: unknown
           counts.removed += 1;
           continue;
         }
+        // Taken by an earlier op, as a connector goes with its shape: what was asked for is done.
+        if (gone.has(id)) continue;
         missingTarget(view, `${at}/ids/${index}`, id);
       }
       if (!problems.empty) return;
       const before = view.nodes.length + view.edges.length;
       const removed = removeElements(view, nodeIds, edgeIds);
+      for (const flow of view.flows) {
+        const lost = lostSteps(flow, removed.flows.find((f) => f.id === flow.id), view);
+        if (lost) shortened.set(flow.id, lost);
+      }
       if (scope) {
         // The checks above cover the ids named; `removeElements` also takes every connector touching
         // a removed shape and trims every flow step that lit one — which may lie outside the scope.
@@ -667,6 +689,14 @@ function applyUpdateWithin(file: DraftDocument, path: DepthPath, rawOps: unknown
       }
       view = removed;
       counts.removed += before - (view.nodes.length + view.edges.length);
+      // An id is free again once what had it has left: "remove it and add a new element instead", the
+      // answer to an impossible retype, was refused as a duplicate when both came in one request.
+      const present = idsInFile(path.length ? embed(base, path, view) : view);
+      for (const id of taken) {
+        if (present.has(id)) continue;
+        taken.delete(id);
+        gone.set(id, i);
+      }
       return;
     }
     // update
@@ -739,8 +769,10 @@ function applyUpdateWithin(file: DraftDocument, path: DepthPath, rawOps: unknown
       touched.add(id);
       if (route) explicit.add(id);
     }
+    if (flowIndex >= 0 && set.steps !== undefined) shortened.delete(id);
     if (view !== before) counts.updated += 1;
   });
+  advisories.push(...shortened.values());
   problems.explain(explainOrder);
   problems.throwIfAny();
   if (!view) throw new AgentError('NOT_FOUND', 'That view no longer exists.');
@@ -914,6 +946,59 @@ function applyUpdateWithin(file: DraftDocument, path: DepthPath, rawOps: unknown
   }
   if (r.evidenceDropped) advisories.push(EVIDENCE_ORIGIN_DROPPED);
   return { file: nextFile, touched, counts, advisories, quality, ...(madeRoom.length ? { madeRoom } : {}) };
+}
+
+/** What `flow` lost when something was removed from its view, for the receipt: nothing else says it. */
+function lostSteps(flow: DraftFlow, after: DraftFlow | undefined, view: DraftDocument): string | undefined {
+  if (!after || after.steps.length === flow.steps.length) return undefined;
+  const kept = new Set(after.steps.map((step) => step.edgeId));
+  const lost = flow.steps.flatMap((step, index) => {
+    if (!step.edgeId || kept.has(step.edgeId)) return [];
+    const words = step.caption ?? view.edges.find((edge) => edge.id === step.edgeId)?.label;
+    return [`${index + 1}${words ? ` ("${words.length > 60 ? `${words.slice(0, 59)}…` : words}")` : ''}`];
+  });
+  if (!lost.length) return undefined;
+  const left = after.steps.length === 0 ? 'has no steps left' : `now has ${after.steps.length}`;
+  return `Flow "${flow.id}" lost step ${lost.join(', ')} with what was removed and ${left}. If the path still exists, set its steps again: {op:"update", id:${JSON.stringify(flow.id)}, set:{steps:[…]}}.`;
+}
+
+/** Between a boundary and a shape taken out of it: room for a connector between them to turn. */
+const LEFT_BOUNDARY_GAP = 64;
+
+/**
+ * A shape taken out of the boundary `from`, set down clear of it, in the nearest place with room.
+ *
+ * Membership was cleared and the shape left where it stood, inside the box it no longer belonged to,
+ * so the request was refused every time as overlapping it. One already clear of the box stays.
+ */
+function outOfBoundary(view: DraftDocument, id: string, from: string): DraftDocument {
+  const byId = new Map(view.nodes.map((n) => [n.id, n]));
+  const above = (start: string | undefined): string[] => {
+    const chain: string[] = [];
+    for (let at = start; at && !chain.includes(at); at = byId.get(at)?.parentId) chain.push(at);
+    return chain;
+  };
+  const node = byId.get(id);
+  if (!node || node.held) return view;
+  const holders = new Set(above(node.parentId));
+  const left = above(from).filter((group) => !holders.has(group)).map((group) => byId.get(group)).filter((group) => group !== undefined);
+  const outer = left.at(-1);
+  if (!outer || !left.some((group) => rectsOverlap(node, group))) return view;
+  const mine = new Set([id, ...descendantsOf(view, id)]);
+  const obstacles = view.nodes.filter((n) => !mine.has(n.id) && !holders.has(n.id));
+  const gap = LEFT_BOUNDARY_GAP;
+  const clear = (at: { x: number; y: number }) => !obstacles.some((n) => rectsOverlap({ x: at.x - gap / 2, y: at.y - gap / 2, width: node.width + gap, height: node.height + gap }, n));
+  // Beside a box is the nearest clear place along each way out, so only those are tried.
+  const xs = [node.x, ...obstacles.flatMap((n) => [n.x - gap - node.width, n.x + n.width + gap])];
+  const ys = [node.y, ...obstacles.flatMap((n) => [n.y - gap - node.height, n.y + n.height + gap])];
+  let best: { x: number; y: number; far: number } | undefined;
+  for (const x of xs) {
+    for (const y of ys) {
+      const far = Math.hypot(x - node.x, y - node.y);
+      if ((!best || far < best.far) && clear({ x, y })) best = { x, y, far };
+    }
+  }
+  return best ? moveNodes(view, new Map([[id, { x: Math.round(best.x), y: Math.round(best.y) }]])) : view;
 }
 
 /** Problems with shapes themselves: never let through when an update brings them in or makes them
@@ -1407,6 +1492,8 @@ function updateOne(
     }
     // A free card folded onto an element, relationship or boundary — the editor's drag-to-attach,
     // keeping the card's id so it is still the same note to the next request.
+    // A note about a relationship rides on it, as one added about it does: it can't stand beside a line.
+    if (card && set.attach === undefined && set.near === undefined && typeof set.about === 'string' && view.edges.some((e) => e.id === set.about && e.source !== id && e.target !== id)) set = { ...set, attach: true };
     if (card && set.attach === true) {
       if (set.group !== undefined) r.problems.add('INVALID_INPUT', `${at}/group`, 'an attachment rides on its host; leave group out, or leave attach out to move it into the boundary');
       if (!r.problems.empty) return undefined;
@@ -1499,7 +1586,7 @@ function updateOne(
       else r.problems.add('LAYOUT_CONSTRAINED', `${at}/near`, `there is no free space beside "${besideHost.id}" for this note; nothing else is moved to make some`);
     }
     if (card && typeof set.group === 'string' && set.group !== node.parentId) next = placeInGroup(next, id, set.group);
-    else if (patch.parentId !== undefined || set.group !== undefined) next = fitGroups(next, id);
+    else if (patch.parentId !== undefined || set.group !== undefined) next = fitGroups(node.parentId && !card ? outOfBoundary(next, id, node.parentId) : next, id);
     if (!evidenceOnly) touched.add(id);
     return { view: next };
   }

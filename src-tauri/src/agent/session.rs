@@ -25,7 +25,14 @@ pub struct Recent {
 pub struct Sessions {
     /// Most recently heard-from last; each session's diagrams most recent first.
     inner: Mutex<VecDeque<(String, VecDeque<Recent>)>>,
+    /// What refused creates said about where they go, oldest first (see `amending`).
+    refused: Mutex<VecDeque<(String, String, serde_json::Value)>>,
 }
+
+const REFUSED: usize = 64;
+
+/// The fields of a create this side acts on; everything else is the page's.
+const PLACED_BY: [&str; 3] = ["project", "open", "allowDuplicateTitle"];
 
 impl Sessions {
     /// Records that `session` created or changed a diagram.
@@ -45,6 +52,46 @@ impl Sessions {
         while all.len() > SESSIONS {
             all.pop_front();
         }
+    }
+
+    /// Keeps where a create that was refused was meant to go. The page keeps what it draws.
+    pub fn note_refused(&self, session: &str, args: &serde_json::Value) {
+        let Some(id) = args.get("requestId").and_then(|id| id.as_str()) else {
+            return;
+        };
+        let kept: serde_json::Map<_, _> = PLACED_BY
+            .iter()
+            .filter_map(|key| Some((key.to_string(), args.get(*key)?.clone())))
+            .collect();
+        if session.is_empty() || kept.is_empty() {
+            return;
+        }
+        let mut all = crate::util::lock(&self.refused);
+        all.retain(|(s, r, _)| s != session || r != id);
+        all.push_back((session.into(), id.into(), kept.into()));
+        while all.len() > REFUSED {
+            all.pop_front();
+        }
+    }
+
+    /// A create as it is to be placed: one that amends a refused create goes where that one was to go,
+    /// unless it says otherwise. Left out, the folder would be worked out afresh, and the diagram
+    /// written to one nobody named.
+    pub fn amending(&self, session: &str, args: &serde_json::Value) -> serde_json::Value {
+        let mut placed = args.clone();
+        let Some(amends) = args.get("amend").and_then(|id| id.as_str()) else {
+            return placed;
+        };
+        let all = crate::util::lock(&self.refused);
+        let held = all.iter().find(|(s, r, _)| s == session && r == amends);
+        if let (Some((_, _, serde_json::Value::Object(held))), Some(map)) =
+            (held, placed.as_object_mut())
+        {
+            for (key, value) in held {
+                map.entry(key.clone()).or_insert_with(|| value.clone());
+            }
+        }
+        placed
     }
 
     pub fn recent(&self, session: &str) -> Vec<Recent> {
@@ -86,6 +133,35 @@ mod tests {
         assert_eq!(ids("b"), ["d2"]);
         assert!(ids("c").is_empty());
         assert!(ids("").is_empty());
+    }
+
+    #[test]
+    fn an_amended_create_goes_where_the_refused_one_was_to_go() {
+        use serde_json::json;
+        let sessions = Sessions::default();
+        sessions.note_refused(
+            "a",
+            &json!({"requestId": "r1", "project": "B", "open": true, "nodes": []}),
+        );
+        let amend = json!({"requestId": "r2", "amend": "r1"});
+        let placed = sessions.amending("a", &amend);
+        assert_eq!(placed["project"], json!("B"));
+        assert_eq!(placed["open"], json!(true));
+        assert!(placed.get("nodes").is_none());
+        // Refused again, what it was given goes on with it.
+        sessions.note_refused("a", &placed);
+        let again = json!({"requestId": "r3", "amend": "r2", "project": "A"});
+        assert_eq!(sessions.amending("a", &again)["project"], json!("A"));
+        assert_eq!(sessions.amending("a", &again)["open"], json!(true));
+        assert_eq!(
+            sessions.amending("b", &amend),
+            amend,
+            "another session's is not read"
+        );
+        for i in 0..(REFUSED + 5) {
+            sessions.note_refused("a", &json!({"requestId": format!("x{i}"), "open": true}));
+        }
+        assert_eq!(sessions.amending("a", &amend), amend, "and it is bounded");
     }
 
     #[test]

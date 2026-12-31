@@ -130,11 +130,11 @@ fn dispatch(name: &str, mut args: Value, allowed: &[Tool]) -> Result<Dispatch, V
                 .ok_or_else(|| malformed("/", "Read arguments must be an object."))?;
             if let Some(key) = map
                 .keys()
-                .find(|key| !["query", "inside", "cursor"].contains(&key.as_str()))
+                .find(|key| !["diagramId", "query", "inside", "cursor"].contains(&key.as_str()))
             {
                 return Err(malformed(
                     &argument_path("", key),
-                    "Unknown read argument. Use query, inside or cursor.",
+                    "Unknown read argument. Use diagramId, query, inside or cursor.",
                 ));
             }
             if let Some(inside) = map.remove("inside") {

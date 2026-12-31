@@ -13,7 +13,7 @@ import { count } from '../lib/plural';
 import { sha256Hex } from '../lib/sha256';
 import { productNamedIn } from '../nodes/technology';
 import type { Legibility } from './legibility';
-import type { RoomSpec } from './input';
+import type { RelationshipSpec, RoomSpec } from './input';
 import type { UpdateMetrics } from './metrics';
 import type { QualityIssue } from './quality';
 
@@ -135,17 +135,22 @@ export function junctionAdvice(room: Pick<RoomSpec, 'relationships' | 'flows'>, 
   const steps = new Set(room.flows.flatMap((flow) => flow.steps.flatMap((step) => [...(step.relationship ? [step.relationship] : []), ...(step.extraEdgeIds ?? [])])));
   const crossedBy = new Map<string, number>();
   for (const [a, b] of legibility.crossed) for (const id of [a, b]) crossedBy.set(id, (crossedBy.get(id) ?? 0) + 1);
-  const far = room.relationships.filter((r) => !steps.has(r.id) && (legibility.detours.includes(r.id) || (crossedBy.get(r.id) ?? 0) >= MANY_CROSSED));
+  // One that carries more than that (attachments, evidence, a reply line) is not offered to be taken apart.
+  const plain = (r: RelationshipSpec) => !r.attachments && !r.evidence && !r.response && !r.proposed && !r.compensationFor && !r.deliveryAttempts && !r.replicationMode && !r.delivery;
+  const far = room.relationships.filter((r) => !steps.has(r.id) && plain(r) && (legibility.detours.includes(r.id) || (crossedBy.get(r.id) ?? 0) >= MANY_CROSSED));
   const [first] = far;
   if (!first) return [];
   const base = idBase(first.id);
   const link = `via-${base}`;
+  // What the connector says goes with it: rebuilt with its label alone, a call became whatever the pair of ends implied.
+  const { semantic, kind, directed, async, condition, color, lineStyle } = first;
+  const says = Object.fromEntries(Object.entries({ label: first.label, semantic, kind, directed, async, condition, color, lineStyle }).filter(([, value]) => value !== undefined));
   const ops = [
     { op: 'remove', ids: [first.id] },
     {
       op: 'add',
       nodes: [{ id: `${base}-out`, type: 'junction', label: 'A', link }, { id: `${base}-in`, type: 'junction', label: 'A', link }],
-      relationships: [{ id: `${base}-a`, from: first.from, to: `${base}-out`, ...(first.label ? { label: first.label } : {}) }, { id: `${base}-b`, from: `${base}-in`, to: first.to }],
+      relationships: [{ id: `${base}-a`, from: first.from, to: `${base}-out`, ...says }, { id: `${base}-b`, from: `${base}-in`, to: first.to }],
     },
   ];
   return [`${quote(far.map((r) => r.id))} ${far.length > 1 ? 'run' : 'runs'} round or across the rest of the view to join shapes that stand far apart. Where the line itself is not the point, a pair of linked junctions ("continues at A") replaces it: one beside where it leaves, one beside where it arrives. For "${first.id}": ${JSON.stringify(ops)}. Keep the line when it is a step someone will follow.`];
@@ -231,7 +236,7 @@ export function adviceFor(room: RoomSpec, legibility: Legibility, primaryFlow?: 
  * op that does it, so the agent can apply it in the same turn. Only connectors the edit touched, or
  * that run to a shape it touched: an edit is not told to fix what it never went near.
  */
-export function routingAdvice(view: { edges: readonly { id: string; source: string; target: string; sourceAnchor?: unknown; targetAnchor?: unknown }[] }, l: Legibility, touched: ReadonlySet<string>): string[] {
+export function routingAdvice(view: { edges: readonly { id: string; source: string; target: string; sourceAnchor?: unknown; targetAnchor?: unknown }[] }, l: Legibility, touched: ReadonlySet<string>, helps: (op: Record<string, unknown>) => boolean = () => true): string[] {
   const byId = new Map(view.edges.map((e) => [e.id, e]));
   const mine = (id: string) => {
     const edge = byId.get(id);
@@ -245,12 +250,18 @@ export function routingAdvice(view: { edges: readonly { id: string; source: stri
       ? `Relationship "${id}" can't be drawn clear of the shapes from its pinned ${pinned.join(' and ')} end${pinned.length > 1 ? 's' : ''}; let ${pinned.length > 1 ? 'them' : 'it'} attach automatically: ${JSON.stringify({ op: 'update', id, set: { route: Object.fromEntries(pinned.map((end) => [end, 'auto'])) } })}.`
       : `Relationship "${id}" has no clear line between its shapes: move one of them, or ${JSON.stringify({ op: 'arrange', move: false })} to choose its sides again.`);
   }
+  // Offered only where it was tried and leaves fewer lines crossing or going round: sent back as they
+  // stood, these ops cleared a crossing in one receipt of nineteen, and most came back with the same advice.
+  const again = { op: 'arrange', move: false };
   const crossed = l.crossed.filter(([a, b]) => mine(a) || mine(b)).slice(0, 3);
-  if (crossed.length) {
-    out.push(`${crossed.map(([a, b]) => `"${a}" crosses "${b}"`).join('; ')}. ${JSON.stringify({ op: 'arrange', move: false })} chooses their sides again without moving a shape; ${JSON.stringify({ op: 'update', id: crossed[0]![0], set: { route: null } })} lets one attach automatically.`);
-  }
   const detours = l.detours.filter(mine).slice(0, 3);
-  if (detours.length) out.push(`${quote(detours)} ${detours.length > 1 ? 'go' : 'goes'} the long way round: ${JSON.stringify({ op: 'arrange', move: false })} chooses ${detours.length > 1 ? 'their' : 'its'} sides again.`);
+  const sides = (crossed.length > 0 || detours.length > 0) && helps(again);
+  if (crossed.length) {
+    const free = { op: 'update', id: crossed[0]![0], set: { route: null } };
+    const ops = sides ? `${JSON.stringify(again)} chooses their sides again without moving a shape, with fewer crossings.` : helps(free) ? `${JSON.stringify(free)} lets it attach where it crosses less.` : 'Choosing their sides again does not help: only moving a shape, or an arrange, could.';
+    out.push(`${crossed.map(([a, b]) => `"${a}" crosses "${b}"`).join('; ')}. ${ops}`);
+  }
+  if (detours.length) out.push(`${quote(detours)} ${detours.length > 1 ? 'go' : 'goes'} the long way round${sides ? `: ${JSON.stringify(again)} chooses ${detours.length > 1 ? 'their' : 'its'} sides again` : ''}.`);
   return out;
 }
 
@@ -308,7 +319,7 @@ export interface Recovery {
   view?: readonly string[];
   /** The boundary whose members move down a level (`move-inside`): it is kept, not removed. */
   boundary?: string;
-  /** The op that does it, where one op can (an update's arrange). */
+  /** The op that does it, where one op can: an update's arrange, or a move for an amended create. */
   op?: Record<string, unknown>;
   note: string;
 }
@@ -381,7 +392,9 @@ export function recoveryFor(
         ...at,
         boundary: crowded.id,
         targets: crowded.members,
-        note: `Draw boundary "${crowded.id}" one C4 level down: one element stands for it in this view, and its ${crowded.members.length} members move into that element's inside view, where they keep their own boundaries. The boundary's meaning is kept, not removed.`,
+        // A create has no arrange of its own, and is corrected by amending it (`amend.ts`).
+        ...(arrange ? {} : { op: { op: 'moveInside', owner: crowded.id } }),
+        note: `Draw boundary "${crowded.id}" one C4 level down: one element stands for it in this view, and its ${crowded.members.length} members move into that element's inside view, where they keep their own boundaries. The boundary's meaning is kept, not removed.${arrange ? '' : ' Connectors that then join the same two ends are drawn once, and a flow told in both views is split: change those in the same ops.'}`,
       });
     } else if (kinds.has('dense-crossings')) {
       const dense = here.find((i) => i.kind === 'dense-crossings')!;
@@ -419,8 +432,9 @@ export function captionAdvice(left: readonly QualityIssue[]): string[] {
  * "add {op:"arrange"}" (a real agent asked for an arrange along its main flow, was refused with that, and
  * found the plain arrange that worked only by trying it): say what its arrange held fixed instead.
  */
-export function constrainedHint(elsewhere: string | undefined, asked: ArrangeAsked | undefined): string {
+export function constrainedHint(elsewhere: string | undefined, asked: ArrangeAsked | undefined, noArrange = false): string {
   if (elsewhere) return `Nothing changed. ${elsewhere} Don't create a replacement diagram.`;
+  if (noArrange) return "Nothing changed. An arrange does not fix this: change what the message and details.recovery name, or ask the person to unlock what is position-locked. Don't create a replacement diagram.";
   if (!asked) return 'Nothing changed. Existing shapes are only moved by an arrange op: add {op:"arrange"} (for the view, or a scope) to the same request, or shorten long text. Don\'t create a replacement diagram.';
   // Said as the op suggested: it may keep a scope of its own ({group}), and then "without its scope"
   // told the agent the opposite of the op it was handed.

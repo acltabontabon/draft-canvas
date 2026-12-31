@@ -19,7 +19,7 @@ describe('compact editing reads', () => {
       { id: 'inner', label: 'API', view: { inside: ['owner'] } },
     ] });
     expect(JSON.stringify(doc)).toBe(before);
-    expect(readEdit(doc, { view: { inside: ['owner'] } }, 'r1', 'd')).toMatchObject({ total: 1, matches: [{ id: 'inner' }] });
+    expect(readEdit(doc, { view: { inside: ['owner'] } }, 'r1', 'd')).toMatchObject({ total: 1, view: { inside: ['owner'] }, matches: [{ id: 'inner' }] });
     for (const query of ['API Container', 'API to Container']) {
       expect(readEdit(doc, { query }, 'r1', 'd')).toMatchObject({ total: 1, matches: [{ id: 'r', from: { id: 'outer' }, to: { id: 'owner' } }] });
     }
@@ -30,15 +30,19 @@ describe('compact editing reads', () => {
   });
 
   it('pages duplicate matches with revision, diagram, query and view bound cursors', () => {
-    const doc = { ...createDocument(), nodes: Array.from({ length: 45 }, (_, i) => node(`n${i}`)) };
+    const doc = { ...createDocument(), nodes: Array.from({ length: 400 }, (_, i) => node(`n${i}`)) };
     const first = readEdit(doc, { query: 'API' }, 'r1', 'd');
-    expect(first).toMatchObject({ total: 45, truncated: true, cursor: expect.any(String) });
-    expect(first.matches).toHaveLength(20);
+    expect(first).toMatchObject({ total: 400, truncated: true, cursor: expect.any(String) });
+    expect(first.matches).toHaveLength(150);
+    expect(JSON.stringify(first.matches).length).toBeLessThan(13_000);
     const second = readEdit(doc, { query: 'API', cursor: first.cursor }, 'r1', 'd');
-    expect(second.matches).toHaveLength(20);
+    expect(second.matches).toHaveLength(150);
+    // How to write an edit was said with the first page.
+    expect(second).not.toHaveProperty('edit');
+    expect(second).not.toHaveProperty('layout');
     const last = readEdit(doc, { query: 'API', cursor: second.cursor }, 'r1', 'd');
-    expect(last).toMatchObject({ total: 45, truncated: false });
-    expect(last.matches).toHaveLength(5);
+    expect(last).toMatchObject({ total: 400, truncated: false });
+    expect(last.matches).toHaveLength(100);
     expect(last).not.toHaveProperty('cursor');
     for (const [args, revision, id] of [
       [{ query: 'API', cursor: first.cursor }, 'r2', 'd'],
@@ -54,6 +58,9 @@ describe('compact editing reads', () => {
     const read = readEdit(doc, {}, 'r1', 'd');
     expect(read).toMatchObject({ matches: expect.arrayContaining([
       expect.objectContaining({ id: 'outer', labelTruncated: true }),
+      expect.objectContaining({ id: 'r', from: 'outer', to: 'owner' }),
+    ]) });
+    expect(readEdit(doc, { query: 'Container' }, 'r1', 'd')).toMatchObject({ matches: expect.arrayContaining([
       expect.objectContaining({ id: 'r', from: expect.objectContaining({ labelTruncated: true }) }),
     ]) });
     expect(JSON.stringify(read)).not.toContain('😀'.repeat(201));

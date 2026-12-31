@@ -57,8 +57,8 @@ describe('route-only arrange (move: false)', () => {
     // The out-of-scope edge (r -> hub) is byte-identical: never touched, not even re-anchored to the
     // same value it already had.
     expect(file.edges.find((e) => e.id === 're')).toEqual(before);
-    // Only the two in-scope edges were counted as arranged.
-    expect(counts.arranged).toBe(2);
+    // Only what changed is counted: one of the two in-scope edges was already where it belongs.
+    expect(counts.arranged).toBe(1);
     // Neither of the newly re-anchored edges landed on the slot the untouched neighbour already has.
     const pe = file.edges.find((e) => e.id === 'pe')!;
     const qe = file.edges.find((e) => e.id === 'qe')!;

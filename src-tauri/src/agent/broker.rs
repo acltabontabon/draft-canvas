@@ -250,10 +250,19 @@ fn locate(agent: &Agent, projects: &[Project], id: &str) -> Result<Diagram, Tool
     if projects.is_empty() {
         return Err(not_enabled());
     }
-    agent
-        .index
-        .find(projects, id)
-        .map_err(|lookup| match lookup {
+    let found = agent.index.find(projects, id);
+    // The one on screen is found where it is: past the depth a walk reaches, and as the one meant when
+    // a copied file carries the same id. A refusal that only said "rename one" had no way out, since a
+    // name is not what the id is read from.
+    if found.is_err() {
+        let open = agent
+            .active()
+            .and_then(|a| scope::diagram_at(projects, &a.path));
+        if let Some(diagram) = open.filter(|d| d.diagram_id == id) {
+            return Ok(diagram);
+        }
+    }
+    found.map_err(|lookup| match lookup {
             Lookup::NotFound { incomplete } if !incomplete.is_empty() => ToolError::new(
                 "NOT_FOUND",
                 format!("No diagram with id {id} was found, but the search of {} stopped before it had looked everywhere (the folder is very large).", incomplete.join(", ")),
@@ -269,9 +278,69 @@ fn locate(agent: &Agent, projects: &[Project], id: &str) -> Result<Diagram, Tool
                 "AMBIGUOUS_DIAGRAM",
                 format!("More than one file carries the id {id} (a copied file)."),
             )
-            .hint("Ask the person which one to use, or to rename one in Draft Canvas.")
+            .hint("Ask the person which one they mean and to open it in Draft Canvas, then send this again: the open one is used. Renaming a file doesn't change its id.")
             .details(json!({"paths": paths})),
         })
+}
+
+/// The diagram a read names, or the one on screen when it names none: only the open diagram has a
+/// selection or a history to give, so its id was one more call for an answer there was no choice in.
+fn named_or_open(agent: &Agent, projects: &[Project], args: &Value) -> Result<Diagram, ToolError> {
+    if args.get("diagramId").is_some_and(|id| !id.is_null()) {
+        return locate(agent, projects, &diagram_id(args)?);
+    }
+    if projects.is_empty() {
+        return Err(not_enabled());
+    }
+    agent
+        .active()
+        .and_then(|a| scope::diagram_at(projects, &a.path))
+        .ok_or_else(|| {
+            ToolError::new(
+                "NOT_ACTIVE",
+                if agent.draft_open() {
+                    "What is open is a draft that isn't saved to a file yet, so no tool can reach it."
+                } else {
+                    "No diagram from a folder agents may use is open in Draft Canvas."
+                },
+            )
+            .hint("Ask the person to open the diagram, or to save the draft to a folder agents may use.")
+        })
+}
+
+/// Refuses an argument a list doesn't take, and a cursor it didn't give: ignored, a misspelled filter
+/// answered with every diagram, and a stale cursor with the first page again.
+fn check_list_args(args: &Value, takes: &[&str]) -> Result<usize, ToolError> {
+    let wrong = |path: String, message: String| {
+        Err(ToolError::new("INVALID_INPUT", message).details(json!({"path": path})))
+    };
+    if let Some(key) = args
+        .as_object()
+        .and_then(|map| map.keys().find(|key| !takes.contains(&key.as_str())))
+    {
+        let key: String = key.chars().take(64).collect();
+        return wrong(
+            format!("/{key}"),
+            format!(
+                "{key} is not an argument here; it takes {}.",
+                takes.join(", ")
+            ),
+        );
+    }
+    match args.get("cursor") {
+        None | Some(Value::Null) => Ok(0),
+        Some(cursor) => match cursor
+            .as_str()
+            .and_then(|c| c.strip_prefix("o:"))
+            .and_then(|n| n.parse::<usize>().ok())
+        {
+            Some(offset) => Ok(offset),
+            None => wrong(
+                "/cursor".into(),
+                "cursor must be the one the page before gave. Leave it out to start again.".into(),
+            ),
+        },
+    }
 }
 
 /// Resolve again at the point of use: a page may spend seconds preparing a change, during which a
@@ -295,6 +364,8 @@ fn checked_path(projects: &[Project], path: &std::path::Path) -> Result<PathBuf,
 // ─── list_diagrams ──────────────────────────────────────────────────────────────────────────────
 
 const LIST_PAGE_MAX: usize = 50;
+/// A page nobody gave a size: rows cost about 190 bytes each, and most calls want the open diagram.
+const LIST_PAGE: usize = 25;
 /// A title lookup answers with at most this many candidates — enough to ask the person which.
 const QUERY_MAX: usize = 20;
 
@@ -305,6 +376,34 @@ fn title_key(title: &str) -> String {
         .collect::<Vec<_>>()
         .join(" ")
         .to_lowercase()
+}
+
+/// The words of a title or a path as someone would say them: no punctuation, no case.
+fn words_of(text: &str) -> Vec<String> {
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_lowercase)
+        .collect()
+}
+
+/// How well a diagram answers a query: 0 its title exactly, 1 the query is in its title, 2 every word
+/// of the query begins a word of its title or path, in any order. "checkout payments" is how someone
+/// asks for "Payments - Checkout", and it used to find nothing.
+fn query_rank(d: &Diagram, query: &str, words: &[String]) -> Option<u8> {
+    let title = title_key(&d.title);
+    if title == query {
+        return Some(0);
+    }
+    if title.contains(query) {
+        return Some(1);
+    }
+    let own = words_of(&format!("{} {}", d.title, d.path));
+    (!words.is_empty()
+        && words.iter().all(|word| {
+            own.iter()
+                .any(|candidate| candidate.starts_with(word.as_str()))
+        }))
+    .then_some(2)
 }
 
 async fn list(
@@ -329,15 +428,13 @@ async fn list(
         .unwrap_or(if query.is_some() {
             QUERY_MAX
         } else {
-            LIST_PAGE_MAX
+            LIST_PAGE
         });
-    let offset = args
-        .get("cursor")
-        .and_then(Value::as_str)
-        .and_then(|c| c.strip_prefix("o:"))
-        .and_then(|n| n.parse::<usize>().ok())
-        .unwrap_or(0);
+    let offset = check_list_args(args, &["query", "project", "limit", "cursor"])?;
     let project_filter = args.get("project").and_then(Value::as_str);
+    if let Some(name) = project_filter.filter(|name| !projects.iter().any(|p| p.name == *name)) {
+        return Err(no_such_project(projects, name));
+    }
     let active = agent.active();
     let listing = agent.index.listing(projects);
     // Resolved once, not per diagram listed; and the open one is found in this same walk; a second
@@ -347,21 +444,59 @@ async fn list(
         .and_then(|a| dunce::canonicalize(&a.path).ok());
     let is_open =
         |d: &Diagram| open_path.is_some() && dunce::canonicalize(&d.absolute).ok() == open_path;
-    let open_diagram = listing.diagrams.iter().find(|d| is_open(d)).cloned();
-    let mut all: Vec<Diagram> = listing
+    let open_diagram = listing
+        .diagrams
+        .iter()
+        .find(|d| is_open(d))
+        .cloned()
+        .or_else(|| {
+            // Deeper than the walk goes, and on screen all the same.
+            active
+                .as_ref()
+                .and_then(|a| scope::diagram_at(projects, &a.path))
+        });
+    // "The current diagram": what the person has open right now — which may not be the diagram this
+    // conversation has been working on, and is never substituted for it. Asked first: its revision is
+    // the page's while it holds unsaved edits, and its row in the list says the same one.
+    let active_said = match &active {
+        Some(open) => active_context(agent, app, open_diagram, open, calls).await,
+        None if agent.draft_open() => json!({
+            "savedToFile": false,
+            "note": "The person has a draft open that isn't saved to a file yet, so no tool can read or change it. Ask them to save it to a folder agents may use.",
+        }),
+        None => Value::Null,
+    };
+    let in_scope: Vec<Diagram> = listing
         .diagrams
         .into_iter()
         .filter(|d| project_filter.is_none_or(|p| d.project == p))
-        .filter(|d| {
-            query
-                .as_ref()
-                .is_none_or(|q| title_key(&d.title).contains(q.as_str()))
-        })
         .collect();
+    let in_scope_count = in_scope.len();
+    let known: std::collections::HashMap<String, String> = in_scope
+        .iter()
+        .map(|d| (d.diagram_id.clone(), d.revision.clone()))
+        .collect();
+    let mut titles: Vec<String> = Vec::new();
     // Exact title matches first: "update the Payments diagram" should find Payments before Payments v2.
-    if let Some(q) = &query {
-        all.sort_by_key(|d| title_key(&d.title) != *q);
-    }
+    // A match by its words is offered only where the query as given is in no title.
+    let all: Vec<Diagram> = match &query {
+        None => in_scope,
+        Some(q) => {
+            let words = words_of(q);
+            titles.extend(in_scope.iter().take(10).map(|d| d.title.clone()));
+            let mut ranked: Vec<(u8, Diagram)> = in_scope
+                .into_iter()
+                .filter_map(|d| query_rank(&d, q, &words).map(|rank| (rank, d)))
+                .collect();
+            ranked.sort_by_key(|(rank, _)| *rank);
+            let named = ranked.iter().any(|(rank, _)| *rank < 2);
+            ranked
+                .into_iter()
+                .filter(|(rank, _)| !named || *rank < 2)
+                .map(|(_, d)| d)
+                .collect()
+        }
+    };
     let mut counts = std::collections::HashMap::<&str, usize>::new();
     for d in &all {
         *counts.entry(d.diagram_id.as_str()).or_default() += 1;
@@ -378,10 +513,13 @@ async fn list(
                 "project": d.project,
                 "path": d.path,
                 "revision": d.revision,
-                "open": open,
             });
             if open {
+                item["open"] = json!(true);
                 item["dirty"] = json!(active.as_ref().is_some_and(|a| a.dirty));
+                if let Some(revision) = active_said.get("revision") {
+                    item["revision"] = revision.clone();
+                }
             }
             if counts.get(d.diagram_id.as_str()).copied().unwrap_or(0) > 1 {
                 item["duplicateId"] = json!(true);
@@ -396,8 +534,14 @@ async fn list(
     let mut result = json!({
         "diagrams": page,
         "projects": projects.iter().map(|p| p.name.clone()).collect::<Vec<_>>(),
+        "total": all.len(),
         "complete": next >= all.len(),
     });
+    if all.is_empty() && query.is_some() && in_scope_count > 0 {
+        // Nothing found is not nothing there: an agent told only the first drew the diagram again.
+        result["note"] = json!(format!("No title matches. {in_scope_count} {} in scope: list them without query before concluding it isn't there.", if in_scope_count == 1 { "diagram is" } else { "diagrams are" }));
+        result["titles"] = json!(titles);
+    }
     if next < all.len() {
         result["cursor"] = json!(format!("o:{next}"));
     }
@@ -407,13 +551,23 @@ async fn list(
         result["incompleteProjects"] = json!(listing.incomplete);
         result["note"] = json!("Some folders are too large to search in full, so diagrams deep inside them may be missing from this list.");
     }
-    // "The current diagram": what the person has open right now — which may not be the diagram this
-    // conversation has been working on, and is never substituted for it.
-    result["active"] = match &active {
-        Some(open) => active_context(agent, app, open_diagram, open, calls).await,
-        None => Value::Null,
-    };
-    let recent = agent.sessions.recent(&calls.session);
+    result["active"] = active_said;
+    // As they stand now, and only the ones still in scope: a revision from hours ago was a conflict.
+    let mut recent = agent.sessions.recent(&calls.session);
+    recent.retain_mut(|r| match known.get(&r.diagram_id) {
+        Some(revision) => {
+            r.revision = if result["active"]["diagramId"] == json!(r.diagram_id) {
+                result["active"]["revision"]
+                    .as_str()
+                    .unwrap_or(revision)
+                    .to_string()
+            } else {
+                revision.clone()
+            };
+            true
+        }
+        None => project_filter.is_some() || !listing.incomplete.is_empty(),
+    });
     if !recent.is_empty() {
         result["thisSession"] = json!(recent);
     }
@@ -778,8 +932,7 @@ async fn read_selection(
     args: &Value,
     calls: &CallRegistry,
 ) -> ToolResult {
-    let id = diagram_id(args)?;
-    let diagram = locate(agent, projects, &id)?;
+    let diagram = named_or_open(agent, projects, args)?;
     let context = diagram_context(agent, &diagram, false)?;
     to_page(agent, app, "read_selection", args, context, calls).await
 }
@@ -796,8 +949,7 @@ async fn diagram_history(
     args: &Value,
     calls: &CallRegistry,
 ) -> ToolResult {
-    let id = diagram_id(args)?;
-    let diagram = locate(agent, projects, &id)?;
+    let diagram = named_or_open(agent, projects, args)?;
     let context = diagram_context(agent, &diagram, false)?;
     to_page(agent, app, "diagram_history", args, context, calls).await
 }
@@ -1060,23 +1212,21 @@ async fn create(
     if projects.is_empty() {
         return Err(not_enabled());
     }
-    let project = match args.get("project").and_then(Value::as_str) {
+    let placed = agent.sessions.amending(&calls.session, args);
+    let named = placed.get("project").and_then(Value::as_str);
+    let project = match named {
         Some(name) => projects
             .iter()
             .find(|p| p.name == name)
             .cloned()
-            .ok_or_else(|| {
-                ToolError::new("OUT_OF_SCOPE", format!("{name} isn't a folder agents may use."))
-                    .details(json!({"projects": projects.iter().map(|p| &p.name).collect::<Vec<_>>()}))
-            })?,
-        None if projects.len() == 1 => projects[0].clone(),
-        None => {
-            return Err(ToolError::new(
+            .ok_or_else(|| no_such_project(projects, name))?,
+        None => usual_project(agent, projects, &calls.session).ok_or_else(|| {
+            ToolError::new(
                 "INVALID_INPUT",
                 "More than one folder is open to agents; say which with `project`.",
             )
-            .details(json!({"path": "/project", "projects": projects.iter().map(|p| &p.name).collect::<Vec<_>>()})))
-        }
+            .details(json!({"path": "/project", "projects": projects.iter().map(|p| &p.name).collect::<Vec<_>>()}))
+        })?,
     };
     let admission = admit(agent, "create_diagram", args, projects, calls, |entry| {
         recover_create(&agent.index, projects, entry)
@@ -1096,7 +1246,7 @@ async fn create(
         .map(title_key)
         .unwrap_or_default();
     if !title_asked.is_empty()
-        && args.get("allowDuplicateTitle").and_then(Value::as_bool) != Some(true)
+        && placed.get("allowDuplicateTitle").and_then(Value::as_bool) != Some(true)
     {
         let same: Vec<Value> = agent
             .index
@@ -1137,6 +1287,7 @@ async fn create(
     let composed = match to_page(agent, app, "create_diagram", args, context, calls).await {
         Ok(v) => v,
         Err(e) => {
+            agent.sessions.note_refused(&calls.session, &placed);
             fail(agent, &key, &e);
             return Err(e);
         }
@@ -1189,6 +1340,9 @@ async fn create(
     receipt["persisted"] = json!(true);
     receipt["state"] = json!("saved");
     receipt["path"] = json!(rel);
+    if named.is_none() && projects.len() > 1 {
+        receipt["project"] = json!(project.name);
+    }
     receipt["opened"] = json!(false);
     agent.sessions.note(
         &calls.session,
@@ -1211,7 +1365,7 @@ async fn create(
 
     // Opening is a side effect of *this* answer only; a replay never repeats it. Asked for by the agent
     // (`open`), or by the page when the person watched it being made where it replaces nothing.
-    let open_asked = args.get("open").and_then(Value::as_bool) == Some(true)
+    let open_asked = placed.get("open").and_then(Value::as_bool) == Some(true)
         || composed.get("openAfter").and_then(Value::as_bool) == Some(true);
     if open_asked {
         let state = app.state::<AppState>();
@@ -1247,6 +1401,42 @@ async fn create(
         });
     }
     Ok(receipt)
+}
+
+fn no_such_project(projects: &[Project], name: &str) -> ToolError {
+    let name: String = name.chars().take(100).collect();
+    ToolError::new(
+        "OUT_OF_SCOPE",
+        format!("{name} isn't a folder agents may use."),
+    )
+    .details(json!({"projects": projects.iter().map(|p| &p.name).collect::<Vec<_>>()}))
+}
+
+/// Where a new diagram goes when the request doesn't say and there is a choice: beside the last one this
+/// session made or changed, else beside the one on screen. With neither, it is asked. The receipt names
+/// the folder. Refused outright, a whole diagram was sent twice to add one word.
+fn usual_project(agent: &Agent, projects: &[Project], session: &str) -> Option<Project> {
+    if let [only] = projects {
+        return Some(only.clone());
+    }
+    let named = |diagram: Diagram| {
+        projects
+            .iter()
+            .find(|p| p.name == diagram.project && diagram.absolute.starts_with(&p.root))
+            .cloned()
+    };
+    agent
+        .sessions
+        .recent(session)
+        .first()
+        .and_then(|r| agent.index.find(projects, &r.diagram_id).ok())
+        .and_then(named)
+        .or_else(|| {
+            agent
+                .active()
+                .and_then(|a| scope::diagram_at(projects, &a.path))
+                .and_then(named)
+        })
 }
 
 /// What an unfinished create left behind, after a crash. The proof it reached the disk is the id minted
@@ -1911,12 +2101,7 @@ fn list_proposals(
         .and_then(Value::as_u64)
         .map(|n| (n as usize).clamp(1, LIST_PAGE_MAX))
         .unwrap_or(LIST_PAGE_MAX);
-    let offset = args
-        .get("cursor")
-        .and_then(Value::as_str)
-        .and_then(|c| c.strip_prefix("o:"))
-        .and_then(|n| n.parse::<usize>().ok())
-        .unwrap_or(0);
+    let offset = check_list_args(args, &["diagramId", "limit", "cursor"])?;
     let all: Vec<Proposal> = agent
         .with_proposals(|s| s.list(diagram_filter).into_iter().cloned().collect())
         .unwrap_or_default();
@@ -2659,6 +2844,151 @@ mod tests {
             root: dunce::canonicalize(dir).unwrap(),
             name: name.into(),
         }
+    }
+
+    #[test]
+    fn a_title_is_found_whole_first_and_by_its_words_last() {
+        let d = |title: &str, path: &str| Diagram {
+            diagram_id: "d".into(),
+            title: title.into(),
+            project: "P".into(),
+            path: path.into(),
+            revision: "f:1".into(),
+            absolute: PathBuf::from("/tmp/x"),
+        };
+        let rank = |title: &str, path: &str, query: &str| {
+            query_rank(&d(title, path), &title_key(query), &words_of(query))
+        };
+        assert_eq!(rank("Payments", "a.draftcanvas", "payments"), Some(0));
+        assert_eq!(rank("Payments v2", "a.draftcanvas", "payments"), Some(1));
+        assert_eq!(
+            rank("Payments - Checkout", "a.draftcanvas", "checkout payments"),
+            Some(2)
+        );
+        assert_eq!(
+            rank("Overview", "billing/map.draftcanvas", "billing overview"),
+            Some(2)
+        );
+        assert_eq!(rank("Payments", "a.draftcanvas", "orders payments"), None);
+        assert_eq!(rank("Payments", "a.draftcanvas", "--"), None);
+    }
+
+    #[test]
+    fn a_list_refuses_what_it_does_not_take() {
+        let takes = &["query", "cursor"];
+        assert_eq!(check_list_args(&json!({}), takes).unwrap(), 0);
+        assert_eq!(
+            check_list_args(&json!({"cursor": "o:25"}), takes).unwrap(),
+            25
+        );
+        for (args, path) in [
+            (json!({"title": "Orders"}), "/title"),
+            (json!({"cursor": "25"}), "/cursor"),
+            (json!({"cursor": 25}), "/cursor"),
+        ] {
+            let error = check_list_args(&args, takes).unwrap_err();
+            assert_eq!(error.code, "INVALID_INPUT");
+            assert_eq!(error.details.unwrap()["path"], json!(path));
+        }
+    }
+
+    #[test]
+    fn the_open_diagram_is_the_one_meant_where_it_can_be() {
+        let dir = tempfile::tempdir().unwrap();
+        let agent = Agent::new(dir.path());
+        let deep = dir.path().join("a/b/c/d/e/f/g/h");
+        std::fs::create_dir_all(&deep).unwrap();
+        let project = diagram_project(dir.path(), "P", "Orders", "d_orders0001");
+        diagram_project(&deep, "P", "Deep", "d_deep000001");
+        let projects = [project];
+        let open = |path: PathBuf| {
+            agent.set_active(Some(crate::agent::ActiveDoc {
+                handle: "h".into(),
+                path,
+                dirty: false,
+            }))
+        };
+        // Nothing open: a read that names nothing is told so, and a draft is said to be one.
+        assert_eq!(
+            named_or_open(&agent, &projects, &json!({}))
+                .unwrap_err()
+                .code,
+            "NOT_ACTIVE"
+        );
+        agent.set_draft_open(true);
+        assert!(named_or_open(&agent, &projects, &json!({}))
+            .unwrap_err()
+            .message
+            .contains("draft"));
+        agent.set_draft_open(false);
+        // Deeper than a walk goes, and found once it is on screen.
+        assert!(locate(&agent, &projects, "d_deep000001").is_err());
+        open(deep.join("Deep.draftcanvas"));
+        assert_eq!(
+            locate(&agent, &projects, "d_deep000001").unwrap().title,
+            "Deep"
+        );
+        assert_eq!(
+            named_or_open(&agent, &projects, &json!({})).unwrap().title,
+            "Deep"
+        );
+        // A copied file: refused while neither is open, and the open one once one is.
+        std::fs::copy(
+            dir.path().join("Orders.draftcanvas"),
+            dir.path().join("Orders copy.draftcanvas"),
+        )
+        .unwrap();
+        assert_eq!(
+            locate(&agent, &projects, "d_orders0001").unwrap_err().code,
+            "AMBIGUOUS_DIAGRAM"
+        );
+        open(dir.path().join("Orders copy.draftcanvas"));
+        assert_eq!(
+            locate(&agent, &projects, "d_orders0001").unwrap().path,
+            "Orders copy.draftcanvas"
+        );
+        // Outside every enabled folder it is nobody's.
+        let outside = tempfile::tempdir().unwrap();
+        diagram_project(outside.path(), "X", "Secret", "d_secret0001");
+        open(outside.path().join("Secret.draftcanvas"));
+        assert_eq!(
+            locate(&agent, &projects, "d_secret0001").unwrap_err().code,
+            "NOT_FOUND"
+        );
+        assert_eq!(
+            named_or_open(&agent, &projects, &json!({}))
+                .unwrap_err()
+                .code,
+            "NOT_ACTIVE"
+        );
+    }
+
+    #[test]
+    fn a_new_diagram_goes_beside_the_last_one_when_nobody_says_where() {
+        let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let agent = Agent::new(a.path());
+        let projects = [
+            diagram_project(a.path(), "A", "Orders", "d_orders0001"),
+            diagram_project(b.path(), "B", "Billing", "d_billing001"),
+        ];
+        let name = |session: &str| usual_project(&agent, &projects, session).map(|p| p.name);
+        assert_eq!(name("s"), None, "with nothing to go by, it is asked");
+        agent.set_active(Some(crate::agent::ActiveDoc {
+            handle: "h".into(),
+            path: a.path().join("Orders.draftcanvas"),
+            dirty: false,
+        }));
+        assert_eq!(name("s").as_deref(), Some("A"));
+        agent.sessions.note(
+            "s",
+            crate::agent::session::Recent {
+                diagram_id: "d_billing001".into(),
+                title: "Billing".into(),
+                revision: "f:1".into(),
+            },
+        );
+        assert_eq!(name("s").as_deref(), Some("B"));
+        assert_eq!(name("another").as_deref(), Some("A"));
     }
 
     #[test]
