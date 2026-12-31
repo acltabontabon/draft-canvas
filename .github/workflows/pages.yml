@@ -182,12 +182,14 @@ jobs:
       # test would fail every site deploy until the next release over a guide this commit moved or
       # removed, yet none of that Markdown is published and the release's CI checked its links.
       # build:web checks the links of the docs this deploys; this commit's own CI checks its tree.
+      # The semantics reference is the same: it lists what this commit's editor can say, so the first
+      # kind of shape or connector added after a release would stop every site deploy until the next.
       - name: Run the unit tests
         env:
           MIXED: ${{ steps.release.outcome == 'success' }}
         run: |
           if [ "$MIXED" = true ]; then
-            npm run test:coverage -- --exclude tests/docs.test.ts
+            npm run test:coverage -- --exclude tests/docs.test.ts --exclude tests/semantics-doc.test.ts
           else
             npm run test:coverage
           fi
