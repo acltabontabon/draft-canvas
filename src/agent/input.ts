@@ -19,6 +19,7 @@ import {
   type ConnectorKind,
   type EdgeSemantic,
   type NoteKind,
+  type QueueKind,
   type OpenPointKind,
   OPEN_POINT_KINDS,
   TEXT_ALIGNS,
@@ -47,7 +48,7 @@ import { cleanFailureDomain, cleanRecovery, cleanStandsAs } from '../document/st
 import { CREATE_FIELDS, ROOM_FIELDS, unknownFieldHint } from './fields';
 import { readPlace, readRoute, type PlaceSpec, type RouteSpec } from './placement';
 import { readSequences, SEQUENCE_LIMITS, type SequenceSpec } from './sequences';
-import { GROUP_KINDS, LINE_STYLE_NAMES, NOTE_FORM_NAMES, NOTE_KIND_NAMES, resolveType, suggestTypes, type LineStyleName, type NativeShape } from './vocabulary';
+import { ELEMENT_TYPE_NAMES, GROUP_KINDS, LINE_STYLE_NAMES, NOTE_FORM_NAMES, NOTE_KIND_NAMES, resolveType, suggestTypes, type LineStyleName, type NativeShape } from './vocabulary';
 
 /** What one request may carry. Published through `get_capabilities` and the tool schemas. */
 export const AGENT_LIMITS = {
@@ -161,6 +162,8 @@ export interface RelationshipSpec {
   replicationMode?: ReplicationMode;
   /** On a hand-off of messages: what it promises. */
   delivery?: DeliveryGuarantee;
+  /** Sent the other way round, from the reader to the topic it reads (`fromReader`). */
+  turned?: true;
 }
 
 export interface GroupSpec {
@@ -437,6 +440,8 @@ export class Reader {
   trustedEvidence = false;
   /** A reference in the request claimed where it was read from, and the claim was left off. */
   evidenceDropped = false;
+  /** A refusal of an unknown type has already given the types there are. */
+  typesListed = false;
 
   constructor(problems: Problems) {
     this.problems = problems;
@@ -578,6 +583,8 @@ export interface RoomContext {
     /** The boundary each of them stands in: a connector never ends at one that holds its other end. */
     parents?: ReadonlyMap<string, string | undefined>;
     relationships: Set<string>;
+    /** Which of `elements` hold messages, and how: what decides who reads whom (`fromReader`). */
+    messaging?: ReadonlyMap<string, QueueKind>;
     relationshipSemantics?: ReadonlyMap<string, EdgeSemantic | undefined>;
     /** The semantics of the relationships already running each way between two elements, keyed
      *  `from\u0000to` — so an add is held to the editor's one-ordinary-line-per-direction rule
@@ -606,6 +613,30 @@ export function boundaryDepths(nodes: readonly Pick<DraftNode, 'id' | 'type' | '
     depths.set(`${prefix}${node.id}`, count);
   }
   return depths;
+}
+
+/**
+ * The id of a relationship sent without one: its ends as sent, `orders-billing`, which is what a flow
+ * step in the same request can name it by. Most are never named, and forty of them written out were
+ * paid for in every create.
+ */
+export function relationshipId(item: Json, taken: ReadonlySet<string>, named: ReadonlySet<string> = taken): string | undefined {
+  if (typeof item.from !== 'string' || typeof item.to !== 'string') return undefined;
+  const base = `${item.from}-${item.to}`.slice(0, 60);
+  for (let n = 1; ; n += 1) {
+    const id = n === 1 ? base : `${base}-${n}`;
+    if (!taken.has(id) && !named.has(id)) return id;
+  }
+}
+
+/**
+ * What a relationship drawn from a reader to what holds its messages means. A queue or a stream may
+ * be read from that end (`consumes`); a topic only delivers, so its connector is turned to run from
+ * the topic. `undefined` for anything that is not a reader saying it reads.
+ */
+function fromReader(semantic: EdgeSemantic | undefined, from: QueueKind | '' | undefined, to: QueueKind | '' | undefined): { semantic: EdgeSemantic; turned?: true } | undefined {
+  if (from || !to || (semantic !== 'consumes' && semantic !== 'reads')) return undefined;
+  return to === 'topic' ? { semantic: 'deliversTo', turned: true } : { semantic: 'consumes' };
 }
 
 /** Reads a room: its elements, relationships, groups, flows and notes. References are resolved
@@ -687,7 +718,10 @@ export function readRoom(r: Reader, raw: Json, path: string, ctx: RoomContext): 
           typeWord
             ? `unknown type "${typeWord}"${suggestions.length ? ` — did you mean ${suggestions.map((s) => `"${s}"`).join(', ')}?` : ''} (get_capabilities lists every type)`
             : 'is required',
+          // The whole list, once: looking it up was another call before the same request again.
+          r.typesListed ? undefined : { types: ELEMENT_TYPE_NAMES },
         );
+        r.typesListed = true;
       }
     }
     const label = r.text(item.label, `${at}/label`, AGENT_LIMITS.labelLength, { required: true });
@@ -774,18 +808,21 @@ export function readRoom(r: Reader, raw: Json, path: string, ctx: RoomContext): 
     }
     return false;
   };
+  const messaging = new Map<string, QueueKind>([...nodes.flatMap((n) => (n.shape.type === 'queue' ? [[n.id, n.shape.queueKind ?? 'queue'] as const] : [])), ...(ctx.existing?.messaging ?? [])]);
   const relationships: RelationshipSpec[] = [];
   // Seeded with what the view already holds: an add drawing a second ordinary line beside an existing
   // one used to pass here (only its own batch was compared) and land as a duplicate the editor's own
   // Connect refuses.
   const pairs = new Map<string, { semantic?: EdgeSemantic }[]>([...(ctx.existing?.pairs ?? [])].map(([key, semantics]) => [key, semantics.map((semantic) => ({ semantic }))]));
+  // Ids the request does give, so one made for a relationship without an id never takes a later one's.
+  const named = new Set(Array.isArray(raw.relationships) ? raw.relationships.flatMap((e) => (isObject(e) && typeof e.id === 'string' ? [e.id] : [])) : []);
   r.array(raw.relationships, `${path}/relationships`, AGENT_LIMITS.relationshipsPerRequest).forEach((e, i) => {
     const at = `${path}/relationships/${i}`;
     const item = r.object(e, at, CREATE_FIELDS.relationship);
     if (!item) return;
-    const id = r.newId(item.id, `${at}/id`, ctx.taken);
-    const from = typeof item.from === 'string' ? item.from : undefined;
-    const to = typeof item.to === 'string' ? item.to : undefined;
+    const id = r.newId(item.id ?? relationshipId(item, ctx.taken, named), `${at}/id`, ctx.taken);
+    let from = typeof item.from === 'string' ? item.from : undefined;
+    let to = typeof item.to === 'string' ? item.to : undefined;
     if (!from || !endIds.has(from)) r.problems.add('INVALID_REFERENCE', `${at}/from`, from ? `no element "${from}" in this view` : 'is required');
     if (!to || !endIds.has(to)) r.problems.add('INVALID_REFERENCE', `${at}/to`, to ? `no element "${to}" in this view` : 'is required');
     if (from && to && (stands(from, to) || stands(to, from))) {
@@ -794,7 +831,7 @@ export function readRoom(r: Reader, raw: Json, path: string, ctx: RoomContext): 
     }
     if (from && from === to) r.problems.add('UNSUPPORTED', at, 'a relationship from an element to itself is not supported; describe the loop in the label of a note instead');
     const label = r.text(item.label, `${at}/label`, AGENT_LIMITS.relationshipLabelLength, { singleLine: true });
-    const semantic = r.oneOf(item.semantic, `${at}/semantic`, EDGE_SEMANTICS);
+    let semantic = r.oneOf(item.semantic, `${at}/semantic`, EDGE_SEMANTICS);
     const kind = r.oneOf(item.kind, `${at}/kind`, CONNECTOR_KINDS);
     const directed = r.bool(item.directed, `${at}/directed`);
     const async = r.bool(item.async, `${at}/async`);
@@ -812,8 +849,16 @@ export function readRoom(r: Reader, raw: Json, path: string, ctx: RoomContext): 
     const compensationDescription = r.text(item.compensationDescription, `${at}/compensationDescription`, LIMITS.maxDescriptionLength);
     const evidence = readEvidence(r, item.evidence, `${at}/evidence`);
     const attachments = readAttachments(r, item.attachments, `${at}/attachments`);
-    const route = item.route !== undefined ? readRoute(r, item.route, `${at}/route`) : undefined;
+    let route = item.route !== undefined ? readRoute(r, item.route, `${at}/route`) : undefined;
     const proposed = readProposed(r, item.proposed, `${at}/proposed`);
+    // "Billing consumes the orders topic", sent from billing: a topic is never consumed from that end,
+    // so it was drawn as Billing publishing to it, the opposite of what was said.
+    const reads = fromReader(semantic, from && messaging.get(from), to && messaging.get(to));
+    if (reads) semantic = reads.semantic;
+    if (reads?.turned) {
+      [from, to] = [to, from];
+      if (route) route = { ...(route.to ? { from: route.to } : {}), ...(route.from ? { to: route.from } : {}), ...(route.via ? { via: [...route.via].reverse() } : {}) };
+    }
     if (!id || !from || !to || from === to || !endIds.has(from) || !endIds.has(to)) return;
     const spec: RelationshipSpec = {
       id,
@@ -840,12 +885,13 @@ export function readRoom(r: Reader, raw: Json, path: string, ctx: RoomContext): 
       ...(evidence?.length ? { evidence } : {}),
       ...(route ? { route } : {}),
       ...(proposed ? { proposed } : {}),
+      ...(reads?.turned ? { turned: true } : {}),
     };
     const key = `${from}\u0000${to}`;
     const same = pairs.get(key) ?? [];
     // Recovery actions can share a direction; ordinary relationships still have one line per pair.
     if (spec.semantic !== 'compensates' && same.some((edge) => edge.semantic !== 'compensates')) {
-      r.problems.add('UNSUPPORTED', at, `an ordinary relationship already runs from "${from}" to "${to}"; draw it once and tell each exchange in a flow step's caption, or draw the reverse direction`);
+      r.problems.add('UNSUPPORTED', at, `${id ? `"${id}": ` : ''}an ordinary relationship already runs from "${from}" to "${to}"; draw it once and tell each exchange in a flow step's caption, or draw the reverse direction`);
       return;
     }
     same.push(spec);
@@ -1426,6 +1472,7 @@ export function readCreate(raw: unknown, resolved?: AgentStarter): CreateSpec {
       elements: new Set(ids.nodes.filter((n) => !n.group).map((n) => n.id)),
       groups: new Set(ids.nodes.filter((n) => n.group).map((n) => n.id)),
       relationships: new Set(ids.edges),
+      messaging: new Map(chosen.file.nodes.flatMap((n) => (n.type === 'queue' ? [[`${starter!.prefix}${n.id}`, n.queueKind ?? 'queue'] as const] : []))),
       relationshipSemantics: new Map(ids.edges.map((id, index) => [id, chosen.file.edges[index]?.semantic])),
       groupDepths: boundaryDepths(chosen.file.nodes, starter.prefix),
     };

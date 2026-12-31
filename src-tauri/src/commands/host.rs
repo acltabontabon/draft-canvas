@@ -93,8 +93,9 @@ pub async fn report_state(app: AppHandle, state: ReportedState) -> Result<(), Ap
         if let Some(watches) = crate::util::lock(&shared.watches).as_mut() {
             watches.pin(file.as_deref().and_then(std::path::Path::parent));
         }
-        app.state::<std::sync::Arc<crate::agent::Agent>>()
-            .set_active(active);
+        let agent = app.state::<std::sync::Arc<crate::agent::Agent>>();
+        agent.set_active(active);
+        agent.set_draft_open(matches!(state, ReportedState::Quick { .. }));
         apply_state(app, &state, file);
         Ok(())
     })

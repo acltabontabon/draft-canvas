@@ -25,6 +25,19 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 - A boundary grows when you drop a shape over its edge.
 - `kafka` offers a topic and a cluster, and `amazon msk` finds exactly that.
 - Mermaid arrows to a subgraph are kept, and end at its boundary.
+- Agents draw and edit with far less back and forth: a refused diagram is corrected in a few words
+  instead of sent again, common names like `postgresql` or `webapp` are understood, and reading a view
+  to edit it takes one call instead of several.
+- Agents find a diagram by any words of its title, and are told what they cannot see when a draft
+  isn't saved yet.
+
+#### Fixed
+
+- An agent saying a service consumes a topic drew it publishing to the topic instead.
+- An agent taking a shape out of a boundary was refused; the shape now moves clear of it.
+- An agent replacing a shape under the same id in one change was refused.
+- Agents are told when removing a connector takes steps out of a flow.
+- An agent's arrange that moved nothing no longer adds an undo step.
 
 ## [2.1.0] - 2026-12-29
 

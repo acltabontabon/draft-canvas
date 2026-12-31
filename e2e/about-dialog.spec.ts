@@ -123,9 +123,13 @@ test('What’s New leads to the full notes and back to where it was', async ({ p
   await expect(dialog).toHaveAccessibleName('What’s New');
 
   const more = dialog.getByRole('button', { name: /Read the full release notes/ });
-  await more.scrollIntoViewIfNeeded();
+  // Left from the foot of the page, so there is a place to come back to. Pressed from the keyboard:
+  // a click Playwright has to try again scrolls the page itself, after the place was read.
+  await more.focus();
+  await view(dialog).evaluate((node) => node.scrollTo(0, node.scrollHeight));
   const left = await scrollTop(dialog);
-  await more.click();
+  expect(left).toBeGreaterThan(0);
+  await more.press('Enter');
   await expect(dialog).toHaveAccessibleName(/^Version .+ release notes$/);
   await expect(section(dialog, /What’s New/)).toHaveAttribute('aria-current', 'page');
 

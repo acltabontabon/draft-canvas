@@ -62,6 +62,8 @@ pub struct Agent {
     inflight: Mutex<HashMap<String, InflightRequest>>,
     pub(crate) index: scope::DiagramIndex,
     active: Mutex<Option<ActiveDoc>>,
+    /// A Quick Draft is on screen: a diagram with no file yet, which no tool can reach.
+    draft_open: AtomicBool,
     /// Page request id → ledger key, for updates: the gate records itself in the ledger.
     pub(crate) gates: Mutex<HashMap<u64, String>>,
     /// The diagrams each agent session created or changed (see `session`).
@@ -91,6 +93,7 @@ impl Agent {
             sessions: session::Sessions::default(),
             progress: Mutex::default(),
             connections: AtomicUsize::new(0),
+            draft_open: AtomicBool::new(false),
             background_ready: AtomicBool::new(false),
         }
     }
@@ -236,6 +239,14 @@ impl Agent {
 
     pub fn set_active(&self, active: Option<ActiveDoc>) {
         *lock(&self.active) = active;
+    }
+
+    pub fn set_draft_open(&self, open: bool) {
+        self.draft_open.store(open, Ordering::Relaxed);
+    }
+
+    pub fn draft_open(&self) -> bool {
+        self.draft_open.load(Ordering::Relaxed)
     }
 
     pub fn active(&self) -> Option<ActiveDoc> {

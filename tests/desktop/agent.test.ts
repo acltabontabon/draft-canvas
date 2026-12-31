@@ -1455,3 +1455,29 @@ describe('linked junctions through agent requests', () => {
     expect(written.document.nodes.find((n) => n.id === 'orders')!.inside!.nodes.find((n) => n.id === 'in')!.text).toBe('Settle');
   });
 });
+
+describe('a refused create', () => {
+  const nodes = [{ id: 'a', type: 'service', label: 'A' }, { id: 'b', type: 'flibbertigibbet', label: 'B' }];
+
+  it('is kept for its session, and corrected by naming only what changes', async () => {
+    const context = { diagramId: 'd_minted000009', session: 's1' };
+    const refused = await request('create_diagram', { requestId: 'c1', title: 'New', nodes, edges: [{ source: 'a', target: 'b' }] }, context) as { ok: boolean; error?: { code: string; hint?: string } };
+    expect(refused.error).toMatchObject({ code: 'UNSUPPORTED_TYPE', hint: expect.stringContaining('amend: "c1"') });
+    // The shell passes on 500 characters of a hint, and an id may be 128.
+    expect(refused.error!.hint!.length).toBeLessThan(370);
+    const amend = { requestId: 'c2', title: 'New', amend: 'c1', picture: false, ops: [{ op: 'update', id: 'b', set: { type: 'worker' } }] };
+    expect(await request('create_diagram', amend, { ...context, session: 's2' })).toMatchObject({ ok: false, error: { code: 'NOT_FOUND' } });
+    const made = await request('create_diagram', amend, context);
+    expect(made).toMatchObject({ ok: true, value: { title: 'New' } });
+    expect(made.value!.text).toContain('a-b');
+  });
+
+  it('amended and refused again, is amended from where it got to', async () => {
+    const context = { diagramId: 'd_minted000010', session: 's3' };
+    await request('create_diagram', { requestId: 'c1', title: 'New', nodes: [...nodes, { id: 'c', type: 'gizmotron', label: 'C' }] }, context);
+    const fix = (id: string) => [{ op: 'update', id, set: { type: 'service' } }];
+    expect(await request('create_diagram', { requestId: 'c2', title: 'New', amend: 'c1', ops: fix('b') }, context)).toMatchObject({ ok: false, error: { code: 'UNSUPPORTED_TYPE' } });
+    expect(await request('create_diagram', { requestId: 'c3', title: 'New', amend: 'c2', ops: fix('c') }, context)).toMatchObject({ ok: true });
+    expect(await request('create_diagram', { requestId: 'c4', title: 'New', amend: 'c2' }, context)).toMatchObject({ ok: false, error: { code: 'INVALID_INPUT' } });
+  });
+});

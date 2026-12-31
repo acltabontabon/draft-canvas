@@ -12,9 +12,10 @@ import { applyUpdate, type PatchResult } from './patch';
 import { trustEvidence } from './input';
 import { prepareProposal, type PreparedProposal } from './proposal';
 import { silent, type Report } from './progress';
-import { elsewhereFix, problemDetails, smallestArrange, type QualityReport } from './quality';
+import { fixedIds } from '../document/held';
+import { elsewhereFix, problemDetails, smallestArrange, type QualityIssue, type QualityReport } from './quality';
 import { planArrange, planTidy, type ArrangePlanResult, type ArrangePreset, type TidyPlanResult } from './layoutPlan';
-import { withDeadline } from './route';
+import { pastDeadline, withDeadline } from './route';
 import { legibilityOf, type Legibility } from './legibility';
 import { arrangeAsked, changeWarnings, recoveryFor, routingAdvice, shapeOfView, type ArrangeAsked, type Recovery } from './advice';
 import { readingDirectionOf } from './arrange';
@@ -63,6 +64,8 @@ export type JobResult =
       /** When there are problems, or what was added fits badly (`changeWarnings`): the smallest op
        *  that would make room (an `arrange` over a scope). */
       suggestedOp?: Record<string, unknown>;
+      /** When no arrange could clear them: something locked, or too many connectors for one view. */
+      noArrange?: true;
       /** When every problem is in another view, which no op of this request reaches: what to do instead. */
       elsewhere?: string;
       /** When there are problems and the request arranged: what its arrange held fixed (`constrainedHint`). */
@@ -117,7 +120,12 @@ export function runJob(job: Job, deadline: number, report: Report = silent): Job
       ? changeWarnings(updateMetrics(before, view, reads), disturbedBy(legibilityOf(before.nodes, before.edges), legibility, wasEdges), view, reads)
       : [];
     // An arrange for what does not fit, or failing that for what fits badly: the same op either way.
-    const suggestedOp = view && here.length ? smallestArrange(view, here) : view && strained.length && !issues.length ? smallestArrange(view, strained) : undefined;
+    // Not for what an arrange can't change: a locked shape keeps its size and a locked boundary what it
+    // holds, and a view with too many connectors for one picture has as many however it is laid out.
+    const fixed = view ? fixedIds(view.nodes) : new Set<string>();
+    const locked = (issue: QualityIssue) => (issue.kind === 'clipped-text' ? fixed.has(issue.ids[0]!) : issue.kind === 'outside-group' && fixed.has(issue.ids[1]!));
+    const arrangeable = here.filter((issue) => issue.kind !== 'dense-crossings' && !locked(issue));
+    const suggestedOp = view && here.length ? (arrangeable.length ? smallestArrange(view, arrangeable) : undefined) : view && strained.length && !issues.length ? smallestArrange(view, strained) : undefined;
     const proportion = view && legibility ? proportionFindings(view, measureContext()) : undefined;
     // Advised only about what the edit touched, and about a small overview only when the edit is what
     // made it small: the view as it was is measured for that one question.
@@ -128,14 +136,28 @@ export function runJob(job: Job, deadline: number, report: Report = silent): Job
       const edge = edgeOf.get(id);
       return result.touched.has(id) || Boolean(edge && (result.touched.has(edge.source) || result.touched.has(edge.target)));
     };
+    // One op tried on the diagram as this change leaves it: whether its lines then read better.
+    const helps = (op: Record<string, unknown>): boolean => {
+      if (issues.length || pastDeadline()) return false;
+      try {
+        const tried = viewOf(applyUpdate(result.file, job.path, [op], undefined).file, job.path);
+        const after = tried && legibilityOf(tried.nodes, tried.edges);
+        return Boolean(after && legibility && after.crossings + after.detours.length + after.unresolved.length < legibility.crossings + legibility.detours.length + legibility.unresolved.length);
+      } catch {
+        return false;
+      }
+    };
     return {
       kind: 'update',
       file: result.file,
-      unchanged: result.file === job.file,
+      // By what it says, not by identity: an arrange that moved nothing builds a new file all the same,
+      // and was written, given a revision and an undo step, and reported as applied.
+      unchanged: result.file === job.file || JSON.stringify(result.file) === JSON.stringify(job.file),
       counts: result.counts,
       // How the edit's own connectors could read better comes first: it is the advice to act on now.
-      advisories: [...(view && legibility ? routingAdvice(view, legibility, result.touched) : []), ...(proportion ? proportionAdvice(proportion, mine, !wasSparse) : []), ...result.advisories],
-      problems: issues.map((issue) => issue.message),
+      advisories: [...(view && legibility ? routingAdvice(view, legibility, result.touched, helps) : []), ...(proportion ? proportionAdvice(proportion, mine, !wasSparse) : []), ...result.advisories],
+      problems: issues.map((issue) => (issue.view || !locked(issue) ? issue.message : `${issue.message.replace(/\.$/, '')} ("${issue.ids[issue.kind === 'clipped-text' ? 0 : 1]}" is position-locked by the person, so it can't grow).`)),
+      ...(here.length && !arrangeable.length ? { noArrange: true as const } : {}),
       ...(issues.length
         ? {
             refusal: {
@@ -150,7 +172,8 @@ export function runJob(job: Job, deadline: number, report: Report = silent): Job
                 },
                 (found, at) => {
                   const room = viewOf(result.file, [...at]);
-                  return room ? smallestArrange(room, found) : undefined;
+                  const able = found.filter((issue) => issue.view || !locked(issue));
+                  return room && able.length ? smallestArrange(room, able) : undefined;
                 },
                 job.path,
               ),
