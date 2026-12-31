@@ -182,10 +182,19 @@ export function InspectorSelect({
     // back to the window when there's no such ancestor (e.g. this component rendered standalone).
     const flowRoot = trigger.closest('.react-flow');
     const flowRect = flowRoot?.getBoundingClientRect();
-    const viewTop = flowRect?.top ?? 0;
-    const viewBottom = flowRect?.bottom ?? window.innerHeight;
     const viewLeft = flowRect?.left ?? 0;
     const viewRight = flowRect?.right ?? window.innerWidth;
+    // The bars that float over the canvas's corners cover a menu as its edge would: a list opened from
+    // the last line of a tall editor lay under them, with the option to press beneath a button.
+    const reach = { left: triggerRect.right - naturalWidth, right: triggerRect.left + naturalWidth };
+    let viewTop = flowRect?.top ?? 0;
+    let viewBottom = flowRect?.bottom ?? window.innerHeight;
+    for (const bar of document.querySelectorAll('.dc-toolbar > *, .dc-status > *')) {
+      const rect = bar.getBoundingClientRect();
+      if (rect.width === 0 || rect.right <= reach.left || rect.left >= reach.right) continue;
+      if (rect.top >= triggerRect.bottom) viewBottom = Math.min(viewBottom, rect.top);
+      else if (rect.bottom <= triggerRect.top) viewTop = Math.max(viewTop, rect.bottom);
+    }
 
     // Clamp each direction's available space by the canvas edge and, if `avoidRect` sits on
     // that side of the trigger, its edge too — opening toward it is exactly what this avoids.

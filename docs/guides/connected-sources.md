@@ -15,8 +15,7 @@ about sources anywhere.
 
 ## Connect a source
 
-1. Run **Connect a source…** in `⌘K`, or right-click the canvas and choose it. The **Sources**
-   panel opens in the corner of the canvas.
+1. Run **Connect a source…** in `⌘K`. The **Sources** panel opens in the corner of the canvas.
 2. Choose **Connect a folder…** and pick the folder in the system's own dialog. The diagram lists
    it as a source, named after the folder. Nothing is read yet.
 3. Choose **Read**. One line says how far it is (**Reading 14 of 120 files**), with **Cancel**.

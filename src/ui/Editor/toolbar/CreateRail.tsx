@@ -8,7 +8,7 @@ import { ShapePicker } from './ShapePicker';
 import { PENCIL_TOOLTIP } from '../ink/pencilCopy';
 import { PencilRail } from '../ink/PencilRail';
 import { dragOut } from './dragOut';
-import { ToolGlyph } from './ToolGlyph';
+import { ToolGlyph } from '../../common/ToolGlyph';
 import { takeArrow } from '../../../commands/arrowTool';
 import { shownShortcut, useKeymap } from '../../../commands/keymap';
 import { plainShortcut } from '../../../lib/platform';

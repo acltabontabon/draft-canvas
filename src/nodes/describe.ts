@@ -759,7 +759,7 @@ function centredLabel(
   const right = options.right ?? 0;
   const maxWidth = Math.max(16, node.width - PADDING * 2 - left - right);
   // A name with C4 detail under it is a block that can fill the shape: kept clear of the kind's own
-  // chrome at the top (a cap, window dots) and of the bottom edge.
+  // chrome at the top (a cap) and of the bottom edge.
   const pad = hasC4Text(node) ? C4_BLOCK_PAD : 0;
   const available = node.height - options.top - options.bottom - pad * 2;
 
@@ -919,41 +919,6 @@ function ellipse(node: DraftNode, ctx: DescribeContext): Shape[] {
 /** How far a corner mark sits in from a card's own edge. */
 const MARK_INSET = 12;
 
-/**
- * A short row of dots in a card's top-right corner — the window-chrome cue that says "a running
- * thing," and the one mark the Service and Component families share. Filled, not stroked: at this
- * size a hairline ring reads as mush.
- *
- * This is deliberately all that is left of a larger experiment. Every kind used to carry a
- * left-hand line-art glyph as well (a cube for a Service, a gear for a Worker, a plug for an
- * Adapter); they were dropped because the silhouettes already do that work — a notch is an API, a
- * double card is a Worker, a dashed outline is a Port — and a row of icon-and-label cards read as
- * a stock icon set rather than as this library.
- */
-function dotsGlyph(rightX: number, cy: number, count: number, color: string, labels: readonly Shape[]): Shape[] {
-  const r = 1.7;
-  const gap = 5;
-  // At a small size a wrapped name can reach the corner. The name wins over decorative chrome.
-  const left = rightX - (count - 1) * gap - r;
-  const right = rightX + r;
-  const crowded = labels.some((shape) => {
-    if (shape.t !== 'text') return false;
-    const textLeft = shape.align === 'middle' ? shape.x - shape.layout.width / 2 : shape.align === 'end' ? shape.x - shape.layout.width : shape.x;
-    return textLeft < right + 2 && textLeft + shape.layout.width > left - 2 &&
-      shape.y < cy + r + 2 && shape.y + shape.layout.height > cy - r - 2;
-  });
-  if (crowded) return [];
-  const dots: Shape[] = Array.from({ length: count }, (_, i) => ({
-    t: 'ellipse',
-    cx: rightX - i * gap,
-    cy,
-    rx: r,
-    ry: r,
-    fill: color,
-  }));
-  return [{ t: 'group', children: dots }];
-}
-
 /* -------------------------------------------------------------- replicas -- */
 
 /** How far the card behind a replicated Service shows. */
@@ -991,7 +956,7 @@ function replicated(node: DraftNode, ctx: DescribeContext): Shape[] {
 }
 
 /** The `×N` itself: the variant tag's font, muted, bottom-left of the front card. Left out when
- *  a long name reaches that corner — the name wins over the mark, as it does over the corner dots. */
+ *  a long name reaches that corner: the name wins over the mark. */
 function replicaMark(width: number, height: number, count: number, ctx: DescribeContext, shapes: readonly Shape[]): Shape[] {
   const layout = layoutText(`×${count}`, {
     font: FONTS.variantTag,
@@ -1021,7 +986,7 @@ function replicaMark(width: number, height: number, count: number, ctx: Describe
  * The Service family's cap: a band across the card's top in the outline's own colour, so it reads as
  * that edge drawn thicker. It was 4px in the darker chip colour, which made a Service the heaviest
  * thing in any diagram: a lid on a box, sitting next to a Queue and a Data Store drawn in outline
- * alone. Small marks (the corner dots, a Scheduler's ticks, an Actor's bar) keep the chip colour:
+ * alone. Small marks (a Scheduler's ticks, an Actor's bar) keep the chip colour:
  * they are too small to weigh anything, and too small to read in the outline's lighter grey.
  */
 const SERVICE_CAP = 3;
@@ -1076,10 +1041,6 @@ function serviceGeneric(node: DraftNode, ctx: DescribeContext): Shape[] {
       { fill: palette.fill, stroke: { color: palette.line, width: 1.5 }, shadow: true },
     ),
     serviceCap({ x: 0.75, y: 0.75, w: node.width - 1.5, h: node.height - 1.5, r: corner(ctx, 8) }, palette),
-    // Window-chrome dots, top-right: the family's "this is a running thing" cue. Generic gets the
-    // full three; Worker gets two, so the two kinds stay distinguishable by the mark as well as
-    // by the silhouette.
-    ...dotsGlyph(node.width - MARK_INSET, capHeight + 9, 3, palette.chip, label),
     ...label,
   ];
 }
@@ -1115,7 +1076,7 @@ function serviceExternal(node: DraftNode, ctx: DescribeContext): Shape[] {
 
 /**
  * The arrow out of an External card's top-right corner, its point at (`tipX`, `tipY`). Left out
- * when a wrapped name reaches the corner: the name wins over the mark, as it does over the dots.
+ * when a wrapped name reaches the corner: the name wins over the mark.
  */
 function leavingArrow(tipX: number, tipY: number, color: string, labels: readonly Shape[]): Shape[] {
   const reach = 9;
@@ -1602,7 +1563,6 @@ function componentGeneric(node: DraftNode, ctx: DescribeContext): Shape[] {
   const label = centredLabel(node, ctx, { top: 0, bottom: 0, color: '' });
   return [
     outlineShape(node.id, ctx, rect, { fill: palette.fill, stroke: componentStroke(ctx, node), shadow: true }),
-    ...dotsGlyph(node.width - MARK_INSET, 10, 3, palette.chip, label),
     ...label,
   ];
 }

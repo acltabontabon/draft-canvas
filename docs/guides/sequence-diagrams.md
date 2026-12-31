@@ -97,7 +97,7 @@ both.
 
 **Timeline note** draws a note over one or two participants, on its own row.
 
-To attach detail to a message, right-click it and choose **Attach note** or **Attach code**, or drag
+To attach detail to a message, right-click it and choose **Attach note**, run **Attach code** from `⌘K`, or drag
 a canvas note or code card onto the arrow until **Attach to message** appears. Click a chip below the
 arrow to reopen its card. Cards move with the message.
 

@@ -335,7 +335,7 @@ describe('where the actions are', () => {
     expect(doc().nodes.filter((entry) => entry.serviceKind === 'api')).toHaveLength(0);
   });
 
-  it('puts one of the connector’s two in its right-click menu: the proxy that is there, or a new one', () => {
+  it('are the palette’s, and take no row of the connector’s right-click menu', () => {
     const database = add({ type: 'database', databaseKind: 'sql', x: 600, y: 0, text: 'Orders DB' });
     const orders = add({ type: 'service', x: 0, y: 0, text: 'Orders' });
     const edge = store().connect(orders.id, database.id)!;
@@ -343,11 +343,12 @@ describe('where the actions are', () => {
       store().setSelection({ nodes: [], edges: [edge.id] });
       return ids(menuItemsOf(contextMenuCommandsFor(context(), { kind: 'edge', id: edge.id }, { x: 0, y: 0 })).map((item) => item.command)).filter((id) => id === 'insert-pooler' || id === 'edge-through-proxy');
     };
-    expect(menu()).toEqual(['insert-pooler']);
+    expect(menu()).toEqual([]);
+    expect(ids(edgeCommands(context(), edge))).toContain('insert-pooler');
     const proxy = add({ type: 'service', serviceKind: 'database-proxy', x: 300, y: 300, text: 'PgBouncer' });
     store().connect(proxy.id, database.id);
-    expect(menu()).toEqual(['edge-through-proxy']);
-    expect(ids(edgeCommands(context(), edge))).toContain('insert-pooler');
+    expect(menu()).toEqual([]);
+    expect(ids(edgeCommands(context(), edge))).toEqual(expect.arrayContaining(['insert-pooler', 'edge-through-proxy']));
   });
 });
 

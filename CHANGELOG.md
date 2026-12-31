@@ -43,6 +43,11 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 
 #### Changed
 
+- **Shorter menus and panels** — Right-click shows what most shapes need, and **More…** has the rest.
+  A selected shape or connector says what it is and offers the next step, with everything else under
+  **Details**. <!-- highlight -->
+- What **Check this diagram** finds is in `⌘K`, no longer counted in the corner of the canvas.
+- A plain Service or Component is a box and its name, without the three dots.
 - A boundary grows when you drop a shape over its edge.
 - What you add goes where it belongs: into the selected boundary when you add it by name, and into the
   boundary of the shape you add it beside. People, the Internet and outside systems go beside it.

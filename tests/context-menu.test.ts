@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ariaShortcut, asksForMenu, plainShortcut } from '../src/lib/platform';
 import { contextMenuCommandsFor, menuItemsOf, MORE_COMMANDS, TURN_INTO, type ContextMenuEntry } from '../src/commands/contextMenu';
+import { commandsFor } from '../src/commands/registry';
 import type { CommandContext } from '../src/commands/types';
 import { createDocument } from '../src/document/factory';
 import { inkOf } from '../src/document/ink';
@@ -29,15 +30,15 @@ function reset() {
 /** A menu without the **More…** row every menu ends with (`withMore`), which has tests of its own below. */
 const curated = (entries: ContextMenuEntry[]) => {
   const last = entries[entries.length - 1];
-  return last?.type === 'command' && last.command.id === MORE_COMMANDS ? entries.slice(0, -2) : entries;
+  return last?.type === 'command' && last.command.id === MORE_COMMANDS ? entries.slice(0, -1) : entries;
 };
 
-/** Every runnable item's id, grid cells and icon buttons included. */
+/** Every runnable item's id, tiles and icon buttons included. */
 const idsOf = (entries: ContextMenuEntry[]) => menuItemsOf(curated(entries)).map((item) => item.command.id);
 
-/** The menu's shape: a row per command id, `sep`, `header`, and one token per grid or icon row. */
+/** The menu's shape: a row per command id, `header`, and one token per set of tiles or icon row. */
 const layout = (entries: ContextMenuEntry[]) =>
-  curated(entries).map((entry) => (entry.type === 'command' ? entry.command.id : entry.type === 'separator' ? 'sep' : entry.type));
+  curated(entries).map((entry) => (entry.type === 'command' ? entry.command.id : entry.type));
 
 const itemFor = (entries: ContextMenuEntry[], id: string) => menuItemsOf(entries).find((item) => item.command.id === id)!;
 
@@ -46,45 +47,25 @@ const pane = (ctx: CommandContext, position = { x: 0, y: 0 }) => contextMenuComm
 describe('contextMenuCommandsFor — empty canvas', () => {
   beforeEach(reset);
 
-  it('offers every shape preset, including Boundary, architecture shapes first', () => {
-    const list = idsOf(pane(stubContext()));
-    expect(list).toEqual([
-      'paste',
-      'add-service',
-      'add-database',
-      'add-queue',
-      'add-actor',
-      'add-component',
-      'add-boundary',
-      'add-note',
-      'add-code',
-      'add-text',
-      'add-ellipse',
-      'fit',
-      // What acts on the whole diagram, now that the header has no ⋯.
-      'find-replace',
-      'appearance',
-      // Otherwise only ⌘K leads to it on a diagram that lists no source.
-      'sources-connect',
-    ]);
+  it('offers the shapes most drawings are made of, then what to do with the canvas', () => {
+    expect(idsOf(pane(stubContext()))).toEqual(['add-service', 'add-database', 'add-queue', 'add-actor', 'add-boundary', 'add-note', 'paste', 'fit']);
   });
 
-  it('labels the shape grid by shape alone — the grid is already headed "Add here"', () => {
-    const grid = pane(stubContext()).find((entry) => entry.type === 'grid')!;
-    expect(grid.label).toBe('Add here');
-    expect(grid.items.map((item) => item.label).slice(0, 3)).toEqual(['Service', 'Data Store', 'Queue']);
+  it('labels the tiles by shape alone — the menu is already headed "Add here"', () => {
+    const entries = pane(stubContext());
+    expect(entries[0]).toMatchObject({ type: 'header', title: 'Add here' });
+    const tiles = entries.find((entry) => entry.type === 'tiles')!;
+    expect(tiles.items.map((item) => item.label).slice(0, 3)).toEqual(['Service', 'Data Store', 'Queue']);
+    expect(tiles.items.map((item) => item.glyph)).toContainEqual({ shape: 'boundary' });
   });
 
-  it('offers Undo, Tidy up and Rearrange layout once there is something to undo and arrange', () => {
+  it('offers Tidy up once there is something to tidy, and leaves laying out again to the palette', () => {
     useEditorStore.getState().addNode({ type: 'service', x: 0, y: 0 });
     // A new shape arrives selected; with nothing selected the menu speaks of the whole view.
     useEditorStore.getState().setSelection({ nodes: [], edges: [] });
     const entries = pane(stubContext());
-    expect(idsOf(entries)).toEqual(expect.arrayContaining(['undo', 'select-all', 'fit', 'tidy', 'arrange']));
-    // The gentle, previewed cleanup comes first; laying everything out again says that it does.
-    expect(idsOf(entries).indexOf('tidy')).toBeLessThan(idsOf(entries).indexOf('arrange'));
+    expect(layout(entries)).toEqual(['header', 'tiles', 'paste', 'select-all', 'fit', 'tidy']);
     expect(itemFor(entries, 'tidy').label).toBe('Tidy up');
-    expect(itemFor(entries, 'arrange').label).toBe('Rearrange layout');
   });
 
   it('still offers Paste when the in-app clipboard is empty, since the OS clipboard may hold something', () => {
@@ -105,15 +86,6 @@ describe('contextMenuCommandsFor — empty canvas', () => {
     expect(idsOf(pane(stubContext()))).not.toContain('select-all');
     useEditorStore.getState().addNode({ type: 'note', x: 0, y: 0, text: 'x' });
     expect(idsOf(pane(stubContext()))).toContain('select-all');
-  });
-
-  it('puts the shapes in one grid between Paste/Undo and Select all/Fit to view', () => {
-    useEditorStore.getState().addNode({ type: 'note', x: 0, y: 0, text: 'x' });
-    useEditorStore.getState().setSelection({ nodes: [useEditorStore.getState().document.nodes[0]!.id], edges: [] });
-    useEditorStore.getState().copySelection();
-    const entries = pane(stubContext());
-    // Paste and Undo, the shapes, selection and view, then the whole diagram.
-    expect(layout(entries)).toEqual(['paste', 'undo', 'sep', 'grid', 'sep', 'select-all', 'fit', 'sep', 'find-replace', 'appearance', 'sources-connect']);
   });
 
   it('an Add command creates the node centered on the exact clicked position, not the tracked pointer', () => {
@@ -181,67 +153,42 @@ describe('contextMenuCommandsFor — a regular node', () => {
 
   const nodeMenu = (id: string) => contextMenuCommandsFor(stubContext(), { kind: 'node', id }, { x: 0, y: 0 });
 
-  it('curates a small, grouped subset — no Connect to…, no Start flow here with 2+ outgoing edges', () => {
-    const state = useEditorStore.getState();
-    const api = state.addNode({ type: 'service', x: 0, y: 0, text: 'API' });
-    const db = state.addNode({ type: 'database', x: 200, y: 0, text: 'DB' });
-    const q = state.addNode({ type: 'queue', x: 200, y: 200, text: 'Q' });
-    state.connect(api.id, db.id);
-    state.connect(api.id, q.id);
+  it('says what to do with a shape in a few rows and three tiles', () => {
+    const api = useEditorStore.getState().addNode({ type: 'service', x: 0, y: 0, text: 'API' });
+    useEditorStore.getState().setSelection({ nodes: [api.id], edges: [] });
     const entries = nodeMenu(api.id);
-    const types = layout(entries);
-    expect(types).toEqual([
-      'header',
-      'edit-text',
-      // A Service can always be looked inside, whether or not anything is in there yet.
-      'look-inside',
-      'sep',
-      'attach-note',
-      'attach-code',
-      'open-point-add',
-      'sep',
-      // What stands in for it: the one a Service most often gets, which opens a preview.
-      'add-standby',
-      'sep',
-      // Cut and the one-step z-order pair are left to ⌘K and their shortcuts.
-      'duplicate',
-      'copy',
-      'bring-to-front',
-      'send-to-back',
-      'sep',
-      'spotlight',
-      'show-lineage',
-      // The widest of the questions a part can be asked; the rest are in its popover and ⌘K.
-      'show-impact',
-      'take-down',
-      'sep',
-      'delete',
+    expect(entries[0]).toEqual({ type: 'header', title: 'API', caption: 'Service', glyph: { shape: 'service' } });
+    expect(layout(entries)).toEqual(['header', 'edit-text', TURN_INTO, 'look-inside', 'attach-note', 'open-point-add', 'tiles']);
+    const tiles = entries.find((entry) => entry.type === 'tiles')!;
+    expect(tiles.items.map((item) => [item.command.id, item.short ?? item.label])).toEqual([
+      ['duplicate', 'Duplicate'],
+      ['lock-position', 'Lock'],
+      ['delete', 'Delete'],
     ]);
-    expect(entries[0]).toEqual({ type: 'header', title: 'API', caption: 'Service' });
-    // Neither is offered: both would return a `CommandStage` (the stage-command rule) —
-    // `connect-to` always would, `flow-start-here` would here since there are 2 outgoing edges.
-    expect(types).not.toContain('connect-to');
-    expect(types).not.toContain('flow-start-here');
+    // A tile shows the start of its name, so asking for what is seen finds it.
+    for (const item of tiles.items) expect(item.label.startsWith(item.short ?? item.label)).toBe(true);
   });
 
-  it('includes Start flow here when there is exactly one outgoing edge (it resolves directly, no stage)', () => {
+  it('grows by one question once it is connected, and never by a picker', () => {
     const state = useEditorStore.getState();
     const api = state.addNode({ type: 'service', x: 0, y: 0, text: 'API' });
     const db = state.addNode({ type: 'database', x: 200, y: 0, text: 'DB' });
     state.connect(api.id, db.id);
+    state.setSelection({ nodes: [api.id], edges: [] });
     const ids = idsOf(nodeMenu(api.id));
-    expect(ids).toContain('flow-start-here');
+    expect(ids).toContain('show-impact');
+    // `connect-to` returns a `CommandStage`; an outage is started from the status bar or the palette.
+    expect(ids).not.toContain('connect-to');
+    expect(ids).not.toContain('take-down');
   });
 
-  it('hides Add Note/Add Code once the attachment cap is reached', () => {
+  it('hides Attach note once the attachment cap is reached', () => {
     const state = useEditorStore.getState();
     const api = state.addNode({ type: 'service', x: 0, y: 0, text: 'API' });
     for (let i = 0; i < 12; i += 1) {
       state.attachToNode(api.id, { id: `a${i}`, type: 'note' });
     }
-    const ids = idsOf(nodeMenu(api.id));
-    expect(ids).not.toContain('attach-note');
-    expect(ids).not.toContain('attach-code');
+    expect(idsOf(nodeMenu(api.id))).not.toContain('attach-note');
   });
 
   it('offers Edit text for a Queue, which can be named like any other node', () => {
@@ -268,45 +215,11 @@ describe('contextMenuCommandsFor — a regular node', () => {
     expect(idsOf(nodeMenu(note.id))).not.toContain(TURN_INTO);
   });
 
-  it('a plain Queue gets Add consumer and Add DLQ right after Edit text, before the attachments', () => {
+  it('has the same rows for a Queue: what it can grow is in its popover', () => {
     const queue = useEditorStore.getState().addNode({ type: 'queue', x: 0, y: 0 });
     const entries = nodeMenu(queue.id);
-    const types = layout(entries);
-    expect(types).toEqual([
-      'header',
-      'edit-text',
-      TURN_INTO,
-      'sep',
-      'add-consumer',
-      'add-dead-letter-queue',
-      'sep',
-      'attach-note',
-      'attach-code',
-      'open-point-add',
-      'sep',
-      'add-standby',
-      'sep',
-      'duplicate',
-      'copy',
-      'bring-to-front',
-      'send-to-back',
-      'lock-position',
-      'sep',
-      'spotlight',
-      'sep',
-      'delete',
-    ]);
-    expect(itemFor(entries, 'add-consumer').label).toBe('Add consumer');
+    expect(layout(entries)).toEqual(['header', 'edit-text', TURN_INTO, 'attach-note', 'open-point-add', 'tiles']);
     expect(itemFor(entries, 'attach-note').label).toBe('Attach note');
-    expect(itemFor(entries, 'spotlight').label).toBe('Spotlight');
-  });
-
-  it('a Topic gets neither reliability command, and no orphaned separator', () => {
-    const topic = useEditorStore.getState().addNode({ type: 'queue', queueKind: 'topic', x: 0, y: 0 });
-    const ids = idsOf(nodeMenu(topic.id));
-    expect(ids).not.toContain('add-consumer');
-    expect(ids).not.toContain('add-dead-letter-queue');
-    expect(ids).not.toContain('remove-dead-letter-queue');
   });
 });
 
@@ -316,23 +229,7 @@ describe('contextMenuCommandsFor — a junction', () => {
   it('is deliberately smaller than a regular node: no Add Note/Add Code, no single-step z-order', () => {
     const junction = useEditorStore.getState().addNode({ type: 'ellipse', x: 0, y: 0 });
     const entries = contextMenuCommandsFor(stubContext(), { kind: 'node', id: junction.id }, { x: 0, y: 0 });
-    const types = layout(entries);
-    expect(types).toEqual([
-      'header',
-      'junction-add-counterpart',
-      'sep',
-      'edit-text',
-      'sep',
-      'duplicate',
-      'copy',
-      'bring-to-front',
-      'send-to-back',
-      'lock-position',
-      'sep',
-      'spotlight',
-      'sep',
-      'delete',
-    ]);
+    expect(layout(entries)).toEqual(['header', 'junction-add-counterpart', 'edit-text', 'tiles']);
   });
 
   it('leads with where a linked Junction continues, then the ways to change the link', () => {
@@ -340,7 +237,7 @@ describe('contextMenuCommandsFor — a junction', () => {
     const junction = editor.addNode({ type: 'ellipse', x: 0, y: 0 });
     editor.addJunctionCounterpart(junction.id, { x: 900, y: 400 });
     const entries = contextMenuCommandsFor(stubContext(), { kind: 'node', id: junction.id }, { x: 0, y: 0 });
-    expect(layout(entries).slice(0, 7)).toEqual(['header', 'junction-follow', 'sep', 'junction-add-counterpart', 'junction-unlink', 'sep', 'edit-text']);
+    expect(layout(entries).slice(0, 5)).toEqual(['header', 'junction-follow', 'junction-add-counterpart', 'junction-unlink', 'edit-text']);
     // The picker of groups is a second step, which a menu has no room for: it stays in the palette.
     expect(layout(entries)).not.toContain('junction-link-to');
   });
@@ -362,34 +259,16 @@ describe('contextMenuCommandsFor — an edge', () => {
 
   const edgeMenu = (id: string) => contextMenuCommandsFor(stubContext(), { kind: 'edge', id }, { x: 0, y: 0 });
 
-  it('curates a small, grouped subset — no Change relationship…/Change kind…/Reconnect…/Add to flow…, no Duplicate/Copy/Cut', () => {
+  it('is named by its two ends, and says what to do with it in a few rows', () => {
     const state = useEditorStore.getState();
-    const api = state.addNode({ type: 'service', x: 0, y: 0 });
+    const api = state.addNode({ type: 'service', x: 0, y: 0, text: 'API' });
     const db = state.addNode({ type: 'database', x: 200, y: 0 });
     const edge = state.connect(api.id, db.id)!;
     const entries = edgeMenu(edge.id);
+    expect(entries[0]).toMatchObject({ type: 'header', title: 'API', to: 'Data Store' });
     const types = layout(entries);
-    expect(types).toEqual([
-      'header',
-      'edit-text',
-      // Between a service and a database, what often stands there.
-      'insert-pooler',
-      'sep',
-      'edge-reverse',
-      'edge-async',
-      'edge-response',
-      'edge-route-direct',
-      'edge-pin-ends',
-      'sep',
-      'attach-note',
-      'attach-code',
-      'open-point-add',
-      'sep',
-      'spotlight',
-      'cut-connector',
-      'sep',
-      'delete',
-    ]);
+    expect(types).toEqual(['header', 'edit-text', 'edge-async', 'attach-note', 'open-point-add', 'tiles']);
+    expect(idsOf(entries).slice(-2)).toEqual(['edge-reverse', 'delete']);
     // This connector is on its own, so "Convert to junction" has no shared
     // trunk to convert and must not be offered — the more valuable half of
     // this assertion, since the entry is conditional.
@@ -407,7 +286,7 @@ describe('contextMenuCommandsFor — an edge', () => {
     expect(types).toContain('edge-convert-to-junction');
   });
 
-  it('hides Add Note/Add Code once the (lower, edge-specific) attachment cap is reached', () => {
+  it('hides Attach note once the (lower, edge-specific) attachment cap is reached', () => {
     const state = useEditorStore.getState();
     const api = state.addNode({ type: 'service', x: 0, y: 0 });
     const db = state.addNode({ type: 'database', x: 200, y: 0 });
@@ -415,9 +294,7 @@ describe('contextMenuCommandsFor — an edge', () => {
     for (let i = 0; i < 4; i += 1) {
       state.attachToEdge(edge.id, { id: `a${i}`, type: 'note' });
     }
-    const ids = idsOf(edgeMenu(edge.id));
-    expect(ids).not.toContain('attach-note');
-    expect(ids).not.toContain('attach-code');
+    expect(idsOf(edgeMenu(edge.id))).not.toContain('attach-note');
   });
 
   it('returns nothing for an edge id that no longer resolves', () => {
@@ -432,27 +309,7 @@ describe('contextMenuCommandsFor — a boundary', () => {
 
   it('hides Select Contents on an empty boundary', () => {
     const boundary = useEditorStore.getState().addNode({ type: 'group', x: 0, y: 0, width: 400, height: 300 });
-    const types = layout(boundaryMenu(boundary.id));
-    expect(types).toEqual([
-      'header',
-      'edit-text',
-      'sep',
-      'attach-note',
-      'attach-code',
-      'open-point-add',
-      'sep',
-      'duplicate',
-      'copy',
-      'bring-to-front',
-      'send-to-back',
-      'lock-position',
-      'put-in-boundary',
-      'sep',
-      'spotlight',
-      'sep',
-      'ungroup',
-      'delete',
-    ]);
+    expect(layout(boundaryMenu(boundary.id))).toEqual(['header', 'edit-text', 'ungroup', 'tiles']);
   });
 
   it('shows Select Contents, with a count hint, once the boundary has descendants — including a nested boundary\'s own contents', () => {
@@ -492,21 +349,19 @@ describe('contextMenuCommandsFor — a multi-selection', () => {
     let ids = idsOf(selectionMenu());
     expect(ids).toContain('align-left');
     expect(ids).not.toContain('distribute-x');
-    // Only the two z-order extremes here, never the single-step pair — see `selectionMenu`'s comment.
-    expect(ids).toContain('bring-to-front');
-    expect(ids).not.toContain('bring-forward');
+    expect(ids).not.toContain('bring-to-front');
 
     const c = state.addNode({ type: 'service', x: 600, y: 0 });
     state.setSelection({ nodes: [a.id, b.id, c.id], edges: [] });
     ids = idsOf(selectionMenu());
     // Align and distribute share one row of icons under a header that counts the selection.
-    expect(selectionMenu()[0]).toEqual({ type: 'header', title: '3 shapes' });
+    expect(selectionMenu()[0]).toMatchObject({ type: 'header', title: '3 shapes' });
     expect(selectionMenu().find((entry) => entry.type === 'icons')?.items).toHaveLength(8);
     expect(ids).toContain('align-left');
     expect(ids).toContain('distribute-x');
   });
 
-  it('an edges-only multi-selection shows only Spotlight, Delete and a shared open point', () => {
+  it('an edges-only multi-selection shows only Delete and a shared open point', () => {
     const state = useEditorStore.getState();
     const a = state.addNode({ type: 'service', x: 0, y: 0 });
     const b = state.addNode({ type: 'database', x: 300, y: 0 });
@@ -516,7 +371,7 @@ describe('contextMenuCommandsFor — a multi-selection', () => {
     state.setSelection({ nodes: [], edges: [e1.id, e2.id] });
     const types = layout(selectionMenu());
     // …plus one shared open point about both connectors, which any selection may raise.
-    expect(types).toEqual(['header', 'open-point-add', 'sep', 'spotlight', 'sep', 'delete']);
+    expect(types).toEqual(['header', 'open-point-add', 'delete']);
   });
 
   it('Group → Ungroup round-trips via the menu', () => {
@@ -551,9 +406,9 @@ describe('contextMenuCommandsFor — a multi-selection', () => {
 describe('contextMenuCommandsFor — More…', () => {
   beforeEach(reset);
 
-  const tail = (entries: ContextMenuEntry[]) => entries.slice(-2).map((entry) => (entry.type === 'command' ? entry.command.id : entry.type));
+  const tail = (entries: ContextMenuEntry[]) => entries.slice(-1).map((entry) => (entry.type === 'command' ? entry.command.id : entry.type));
 
-  it('ends every menu, after a separator, with the palette chord beside it', () => {
+  it('ends every menu, with the palette chord beside it', () => {
     const state = useEditorStore.getState();
     const api = state.addNode({ type: 'service', x: 0, y: 0, text: 'API' });
     const db = state.addNode({ type: 'database', x: 200, y: 0, text: 'DB' });
@@ -561,11 +416,11 @@ describe('contextMenuCommandsFor — More…', () => {
     const ctx = stubContext();
     for (const target of [{ kind: 'pane' }, { kind: 'node', id: api.id }, { kind: 'edge', id: edge.id }] as const) {
       const entries = contextMenuCommandsFor(ctx, target, { x: 0, y: 0 });
-      expect(tail(entries), target.kind).toEqual(['separator', MORE_COMMANDS]);
+      expect(tail(entries), target.kind).toEqual([MORE_COMMANDS]);
       expect(itemFor(entries, MORE_COMMANDS).command.shortcut).toMatch(/ K$/);
     }
     useEditorStore.getState().setSelection({ nodes: [api.id, db.id], edges: [] });
-    expect(tail(contextMenuCommandsFor(stubContext(), { kind: 'selection' }, { x: 0, y: 0 }))).toEqual(['separator', MORE_COMMANDS]);
+    expect(tail(contextMenuCommandsFor(stubContext(), { kind: 'selection' }, { x: 0, y: 0 }))).toEqual([MORE_COMMANDS]);
   });
 
   it('is not added to a menu that has nothing in it', () => {
@@ -614,6 +469,60 @@ describe('contextMenuCommandsFor — More…', () => {
     useEditorStore.getState().setSelection({ nodes: [], edges: [] });
     useUiStore.getState().setInkSelection(inkOf(useEditorStore.getState().document).map((stroke) => stroke.id));
     expect(offered({ kind: 'ink' })).toContain('ink-select-all');
+  });
+
+  it('keeps everything a shorter menu leaves out one row away', () => {
+    const state = useEditorStore.getState();
+    const api = state.addNode({ type: 'service', x: 0, y: 0, text: 'API' });
+    const db = state.addNode({ type: 'database', x: 300, y: 0, text: 'DB' });
+    const queue = state.addNode({ type: 'queue', x: 0, y: 300, text: 'Jobs' });
+    const shop = state.addNode({ type: 'group', x: 600, y: 0, width: 400, height: 300, text: 'Shop' });
+    const inside = state.addNode({ type: 'service', x: 650, y: 60, parentId: shop.id, text: 'Cart' });
+    state.connect(inside.id, api.id);
+    const edge = state.connect(api.id, db.id)!;
+    const more = (target: Parameters<typeof contextMenuCommandsFor>[1], selection: { nodes: string[]; edges: string[] }) => {
+      useEditorStore.getState().setSelection(selection);
+      itemFor(contextMenuCommandsFor(stubContext(), target, { x: 0, y: 0 }), MORE_COMMANDS).command.run(stubContext());
+      return useUiStore.getState().commandPaletteStage!.options.map((option) => option.id);
+    };
+    const drawing = ['copy', 'bring-to-front', 'send-to-back', 'spotlight', 'attach-code'];
+    expect(more({ kind: 'node', id: api.id }, { nodes: [api.id], edges: [] })).toEqual(
+      expect.arrayContaining([...drawing, 'add-standby', 'show-lineage', 'take-down', 'flow-start-here', 'delete-keep-lines']),
+    );
+    expect(more({ kind: 'node', id: queue.id }, { nodes: [queue.id], edges: [] })).toEqual(expect.arrayContaining(['add-consumer', 'add-dead-letter-queue']));
+    expect(more({ kind: 'node', id: shop.id }, { nodes: [shop.id], edges: [] })).toEqual(
+      expect.arrayContaining([...drawing, 'attach-note', 'open-point-add', 'put-in-boundary', 'arrange-selection', 'take-down']),
+    );
+    expect(more({ kind: 'edge', id: edge.id }, { nodes: [], edges: [edge.id] })).toEqual(
+      expect.arrayContaining(['spotlight', 'attach-code', 'edge-response', 'edge-route-direct', 'edge-pin-ends', 'insert-pooler', 'cut-connector']),
+    );
+    expect(more({ kind: 'selection' }, { nodes: [api.id, db.id], edges: [] })).toEqual(
+      expect.arrayContaining(['copy', 'bring-to-front', 'send-to-back', 'spotlight', 'arrange-selection', 'stand-together', 'sequence-from-selection']),
+    );
+    // The canvas's own: More… opens the whole palette, which holds them all.
+    useEditorStore.getState().setSelection({ nodes: [], edges: [] });
+    expect(commandsFor(stubContext()).map((command) => command.id)).toEqual(
+      expect.arrayContaining(['undo', 'add-component', 'add-code', 'add-text', 'add-ellipse', 'arrange', 'find-replace', 'appearance', 'sources-connect']),
+    );
+  });
+
+  it('attaches to the message it is headed by, not to the sequence round it', () => {
+    const state = useEditorStore.getState();
+    const node = state.addNode({ type: 'sequence', x: 0, y: 0 });
+    state.updateNodeById(node.id, {
+      sequence: {
+        participants: [{ id: 'a', name: 'Storefront', type: 'service' }, { id: 'b', name: 'Orders', type: 'service' }],
+        items: [{ t: 'message', id: 'm1', from: 'a', to: 'b', kind: 'sync', label: 'POST /orders' }],
+      },
+    }, 'Set up');
+    state.setSelection({ nodes: [node.id], edges: [] });
+    useUiStore.setState({ sequenceFocus: { nodeId: node.id, kind: 'item', ids: ['m1'] } });
+    itemFor(contextMenuCommandsFor(stubContext(), { kind: 'node', id: node.id }, { x: 0, y: 0 }), MORE_COMMANDS).command.run(stubContext());
+    const ids = useUiStore.getState().commandPaletteStage!.options.map((option) => option.id);
+    expect(ids).toEqual(expect.arrayContaining(['seq-attach-code', 'seq-attach-note']));
+    expect(ids).not.toContain('attach-code');
+    expect(ids).not.toContain('attach-note');
+    useUiStore.setState({ sequenceFocus: null });
   });
 
   it('opens the whole palette from the canvas, as ⌘K does', () => {

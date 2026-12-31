@@ -1,6 +1,5 @@
-import { usualStandIn } from '../resilience/plan';
 import { ALL_PRESETS } from '../lib/presets';
-import { categoryOf, edgeRelationLabel } from '../document/connectorSemantics';
+import { categoryOf } from '../document/connectorSemantics';
 import { displayNameFor } from '../document/factory';
 import type { DraftEdge, DraftNode } from '../document/types';
 import { count, selectionCount } from '../lib/plural';
@@ -23,10 +22,10 @@ import {
   viewCommands,
 } from './registry';
 import { couldBePutIn, PUT_IN_BOUNDARY, putInStage } from './containing';
-import { INSIDE_IDS } from './insideBoundary';
 import { SEQUENCE_WRAP_IDS } from './sequence';
 import type { Command, CommandContext } from './types';
 import type { ContextMenuTarget } from '../store/uiStore';
+import type { IconName } from '../ui/common/Icon';
 import { junctionSelectionCommands } from './junctions';
 import { DRAW_AGAIN, hasAnotherView, SEPARATE, WHERE_ELSE } from './appearances';
 import { AROUND } from './explore';
@@ -43,11 +42,16 @@ import { AROUND } from './explore';
  * "Change relationship…") — this is a plain single-level menu with no flyouts, so those stay
  * ⌘K-only.
  *
- * Each menu stays short on purpose: the one-step z-order pair and Cut are left to ⌘K and their
- * shortcuts, since right-click is for the handful of things this element is most likely to need.
+ * Each menu stays short on purpose, and all of them are made of the same four parts: a header that
+ * names what was right-clicked, a few rows, up to three tiles for what is done to the whole thing
+ * (or, on the canvas, for what can be put there), and **More…**. A row that shows only sometimes has
+ * to be about what is there: a way to an inside, a part drawn again, a line drawn through a trunk.
+ * Stacking, Copy, Spotlight, code, stand-ins and outages are left to ⌘K and their shortcuts, and the
+ * companions a shape can grow are tiles in its popover.
  * What a menu leaves out is one row away: every menu ends with **More…** (`moreRow`), which opens
  * the palette on everything that applies to what was right-clicked, pickers included. It is how
  * someone who only ever right-clicks learns the palette is there, and what it holds for this.
+ * A new row takes the place of one that is here, or lives in the palette.
  * **Turn into…** (`turnIntoRow`) opens it the same way, on the shapes this one can become: four rows
  * of them would cost this menu more than they save, and none left people deleting and redrawing.
  */
@@ -56,7 +60,13 @@ export interface ContextMenuItem {
   command: Command;
   /** What the menu calls it, when the palette's title reads too long or too formal in a menu. */
   label: string;
+  /** What a tile has room to say of it. `label` stays its accessible name. */
+  short?: string;
+  glyph?: MenuGlyph;
 }
+
+/** A row's picture: one of the app's line icons, or a shape in miniature as the toolbar draws it. */
+export type MenuGlyph = { icon: IconName } | { shape: string };
 
 export type AlignIcon =
   | 'align-left'
@@ -69,12 +79,14 @@ export type AlignIcon =
   | 'distribute-y';
 
 export type ContextMenuEntry =
-  | { type: 'separator' }
-  /** A quiet first line naming what the menu acts on — never focusable. */
-  | { type: 'header'; title: string; caption?: string }
+  /** The first line, naming what the menu acts on — never focusable. A connector is named by its
+   *  two ends, `title` and `to`. The canvas's names its tiles instead (`ofTiles`), and goes with them
+   *  where the diagram is only read. */
+  | { type: 'header'; title: string; to?: string; caption?: string; glyph?: MenuGlyph; ofTiles?: true }
   | ({ type: 'command' } & ContextMenuItem)
-  /** Short, parallel choices laid out two to a row under a small label (the pane's shapes). */
-  | { type: 'grid'; label: string; items: ContextMenuItem[] }
+  /** Short, parallel choices side by side, a picture over a word: what can be put here, or what is
+   *  done to the whole of what was right-clicked. */
+  | { type: 'tiles'; label: string; items: ContextMenuItem[] }
   /** One row of icon buttons, each named by its tooltip (a multi-selection's align set). */
   | { type: 'icons'; label: string; items: (ContextMenuItem & { icon: AlignIcon })[] };
 
@@ -102,9 +114,91 @@ const MENU_LABELS: Record<string, string> = {
 };
 
 export const menuLabelOf = (command: Command) => MENU_LABELS[command.id] ?? command.title;
-const itemOf = (command: Command): ContextMenuItem => ({ command, label: menuLabelOf(command) });
 
-const SEPARATOR: ContextMenuEntry = { type: 'separator' };
+/** The one word a tile shows. Always the start of its label, so saying what is seen finds it. */
+const TILE_LABELS: Record<string, string> = {
+  'lock-position': 'Lock',
+  'unlock-position': 'Unlock',
+  'edge-reverse': 'Reverse',
+};
+
+const MENU_ICONS: Record<string, IconName> = {
+  'edit-text': 'pencil',
+  'turn-into': 'swap',
+  'look-inside': 'layers',
+  'open-point-add': 'help',
+  'attach-code': 'code',
+  duplicate: 'copy',
+  'lock-position': 'lock',
+  'unlock-position': 'unlock',
+  delete: 'trash',
+  'ink-delete': 'trash',
+  paste: 'export',
+  'select-all': 'grid',
+  'select-contents': 'grid',
+  fit: 'overview',
+  'fit-to-contents': 'overview',
+  tidy: 'shapesLeft',
+  'outage-end': 'close',
+  'boundary-collapse': 'collapse',
+  'boundary-expand': 'expand',
+  'same-where': 'external',
+  'same-draw': 'copy',
+  'same-separate': 'branch',
+  ungroup: 'ungroup',
+  group: 'group',
+  'show-impact': 'info',
+  'edge-reverse': 'swap',
+  'edge-async': 'timeline',
+  'edge-convert-to-junction': 'branch',
+  'junction-follow': 'external',
+  'junction-add-counterpart': 'link',
+  'junction-link-matching': 'link',
+  'junctions-link': 'link',
+  'junction-unlink': 'close',
+  'junctions-unlink': 'close',
+  classify: 'tag',
+  'take-down-also': 'alert',
+  'cut-connector': 'alert',
+  'bring-back-up': 'refresh',
+  'seq-add-participant': 'plus',
+  'seq-present': 'present',
+  'seq-rename': 'pencil',
+  'seq-edit': 'pencil',
+  'seq-add-reply': 'reply',
+  'seq-reverse': 'swap',
+  'seq-add-branch': 'branch',
+  'seq-group': 'group',
+  'seq-unwrap': 'ungroup',
+  'seq-leave-group': 'ungroup',
+  'seq-ungroup': 'ungroup',
+  'seq-duplicate': 'copy',
+  'seq-remove-branch': 'close',
+  'seq-delete': 'trash',
+};
+/** Rows whose picture is the shape they are about. */
+const MENU_SHAPES: Record<string, string> = {
+  'attach-note': 'note',
+  'seq-attach-note': 'note',
+  'put-in-boundary': 'boundary',
+  'edge-destination': 'queue',
+};
+
+/** The picture a command wears wherever it is a row or a tile. */
+export const menuIconOf = (id: string): IconName | undefined => MENU_ICONS[id];
+
+function glyphOf(id: string): MenuGlyph | undefined {
+  const shape = MENU_SHAPES[id] ?? (SEQUENCE_WRAP_IDS.includes(id) ? 'boundary' : undefined);
+  if (shape) return { shape };
+  const icon = MENU_ICONS[id];
+  return icon ? { icon } : undefined;
+}
+
+function itemOf(command: Command): ContextMenuItem {
+  const glyph = glyphOf(command.id);
+  const short = TILE_LABELS[command.id];
+  return { command, label: menuLabelOf(command), ...(short ? { short } : {}), ...(glyph ? { glyph } : {}) };
+}
 
 /** Pulls named ids out of a command list in a specific order, silently skipping any id the source
  *  function didn't include (e.g. `flow-start-here` when there's no outgoing edge) — this is what
@@ -114,29 +208,31 @@ function pick(commands: Command[], ids: readonly string[]): Command[] {
   return ids.map((id) => byId.get(id)).filter((command): command is Command => command !== undefined);
 }
 
-type Group = Command[] | Extract<ContextMenuEntry, { type: 'grid' | 'icons' }>;
+type Header = Extract<ContextMenuEntry, { type: 'header' }>;
+type Tiles = Extract<ContextMenuEntry, { type: 'tiles' }>;
+type Group = Command[] | Extract<ContextMenuEntry, { type: 'tiles' | 'icons' }>;
 
-/** Interleaves groups with separators, dropping any group that ended up empty (every id in it was
- *  gated out) so a menu never shows two separators in a row. A header leads without a separator. */
-function grouped(header: Extract<ContextMenuEntry, { type: 'header' }> | null, groups: Group[]): ContextMenuEntry[] {
-  const entries: ContextMenuEntry[] = header ? [header] : [];
-  let any = false;
-  for (const group of groups) {
-    const empty = Array.isArray(group) ? group.length === 0 : group.items.length === 0;
-    if (empty) continue;
-    if (any) entries.push(SEPARATOR);
-    any = true;
-    if (Array.isArray(group)) entries.push(...group.map((command) => ({ type: 'command' as const, ...itemOf(command) })));
-    else entries.push(group);
-  }
-  return any ? entries : [];
+/** One menu: its header, then each group in order, without the ones that ended up empty. */
+function menuOf(header: Header, groups: Group[]): ContextMenuEntry[] {
+  const entries = groups.flatMap((group): ContextMenuEntry[] => {
+    if (Array.isArray(group)) return group.map((command) => ({ type: 'command' as const, ...itemOf(command) }));
+    if (group.items.length === 0) return [];
+    // A tile alone is a row that takes more room: one thing to do is said as a row.
+    if (group.type === 'tiles' && group.items.length === 1) return [{ type: 'command' as const, ...group.items[0]! }];
+    return [group];
+  });
+  return entries.length > 0 ? [header, ...entries] : [];
 }
 
-/** Every runnable item in menu order — what keyboard navigation walks, grid and icon rows included. */
+/** What is done to the whole of what was right-clicked, Delete always last. */
+const WHOLE = ['duplicate', 'lock-position', 'unlock-position', 'delete'];
+const tilesOf = (commands: Command[], ids: readonly string[] = WHOLE): Tiles => ({ type: 'tiles', label: 'Actions', items: pick(commands, ids).map(itemOf) });
+
+/** Every runnable item in menu order — what keyboard navigation walks, tiles and icon rows included. */
 export function menuItemsOf(entries: ContextMenuEntry[]): ContextMenuItem[] {
   return entries.flatMap((entry) => {
     if (entry.type === 'command') return [entry];
-    if (entry.type === 'grid' || entry.type === 'icons') return entry.items;
+    if (entry.type === 'tiles' || entry.type === 'icons') return entry.items;
     return [];
   });
 }
@@ -150,8 +246,9 @@ function centeredOn(point: { x: number; y: number }): { x: number; y: number } {
   return { x: point.x - 88, y: point.y - 34 };
 }
 
-/** Architecture shapes first, then annotation and structure — the order people reach for them. */
-const PANE_SHAPE_ORDER = ['service', 'database', 'queue', 'actor', 'component', 'boundary', 'note', 'code', 'text', 'ellipse'];
+/** The shapes most drawings are made of, in the order people reach for them. The rest are on the
+ *  toolbar and, by name, in the palette. */
+const PANE_SHAPE_ORDER = ['service', 'database', 'queue', 'actor', 'boundary', 'note'];
 
 function paneMenu(ctx: CommandContext, flowPosition: { x: number; y: number }): ContextMenuEntry[] {
   const presets = PANE_SHAPE_ORDER.map((id) => ALL_PRESETS.find((preset) => preset.id === id)).filter(
@@ -160,16 +257,13 @@ function paneMenu(ctx: CommandContext, flowPosition: { x: number; y: number }): 
   const shapes: ContextMenuItem[] = presets.map((preset) => ({
     command: createCommandAt(preset, centeredOn(flowPosition)),
     label: preset.label,
+    glyph: { shape: preset.id },
   }));
   const canvas = canvasCommands(ctx);
-  return grouped(null, [
-    [pasteAtCommand(flowPosition), ...pick(canvas, ['undo'])],
-    { type: 'grid', label: 'Add here', items: shapes },
-    [...pick(canvas, ['select-all']), ...pick(viewCommands(ctx), ['fit', 'outage-start', 'outage-end']), ...pick(canvas, ['tidy', 'arrange'])],
-    // What acts on the whole diagram lives with the diagram, now that the header has no ⋯ for it.
-    // Connecting a source acts on the whole diagram too. On a diagram that lists none nothing else
-    // on screen leads to it: the Sources chip shows only once a source is listed.
-    [...pick(canvas, ['find-replace', 'appearance']), ...pick(openPointCommands(ctx), ['sources-connect'])],
+  return menuOf({ type: 'header', title: 'Add here', glyph: { icon: 'plus' }, ofTiles: true }, [
+    { type: 'tiles', label: 'Add here', items: shapes },
+    // Leaving an outage walk is offered while one is on, and only then.
+    [pasteAtCommand(flowPosition), ...pick(canvas, ['select-all']), ...pick(viewCommands(ctx), ['fit', ...reading(ctx, ['outage-start']), 'outage-end']), ...pick(canvas, ['tidy', ...reading(ctx, ['appearance'])])],
   ]);
 }
 
@@ -188,28 +282,34 @@ const KIND_CAPTIONS: Record<DraftNode['type'], string> = {
   artifact: 'Artifact',
 };
 
-function nodeHeader(node: DraftNode): Extract<ContextMenuEntry, { type: 'header' }> {
+/** The toolbar's own miniature of a shape, for the header that names one. */
+export const shapeGlyphOf = (type: DraftNode['type']): string => (type === 'group' ? 'boundary' : type);
+
+/** A shape's name on one line. A note, code card or text box's "name" is its body, which can run to
+ *  paragraphs: a line of it is enough to say which one this is. */
+export function nameOf(node: DraftNode): string {
+  return (displayNameFor(node).split('\n')[0] ?? '').trim();
+}
+
+/** What names a shape wherever it is headed: its menu, and its popover. */
+export function nodeHeader(node: DraftNode): Header {
   const caption = node.type === 'queue' ? QUEUE_KIND_OPTION_LABELS[node.queueKind ?? 'queue'] : KIND_CAPTIONS[node.type];
-  // A note, code card or text box's "name" is its body, which can run to paragraphs — one line of
-  // it is enough to say which one this is.
-  const name = (displayNameFor(node).split('\n')[0] ?? '').trim();
-  return !name || name === caption ? { type: 'header', title: caption } : { type: 'header', title: name, caption };
+  const glyph = { shape: shapeGlyphOf(node.type) };
+  const name = nameOf(node);
+  return !name || name === caption ? { type: 'header', title: caption, glyph } : { type: 'header', title: name, caption, glyph };
 }
 
-/** The connector's own label, or the caption its relationship draws on the canvas ("consumed by"). */
-function edgeHeader(ctx: CommandContext, edge: DraftEdge): Extract<ContextMenuEntry, { type: 'header' }> {
-  const label = (edge.label || edgeRelationLabel(ctx.editor.document, edge))?.split('\n')[0]?.trim();
-  return label ? { type: 'header', title: label, caption: 'Connector' } : { type: 'header', title: 'Connector' };
+/** A connector by its two ends, which is how a person points at one. */
+export function edgeHeader(nodes: readonly DraftNode[], edge: Pick<DraftEdge, 'source' | 'target'>): Header {
+  const end = (id: string) => {
+    const node = nodes.find((entry) => entry.id === id);
+    return node ? nameOf(node) || KIND_CAPTIONS[node.type] : 'Connector';
+  };
+  return { type: 'header', title: end(edge.source), to: end(edge.target), glyph: { shape: 'arrow' } };
 }
 
-const COPY_AND_ORDER = ['duplicate', 'copy', 'bring-to-front', 'send-to-back'];
-const ATTACH = ['attach-note', 'attach-code', 'open-point-add'];
-/**
- * With copying and stacking, the position lock: all of them are about the drawing rather than what
- * it says. Whichever lock command fits what is selected is there (`lockCommands` offers both only
- * for a mixed selection).
- */
-const PLACE = [...COPY_AND_ORDER, 'lock-position', 'unlock-position'];
+/** What can be said about a thing, from any menu. Code is attached from the palette. */
+const ATTACH = ['attach-note', 'open-point-add'];
 
 /**
  * A sequence's menu is about what was right-clicked: a message, a participant, a branch — and only
@@ -219,38 +319,27 @@ const PLACE = [...COPY_AND_ORDER, 'lock-position', 'unlock-position'];
 function sequenceMenu(ctx: CommandContext, node: DraftNode, commands: Command[]): ContextMenuEntry[] {
   const inside = ctx.ui.sequenceFocus?.nodeId === node.id ? ctx.ui.sequenceFocus : null;
   if (!inside) {
-    return grouped(nodeHeader(node), [
-      pick(commands, ['seq-add-participant', 'seq-present', 'edit-text']),
-      pick(commands, ATTACH),
-      pick(commands, PLACE),
-      pick(commands, ['spotlight']),
-      pick(commands, ['delete']),
-    ]);
+    return menuOf(nodeHeader(node), [pick(commands, ['seq-add-participant', 'seq-present', 'edit-text', ...ATTACH]), tilesOf(commands)]);
   }
   const title = inside.kind === 'participant' ? 'Participant' : inside.kind === 'group' ? 'Group' : inside.kind === 'operand' ? 'Branch' : inside.ids.length > 1 ? `${inside.ids.length} selected` : 'In this sequence';
-  return grouped({ type: 'header', title, caption: 'Sequence' }, [
-    pick(commands, ['seq-rename', 'seq-edit', 'seq-add-reply', 'seq-reverse']),
-    pick(commands, ['seq-attach-note', 'seq-attach-code']),
+  return menuOf({ type: 'header', title, caption: 'Sequence', glyph: { shape: 'sequence' } }, [
+    pick(commands, ['seq-rename', 'seq-edit', 'seq-add-reply', 'seq-reverse', 'seq-attach-note']),
     pick(commands, ['seq-add-branch', 'seq-unwrap', 'seq-group', 'seq-leave-group', 'seq-ungroup']),
     pick(commands, SEQUENCE_WRAP_IDS),
-    pick(commands, ['seq-duplicate']),
-    pick(commands, ['seq-remove-branch', 'seq-delete']),
+    pick(commands, ['seq-remove-branch']),
+    tilesOf(commands, ['seq-duplicate', 'seq-delete']),
   ]);
 }
 
 /**
- * A Junction is a routing point, not a content holder — no Add Note/Add Code. What it does have is
- * where it continues: going there leads, then the ways to link it. "Link to junction group…" is a
+ * A Junction is a routing point, not a content holder — nothing is attached to it. What it does have
+ * is where it continues: going there leads, then the ways to link it. "Link to junction group…" is a
  * picker (a `CommandStage`), so it stays in the palette.
  */
 function junctionMenu(node: DraftNode, commands: Command[]): ContextMenuEntry[] {
-  return grouped(nodeHeader(node), [
-    pick(commands, ['junction-follow']),
-    pick(commands, ['junction-add-counterpart', 'junction-link-matching', 'junction-unlink']),
-    pick(commands, ['edit-text']),
-    pick(commands, PLACE),
-    pick(commands, ['spotlight']),
-    pick(commands, ['delete', 'delete-keep-lines']),
+  return menuOf(nodeHeader(node), [
+    pick(commands, ['junction-follow', 'junction-add-counterpart', 'junction-link-matching', 'junction-unlink', 'edit-text']),
+    tilesOf(commands),
   ]);
 }
 
@@ -294,50 +383,40 @@ function classifyRow(ctx: CommandContext, commands: Command[], ids: readonly str
   return pick(commands, [CLASSIFY]).map((command) => ({ ...command, run: (inner) => inner.ui.openCommandPaletteOn(classifyStage(inner, ids)) }));
 }
 
+/** What a reader of someone else's diagram can do from here. Their menu has no **More…** to find it under. */
+const reading = (ctx: CommandContext, ids: string[]): string[] => (ctx.ui.readOnly ? ids : []);
+
+/** While an outage is being walked, right-click goes on with it. Starting one is the status bar's, or the palette's. */
+const WALKING = ['take-down-also', 'bring-back-up'];
+
 function regularNodeMenu(ctx: CommandContext, node: DraftNode, commands: Command[]): ContextMenuEntry[] {
-  // `flow-start-here` resolves directly only with exactly one outgoing edge — with more, its
-  // `run()` returns a `CommandStage` (a picker), which the stage-command rule excludes.
-  const outgoing = ctx.editor.document.edges.filter((edge) => edge.source === node.id);
-  // Of the questions a part can be asked, only the widest is here: one way at a time and the flows
-  // are in the shape's popover and the palette, and this menu is long enough.
-  const lastGroup = outgoing.length === 1 ? ['spotlight', 'show-lineage', AROUND, 'take-down', 'take-down-all', 'take-down-also', 'bring-back-up', 'flow-start-here'] : ['spotlight', 'show-lineage', AROUND, 'take-down', 'take-down-all', 'take-down-also', 'bring-back-up'];
   // One part in more than one view. Where else it is and making it its own thing exist only for a
   // part drawn again; drawing it again is offered once the diagram has a second view to draw it in,
   // so a canvas of boxes and arrows keeps the menu it had. The palette offers it for any part.
   const drawnAgain = hasAnotherView(ctx) ? [WHERE_ELSE, DRAW_AGAIN, SEPARATE] : [WHERE_ELSE, SEPARATE];
-  const standIn = usualStandIn(node);
-  return grouped(nodeHeader(node), [
+  return menuOf(nodeHeader(node), [
     [...pick(commands, ['edit-text']), ...turnIntoRow(ctx, node), ...pick(commands, ['look-inside'])],
-    pick(commands, drawnAgain),
-    pick(commands, ['add-consumer', 'add-dead-letter-queue', 'remove-dead-letter-queue', 'add-subscriber', 'add-pooler', 'add-cdc-connector']),
-    // Of the ways to a topic, only a connector's own next step: any other service is dragged to one, or
-    // finds both by name.
-    [...pick(commands, ['publish-to-topic', 'consume-from-topic']).filter((command) => command.primary), ...pick(commands, ['put-in-runtime'])],
     pick(commands, ATTACH),
-    // What stands in for it: the one its kind most often wants, which opens a preview and never a
-    // picker. The others are a keystroke away in the palette, and this menu is long enough. Below
-    // what was always first here, so the rows a hand already knows have not moved.
-    pick(commands, [...(standIn ? [`add-${standIn}`] : []), 'stand-apart']),
-    [...pick(commands, PLACE), ...putInRow(ctx, [node.id]), ...classifyRow(ctx, commands, [node.id])],
-    pick(commands, lastGroup),
-    pick(commands, ['save-shape-default', 'reset-shape-default']),
-    pick(commands, ['delete', 'delete-keep-lines']),
+    pick(commands, drawnAgain),
+    [...putInRow(ctx, [node.id]), ...classifyRow(ctx, commands, [node.id])],
+    // Of the questions a part can be asked, only the widest is here: one way at a time and the flows
+    // are in the shape's popover and the palette.
+    pick(commands, [...reading(ctx, ['spotlight', 'show-lineage']), AROUND, ...WALKING, ...reading(ctx, ['take-down', 'take-down-all'])]),
+    tilesOf(commands),
   ]);
 }
 
 /** A Boundary's "Edit caption" reuses the same `edit-text` command every other node has (its title
  *  is already "Edit caption" for a `group` node — see `nodeCommands`) — no separate id needed.
  *  `select-contents` is present in `commands` only when the boundary actually has descendants (see
- *  `nodeCommands`' own gating), so `pick` already omits it correctly for an empty boundary. Tidying
- *  stays here, unlike on a single shape: for a boundary it lays out everything inside. */
+ *  `nodeCommands`' own gating), so `pick` already omits it correctly for an empty boundary. What can
+ *  be added inside is a tile in its popover. */
 function boundaryMenu(ctx: CommandContext, node: DraftNode, commands: Command[]): ContextMenuEntry[] {
-  return grouped(nodeHeader(node), [
-    pick(commands, ['edit-text', 'boundary-expand', ...INSIDE_IDS, 'select-contents', 'arrange-selection', 'add-domain-beside', 'boundary-collapse']),
-    pick(commands, ATTACH),
-    // A Boundary is never nested by a drop, so its row is always here: with none to go in, a new one.
-    [...pick(commands, PLACE), ...putInRow(ctx, [node.id], true), ...classifyRow(ctx, commands, [node.id]), ...pick(commands, ['fit-to-contents'])],
-    pick(commands, ['spotlight', 'take-down', 'take-down-also', 'bring-back-up']),
-    pick(commands, ['ungroup', 'delete']),
+  return menuOf(nodeHeader(node), [
+    pick(commands, ['edit-text', 'boundary-expand', 'boundary-collapse', 'select-contents', 'fit-to-contents', 'ungroup']),
+    classifyRow(ctx, commands, [node.id]),
+    pick(commands, [...reading(ctx, ['spotlight', 'take-down']), ...WALKING]),
+    tilesOf(commands),
   ]);
 }
 
@@ -358,28 +437,11 @@ function nodeMenu(ctx: CommandContext, node: DraftNode): ContextMenuEntry[] {
  *  Reconnect…/Add to flow… either — every one of those is a `CommandStage` (a picker), excluded by
  *  the same stage-command rule as `connect-to`. */
 function edgeMenu(ctx: CommandContext, edge: DraftEdge, commands: Command[]): ContextMenuEntry[] {
-  return grouped(edgeHeader(ctx, edge), [
-    // One of the two at most: with a proxy already in front of the database, sharing it is the
-    // likelier wish, and a pooler of its own is under More….
-    [...pick(commands, ['edit-text', 'edge-destination']), ...pick(commands, ['edge-through-proxy', 'insert-pooler']).slice(0, 1)],
-    // The routing entries are plain actions, not pickers, so they clear the stage-command rule
-    // above. `pick` silently drops whichever is absent — "Convert to junction" only exists while
-    // this connector is actually drawn through a shared trunk.
-    pick(commands, [
-      'edge-reverse',
-      'edge-async',
-      'edge-response',
-      'edge-reset-route',
-      'edge-route-direct',
-      'edge-convert-to-junction',
-      'edge-auto-attach',
-      'edge-auto-attach-start',
-      'edge-auto-attach-end',
-      'edge-pin-ends',
-    ]),
-    pick(commands, ATTACH),
-    pick(commands, ['spotlight', 'cut-connector']),
-    pick(commands, ['delete']),
+  return menuOf(edgeHeader(ctx.editor.document.nodes, edge), [
+    // `pick` silently drops whichever is absent — "Convert to junction" only exists while this
+    // connector is actually drawn through a shared trunk. How a line runs and attaches is in its popover.
+    pick(commands, ['edit-text', 'edge-destination', 'edge-async', 'edge-convert-to-junction', ...ATTACH, ...reading(ctx, ['spotlight']), ...(ctx.editor.outage?.active || ctx.ui.readOnly ? ['cut-connector'] : [])]),
+    tilesOf(commands, ['edge-reverse', 'delete']),
   ]);
 }
 
@@ -395,22 +457,15 @@ const ALIGN_IDS: AlignIcon[] = [
 ];
 
 /** Align and distribute are eight parallel choices that read better as one row of pictures than as
- *  eight rows of words; each keeps its full title as the tooltip and accessible name. Only the two
- *  z-order extremes here — fine reordering against one neighbour matters for a single shape, not a
- *  group moving together. */
+ *  eight rows of words; each keeps its full title as the tooltip and accessible name. */
 function selectionMenu(ctx: CommandContext, commands: Command[]): ContextMenuEntry[] {
   const { nodes, edges } = ctx.editor.selection;
   const align = pick(commands, ALIGN_IDS).map((command) => ({ ...itemOf(command), icon: command.id as AlignIcon }));
-  return grouped({ type: 'header', title: selectionCount(nodes.length, edges.length) }, [
+  return menuOf({ type: 'header', title: selectionCount(nodes.length, edges.length), glyph: { icon: 'grid' } }, [
     // One shared point for everything selected — the header already says how many.
-    [...pick(commands, ['group']), ...putInRow(ctx, nodes), ...classifyRow(ctx, commands, nodes), ...pick(commands, ['ungroup', 'boundary-expand', 'boundary-collapse', 'fit-to-contents', 'tidy', 'arrange-selection', 'open-point-add'])],
-    pick(commands, ['junctions-link', 'junctions-unlink']),
-    pick(commands, ['stand-together', 'stand-apart', 'add-standby', 'add-peer', 'add-replica']),
-    pick(commands, ['sequence-from-selection']),
+    [...pick(commands, ['group', 'ungroup']), ...putInRow(ctx, nodes), ...classifyRow(ctx, commands, nodes), ...pick(commands, ['boundary-expand', 'boundary-collapse', 'junctions-link', 'junctions-unlink', 'tidy', 'open-point-add'])],
     { type: 'icons', label: 'Align and distribute', items: align },
-    pick(commands, PLACE),
-    pick(commands, ['spotlight']),
-    pick(commands, ['delete', 'delete-keep-lines']),
+    tilesOf(commands),
   ]);
 }
 
@@ -426,12 +481,14 @@ export const TURN_INTO = 'turn-into';
  * Selection and Connector rows, listed as one picker under the menu's own header; Escape steps out
  * of it to the whole palette, as from any picker. **Select all sketches** is a Selection row that
  * acts on every sketch, not on what was right-clicked, so only a sketch's menu offers it. The
- * canvas's menu (no header, nothing selected) opens the palette as ⌘K does. Not read-safe, so a
+ * canvas's menu (nothing selected) opens the palette as ⌘K does. Not read-safe, so a
  * read-only menu (`readSafeMenu`) never shows it.
  */
 function moreRow(scope: string | null, shown: ReadonlySet<string>, target: ContextMenuTarget['kind']): Extract<ContextMenuEntry, { type: 'command' }> {
   const applies = (entry: Command) =>
     shown.has(entry.id) ||
+    // A point can be raised about anything selected, in a menu with no row for it (a Boundary's) too.
+    entry.id === 'open-point-add' ||
     ((entry.group === 'selection' || entry.group === 'connector') && (entry.id !== 'ink-select-all' || target === 'ink'));
   const command: Command = {
     id: MORE_COMMANDS,
@@ -439,7 +496,10 @@ function moreRow(scope: string | null, shown: ReadonlySet<string>, target: Conte
     group: 'canvas',
     shortcut: `${MOD_SYMBOL} K`,
     run: (inner) => {
-      const options = scope === null ? [] : commandsFor(inner).filter(applies);
+      const all = scope === null ? [] : commandsFor(inner).filter(applies);
+      // Under a message's name, "Attach code" is to the message. The sequence's own, which has the
+      // plainer title and so came first, put it on the whole sequence.
+      const options = all.filter((entry) => !all.some((other) => other.id === `seq-${entry.id}` && entry.id.startsWith('attach-')));
       if (scope === null || options.length === 0) inner.ui.setCommandPaletteOpen(true);
       else inner.ui.openCommandPaletteOn({ prompt: scope, options, commands: true });
     },
@@ -449,9 +509,10 @@ function moreRow(scope: string | null, shown: ReadonlySet<string>, target: Conte
 
 function withMore(entries: ContextMenuEntry[], target: ContextMenuTarget['kind']): ContextMenuEntry[] {
   const first = entries[0];
-  if (!first) return entries;
+  if (first?.type !== 'header') return entries;
   const shown = new Set(menuItemsOf(entries).map((item) => item.command.id));
-  return [...entries, SEPARATOR, moreRow(first.type === 'header' ? first.title : null, shown, target)];
+  const scope = target === 'pane' ? null : first.to ? `${first.title} → ${first.to}` : first.title;
+  return [...entries, moreRow(scope, shown, target)];
 }
 
 export function contextMenuCommandsFor(
@@ -480,7 +541,7 @@ function menuFor(ctx: CommandContext, target: ContextMenuTarget, flowPosition: {
       const strokes = ctx.ui.inkSelection.length;
       if (strokes === 0) return [];
       const commands = inkCommands(ctx);
-      return grouped({ type: 'header', title: strokes === 1 ? 'Sketch' : count(strokes, 'stroke') }, [pick(commands, ['ink-delete'])]);
+      return menuOf({ type: 'header', title: strokes === 1 ? 'Sketch' : count(strokes, 'stroke'), glyph: { shape: 'pencil' } }, [pick(commands, ['ink-delete'])]);
     }
     case 'selection': {
       const { nodes, edges } = ctx.editor.selection;

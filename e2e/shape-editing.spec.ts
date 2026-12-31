@@ -180,6 +180,10 @@ test('a shape is pulled larger by its corners and its sides, beside the dots tha
   await expect(left).toHaveCount(3);
   await expect(left.filter({ visible: true })).toHaveCount(1);
 
+  // With a shape on every side of it, its panel lies over one of them: put away before the next part.
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.dc-element-inspector')).toHaveCount(0);
+
   // And the dot still draws: over the shape it is drawn to, every point is there to aim at.
   const service = page.locator('.react-flow__node[data-id="service"]');
   const dot = await revealedHandle(page, service, service.locator('[data-handleid="top@1"]'));

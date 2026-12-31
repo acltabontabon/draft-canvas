@@ -403,9 +403,10 @@ test.describe('Intent Continuation', () => {
     // Compensates remains available on the relationship menu for a standalone legacy connector.
     await connectAndOpen(page, 0, 1);
     await inspectorSelect(page, 'Protocol').click();
-    await expect(page.getByRole('option')).toHaveText(['HTTP', 'Generic Call', 'Compensates']);
+    await expect(page.getByRole('option')).toHaveText(['HTTP', 'Call', 'Compensates']);
     await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: '+ Add compensating action' }).click();
+    await page.getByRole('button', { name: /^Details/ }).click();
+    await page.getByRole('button', { name: 'Add compensating action' }).click();
     await expect(page.locator('.dc-edge')).toHaveCount(1);
     await expect(page.locator('.dc-edge-compensation-marker')).toHaveCount(0);
     await page.locator('.dc-node').nth(2).click();

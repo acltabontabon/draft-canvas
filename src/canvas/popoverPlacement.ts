@@ -88,22 +88,36 @@ export function resolvePlacement(
   size: PlacementSize,
   clearances: PlacementClearances,
   avoid: readonly PlacementRect[] = [],
+  near: readonly PlacementRect[] = [],
 ): Placement {
   const fits = (candidate: Placement) => fitsPlacement(candidate, anchors, flowToScreenPosition, size, clearances);
-  if (avoid.length === 0) return fits(current) ? current : (PLACEMENT_ORDER.find(fits) ?? current);
+  if (avoid.length === 0 && near.length === 0) return fits(current) ? current : (PLACEMENT_ORDER.find(fits) ?? current);
   // `avoid`: flow-space rects the popover shouldn't sit on — the shapes the element is connected
   // to. Above is the first choice, and in a top-down diagram above is exactly where the shape
   // feeding this one sits, so the popover covered the very relationship being looked at. Still
   // stable: the current side stays while it fits and covers nothing.
-  const screenAvoid = avoid.map((rect) => {
+  //
+  // `near`: every other shape, which matters less. A side that covers none of either is taken first;
+  // where there is none, these are what may be covered. They are judged by the popover with its open
+  // section shut, so opening one never sends the popover to another side from under the pointer.
+  const onScreen = (rect: PlacementRect) => {
     const topLeft = flowToScreenPosition({ x: rect.x, y: rect.y });
     const bottomRight = flowToScreenPosition({ x: rect.x + rect.width, y: rect.y + rect.height });
     return { left: topLeft.x, top: topLeft.y, right: bottomRight.x, bottom: bottomRight.y };
-  });
-  const covers = (candidate: Placement) => {
-    const box = popoverBox(candidate, anchors, flowToScreenPosition, size, clearances);
-    return screenAvoid.some((rect) => box.left < rect.right && box.right > rect.left && box.top < rect.bottom && box.bottom > rect.top);
   };
+  const over = (candidate: Placement, rects: readonly ReturnType<typeof onScreen>[], taken: PlacementSize) => {
+    const box = popoverBox(candidate, anchors, flowToScreenPosition, taken, clearances);
+    return rects.some((rect) => box.left < rect.right && box.right > rect.left && box.top < rect.bottom && box.bottom > rect.top);
+  };
+  const screenAvoid = avoid.map(onScreen);
+  const covers = (candidate: Placement) => over(candidate, screenAvoid, size);
+  if (near.length > 0) {
+    const screenNear = near.map(onScreen);
+    const shut = { ...size, height: size.height - (size.opened ?? 0) };
+    const clear = (candidate: Placement) => fits(candidate) && !covers(candidate) && !over(candidate, screenNear, shut);
+    const side = clear(current) ? current : PLACEMENT_ORDER.find(clear);
+    if (side) return side;
+  }
   if (fits(current) && !covers(current)) return current;
   const clean = PLACEMENT_ORDER.find((candidate) => fits(candidate) && !covers(candidate));
   if (clean) return clean;

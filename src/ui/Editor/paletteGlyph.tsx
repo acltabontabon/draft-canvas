@@ -1,7 +1,7 @@
 import type { Command, CommandGroup, CommandOption } from '../../commands/types';
 import { useThemeValue } from '../../theme/useTheme';
 import { Icon, type IconName } from '../common/Icon';
-import { ToolGlyph } from './toolbar/ToolGlyph';
+import { ToolGlyph } from '../common/ToolGlyph';
 
 /**
  * What leads a ⌘K row, so the eye tells a thing to make from a place to go from something to do

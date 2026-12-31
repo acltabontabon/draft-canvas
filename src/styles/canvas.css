@@ -2098,18 +2098,6 @@
   }
 }
 
-/* The same glyph, beside "Look inside" in the popover. */
-.dc-popover-glyph {
-  margin-right: 7px;
-  color: var(--dc-text-muted);
-  --dc-depth-ground: var(--dc-surface);
-}
-
-.dc-popover-action:hover .dc-popover-glyph,
-.dc-popover-action:focus-visible .dc-popover-glyph {
-  color: var(--dc-selection);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .dc-depth-glyph path {
   transition: none;
@@ -2299,17 +2287,17 @@
 }
 
 /*
- * The header every contextual editor wears (`OverlayHeader`): what it edits, a grip, and a way to put
- * it away. A shape never has one: it is the plainest sign that this is the app's, not the drawing's.
- * The whole strip moves the panel; its buttons stay buttons.
+ * The header every contextual editor wears (`OverlayHeader`): what it edits, and a way to put it away.
+ * A shape never has one: it is the plainest sign that this is the app's, not the drawing's. The whole
+ * strip moves the panel, which its cursor says; its buttons stay buttons.
  */
 .dc-overlay-head {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 8px;
-  height: 36px;
-  padding: 0 6px 0 9px;
+  gap: 10px;
+  height: 38px;
+  padding: 0 8px 0 14px;
   border-bottom: 1px solid var(--dc-border);
   color: var(--dc-text);
   user-select: none;
@@ -2329,45 +2317,37 @@
   display: grid;
   flex: none;
   place-items: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 6px;
-  background: var(--dc-overlay-well);
+  width: 17px;
+  height: 17px;
   color: var(--dc-text-muted);
 }
 
-.dc-overlay-head-title {
-  flex: none;
-  font-size: 12.5px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-  white-space: nowrap;
+.dc-overlay-head-icon svg {
+  width: 17px;
+  height: 17px;
 }
 
-.dc-overlay-head-meta {
+/* The name gives way before its kind does: "Payments and…  Service" still says both. */
+.dc-overlay-head-title {
   overflow: hidden;
-  flex: 0 1 auto;
   min-width: 0;
-  color: var(--dc-text-faint);
-  font-size: 12px;
+  font-size: 13px;
+  font-weight: 600;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-.dc-overlay-head-grip {
-  display: grid;
+.dc-overlay-head-meta {
   flex: none;
-  place-items: center;
-  width: 22px;
-  height: 26px;
-  margin-left: auto;
-  color: var(--dc-text-faint);
-  opacity: 0.55;
-  transition: opacity var(--dc-dur-fast) ease;
+  margin-left: -4px;
+  color: var(--dc-text-muted);
+  font-size: 12px;
+  white-space: nowrap;
 }
 
-.dc-overlay-head:hover .dc-overlay-head-grip {
-  opacity: 1;
+/* The arrow between two names stands evenly between them. */
+.dc-overlay-head-meta + .dc-overlay-head-title {
+  margin-left: -4px;
 }
 
 .dc-overlay-head-close,
@@ -2377,6 +2357,7 @@
   place-items: center;
   width: 26px;
   height: 26px;
+  margin-left: auto;
   padding: 0;
   border: 0;
   border-radius: var(--dc-radius-sm);
@@ -2395,12 +2376,6 @@
 
 .dc-overlay-head-expand {
   display: none;
-}
-
-/* A header with no grip still keeps its close button at the far end. */
-.dc-overlay-head-meta + .dc-overlay-head-close,
-.dc-overlay-head-title + .dc-overlay-head-close {
-  margin-left: auto;
 }
 
 /* What is left of the editor while a drag has the canvas or the canvas has no room clear of the
@@ -2430,17 +2405,13 @@
   display: grid;
 }
 
-.dc-edge-inspector[data-presentation='retracted'] .dc-overlay-head-grip {
-  display: none;
-}
-
-.dc-edge-inspector[data-presentation='retracted'] .dc-overlay-head-expand {
-  margin-left: auto;
+.dc-edge-inspector[data-presentation='retracted'] .dc-overlay-head-expand + .dc-overlay-head-close {
+  margin-left: -8px;
 }
 
 .dc-edge-inspector[data-presentation='tucked'] .dc-overlay-head {
   justify-content: center;
-  width: 36px;
+  width: 38px;
   padding: 0;
 }
 
@@ -2453,10 +2424,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dc-overlay-head,
-  .dc-overlay-head-grip {
+  .dc-overlay-head {
     animation: none !important;
-    transition: none;
   }
 }
 
@@ -2519,9 +2488,176 @@
   border-left-color: transparent;
 }
 
-/* A row of controls. A shape's popover is one row — what it is (colour, kind), a hairline, then
-   the few direct actions people need most. A panel opened from the row (colours, text style, C4
-   details) sits under it, separated by a rule. */
+/*
+ * What every canvas editor is made of (`PopoverParts.tsx`): lines of a name and its value, the few
+ * things to add as tiles, and Details at the foot. A value reads as text until it is pointed at, so an
+ * editor is a short list and not a form.
+ */
+.dc-popover-fields {
+  padding: 6px 0 8px;
+}
+
+.dc-popover-field {
+  display: grid;
+  grid-template-columns: 100px minmax(0, 1fr) auto;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 14px;
+}
+
+.dc-popover-field-label {
+  color: var(--dc-text-muted);
+  font-size: 12px;
+}
+
+.dc-popover-field-value {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.dc-popover-field-aside {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding-left: 8px;
+}
+
+/* A field of Details names itself with a real label; it is the same line. */
+.dc-c4-field {
+  display: grid;
+  grid-template-columns: 100px minmax(0, 1fr);
+  align-items: center;
+  min-height: 32px;
+  padding: 0 14px;
+  color: var(--dc-text-muted);
+  font-size: 12px;
+}
+
+.dc-c4-field > :nth-child(n + 3) {
+  grid-column: 2;
+}
+
+.dc-c4-field > :is(input, textarea, .dc-technology-input, .dc-inspector-select, .dc-part-links-list, .dc-part-links-problem, .dc-standing-row) {
+  margin-left: -7px;
+}
+
+.dc-c4-field :is(.dc-part-links-list, .dc-part-links-problem) {
+  padding-left: 7px;
+}
+
+/* The box a value has while it is pointed at reaches past its words, which keep the column's edge. */
+.dc-popover-field-value > :is(.dc-inspector-control, .dc-inspector-split, .dc-inspector-select, .dc-inspector-badge, .dc-button, .dc-element-replicas, .dc-popover-add, .dc-edge-inspector-caption, .dc-edge-inspector-flows):first-child {
+  margin-left: -7px;
+}
+
+.dc-popover-field-value > .dc-inspector-select {
+  flex: 0 1 auto;
+}
+
+:is(.dc-popover-field-value, .dc-c4-field) :is(.dc-inspector-control, .dc-inspector-select-button, .dc-inspector-badge, .dc-edge-inspector-caption, .dc-edge-inspector-flows, .dc-popover-add) {
+  box-sizing: border-box;
+  height: var(--dc-popover-control);
+  min-height: var(--dc-popover-control);
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: var(--dc-radius-sm);
+  background: transparent;
+  color: var(--dc-text);
+  font: inherit;
+  font-size: var(--dc-popover-font);
+}
+
+:is(.dc-popover-field-value, .dc-c4-field) :is(.dc-inspector-control, .dc-inspector-select-button, .dc-inspector-badge, .dc-edge-inspector-caption, .dc-edge-inspector-flows, .dc-popover-add):hover,
+:is(.dc-popover-field-value, .dc-c4-field) .dc-inspector-select-button[aria-expanded='true'] {
+  background: var(--dc-overlay-well);
+}
+
+:is(.dc-popover-field-value, .dc-c4-field) input.dc-inspector-control:focus,
+:is(.dc-popover-field-value, .dc-c4-field) textarea.dc-inspector-control:focus {
+  border-color: var(--dc-selection);
+  background: var(--dc-surface);
+  outline: none;
+}
+
+:is(.dc-popover-field-value, .dc-c4-field) .dc-inspector-select-button {
+  justify-content: flex-start;
+  gap: 5px;
+}
+
+/* Something not there yet: said quietly, and the whole of the line's control. */
+.dc-popover-add {
+  overflow: hidden;
+  min-width: 0;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dc-popover-field-value .dc-popover-add:not([data-said]) {
+  color: var(--dc-text-faint);
+}
+
+.dc-popover-field-value .dc-popover-add:not([data-said]):hover {
+  color: var(--dc-text);
+}
+
+.dc-popover-details {
+  padding: 6px 0;
+  border-top: 1px solid var(--dc-border);
+}
+
+.dc-popover-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 100%;
+  height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-top: 1px solid var(--dc-border);
+  border-radius: 0 0 calc(var(--dc-overlay-radius) - 1px) calc(var(--dc-overlay-radius) - 1px);
+  background: var(--dc-overlay-well);
+  color: var(--dc-text-muted);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dc-popover-foot:hover {
+  color: var(--dc-text);
+}
+
+.dc-popover-foot:focus-visible {
+  outline-offset: -2px;
+}
+
+.dc-popover-foot-note {
+  color: var(--dc-text-faint);
+  font-size: 11.5px;
+}
+
+.dc-popover-foot svg {
+  margin-left: auto;
+  transition: transform var(--dc-dur-fast) var(--dc-ease-out);
+}
+
+.dc-popover-foot[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-popover-foot svg {
+    transition: none;
+  }
+}
+
+/* A row of controls, where an editor is not a list of values: a text's format bar, and what is
+   picked inside a sequence. */
 .dc-popover-row {
   display: flex;
   align-items: center;
@@ -2550,27 +2686,6 @@
   justify-content: center;
 }
 
-/* Primary actions read as actions: full text colour, a little more room, and — for an "Add …"
-   continuation — a leading plus so the row scans as "what can grow from here." */
-.dc-popover-action {
-  color: var(--dc-text);
-  font-weight: 500;
-}
-
-.dc-popover-action[data-adds='true']::before {
-  content: '+';
-  margin-right: 1px;
-  color: var(--dc-text-faint);
-  font-weight: 600;
-}
-
-.dc-popover-action:hover::before,
-.dc-popover-action:focus-visible::before {
-  color: var(--dc-selection);
-}
-
-/* The peek beside "Look inside": the room's own silhouette, at the size the Library draws a whole
-   canvas — small enough to read as a mark on the button, honest enough to tell two rooms apart. */
 /* A hairline between the element's configuration (colour, kind) and its view/lifecycle actions
    (Focus, Delete). Vertical, inside the row — not a full-width rule, which would read as a
    third row. */
@@ -2582,56 +2697,55 @@
   flex: none;
 }
 
-/* A selected shape reads as a small canvas card: identity above, contextual actions below.
-   400px, not 340: a default Service's identity row (swatch, kind, instances, details, divider, two
-   actions) needs about 360, and at 340 the only two shrinkable items — the kind select and the
-   Details label — ellipsised to "Gene…" and "Deta…" on every new Service. */
+/* One width for a shape's editor and a connector's: they are the same thing. */
 .dc-element-inspector {
-  width: max-content;
-  max-width: min(400px, calc(100vw - 24px));
+  width: 300px;
+  max-width: calc(100vw - 24px);
 }
 
-/* A cluster has the most to say of itself in one row: its kind, how many brokers, what fails together and
-   the product it is. At 400 they read "C…", "Grou…" and "Amaz…". A plain boundary stays as narrow as it is. */
-.dc-element-inspector[data-node-type='group'] {
-  max-width: min(520px, calc(100vw - 24px));
+/* A Junction is a dot: its editor stays small enough not to hide what meets at it. */
+.dc-element-inspector[data-node-type='ellipse'] {
+  width: 196px;
+}
+
+/* What is picked inside a sequence is a row of controls, as wide as they are. */
+.dc-element-inspector[data-node-type='sequence'] {
+  width: max-content;
+  min-width: 300px;
+  max-width: min(400px, calc(100vw - 24px));
 }
 
 .dc-element-identity-row {
   min-width: 0;
-  padding: 7px 8px;
+  padding: 7px 14px;
 }
 
-/* The kind picker sizes to its label and only gives way when the row is genuinely out of room;
-   it never grows to fill spare width (which is what squeezed Details beside it). In a shape's
-   one-row popover it reads as text with a chevron — its border shows on hover or focus — so the
-   row is a line of words, not a form. */
-.dc-popover-config.dc-element-identity-row > .dc-inspector-select {
+.dc-element-identity-row > .dc-inspector-select {
   flex: 0 1 auto;
   min-width: 0;
+}
+
+.dc-element-identity-row .dc-inspector-select-button {
+  gap: 5px;
+  height: var(--dc-popover-control);
+  padding: 0 6px;
+  border-color: transparent;
+  background: transparent;
+}
+
+.dc-element-identity-row .dc-inspector-select-button:is(:hover, [aria-expanded='true']) {
+  background: var(--dc-overlay-well);
 }
 
 .dc-element-identity-row > .dc-popover-divider {
   margin-left: 3px;
 }
 
-.dc-element-inspector .dc-element-technology {
-  min-width: 0;
-  max-width: 110px;
-  gap: 5px;
-  color: var(--dc-text-muted);
-}
-
-.dc-element-inspector[data-node-type='group'] .dc-element-technology {
-  max-width: 132px;
-}
-
-/* A Service's instance count: − ×3 +, the count set in the tabular figures so the row never shifts. */
+/* A Service's instance count: − 3 +, the count set in the tabular figures so the row never shifts. */
 .dc-element-replicas {
   display: inline-flex;
   flex: none;
   align-items: center;
-  color: var(--dc-text-muted);
   font-variant-numeric: tabular-nums;
 }
 
@@ -2640,35 +2754,12 @@
   text-align: center;
 }
 
-/* The two steps are a glyph each; the row's usual 8px side padding made the stepper ~68px wide for
-   "− ×1 +", the widest single control on a default Service. */
-.dc-popover-row .dc-element-replicas .dc-button {
-  padding: 0 6px;
-}
-
-.dc-element-technology svg {
-  flex: none;
-}
-
-.dc-element-technology span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* Until a technology is set the action is an icon, not the word "Details": Actor has both a kind
-   and a frame picker, and every other shape would otherwise spend a label on a control whose
-   tooltip already says what it opens. Once a technology is set its name takes the label. */
-.dc-element-inspector[data-node-type='actor'] .dc-element-technology,
-.dc-element-inspector .dc-element-technology[data-empty='true'] {
-  flex: none;
-  justify-content: center;
-  width: var(--dc-popover-control);
-  padding: 0;
-}
-
-.dc-element-inspector[data-node-type='actor'] .dc-element-technology span {
-  display: none;
+.dc-popover-field-value .dc-button {
+  color: var(--dc-text);
+  height: var(--dc-popover-control);
+  padding: 0 7px;
+  border-radius: var(--dc-radius-sm);
+  font-size: var(--dc-popover-font);
 }
 
 .dc-popover-direct-action {
@@ -2682,33 +2773,63 @@
   height: 15px;
 }
 
+/* What can be added from here, as the right-click menu's tiles are. */
 .dc-element-action-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  padding: 8px;
-  border-top: 1px solid var(--dc-border);
+  gap: 5px;
+  padding: 0 8px 10px;
 }
 
+/* As wide as its words ask, and the line's spare room shared out: none is cut short beside a shorter one. */
 .dc-element-action-tile {
+  display: flex;
   flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
   min-width: 0;
-  min-height: 32px;
-  justify-content: flex-start;
-  padding: 0 10px;
-  border: 1px solid var(--dc-border);
-  border-radius: var(--dc-radius-sm);
+  min-height: 34px;
+  height: auto;
+  padding: 7px 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
   background: var(--dc-overlay-well);
   color: var(--dc-text);
+  font-size: 12.5px;
+  font-weight: 450;
+  --dc-depth-ground: var(--dc-overlay-well);
+}
+
+.dc-element-action-tile > span {
   overflow: hidden;
+  min-width: 0;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.dc-element-action-tile svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  color: var(--dc-text-muted);
+}
+
 .dc-element-action-tile:hover,
 .dc-element-action-tile:focus-visible {
-  border-color: color-mix(in srgb, var(--dc-selection) 55%, var(--dc-border));
-  background: color-mix(in srgb, var(--dc-selection) 10%, var(--dc-overlay-well));
+  background: var(--dc-selection-soft);
+  color: var(--dc-selection);
+}
+
+.dc-element-action-tile:hover svg,
+.dc-element-action-tile:focus-visible svg {
+  color: inherit;
+}
+
+/* Under a finger there is no right-click or Delete key: the three that need them. */
+.dc-element-touch-row {
+  display: flex;
+  justify-content: flex-end;
 }
 
 .dc-popover-panel {
@@ -2719,37 +2840,18 @@
   padding: 8px;
 }
 
-/* The details panel uses the inspector's full width, so the two fields do not leave an empty
- * half-card under a wide action row. */
-.dc-c4-panel {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 8px;
-  width: 100%;
-  min-width: 0;
-}
-
-.dc-c4-field {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  font-size: var(--dc-popover-font);
-  color: var(--dc-text-muted);
-}
-
-.dc-c4-field textarea {
-  flex: none;
+/* Words that can be long keep to one line until they are written. */
+.dc-c4-field textarea.dc-inspector-control {
   height: auto;
+  min-height: var(--dc-popover-control);
+  padding-block: 4px;
+  line-height: 1.4;
   resize: vertical;
-  min-height: 52px;
-  font: inherit;
-  color: var(--dc-text);
+  field-sizing: content;
 }
 
-.dc-c4-field input {
-  flex: none;
-  font: inherit;
-  color: var(--dc-text);
+.dc-popover-details > :is(.dc-part-proposed-note, .dc-source-evidence, .dc-source-evidence-note) {
+  margin: 6px 14px;
 }
 
 /* A part's links: each opened only when clicked, never previewed. */
@@ -2813,24 +2915,20 @@
   color: var(--dc-text-muted);
 }
 
-.dc-part-proposed {
-  display: flex;
-  border-top: 1px solid var(--dc-border);
-  padding-top: 6px;
-}
-
 .dc-technology-input {
   position: relative;
+  flex: 1;
+  min-width: 0;
 }
 
 .dc-technology-input .dc-inspector-control {
   width: 100%;
-  padding-inline-start: 30px;
+  padding-inline-start: 27px;
 }
 
 .dc-technology-input-icon {
   position: absolute;
-  inset-inline-start: 8px;
+  inset-inline-start: 6px;
   top: 50%;
   display: flex;
   transform: translateY(-50%);
@@ -2882,6 +2980,16 @@
   font-size: 11px;
 }
 
+/* Its groups stand apart by their gap: a rule between them was left hanging where the line wrapped. */
+.dc-typography-panel {
+  gap: 8px 14px;
+  padding: 8px 12px;
+}
+
+.dc-typography-panel .dc-popover-divider {
+  display: none;
+}
+
 /* Text's Bold/Italic/Alignment panel — same compact control scale the row above it already uses,
    so opening the panel doesn't suddenly introduce a second, larger button size. */
 .dc-typography-panel .dc-button {
@@ -2931,6 +3039,7 @@
 }
 
 .dc-element-inspector:has(.dc-format-bar) {
+  width: max-content;
   max-width: min(600px, calc(100vw - 32px));
 }
 
@@ -3002,10 +3111,11 @@
   }
 }
 
-/* Said under a connector's controls when no clear line could be drawn; the quiet buttons after it
+/* Said over a connector's lines when no clear route could be drawn; the quiet buttons after it
    let its pinned ends attach automatically. */
 .dc-edge-inspector-blocked {
   flex-wrap: wrap;
+  padding-inline: 8px;
 }
 
 .dc-edge-inspector-blocked-text {
@@ -3017,53 +3127,34 @@
 
 .dc-edge-inspector-caption,
 .dc-edge-inspector-flows {
-  max-width: 180px;
-  min-height: var(--dc-popover-control);
-  height: auto;
-  padding: 0 9px;
-  border: 1px solid transparent;
-  border-radius: var(--dc-radius-pill);
-  background: var(--dc-surface-raised);
-  color: var(--dc-text);
-  font-family: inherit;
-  font-size: var(--dc-popover-font);
+  overflow: hidden;
+  min-width: 0;
+  max-width: 100%;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   cursor: pointer;
-  white-space: normal;
-  overflow-wrap: anywhere;
 }
 
-.dc-edge-inspector-caption:hover,
-.dc-edge-inspector-flows:hover {
-  border-color: var(--dc-border);
-}
-
-.dc-edge-inspector-caption[data-empty='true'],
-.dc-edge-inspector-flows[data-empty='true'] {
-  color: var(--dc-text-faint);
-}
-
-/* Same footprint as the pill it replaces while editing, so the row doesn't jump. */
-.dc-edge-inspector-caption-input {
-  min-width: 60px;
-  max-width: 160px;
-  height: var(--dc-popover-control);
-  padding: 0 9px;
-  border: 1px solid var(--dc-selection);
-  border-radius: var(--dc-radius-pill);
-  background: var(--dc-surface-raised);
-  color: var(--dc-text);
-  font: inherit;
-  font-size: var(--dc-popover-font);
-  outline: none;
-}
-
-.dc-edge-inspector-panel {
+/* A long title gives way to the step it is told in, which is what tells one line from the next. */
+.dc-edge-inspector-flows {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  padding: 8px;
-  border-top: 1px solid var(--dc-border);
+  white-space: pre;
+}
+
+.dc-edge-inspector-flows > :first-child {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+
+.dc-edge-inspector-flows > :last-child {
+  flex: none;
+}
+
+.dc-popover-field-value > :is(.dc-edge-inspector-caption, .dc-edge-inspector-flows)[data-empty='true'] {
+  color: var(--dc-text-faint);
 }
 
 /*
@@ -3080,36 +3171,12 @@
   pointer-events: none;
 }
 
-.dc-element-inspector .dc-inspector-select-button {
-  justify-content: flex-start;
-  gap: 8px;
-  height: var(--dc-popover-control);
-  min-height: var(--dc-popover-control);
-  border-color: transparent;
-  background: transparent;
+.dc-edge-inspector {
+  width: 300px;
 }
 
-.dc-element-inspector .dc-inspector-select-button:hover,
-.dc-element-inspector .dc-inspector-select-button:focus-visible,
-.dc-element-inspector .dc-inspector-select-button[aria-expanded='true'] {
-  border-color: var(--dc-border);
-  background: var(--dc-surface-raised);
-}
-
-/*
- * The connector's contextual editor, shown immediately beneath the compact row — labelled
- * sections stacked vertically instead of one flat wrapped row of unrelated-looking controls.
- * Deliberately capped narrower than the popover's own 320px ceiling: a column of compact rows
- * reads better tall-and-narrow than wide-and-wrapped.
- */
 .dc-edge-inspector-expanded {
   position: relative;
-  flex-direction: column;
-  flex-wrap: nowrap;
-  align-items: stretch;
-  gap: 12px;
-  padding: 12px 12px 6px;
-  width: 310px;
 }
 
 .dc-edge-inspector .dc-popover-inner {
@@ -3124,39 +3191,18 @@
   overflow: visible;
 }
 
-.dc-popover-inner > .dc-edge-inspector-expanded:first-child,
-.dc-overlay-content > .dc-edge-inspector-expanded:first-child,
-.dc-overlay-content > .dc-popover-row:first-child {
-  border-top: 0;
-}
-
 .dc-inspector-section {
   display: flex;
   flex-direction: column;
   gap: 5px;
 }
 
-.dc-inspector-section-label {
-  color: var(--dc-text-muted);
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
 .dc-inspector-help {
   margin: 0;
+  padding: 0 14px 4px;
   color: var(--dc-text-muted);
   font-size: 11px;
   line-height: 1.4;
-}
-
-/* The label sits right beside its toggle — pushing them to opposite edges of a wide popover
-   separated a control from the word that names it. */
-.dc-inspector-section-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
 }
 
 .dc-inspector-section-row {
@@ -3165,214 +3211,11 @@
   gap: 6px;
 }
 
-.dc-inspector-mode-select {
-  flex: 0 0 76px;
-}
-
-.dc-inspector-interaction-row > .dc-inspector-select:first-child {
-  flex: 1;
-}
-
-.dc-inspector-disclosure-chevron {
-  width: 7px;
-  height: 7px;
-  margin-right: 4px;
-  border-right: 1.4px solid currentColor;
-  border-bottom: 1.4px solid currentColor;
-  transform: rotate(45deg);
-}
-
-.dc-connector-drawing-tools {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding-top: 12px;
-  border-top: 1px solid var(--dc-border);
-}
-
-.dc-connector-drawing-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.dc-connector-attachment-mode {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-/* One label column down the whole editor: sentence case, comfortably sized, never wrapped. */
-.dc-connector-drawing-row > .dc-inspector-section-label,
-.dc-connector-attachment-mode > .dc-inspector-section-label,
-.dc-inspector-operation-row > .dc-inspector-section-label,
-.dc-inspector-reply-line > .dc-inspector-reply-label,
-.dc-recovery-section-heading > .dc-inspector-section-label {
-  flex: 0 0 76px;
-  margin: 0;
-  color: var(--dc-text-muted);
-  font-size: 11.5px;
-  font-weight: 450;
-  letter-spacing: 0;
-  text-transform: none;
-  white-space: nowrap;
-}
-
-.dc-connector-route-picker {
-  display: flex;
-  flex: 1 1 auto;
-  min-width: 0;
-  height: 26px;
-  padding: 2px;
-  border: 1px solid var(--dc-border);
-  border-radius: var(--dc-radius-sm);
-  background: var(--dc-overlay-well);
-}
-
-/* Details: what is wanted less often, one quiet row until asked for. */
-.dc-connector-details {
-  margin: 0 -12px;
-  padding: 2px 6px 0;
-  border-top: 1px solid var(--dc-border);
-}
-
-.dc-connector-details-toggle {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  width: 100%;
-  min-height: 34px;
-  padding: 0 6px;
-  border: 0;
-  border-radius: var(--dc-radius-sm);
-  background: none;
-  color: var(--dc-text-muted);
-  font: inherit;
-  cursor: pointer;
-}
-
-.dc-connector-details-toggle:hover {
-  color: var(--dc-text);
-}
-
-.dc-connector-details-toggle .dc-inspector-disclosure-chevron {
-  margin: -3px 4px 0 auto;
-  transition: transform var(--dc-dur-fast) var(--dc-ease-out);
-}
-
-.dc-connector-details-toggle[aria-expanded='true'] .dc-inspector-disclosure-chevron {
-  margin-top: 3px;
-  transform: rotate(-135deg);
-}
-
-.dc-connector-details-count {
-  color: var(--dc-text-faint);
-  font-size: 11px;
-}
-
-.dc-connector-details-body {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 4px 6px 8px;
-}
-
-.dc-connector-details-body .dc-part-proposed {
-  padding-top: 0;
-  border-top: 0;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .dc-connector-details-toggle .dc-inspector-disclosure-chevron {
-    transition: none;
-  }
-}
-
-.dc-connector-route-option {
-  display: grid;
-  flex: 1 1 0;
-  min-width: 0;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--dc-text-faint);
-  cursor: pointer;
-}
-
-.dc-connector-route-option:hover {
-  color: var(--dc-text);
-}
-
-.dc-connector-route-option[aria-pressed='true'] {
-  background: color-mix(in srgb, var(--dc-selection) 16%, var(--dc-surface-raised));
-  color: var(--dc-selection);
-}
-
-.dc-connector-attachment-picker {
-  flex: 1 1 auto;
-}
-
-.dc-connector-attachment-picker .dc-connector-route-option {
-  font: inherit;
-  font-size: 11px;
-}
-
-.dc-connector-arrow-button,
-.dc-connector-icon-button,
-.dc-edge-inspector-flow-icon {
-  min-height: 25px;
-  height: 25px;
-}
-
-.dc-connector-arrow-button,
-.dc-connector-icon-button,
-.dc-edge-inspector-flow-icon {
-  display: grid;
-  width: 25px;
-  place-items: center;
-  padding: 0;
-}
-
-.dc-connector-icon-button {
-  position: relative;
-  border: 1px solid var(--dc-border);
-  border-radius: var(--dc-radius-sm);
-  background: var(--dc-surface-raised);
-  color: var(--dc-text-muted);
-  cursor: pointer;
-}
-
-.dc-connector-icon-button:hover,
-.dc-connector-icon-button[aria-expanded='true'],
-.dc-connector-icon-button[data-active='true'] {
-  border-color: var(--dc-selection);
-  color: var(--dc-selection);
-}
-
-.dc-connector-icon-dot {
-  position: absolute;
-  right: 2px;
-  top: 2px;
-  width: 3px;
-  height: 3px;
-  border-radius: 50%;
-  background: currentColor;
-}
-
-.dc-connector-color-swatch {
-  width: 20px;
-  height: 20px;
-  margin: 0 2px;
-}
-
 .dc-connector-flyout {
   position: absolute;
   z-index: 2;
+  top: calc(100% + 8px);
   right: 0;
-  bottom: calc(100% + 8px);
   padding: 8px;
   border: 1px solid var(--dc-border-strong);
   border-radius: var(--dc-radius);
@@ -3380,48 +3223,22 @@
   box-shadow: var(--dc-shadow-panel);
 }
 
-.dc-connector-condition-flyout {
-  width: min(230px, 100%);
-}
-
-.dc-connector-condition-flyout .dc-inspector-condition {
-  width: 100%;
-}
-
 .dc-connector-palette-flyout {
   display: flex;
   flex-wrap: wrap;
-  width: min(225px, 100%);
-}
-
-.dc-inspector-flow-action {
-  display: flex;
-  align-items: center;
-}
-
-.dc-inspector-flow-action .dc-edge-inspector-flows {
-  max-width: 100%;
-  background: transparent;
-  border-color: var(--dc-border);
-}
-
-.dc-inspector-flow-action .dc-edge-inspector-flow-icon {
-  border-radius: var(--dc-radius-sm);
-  color: var(--dc-text-muted);
-}
-
-.dc-inspector-flow-action .dc-edge-inspector-flow-icon:hover {
-  color: var(--dc-selection);
-  border-color: var(--dc-selection);
+  width: 225px;
 }
 
 .dc-recovery-section {
-  padding-top: 12px;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 8px 14px 4px;
   border-top: 1px solid var(--dc-border);
 }
 
 .dc-recovery-section[data-single-action='true'] {
-  padding-top: 0;
+  margin-top: 0;
+  padding: 0;
   border-top: 0;
 }
 
@@ -3430,6 +3247,11 @@
   align-items: center;
   gap: 6px;
   min-height: 25px;
+}
+
+.dc-recovery-section-heading > .dc-inspector-section-label {
+  color: var(--dc-text-muted);
+  font-size: 12px;
 }
 
 .dc-recovery-section[data-single-action='true'] .dc-recovery-section-heading > .dc-inspector-section-label {
@@ -3709,32 +3531,24 @@
 .dc-recovery-companion-body {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 12px 12px 8px;
+  gap: 6px;
+  padding: 10px 14px;
 }
 
 .dc-recovery-field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  display: grid;
+  grid-template-columns: 100px minmax(0, 1fr);
+  align-items: center;
 }
 
 /* A selected recovery arrow: its fields are the panel's own body, laid out like the companion's. */
 .dc-recovery-single .dc-recovery-companion-body {
-  padding: 0;
-}
-
-.dc-recovery-field > .dc-inspector-control {
-  flex: none;
+  padding: 4px 14px 0;
 }
 
 .dc-recovery-field-label {
   color: var(--dc-text-muted);
-  font-size: 11.5px;
-}
-
-.dc-recovery-companion-body .dc-recovery-operation-input {
-  margin-top: -6px;
+  font-size: 12px;
 }
 
 .dc-recovery-protocols {
@@ -3939,97 +3753,43 @@
   color: var(--dc-text-faint);
 }
 
-.dc-inspector-request-section {
-  gap: 8px;
+/* A method or status, then what it is about: one value, with a seam where it is pointed at. */
+.dc-popover-field-value .dc-inspector-split {
+  gap: 2px;
 }
 
-.dc-inspector-operation-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 25px;
+.dc-popover-field-value .dc-inspector-select-split-first {
+  flex: none;
 }
 
-/* Keep request and reply fields on the same control column as Route and Attachment. */
-.dc-inspector-operation-row > .dc-inspector-section-row,
-.dc-inspector-operation-row > .dc-inspector-split {
-  flex: 1;
-  min-width: 0;
-}
-
-.dc-inspector-add-reply-row {
-  margin-left: 76px;
-}
-
-.dc-inspector-request-section .dc-inspector-split {
-  gap: 6px;
-}
-
-.dc-inspector-request-section .dc-inspector-select-split-first .dc-inspector-select-button,
-.dc-inspector-request-section .dc-inspector-split-rest {
-  border: 1px solid var(--dc-border);
-  border-radius: var(--dc-radius-sm);
-}
-
-.dc-inspector-request-section .dc-inspector-select-split-first .dc-inspector-select-button {
-  background: var(--dc-selection-soft);
-  color: var(--dc-selection);
-}
-
-.dc-inspector-request-section .dc-inspector-split-rest {
-  padding-inline: 10px;
+.dc-popover-field-value .dc-inspector-split-first {
+  flex: 0 0 46px;
 }
 
 .dc-reply-add {
-  align-self: flex-start;
-  min-height: 20px;
-  padding: 0 2px;
+  min-height: var(--dc-popover-control);
+  padding: 0;
   border: 0;
   background: transparent;
-  color: var(--dc-text-muted);
+  color: var(--dc-selection);
   font: inherit;
-  font-size: 11px;
+  font-size: 12px;
   cursor: pointer;
 }
 
 .dc-reply-add:hover,
 .dc-reply-add:focus-visible {
-  color: var(--dc-selection);
-}
-
-.dc-inspector-reply-line {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  position: relative;
-}
-
-.dc-inspector-reply-label {
-  flex: none;
-  color: var(--dc-text-muted);
-  font-size: 11px;
-}
-
-.dc-inspector-reply-line .dc-inspector-section-row {
-  flex: 1;
-  min-width: 0;
-}
-
-.dc-inspector-reply-line .dc-inspector-control,
-.dc-inspector-reply-line .dc-inspector-split-rest {
-  padding-right: 27px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .dc-inspector-reply-hide {
-  position: absolute;
-  right: 4px;
-  top: 50%;
-  transform: translateY(-50%);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
+  width: var(--dc-popover-control);
+  height: var(--dc-popover-control);
+  margin-right: -6px;
   padding: 0;
   border: 0;
   border-radius: var(--dc-radius-sm);
@@ -4273,46 +4033,21 @@
   border-radius: 0 6px 6px 0;
 }
 
-.dc-inspector-toggle {
-  height: 22px;
-  padding: 0 10px;
-  border: 1px solid var(--dc-border);
-  border-radius: var(--dc-radius-pill);
-  background: transparent;
-  color: var(--dc-text-muted);
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.dc-inspector-toggle[data-active='true'] {
-  border-color: color-mix(in srgb, var(--dc-selection) 55%, transparent);
-  background: var(--dc-selection-soft);
-  color: var(--dc-selection);
-}
-
 /*
  * A predetermined connector behaviour (see `capabilityFor` in
- * `document/connectorSemantics.ts`) — dashed border reads as "inferred, not a
- * fixed choice," and it's a real button: clicking it reveals the full picker
- * underneath, so nothing here is a dead end.
+ * `document/connectorSemantics.ts`): a real button, and clicking it puts the full picker in
+ * its place, so nothing here is a dead end.
  */
 .dc-inspector-badge {
-  height: var(--dc-popover-field, 28px);
-  flex: 1;
-  padding: 0 9px;
-  border: 1px dashed var(--dc-border-strong);
-  border-radius: var(--dc-radius-sm);
-  background: transparent;
-  color: var(--dc-text-muted);
-  font: inherit;
-  font-size: var(--dc-popover-font, 12px);
+  flex: none;
   cursor: pointer;
 }
 
-.dc-inspector-badge:hover {
-  border-style: solid;
-  color: var(--dc-text);
+/* Worked out from what it joins and not chosen: a dotted line under the word, and a press to choose. */
+.dc-popover-field-value > .dc-inspector-badge {
+  color: var(--dc-text-muted);
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
 }
 
 /*
@@ -4325,6 +4060,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+  margin: 4px 14px 6px;
   padding: 7px 8px;
   border: 1px solid color-mix(in srgb, var(--dc-accent-amber-chip) 45%, var(--dc-border));
   border-radius: 6px;
@@ -4363,33 +4099,35 @@
 /* Collapsed by default — the full palette (`.dc-swatches` below) only
  * appears once this is clicked, rather than permanently consuming a row. */
 .dc-inspector-color-swatch {
-  width: 20px;
-  height: 20px;
+  width: 15px;
+  height: 15px;
   flex-shrink: 0;
-  margin: 0 2px;
+  margin: 0 3px;
   padding: 0;
-  border: 1px solid var(--dc-border);
+  border: 0;
   border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--dc-surface), 0 0 0 3px var(--dc-border);
   cursor: pointer;
-  transition:
-  transform 90ms ease,
-  border-color 90ms ease;
+  transition: box-shadow var(--dc-dur-fast) ease;
 }
 
-.dc-inspector-color-swatch:hover {
-  border-color: var(--dc-border-strong);
-  transform: scale(1.1);
+/* The dot is small and the thing to press is not. */
+.dc-inspector-color-swatch::before {
+  display: block;
+  width: calc(100% + 14px);
+  height: calc(100% + 14px);
+  margin: -7px;
+  border-radius: 50%;
+  content: '';
 }
 
-.dc-inspector-color-swatch[data-auto='true'] {
-  border-style: dashed;
-  background: transparent;
+.dc-inspector-color-swatch:hover,
+.dc-inspector-color-swatch[aria-expanded='true'] {
+  box-shadow: 0 0 0 2px var(--dc-surface), 0 0 0 3.5px var(--dc-selection);
 }
 
-/* A connector's automatic colour is drawn as a wheel of the palette (inline, from the theme) and
-   needs no dashed outline to say so. Shapes have no automatic colour: unset, they show neutral. */
-.dc-connector-color-swatch[data-auto='true'] {
-  border-color: transparent;
+.dc-edge-inspector-membership {
+  padding: 2px 14px 8px 114px;
 }
 
 .dc-edge-inspector-membership-list {
@@ -4450,12 +4188,14 @@
   align-items: center;
   justify-content: space-between;
   gap: 24px;
-  padding: 5px 9px 9px;
-  color: var(--dc-text-faint);
-  font-size: 9px;
-  font-weight: 500;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  flex: none;
+  height: 38px;
+  margin: -6px -6px 6px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--dc-border);
+  color: var(--dc-text);
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .dc-quick-connect-heading kbd {
@@ -4464,9 +4204,8 @@
   border-radius: 3px;
   background: none;
   box-shadow: none;
+  color: var(--dc-text-muted);
   font: 9px/1.25 var(--dc-mono);
-  letter-spacing: 0;
-  text-transform: none;
 }
 
 .dc-quick-connect-item {
@@ -4544,17 +4283,7 @@
    rows read as all there was. */
 .dc-context-menu-item[data-last-word] {
   position: sticky;
-  bottom: -4px;
-  /* Over the separator above it: this row carries its own line, wherever it stands. */
-  margin: -4px -4px;
-  padding: 10px 14px;
-  border-radius: 0;
-  background: var(--dc-surface);
   box-shadow: 0 -1px 0 var(--dc-border);
-}
-
-.dc-context-menu-item[data-last-word][data-highlighted='true'] {
-  background: linear-gradient(var(--dc-selection-soft), var(--dc-selection-soft)), var(--dc-surface);
 }
 
 /* The row the keyboard (or pointer) is on wears the ⌘K palette's selection tint: a hover grey alone
@@ -4597,38 +4326,127 @@
   color: var(--dc-text-muted);
 }
 
+/* The right-click menus: a header, rows, tiles and **More…**, each part running to the menu's own
+   edges and starting on the same line. The toolbar's menus share the shell above and none of this. */
+.dc-right-click {
+  width: 224px;
+  max-width: 280px;
+  padding: 0;
+  font-size: 13px;
+}
+
 /* Names what the menu acts on. Not a row: no hover, no highlight, never focused. */
 .dc-context-menu-header {
-  padding: 6px 10px 4px;
-  font-size: 11px;
-  color: var(--dc-text-faint);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 38px;
+  margin-bottom: 6px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--dc-border);
+  color: var(--dc-text);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .dc-context-menu-header-title {
+  overflow: hidden;
+  min-width: 0;
   font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+.dc-context-menu-header-caption {
+  flex: none;
+  color: var(--dc-text-muted);
+  font-size: 12px;
+}
+
+.dc-context-menu-glyph {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 17px;
+  height: 17px;
   color: var(--dc-text-muted);
 }
 
-.dc-context-menu-label {
-  padding: 6px 10px 2px;
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--dc-text-faint);
+.dc-context-menu-glyph svg {
+  width: 17px;
+  height: 17px;
 }
 
-.dc-context-menu-grid {
+.dc-right-click > .dc-context-menu-item {
+  gap: 10px;
+  min-height: 30px;
+  margin: 0 6px;
+  padding: 0 8px;
+  border-radius: 7px;
+}
+
+.dc-right-click > .dc-context-menu-item[data-destructive='true'] .dc-context-menu-glyph,
+.dc-context-menu-tile[data-destructive='true'] .dc-context-menu-glyph {
+  color: inherit;
+}
+
+/* The foot of the menu: the way to the rest of what can be done here. */
+.dc-right-click > .dc-context-menu-item[data-last-word] {
+  bottom: 0;
+  min-height: 34px;
+  margin: 6px 0 0;
+  padding: 0 14px;
+  border-radius: 0;
+  background: var(--dc-overlay-well);
+  color: var(--dc-text-muted);
+}
+
+.dc-right-click > .dc-context-menu-item[data-last-word][data-highlighted='true'] {
+  background: linear-gradient(var(--dc-selection-soft), var(--dc-selection-soft)), var(--dc-overlay-well);
+  color: var(--dc-text);
+}
+
+/* What can be put here, or done to the whole of it: a picture over a word, on a well of its own. */
+.dc-context-menu-tiles {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0 2px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  padding: 4px 8px 2px;
 }
 
-.dc-context-menu-grid .dc-context-menu-item {
-  padding: 6px 8px 6px 10px;
+.dc-context-menu-tiles[data-columns='2'] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* First under the header, as on the canvas, the header's own margin is the space above. */
+.dc-context-menu-header + .dc-context-menu-tiles {
+  padding: 0 8px 6px;
+}
+
+.dc-context-menu-tile {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 2px 7px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--dc-overlay-well);
+  color: var(--dc-text);
+  font: inherit;
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dc-context-menu-tile[data-highlighted='true'] {
+  background: var(--dc-selection-soft);
+}
+
+.dc-context-menu-tile[data-destructive='true'] {
+  color: var(--dc-danger);
+}
+
+.dc-right-click > .dc-context-menu-icons {
+  padding: 4px 8px;
 }
 
 .dc-context-menu-icons {
@@ -4813,12 +4631,8 @@
 
 .dc-shape-picker-heading {
   padding: 9px 10px 4px;
-  color: var(--dc-text-faint);
-  font-family: var(--dc-mono);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  color: var(--dc-text-muted);
+  font-size: 12px;
 }
 
 .dc-shape-option {
@@ -4884,20 +4698,10 @@
   color: var(--dc-text-faint);
 }
 
-.dc-context-menu-separator {
-  height: 1px;
-  margin: 4px 6px;
-  background: var(--dc-border);
-}
-
 /* On a laptop's screen a connected shape's menu ran past the bottom by a row or two. */
 @media (max-height: 800px) {
   .dc-context-menu-item {
     padding-block: 4px;
-  }
-
-  .dc-context-menu-separator {
-    margin-block: 3px;
   }
 }
 
@@ -8122,26 +7926,26 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 6px 6px 12px;
+  min-height: 38px;
+  padding: 0 8px 0 14px;
   border-bottom: 1px solid var(--dc-border);
 }
 
 .dc-open-point-title {
   flex: none;
+  margin-right: auto;
   color: var(--dc-text-muted);
-  font-size: 11px;
-  font-variant-caps: all-small-caps;
-  letter-spacing: 0.06em;
+  font-size: 12px;
 }
 
 .dc-open-point-subject {
-  flex: 1;
+  overflow: hidden;
   min-width: 0;
   color: var(--dc-text);
-  font-size: 12px;
-  font-weight: 500;
-  white-space: normal;
-  overflow-wrap: anywhere;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .dc-open-point-picker {
@@ -8749,7 +8553,21 @@ g[data-ink-erasing='true'] .dc-ink-stroke {
     flex-wrap: wrap;
   }
 
-  .dc-context-menu-item {
+  .dc-popover-field,
+  .dc-c4-field,
+  .dc-popover-foot {
+    min-height: 40px;
+  }
+
+  .dc-inspector-color-swatch::before {
+    width: calc(100% + 25px);
+    height: calc(100% + 25px);
+    margin: -12.5px;
+  }
+
+  .dc-context-menu-item,
+  .dc-right-click > .dc-context-menu-item,
+  .dc-right-click > .dc-context-menu-item[data-last-word] {
     min-height: 40px;
   }
 

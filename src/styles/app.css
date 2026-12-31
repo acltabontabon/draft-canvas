@@ -6361,38 +6361,6 @@ button.dc-status-open-points[data-none] .dc-status-open-points-glyph {
   border-color: var(--dc-text-faint);
 }
 
-/* The status bar's count of what the checks found: the same chip as the open points beside it. */
-button.dc-status-checks {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--dc-text-muted);
-  font: inherit;
-  font-variant-caps: all-small-caps;
-  letter-spacing: 0.04em;
-  font-variant-numeric: tabular-nums;
-  cursor: pointer;
-}
-
-button.dc-status-checks:hover,
-button.dc-status-checks:focus-visible,
-button.dc-status-checks[aria-expanded='true'] {
-  color: var(--dc-text);
-}
-
-/* A small diamond: a mark to look at, where the open point beside it is a square. Faint on
-   purpose: a note about the drawing never asks for attention. */
-.dc-status-checks-glyph {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  border: 1.4px solid var(--dc-text-faint);
-  transform: rotate(45deg);
-}
-
 /* The Checks list, on the same panel surface as the open points (`.dc-points`). */
 .dc-checks-main {
   display: flex;

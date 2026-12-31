@@ -4,7 +4,7 @@ import { useUiStore, type InkSizeName, type PencilTool } from '../../../store/ui
 import { useThemeValue } from '../../../theme/useTheme';
 import { Button } from '../../common/Button';
 import { Tooltip } from '../../common/Tooltip';
-import { ToolGlyph } from '../toolbar/ToolGlyph';
+import { ToolGlyph } from '../../common/ToolGlyph';
 
 const PEN_COLORS: InkColor[] = ['graphite', 'red', 'blue', 'green'];
 const HIGHLIGHTER_COLORS: InkColor[] = ['yellow', 'green', 'blue', 'red'];

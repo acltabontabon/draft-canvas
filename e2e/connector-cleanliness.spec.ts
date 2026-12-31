@@ -125,7 +125,8 @@ test('global drawing style controls all arrows without per-arrow appearance cont
   await page.mouse.click(point.x, point.y);
   await expect(page.getByRole('toolbar', { name: 'Connector options' })).toBeVisible();
   await expect(page.getByRole('button', { name: /^Arrow appearance:/ })).toHaveCount(0);
-  await expect(page.getByRole('group', { name: 'Connector shape' })).toBeVisible();
+  await page.getByRole('button', { name: /^Details/ }).click();
+  await expect(page.getByRole('button', { name: /^Route:/ })).toBeVisible();
   await page.keyboard.press('ControlOrMeta+k');
   await expect(page.getByRole('dialog', { name: 'Commands' })).toBeVisible();
   await page.keyboard.type('Appearance');

@@ -1,6 +1,6 @@
 import { openGallery } from './library';
 import { expect, test, type Page } from '@playwright/test';
-import { cameraAtRest, create, newCanvas, nextFrames, presentButton } from './canvas';
+import { cameraAtRest, create, fromMore, newCanvas, nextFrames, presentButton } from './canvas';
 
 async function command(page: Page, name: string) {
   await page.keyboard.press('ControlOrMeta+k');
@@ -119,9 +119,9 @@ test('Appearance opens beside the canvas from the status bar and the right-click
   await expect(page.getByRole('button', { name: 'Share', exact: true })).toBeVisible();
   await expect(button).toHaveAttribute('aria-pressed', 'false');
 
-  // A right-click on the empty canvas offers it too.
+  // ⌘K has it too, a row away from a right-click on the empty canvas.
   await page.locator('.react-flow__pane').click({ button: 'right', position: { x: 300, y: 300 } });
-  await page.getByRole('menuitem', { name: /^Appearance/ }).click();
+  await fromMore(page, 'Appearance');
   await expect(panel).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(panel).toBeHidden();
@@ -339,6 +339,7 @@ test('a technology typed into Shapes places the shape it is', async ({ page }) =
   // It arrives as what Kafka is — a stream, a retained log — with the technology on it.
   const inspector = page.locator('.dc-element-inspector');
   await expect(inspector).toContainText('Stream');
-  await expect(inspector).toContainText('Apache Kafka');
+  await inspector.getByRole('button', { name: 'Details' }).click();
+  await expect(inspector.getByRole('combobox', { name: 'Technology', exact: true })).toHaveValue('Apache Kafka');
   await expect(page.getByRole('button', { name: 'All shapes' })).toBeVisible();
 });

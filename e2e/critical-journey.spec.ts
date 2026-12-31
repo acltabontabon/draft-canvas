@@ -94,6 +94,8 @@ async function connect(page: Page, fromIndex: number, toIndex: number) {
 async function addToFlow(page: Page, edgeIndex: number, existingFlowTitle?: string, newTitle?: string) {
   await clickEdgeBetween(page, edgeIndex);
   const chip = page.locator('.dc-edge-inspector [data-flow-state]');
+  // Up front for a step of a flow, or with a flow in hand to add it to; otherwise under Details.
+  if (!(await chip.isVisible())) await page.locator('.dc-edge-inspector').getByRole('button', { name: /^Details/ }).click();
   await expect(chip).toBeVisible();
   const state = await chip.getAttribute('data-flow-state');
 

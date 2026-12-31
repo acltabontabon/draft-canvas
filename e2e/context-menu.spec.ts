@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { clickEdge, connect, create, edgeMidpoint, newCanvas, nextFrames } from './canvas';
+import { clickEdge, connect, create, edgeMidpoint, fromMore, newCanvas, nextFrames } from './canvas';
 
 /** The right-click contextual menu — empty canvas, a single node, and multi-selection. */
 
@@ -7,13 +7,13 @@ const menu = (page: Page) => page.locator('.dc-context-menu');
 const menuItem = (page: Page, title: string) => menu(page).getByRole('menuitem', { name: title });
 
 test.describe('context menu — empty canvas', () => {
-  test('opens at the click point with every preset, no native menu, no pan', async ({ page }) => {
+  test('opens at the click point with the shapes most drawings need, no native menu, no pan', async ({ page }) => {
     await newCanvas(page, 'Context menu pane');
     const viewportBefore = await page.locator('.react-flow__viewport').evaluate((el) => el.style.transform);
 
     await page.locator('.react-flow__pane').click({ button: 'right', position: { x: 400, y: 300 } });
     await expect(menu(page)).toBeVisible();
-    for (const title of ['Text', 'Note', 'Code', 'Boundary', 'Service', 'Data Store', 'Queue', 'Actor', 'Junction']) {
+    for (const title of ['Service', 'Data Store', 'Queue', 'Actor', 'Boundary', 'Note']) {
       await expect(menuItem(page, title)).toBeVisible();
     }
     // Paste is always offered (the OS clipboard is only checked once clicked); Select all is
@@ -136,11 +136,11 @@ test.describe('context menu — a single node', () => {
 
     await page.locator('.dc-node').first().click({ button: 'right' });
     await expect(page.locator('.dc-node[data-selected="true"]')).toHaveCount(1);
-    for (const title of ['Edit text', 'Attach note', 'Attach code', 'Duplicate', 'Copy', 'Bring to front', 'Send to back', 'Spotlight', 'Delete']) {
+    for (const title of ['Edit text', 'Turn into…', 'Look inside', 'Attach note', 'Duplicate', 'Lock position', 'Delete']) {
       await expect(menuItem(page, title)).toBeVisible();
     }
-    // Cut and the one-step z-order pair stay in ⌘K and on their shortcuts.
-    for (const title of ['Cut', 'Bring forward', 'Send backward']) {
+    // Copying, stacking, code and Spotlight are in ⌘K and on their shortcuts, one row away.
+    for (const title of ['Copy', 'Cut', 'Bring to front', 'Bring forward', 'Attach code', 'Spotlight']) {
       await expect(menuItem(page, title)).toHaveCount(0);
     }
   });
@@ -190,7 +190,7 @@ test.describe('context menu — a single node', () => {
     expect(serviceZBefore).toBe(dbZBefore); // both freshly created, no z-order applied yet
 
     await page.locator('.dc-node[data-type="service"]').click({ button: 'right' });
-    await menuItem(page, 'Bring to front').click();
+    await fromMore(page, 'Bring to front');
     await expect(menu(page)).toBeHidden();
     expect(await zOf('service')).toBeGreaterThan((await zOf('database'))!);
 
@@ -254,7 +254,7 @@ test.describe('context menu — an edge', () => {
     const mid = await edgeMidpoint(page);
     await page.mouse.click(mid.x, mid.y, { button: 'right' });
     await expect(page.locator('.dc-edge[data-selected="true"]')).toHaveCount(1);
-    for (const title of ['Edit label', 'Reverse direction', 'Attach note', 'Attach code', 'Spotlight', 'Delete']) {
+    for (const title of ['Edit label', 'Reverse direction', 'Attach note', 'Add open point…', 'Delete']) {
       await expect(menuItem(page, title)).toBeVisible();
     }
     // Stage-returning commands never appear in a context menu — see the "stage-command rule".
@@ -328,7 +328,7 @@ test.describe('context menu — a boundary', () => {
     // Click in the boundary's own empty padding, clear of its contained nodes.
     const boundary = page.locator('.dc-node[data-type="group"]');
     await boundary.click({ button: 'right', position: { x: 8, y: 8 } });
-    for (const title of ['Edit caption', 'Attach note', 'Attach code', 'Duplicate', 'Copy', 'Bring to front', 'Ungroup', 'Delete']) {
+    for (const title of ['Edit caption', 'Duplicate', 'Lock position', 'Ungroup', 'Delete']) {
       await expect(menuItem(page, title)).toBeVisible();
     }
     await expect(menuItem(page, 'Select contents')).toBeVisible();
@@ -428,13 +428,12 @@ test.describe('context menu — multi-selection contents and commands', () => {
     await page.mouse.click(mid.x, mid.y, { button: 'right' });
     // The header counts what the menu acts on, so the rows themselves stay short.
     await expect(menu(page).locator('.dc-context-menu-header')).toHaveText('2 connectors');
-    await expect(menuItem(page, 'Spotlight')).toBeVisible();
     await expect(menuItem(page, 'Delete')).toBeVisible();
     // …plus one shared open point about both connectors, which any selection may raise.
     await expect(menuItem(page, 'Add open point…')).toBeVisible();
-    // Those three, and the row every menu ends with for what it leaves out.
+    // Those two, and the row every menu ends with for what it leaves out.
     await expect(menu(page).getByRole('menuitem', { name: /^More…/ })).toBeVisible();
-    await expect(menu(page).getByRole('menuitem')).toHaveCount(4);
+    await expect(menu(page).getByRole('menuitem')).toHaveCount(3);
   });
 
   test('Group into boundary, then Ungroup, both from the menu', async ({ page }) => {
@@ -463,13 +462,13 @@ test.describe('context menu — keyboard-only operation', () => {
     await expect(menuItem(page, 'Edit text')).toBeVisible();
 
     // Opened from the keyboard, the first row starts highlighted; the menu reads Edit text,
-    // Turn into…, Look inside, Attach note, Attach code.
+    // Turn into…, Look inside, Attach note, Add open point….
     await expect(menu(page).locator('[data-highlighted="true"]')).toContainText('Edit text');
-    for (let row = 0; row < 4; row += 1) await page.keyboard.press('ArrowDown');
-    await expect(menu(page).locator('[data-highlighted="true"]')).toHaveText('Attach code');
+    for (let row = 0; row < 3; row += 1) await page.keyboard.press('ArrowDown');
+    await expect(menu(page).locator('[data-highlighted="true"]')).toHaveText('Attach note');
     await page.keyboard.press('Enter');
     await expect(menu(page)).toBeHidden();
-    await expect(page.locator('.dc-attachment-chip[data-kind="code"]')).toHaveCount(1);
+    await expect(page.locator('.dc-attachment-chip[data-kind="note"]')).toHaveCount(1);
   });
 
   test('Enter that runs an item does not also start editing the node', async ({ page }) => {

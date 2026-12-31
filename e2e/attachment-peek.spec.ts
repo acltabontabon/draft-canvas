@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { edgeMidpoint } from './canvas';
+import { edgeMidpoint, fromMore } from './canvas';
 
 /**
  * Notes at a glance: while editing, the shape or connector the pointer rests on tells its notes and code in the
@@ -53,7 +53,10 @@ test('resting on a connector tells the code it carries', async ({ page }) => {
   const mid = await edgeMidpoint(page, line);
 
   await page.mouse.click(mid.x, mid.y, { button: 'right' });
-  await page.getByRole('menuitem', { name: 'Attach code' }).click();
+  await fromMore(page, 'Attach code');
+  // The field has the keyboard at once: focus used to go back to the canvas, and the first letters
+  // drew shapes.
+  await expect(page.getByRole('textbox', { name: 'Attached code' })).toBeFocused();
   await page.keyboard.type('await fulfil(order);');
   // Away from the card and every shape: keeps the code, then clears the selection.
   // (Above the row: the card opens below the connector, and the second row of the example is there too.)

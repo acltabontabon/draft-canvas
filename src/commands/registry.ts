@@ -2918,9 +2918,9 @@ export function isReadSafe(command: Pick<Command, 'id'>): boolean {
 }
 
 /**
- * A context menu with only its read-safe entries, for a shared diagram: a grid or icon row keeps
- * the items that survive, and separators are re-laid so none leads, trails or doubles up. Empty
- * when nothing runnable survives, so the menu does not open on a header alone.
+ * A context menu with only its read-safe entries, for a shared diagram: tiles and an icon row keep
+ * the items that survive, and a header that names the tiles goes when they do. Empty when nothing
+ * runnable survives, so the menu does not open on a header alone.
  */
 export function readSafeMenu(entries: ContextMenuEntry[]): ContextMenuEntry[] {
   const kept: ContextMenuEntry[] = [];
@@ -2929,7 +2929,7 @@ export function readSafeMenu(entries: ContextMenuEntry[]): ContextMenuEntry[] {
     if (entry.type === 'command') {
       if (!isReadSafe(entry.command)) continue;
       kept.push(entry);
-    } else if (entry.type === 'grid') {
+    } else if (entry.type === 'tiles') {
       const items = entry.items.filter((item) => isReadSafe(item.command));
       if (items.length === 0) continue;
       kept.push({ ...entry, items });
@@ -2937,17 +2937,14 @@ export function readSafeMenu(entries: ContextMenuEntry[]): ContextMenuEntry[] {
       const items = entry.items.filter((item) => isReadSafe(item.command));
       if (items.length === 0) continue;
       kept.push({ ...entry, items });
-    } else if (entry.type === 'separator') {
-      const last = kept[kept.length - 1];
-      if (last && last.type !== 'separator' && last.type !== 'header') kept.push(entry);
-      continue;
     } else {
       kept.push(entry);
       continue;
     }
     runnable = true;
   }
-  if (kept[kept.length - 1]?.type === 'separator') kept.pop();
+  const head = kept[0];
+  if (head?.type === 'header' && head.ofTiles && !kept.some((entry) => entry.type === 'tiles')) kept.shift();
   return runnable ? kept : [];
 }
 

@@ -183,19 +183,20 @@ describe('the picker and the menus', () => {
     expect(useUiStore.getState().editRequestId).toBe(node(api.id).parentId);
   });
 
-  it('is a row only where there is a boundary to go in, and always on a boundary', () => {
+  it('is a shape’s row only where there is a boundary to go in, and in the palette for any shape or boundary', () => {
     const api = add({ type: 'service', text: 'API', x: 0, y: 0 });
     expect(menuOf(api.id)).not.toContain(PUT_IN_BOUNDARY);
     expect(ids(nodeCommands(context(), api))).toContain(PUT_IN_BOUNDARY);
     const vpc = boundary('VPC', { x: 400, y: 0, width: 300, height: 200 }, { boundaryPreset: 'network' });
     expect(menuOf(api.id)).toContain(PUT_IN_BOUNDARY);
-    expect(menuOf(vpc.id)).toContain(PUT_IN_BOUNDARY);
+    expect(menuOf(vpc.id)).not.toContain(PUT_IN_BOUNDARY);
+    expect(ids(nodeCommands(context(), vpc))).toContain(PUT_IN_BOUNDARY);
   });
 
   it('puts a pipeline’s connector in the runtime that is drawn, or a new one round it', () => {
     const cdc = add({ type: 'service', serviceKind: 'worker', technology: 'Debezium', text: 'Orders CDC', x: 0, y: 0 });
     const inRuntime = (id: string) => nodeCommands(context(), node(id)).find((command) => command.id === 'put-in-runtime');
-    expect(menuOf(cdc.id)).toContain('put-in-runtime');
+    expect(inRuntime(cdc.id)!.group).toBe('selection');
     inRuntime(cdc.id)!.run(context());
     expect(round(cdc.id)).toEqual(['Connector Runtime']);
     expect(inRuntime(cdc.id)).toBeUndefined();

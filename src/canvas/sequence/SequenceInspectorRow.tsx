@@ -155,7 +155,7 @@ function ParticipantRow({ node, sequence, focus, openPanel, setOpenPanel, menuDi
 
   if (chosen.length > 1) {
     return (
-      <div className="dc-popover-row dc-popover-config dc-element-identity-row">
+      <div className="dc-popover-row dc-element-identity-row">
         <span className="dc-seq-count">{chosen.length} participants</span>
         <span className="dc-popover-divider" aria-hidden="true" />
         <TooltipGroup>
@@ -179,7 +179,7 @@ function ParticipantRow({ node, sequence, focus, openPanel, setOpenPanel, menuDi
         .map((candidate) => ({ value: candidate.id, label: displayNameFor(candidate).replace(/\s+/g, ' ').trim() || 'Unnamed shape' }));
   return (
     <>
-      <div className="dc-popover-row dc-popover-config dc-element-identity-row dc-seq-participant-controls">
+      <div className="dc-popover-row dc-element-identity-row dc-seq-participant-controls">
         <InspectorColourButton
           label="Participant colour"
           accent={first.accent}
@@ -279,7 +279,7 @@ function GroupRow({ node, sequence, focus }: RowProps) {
   const group = sequence.groups?.find((entry) => entry.id === focus.ids[0]);
   if (!group) return null;
   return (
-    <div className="dc-popover-row dc-popover-config dc-element-identity-row">
+    <div className="dc-popover-row dc-element-identity-row">
       <span className="dc-seq-count">Group of {group.participantIds.length}</span>
       <span className="dc-popover-divider" aria-hidden="true" />
       <TooltipGroup>
@@ -297,7 +297,7 @@ function BranchRow({ node, sequence, focus }: RowProps) {
   const several = fragment.operands.length > 1;
   return (
     <>
-      <div className="dc-popover-row dc-popover-config dc-element-identity-row">
+      <div className="dc-popover-row dc-element-identity-row">
         <span className="dc-seq-count">
           Branch {index + 1} of {fragment.operands.length}
         </span>
@@ -356,7 +356,7 @@ function ItemRow({ node, sequence, focus, menuDirection, getMenuAvoidRect }: Row
   if (!single) {
     return (
       <>
-        <div className="dc-popover-row dc-popover-config dc-element-identity-row">
+        <div className="dc-popover-row dc-element-identity-row">
           <span className="dc-seq-count">{items.length} selected</span>
           <span className="dc-popover-divider" aria-hidden="true" />
           <TooltipGroup>
@@ -374,7 +374,7 @@ function ItemRow({ node, sequence, focus, menuDirection, getMenuAvoidRect }: Row
 
   if (single.t === 'note') {
     return (
-      <div className="dc-popover-row dc-popover-config dc-element-identity-row">
+      <div className="dc-popover-row dc-element-identity-row">
         <span className="dc-seq-count">Note</span>
         <span className="dc-popover-divider" aria-hidden="true" />
         <TooltipGroup>
@@ -401,7 +401,7 @@ function FragmentRow({
   const empty = fragment.operands.every((branch) => branch.items.length === 0);
   if (fragment.operator === 'ref') {
     return (
-      <div className="dc-popover-row dc-popover-config dc-element-identity-row">
+      <div className="dc-popover-row dc-element-identity-row">
         <span className="dc-seq-count">Reference</span>
         <span className="dc-popover-divider" aria-hidden="true" />
         <TooltipGroup>
@@ -413,7 +413,7 @@ function FragmentRow({
   }
   return (
     <>
-      <div className="dc-popover-row dc-popover-config dc-element-identity-row">
+      <div className="dc-popover-row dc-element-identity-row">
         <InspectorSelect
           ariaLabel="Fragment kind"
           value={fragment.operator}
@@ -474,7 +474,7 @@ function MessageRow({
 
   return (
     <>
-      <div className="dc-popover-row dc-popover-config dc-element-identity-row">
+      <div className="dc-popover-row dc-element-identity-row">
         <InspectorSelect
           ariaLabel="Message kind"
           value={message.kind}
