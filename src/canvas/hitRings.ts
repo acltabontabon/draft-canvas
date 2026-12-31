@@ -30,8 +30,10 @@ const COARSE = 32;
 const SIDE = { out: 5, in: 3 };
 const SIDE_COARSE = { out: 12, in: 6 };
 /** The most flow units of the shape's own body, and of what lies beside it, a side takes while
- *  zooming out: at a quarter, three pixels inside would be a third of an ordinary shape. */
-const SIDE_CAP = { out: 10, in: 4 };
+ *  zooming out: at a quarter, three pixels inside would be a third of an ordinary shape. What lies
+ *  beside it keeps its five pixels down to there: capped at half of that, a side was three pixels in
+ *  all, and the resize pointer was gone again as soon as it had come. */
+export const SIDE_CAP = { out: 20, in: 4 };
 
 /**
  * `along`: how much of its side a selected shape's handle answers for. `grip`: a resize handle.
@@ -50,6 +52,8 @@ export function hitRing(control: HitControl, zoom: number, coarse = false): numb
     // A selected shape is resized by its sides as well as connected from them. Along the side a
     // handle takes little more than the dot it is drawn as, and the side between two dots is the
     // side: three full rings had 52 of a Service's 68 units, and pulling it wider drew an arrow.
+    // This is as far as it goes with room to spare: the stylesheet keeps it to its share of the way
+    // to the next dot (`HandleLayout.pitch` in `handlePlaces.ts`).
     case 'along':
       return Math.min(hitRing('handle', z), Math.max(HANDLE_DOT + 2, RING_FLOOR / z));
     // A repoint endpoint stays centred, and keeps its ring in screen pixels even at minimum zoom: a

@@ -2,7 +2,10 @@ import type { Edge, Node } from '@xyflow/react';
 import { handleIdForAnchor } from '../edges/routing';
 import type { DraftDocument, DraftEdge, DraftNode } from '../document/types';
 import { visibleEdges } from '../document/compensation';
+import { containsRect } from '../document/operations';
 import { connectorReading, nodeLookupOf } from '../nodes/readings';
+import { BULK } from './bulkSelection';
+import { SIDE_CAP } from './hitRings';
 
 /**
  * Projects the document into the arrays React Flow renders.
@@ -29,11 +32,65 @@ const SELECTED_LIFT = 1000;
  * over its neighbours) and wrong for a boundary: it rose back level with the shapes, over every
  * boundary nested in it and every connector inside, so selecting the outer of two boundaries made
  * the inner one impossible to click until the outer was let go. A selected boundary is projected
- * that much lower, so selecting one never changes what is in front of it.
+ * that much lower, and rises among the boundaries only as `boundaryLift` says.
  */
-function zIndexOf(node: DraftNode, selected: boolean): number {
+function zIndexOf(node: DraftNode, selected: boolean, lift: BoundaryLift): number {
   if (node.type !== 'group') return node.z;
-  return node.z - 1000 - (selected ? SELECTED_LIFT : 0);
+  return node.z + BOUNDARY_Z + (lift.ids.has(node.id) ? lift.by : 0) - (selected ? SELECTED_LIFT : 0);
+}
+
+/** Where the boundaries are, below everything that has a `z` of its own. */
+const BOUNDARY_Z = -1000;
+
+interface BoundaryLift {
+  ids: ReadonlySet<string>;
+  by: number;
+}
+const NO_LIFT: BoundaryLift = { ids: new Set(), by: 0 };
+
+/**
+ * How far a selected boundary comes forward, and what comes with it. Where another boundary lay over
+ * its edge its grips were drawn and could not be reached: no resize pointer, and a press on one took
+ * the boundary in front. So it comes in front of the boundaries it overlaps, and those lying in it come
+ * along, as far in front of it as they were: selecting the outer one still buries nothing.
+ *
+ * Nothing when no boundary is selected or none is in the way, which is nearly always; nothing for a
+ * bulk selection, which nobody resizes by its sides; and nothing where it would come up among the
+ * shapes, in a file whose boundaries are numbered that far apart.
+ */
+function boundaryLift(nodes: readonly DraftNode[], selectedNodes: ReadonlySet<string>): BoundaryLift {
+  if (selectedNodes.size === 0 || selectedNodes.size >= BULK) return NO_LIFT;
+  const selected = nodes.filter((node) => node.type === 'group' && selectedNodes.has(node.id));
+  if (selected.length === 0) return NO_LIFT;
+  const boundaries = nodes.filter((node) => node.type === 'group');
+  const parents = new Map(boundaries.map((node) => [node.id, node.parentId]));
+  const isIn = (node: DraftNode, outer: DraftNode): boolean => {
+    for (let at = node.parentId, steps = 0; at !== undefined && steps < boundaries.length; at = parents.get(at), steps += 1) if (at === outer.id) return true;
+    // One of the very same size lies over its edge all the way round.
+    return containsRect(outer, node) && (node.width < outer.width || node.height < outer.height);
+  };
+  const ids = new Set(selected.map((node) => node.id));
+  let lowest = Math.min(...selected.map((node) => node.z));
+  let highest = -Infinity;
+  let over = -Infinity;
+  for (const node of boundaries) {
+    if (ids.has(node.id) || selected.some((outer) => isIn(node, outer))) {
+      ids.add(node.id);
+      lowest = Math.min(lowest, node.z);
+      highest = Math.max(highest, node.z);
+    } else if (selected.some((outer) => reaches(outer, node))) over = Math.max(over, node.z);
+  }
+  const by = over - lowest + 1;
+  return by <= 0 || highest + by + BOUNDARY_Z >= -1 ? NO_LIFT : { ids, by };
+}
+
+/** Whether `other` comes as near to a boundary as the side of it answers to a press. */
+function reaches(boundary: DraftNode, other: DraftNode): boolean {
+  const { out } = SIDE_CAP;
+  return (
+    other.x < boundary.x + boundary.width + out && other.x + other.width > boundary.x - out &&
+    other.y < boundary.y + boundary.height + out && other.y + other.height > boundary.y - out
+  );
 }
 
 /**
@@ -63,13 +120,13 @@ function edgeZIndexOf(edge: DraftEdge, selected: boolean, lookup: ReturnType<typ
   return Math.max(z, over) + (selected ? SELECTED_LIFT : 0);
 }
 
-function isSameGeometry(a: DraftRfNode, node: DraftNode, selected: boolean): boolean {
+function isSameGeometry(a: DraftRfNode, node: DraftNode, selected: boolean, zIndex: number): boolean {
   return (
     a.position.x === node.x &&
     a.position.y === node.y &&
     a.width === node.width &&
     a.height === node.height &&
-    a.zIndex === zIndexOf(node, selected) &&
+    a.zIndex === zIndex &&
     a.selected === selected &&
     a.draggable !== undefined
   );
@@ -89,10 +146,12 @@ export function projectNodes(
   options: ProjectionOptions,
 ): DraftRfNode[] {
   const before = new Map(previous.map((node) => [node.id, node]));
+  const lift = boundaryLift(document.nodes, options.selectedNodes);
   let changed = previous.length !== document.nodes.length;
 
   const projected = document.nodes.map((node) => {
     const selected = options.selectedNodes.has(node.id);
+    const zIndex = zIndexOf(node, selected, lift);
     const existing = before.get(node.id);
     // A position-locked shape (`DraftNode.held`) is never React Flow's to drag: grabbed, it stays,
     // and in a selection being dragged it is left out of what moves. So no frame of a drag shows it
@@ -103,7 +162,7 @@ export function projectNodes(
       existing &&
       existing.draggable === draggable &&
       existing.selectable === options.interactive &&
-      isSameGeometry(existing, node, selected)
+      isSameGeometry(existing, node, selected, zIndex)
     ) {
       return existing;
     }
@@ -114,7 +173,7 @@ export function projectNodes(
       position: { x: node.x, y: node.y },
       width: node.width,
       height: node.height,
-      zIndex: zIndexOf(node, selected),
+      zIndex,
       selected,
       draggable,
       selectable: options.interactive,

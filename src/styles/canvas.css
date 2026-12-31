@@ -431,18 +431,20 @@
 
 /* A selected shape is resized by its sides as well as connected from them, so there a dot takes no
    more of the side than it is drawn on, as far out as ever; between two dots is the side itself
-   (`.dc-resize-line`). A finger keeps the whole ring. */
-@media (pointer: fine) {
+   (`.dc-resize-line`). However far the canvas is zoomed out it takes at most half the way to the next
+   dot or the corner (`--dc-dot-pitch-*`, `canvas/handlePlaces.ts`), so half of the side is always there to pull. A
+   finger keeps the whole ring, and only a finger: a browser that names no pointer has a mouse. */
+@media (not (pointer: coarse)) {
   .dc-node[data-selected='true'] .dc-handle::before {
     border-radius: 3px;
   }
 
   .dc-node[data-selected='true'] .dc-handle:is(.react-flow__handle-left, .react-flow__handle-right)::before {
-    height: var(--dc-hit-along, 11px);
+    height: min(var(--dc-hit-along, 11px), max(var(--dc-handle-dot), var(--dc-dot-pitch-y, 999px) / 2));
   }
 
   .dc-node[data-selected='true'] .dc-handle:is(.react-flow__handle-top, .react-flow__handle-bottom)::before {
-    width: var(--dc-hit-along, 11px);
+    width: min(var(--dc-hit-along, 11px), max(var(--dc-handle-dot), var(--dc-dot-pitch-x, 999px) / 2));
   }
 }
 
@@ -519,7 +521,7 @@
    handles overlap one another and the shapes beside them, and whatever overlaps a composited layer
    gets a layer of its own: 11,631 of them at 1,000 shapes, and two seconds of Select all waiting.
    A finger still gets its ring. */
-@media (pointer: fine) {
+@media (not (pointer: coarse)) {
   .dc-canvas[data-bulk-selection] .dc-resize-handle::before,
   .dc-canvas[data-bulk-selection] .dc-resize-line::before {
     content: none;

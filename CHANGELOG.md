@@ -33,6 +33,10 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
 
 #### Fixed
 
+- The resize pointer went missing on a selected shape: along its sides when zoomed out, where only the
+  connection dots answered, and all round a boundary with another one over its edge. Both now show it
+  and can be pulled.
+- A resize begun where a connector meets the shape kept the hand instead of the resize pointer.
 - An agent saying a service consumes a topic drew it publishing to the topic instead.
 - An agent taking a shape out of a boundary was refused; the shape now moves clear of it.
 - An agent replacing a shape under the same id in one change was refused.
