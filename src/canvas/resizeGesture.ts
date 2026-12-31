@@ -55,10 +55,14 @@ export function cancelResize(): void {
  * Keeps the grip's own pointer until the resize is over, wherever the mouse goes: a clear sheet over
  * the window that wears it. One element, because a rule for it on the canvas would restyle every
  * shape. Its cursor is read off the grip, so it is the drawn one, or the system's where that was asked for.
+ *
+ * Without the mark of a connector that meets the side there (`data-edge-hover`, `Canvas.tsx`), which says
+ * what a click would take: this is no click any more, and the hand stayed for the whole of the resize.
  */
 function holdCursor(grip: Element): void {
   const sheet = document.createElement('div');
   sheet.className = 'dc-gesture-cursor';
+  grip.removeAttribute('data-edge-hover');
   sheet.style.cursor = getComputedStyle(grip).cursor;
   // The canvas under it goes on hearing what it always has: where the mouse is, and a scroll.
   sheet.addEventListener('pointermove', (event) => {

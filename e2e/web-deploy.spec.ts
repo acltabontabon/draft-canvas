@@ -190,6 +190,32 @@ test('a link to a part of the film goes there and starts it at that part', async
   await expect(page.locator('#film [aria-current="step"]')).toHaveAttribute('data-film-step', String(at));
 });
 
+test('a film scrolled to on a busy page plays on', async ({ page }) => {
+  // A busy page hands an observer several looks at once: "just coming into view", then "in view".
+  // When it does is the browser's business, so the film's are kept from it and handed over here.
+  await page.addInitScript(() => {
+    const Native = window.IntersectionObserver;
+    window.IntersectionObserver = class extends Native {
+      constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+        super((looks, observer) => {
+          if (!looks[0]!.target.matches('[data-film]')) { callback(looks, observer); return; }
+          const look = (intersectionRatio: number) => ({ intersectionRatio }) as IntersectionObserverEntry;
+          Object.assign(window, { lookTwice: () => callback([look(0.1), look(0.7)], observer) });
+        }, options);
+      }
+    };
+  });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto(SITE);
+  test.skip(!(await hasFilm(page)), 'this build has no film');
+  await page.waitForFunction(() => 'lookTwice' in window);
+  await page.locator('.plate a[href="#film"]').nth(2).click();
+  const paused = () => page.locator('#film video').evaluate((video: HTMLVideoElement) => video.paused);
+  await expect.poll(paused).toBe(false);
+  await page.evaluate(() => (window as unknown as { lookTwice: () => void }).lookTwice());
+  expect(await paused()).toBe(false);
+});
+
 test('the film never starts by itself, and stops when it is scrolled away', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto(SITE);

@@ -91,6 +91,6 @@ describe('bulk selection', () => {
     // four more elements a shape, and goes with it.
     const rule = css.indexOf('.dc-canvas[data-bulk-selection] .dc-resize-handle::before,\n  .dc-canvas[data-bulk-selection] .dc-resize-line::before {');
     expect(rule).toBeGreaterThan(-1);
-    expect(css.slice(css.lastIndexOf('@media', rule), rule)).toMatch(/^@media \(pointer: fine\) \{\s*$/);
+    expect(css.slice(css.lastIndexOf('@media', rule), rule)).toMatch(/^@media \(not \(pointer: coarse\)\) \{\s*$/);
   });
 });

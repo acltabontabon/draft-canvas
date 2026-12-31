@@ -42,6 +42,8 @@ describe('hit rings', () => {
       expect(side.in).toBeLessThanOrEqual(4);
     }
     expect(sideReach(1)).toEqual({ out: 5, in: 3 });
+    // Five pixels beside it still, on a diagram seen from a quarter of its size.
+    expect(sideReach(0.25).out * 0.25).toBe(5);
     expect(sideReach(1, true).out + sideReach(1, true).in).toBeGreaterThan(sideReach(1).out + sideReach(1).in);
   });
 

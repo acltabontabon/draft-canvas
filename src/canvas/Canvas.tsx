@@ -2465,7 +2465,7 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onDrawShape, onQuickCo
       }
       if (event.pointerType === 'touch' || event.buttons !== 0 || ui.armed || ui.interactionActive || ui.reconnectDragActive) {
         hoverAt.current = null;
-        if (ui.hoveredEdgeId !== null) setHover(null);
+        if (ui.hoveredEdgeId !== null || hoverHandle.current) setHover(null);
         return;
       }
       hoverAt.current = { clientX: event.clientX, clientY: event.clientY };
@@ -2485,7 +2485,8 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onDrawShape, onQuickCo
     if (useUiStore.getState().armed) useUiStore.getState().setSpliceArmedEdgeTarget(null);
     if (hoverFrame.current !== null) cancelAnimationFrame(hoverFrame.current);
     hoverFrame.current = null;
-    if (useUiStore.getState().hoveredEdgeId !== null) setHover(null);
+    // The connector can have gone, taking its hover with it, and left the mark on what it met.
+    if (useUiStore.getState().hoveredEdgeId !== null || hoverHandle.current) setHover(null);
   }, [setHover]);
   useEffect(() => clearHover, [clearHover]);
   // Arming a tool or switching into (or out of) Present hands the pointer to something else.
