@@ -104,8 +104,10 @@ the release, rollback or bootstrap `tag`. The site and docs come from the workfl
   the site's web tests and example fixtures.
 - **From the release:** the relay and the editor's hosting files (`relay*.js`, `relay.jsonc`,
   `app.jsonc`, `app.headers`).
-- **Unit tests:** the build runs that release's unit tests except `tests/docs.test.ts`, which would hold
-  the release's own Markdown to the commit's docs. The site build checks the published docs' links.
+- **Unit tests:** the build runs that release's unit tests except two that would hold the release to the
+  commit's docs: `tests/docs.test.ts` (its own Markdown) and `tests/semantics-doc.test.ts` (what its
+  connectors can say). The site build checks the published docs' links, and CI holds the semantics
+  reference to its own commit's editor on every change to code.
 
 ### Draft Canvas Preview
 
