@@ -24,6 +24,7 @@
  * Built once per document change for the whole diagram and cached on the node and edge arrays, the
  * way `crossingPlan` is, so a connector asks `groupFor(id)` on every render for nothing.
  */
+import { isFloor } from '../document/folding';
 import type { DraftEdge, DraftNode } from '../document/types';
 import { LABEL_PADDING_X, LABEL_PADDING_Y, layoutEdgeLabel } from './labelLayout';
 import { distanceToPolyline, type Point } from './nearest';
@@ -237,7 +238,7 @@ function compute(nodes: readonly DraftNode[], edges: readonly DraftEdge[], scope
     routed.set(edge.id, result);
     return result;
   };
-  const shapes = nodes.filter((node) => node.type !== 'group').map(rectOf);
+  const shapes = nodes.filter((node) => !isFloor(node)).map(rectOf);
   // Each connector's box around its two shapes, once: `others` asks for every probe of every group.
   const spans: { edge: DraftEdge; box: Rect }[] = [];
   for (const edge of edges) {

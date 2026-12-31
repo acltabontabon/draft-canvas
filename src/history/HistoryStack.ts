@@ -128,6 +128,19 @@ export function pushEntry(
 }
 
 /**
+ * The step just recorded, made part of the one before it: what a person picks in the list a gesture
+ * opened belongs to that gesture, however long they looked at the list, so one undo takes back both.
+ * Only the caller can tell that nothing came between the two (`editorStore.landEnds`).
+ */
+export function foldIntoPrevious(history: HistoryState): HistoryState {
+  const [before, last] = history.past.slice(-2);
+  if (!before || !last || before.crossed || last.crossed) return history;
+  const merged: HistoryEntry = { ...before, after: last.after, selectionAfter: last.selectionAfter, at: last.at };
+  if (before.keys || last.keys) merged.keys = [...new Set([...(before.keys ?? changeKeys(before.before, before.after)), ...(last.keys ?? changeKeys(last.before, last.after))])];
+  return { past: [...history.past.slice(0, -2), merged], future: history.future };
+}
+
+/**
  * Whether two files hold the same content, as seen from the room the burst was typed in.
  *
  * Operations share structure, so almost everything compares by identity and only the few rebuilt

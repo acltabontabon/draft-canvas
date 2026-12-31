@@ -32,7 +32,8 @@ describe('⌘K', () => {
   it('offers the way to connect a source while editing, and no Sources entry until the diagram lists one', () => {
     expect(titles()).toContain('Connect a source…');
     expect(titles()).not.toContain('Sources');
-    expect(titles().filter((title) => /source/i.test(title))).toEqual(['Connect a source…']);
+    // A Source Connector is a shape to draw: it brings data in, and has nothing to do with where one was read from.
+    expect(titles().filter((title) => /source/i.test(title) && title !== 'Add Source Connector')).toEqual(['Connect a source…']);
   });
 
   it('lists Sources once the diagram lists one, with how many', () => {

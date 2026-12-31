@@ -1,6 +1,7 @@
 import { categoryOf } from '../document/connectorSemantics';
 import { effectiveConnectorText } from '../document/edgeSemantics';
 import { displayNameFor } from '../document/factory';
+import { behindOf, isFolded, type FoldedCard } from '../document/folding';
 import type { BoundaryPreset, DraftEdge, DraftNode, DraftNodeType } from '../document/types';
 
 /**
@@ -67,6 +68,8 @@ export function kindReading(node: DraftNode): string {
           return 'load balancer';
         case 'proxy':
           return 'proxy';
+        case 'database-proxy':
+          return 'database proxy';
         case 'scheduler':
           return 'scheduler';
         case 'web-app':
@@ -107,15 +110,19 @@ export function kindReading(node: DraftNode): string {
   }
 }
 
-/** "Orders API, service" — a shape's name and kind, as its `aria-label` says it. */
-export function nodeReading(node: DraftNode): string {
-  return `${displayNameFor(node)}, ${kindReading(node)}${node.technology ? `, ${node.technology}` : ''}`;
+/** "Orders API, service" — a shape's name and kind, as its `aria-label` says it. A collapsed boundary says
+ *  that it is, and what it holds: "Event bus, cluster, Amazon MSK, collapsed, 4 topics". */
+export function nodeReading(node: FoldedCard): string {
+  const folded = isFolded(node) ? `, collapsed${node.holds ? `, ${node.holds.replaceAll(' · ', ', ')}` : ''}` : '';
+  return `${displayNameFor(node)}, ${kindReading(node)}${node.technology ? `, ${node.technology}` : ''}${folded}`;
 }
 
 type NodeLookup = (id: string) => DraftNode | undefined;
 
 /** The caption a connector shows, with the endpoint categories the canvas resolves it against. */
 export function connectorText(edge: DraftEdge, source: DraftNode | undefined, target: DraftNode | undefined): string | undefined {
+  const behind = behindOf(edge);
+  if (behind) return behind.says || undefined;
   return effectiveConnectorText(edge, {
     source: source && categoryOf(source),
     target: target && categoryOf(target),
@@ -125,7 +132,8 @@ export function connectorText(edge: DraftEdge, source: DraftNode | undefined, ta
 /**
  * "Orders API sends command to Orders" — a connector read as a sentence, in the arrow's direction.
  * A connector with no caption still names both ends ("Orders API to Orders"; "and" for a plain
- * association), so a listener always hears what it joins.
+ * association), so a listener always hears what it joins. A line at a collapsed boundary names what it
+ * leads to, and then what that is in: "Orders API publishes to orders.placed, in Kafka".
  */
 export function connectorReading(edge: DraftEdge, lookup: NodeLookup): string {
   const source = lookup(edge.source);
@@ -133,6 +141,8 @@ export function connectorReading(edge: DraftEdge, lookup: NodeLookup): string {
   const from = source?.sequence?.participants.find(({ id }) => id === edge.sourceAnchor?.participantId)?.name || (source ? displayNameFor(source) : 'somewhere');
   const to = target?.sequence?.participants.find(({ id }) => id === edge.targetAnchor?.participantId)?.name || (target ? displayNameFor(target) : 'somewhere');
   const text = connectorText(edge, source, target);
+  const behind = behindOf(edge);
+  if (behind && text) return `${behind.source ? `In ${from}, ` : `${from} `}${text}${behind.target ? `, in ${to}` : ` ${to}`}`;
   if (text) return `${from} ${text} ${to}`;
   return edge.directed ? `${from} to ${to}` : `${from} and ${to}`;
 }

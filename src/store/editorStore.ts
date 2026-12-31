@@ -1,3 +1,4 @@
+import { canClassify, classIn, classify } from '../document/classifications';
 import { failureDomainNoun } from '../document/standing';
 import { planAnotherDomain } from '../resilience/plan';
 import { playbackFlowOf } from '../document/sequenceFlow';
@@ -18,8 +19,9 @@ import {
   boxForKind,
   defaultTextFor,
   type CreateNodeInput,
+  displayNameFor,
+  minSizeFor,
 } from '../document/factory';
-import { familyKindOf } from '../document/dataStoreGeometry';
 import { gapForCaption, horizontalAnchorsFor, previewSignature, revalidateOffer, RULES, type MaterializedContinuation } from '../continuation';
 import { EMPTY_PLACES } from '../depth/history';
 import { effectiveLevel } from '../depth/level';
@@ -56,14 +58,13 @@ import {
   type SharedField,
 } from '../appearances/groups';
 import { getMeasurer } from '../render/text/measure';
-import { naturalArchitectureSize, naturalBoundaryWidth, naturalNoteHeight, naturalSequenceSizeFor, naturalTextHeight, sizingContext } from '../nodes/describe';
+import { boundaryHeaderTextBox, foldedCardSize, naturalArchitectureSize, naturalBoundaryWidth, naturalNoteHeight, naturalSequenceSizeFor, naturalTextHeight, sizingContext } from '../nodes/describe';
 import { fitSequences, recoverCappedSequence } from '../nodes/sequenceFit';
 import { liveSequenceFocus, sequenceEditStillThere } from '../sequence/focus';
 import { syncLinks } from '../document/sequenceLinks';
 import {
   addEdges,
   addNodes,
-  anchorOffsetY,
   alignNodes,
   attachToEdge as attachToEdgeOp,
   attachToNode as attachToNodeOp,
@@ -84,8 +85,6 @@ import {
   pasteDocument,
   pasteFragment,
   onItsLevel,
-  placeNear,
-  enclosingParentId,
   fitsGroupDepth,
   reconnectEdge as reconnectEdgeOp,
   reverseEdge as reverseEdgeOp,
@@ -194,9 +193,16 @@ import { keepHeldEverywhere } from '../depth/held';
 import { withProposed } from '../document/proposed';
 import { replicasField, splitReplicaCount } from '../document/replicas';
 import { boundaryHeaderRoom, BOUNDARY_PAD, fitGroups, growToHold, placeInside } from '../document/boundaryFit';
+import { canCollapse, canExpand, collapseBoundary, drawnForLayout, keepFolded, laidOut, openBoundary, resizeCard, withOpen } from '../document/collapse';
+import { boundariesFor, fitToContents, putInside, takeOut } from '../document/containment';
+import { drawnFor, holdsInWords, isFolded, pickedAsDrawn, shownNodes } from '../document/folding';
 import { accentForKindChange, defaultBoundaryAccent } from '../document/boundaryKinds';
 import { CONVERTIBLE_TYPE_NAMES, convertNodeType, isConvertibleType, type ConvertibleType } from '../document/convert';
 import { retargetCompensations } from '../document/compensation';
+import { directCallers, POOLER_NAME, proxiesFor, reachesDatabase, takesProxy, throughProxy } from '../document/databaseProxy';
+import { placeStep } from '../document/insertStep';
+import { placeCompanion } from '../document/companion';
+import { resourceMadeIn } from '../document/destinations';
 import { bridgeThrough, canSpliceInto, legOf, removeAndBridge, spliceNodeIntoEdge } from '../document/splice';
 import type {
   BoundaryPreset,
@@ -240,7 +246,7 @@ import { routingPlan } from '../edges/bundles';
 import { anchorOnSide, anchorPoint, rectOf, trunkCoordinate } from '../edges/routing';
 import { connectorRoutes } from '../edges/connectorRoutes';
 import { withBendsThatServe } from '../edges/bends';
-import { seatOnLine } from '../edges/seat';
+import { middleOfLine, seatOnLine } from '../edges/seat';
 import { straightenConnectors } from '../edges/straighten';
 import { recoveryBranchAnchor } from '../edges/compensationMarker';
 import { centerOf, clamp } from '../lib/math';
@@ -249,6 +255,7 @@ import {
   EMPTY_SELECTION,
   canRedo,
   canUndo,
+  foldIntoPrevious,
   markCrossed,
   pushEntry,
   redo as redoStack,
@@ -264,6 +271,8 @@ import { changeKeys, revertKeys } from '../collab/selective';
 import { withLocalView } from '../collab/localView';
 import { isSharedEditing, useCollabStore } from './collabStore';
 import type { SharedMetadata } from '../storage/DraftRepository';
+import { removeClass, renameClass } from '../classifications/names';
+import type { ClassPick } from '../classifications/view';
 
 export type EditorMode = 'edit' | 'present';
 
@@ -367,6 +376,11 @@ export interface FocusState {
    * someone put together by hand.
    */
   question?: FocusQuestion;
+  /**
+   * Set when what is lit is picked from a classification's legend, which says so itself. Only what is
+   * listed is lit then: a connector between two lit shapes is no part of "what runs between CDE and NCDE".
+   */
+  declared?: ClassPick;
 }
 
 /** A question whose answer a focus shows: which way the arrows are followed, and from which shape of this view. */
@@ -414,6 +428,7 @@ export function isEdgeFocused(
   if (!focus.active) return false;
   const ids = focusIdSets(focus);
   if (ids.edges.has(edge.id)) return true;
+  if (focus.declared?.between) return false;
   return ids.nodes.has(edge.source) && ids.nodes.has(edge.target);
 }
 
@@ -443,23 +458,94 @@ interface Interaction {
   selection: Selection;
 }
 
-/** The kind of node an "Add <companion>" quick action creates — type plus its sub-kind. */
-export type CompanionSpec =
+/** The kind of node an "Add <companion>" quick action creates — type plus its sub-kind, and a name
+ *  where what it is called says more than its kind does ("CDC Connector" is a Worker). */
+export type CompanionSpec = (
   | { type: 'service'; serviceKind: ServiceKind }
   | { type: 'database'; databaseKind: DatabaseKind }
-  | { type: 'queue'; queueKind: QueueKind };
+  | { type: 'queue'; queueKind: QueueKind }
+) & { text?: string };
+
+/**
+ * A shape an action makes and names, in a box that shows the whole name. One made to be typed on
+ * grows as it is typed; nobody types this one, and "Connection Pooler" arrived as "Connection…".
+ */
+function madeWhole(input: CreateNodeInput): DraftNode {
+  const accent = input.type === 'group' ? defaultBoundaryAccent(input.boundaryPreset) : undefined;
+  const node = createNode({ ...(accent ? { accent } : {}), ...input });
+  const [sized] = growArchitectureToFit({ ...createDocument(), nodes: [node] }, node.id).nodes;
+  return { ...node, width: sized!.width, height: sized!.height };
+}
+
+/** A shape made for a Boundary, where the next thing in it goes. Compute runs side by side; topics and queues are a list. */
+function insideNode(doc: DraftDocument, boundary: DraftNode, what: Omit<CreateNodeInput, 'x' | 'y' | 'parentId'>): DraftNode {
+  const sized = madeWhole({ ...what, x: 0, y: 0 });
+  const at = placeInside(doc, boundary, sized, what.type !== 'queue');
+  return { ...sized, x: Math.round(at.x), y: Math.round(at.y), z: boundary.z, parentId: boundary.id };
+}
+
+/**
+ * `doc` with a new shape in `boundary`, where the next thing in it goes, and the shape. A collapsed one stays
+ * collapsed: what is added finds its place among what is already there, and the card counts one more.
+ */
+function withInside(doc: DraftDocument, boundary: DraftNode, what: Omit<CreateNodeInput, 'x' | 'y' | 'parentId'>): { doc: DraftDocument; made: DraftNode } {
+  let made!: DraftNode;
+  const next = withOpen(doc, boundary.id, (open) => {
+    made = insideNode(open, open.nodes.find((node) => node.id === boundary.id)!, what);
+    return fitGroups(addNodes(open, [made]), made.id);
+  }, cardSize);
+  return { doc: next, made };
+}
+
+/** The least box a Boundary shows all of its header in: its name, and the product and count beside it. */
+export function headerRoom(boundary: DraftNode): { width: number; height: number } {
+  const least = minSizeFor('group', boundary.boundaryPreset);
+  // Read where there is room for all of it: a narrow Boundary leaves words out, which is what this is for.
+  const words = boundaryHeaderTextBox({ ...boundary, width: LIMITS.maxNodeSize }, sizingContext());
+  const shown = words ? words.x + words.width + BOUNDARY_PAD / 2 : 0;
+  return { width: Math.ceil(Math.max(least.width, naturalBoundaryWidth(boundary, sizingContext()), shown)), height: least.height };
+}
+
+/** How big a collapsed Boundary is drawn: its name, and what it holds. */
+function cardSize(doc: Pick<DraftDocument, 'nodes'>, card: DraftNode): { width: number; height: number } {
+  return foldedCardSize(card, holdsInWords(doc.nodes, card.id), sizingContext());
+}
+
+/**
+ * `after` with its collapsed Boundaries as they should be, whatever the edit was: everything inside one
+ * standing where it stood off its card (`keepFolded`), and each card as big as what it says now. An edit may
+ * rename one, give it a product, or change what is inside it in a room nobody sees.
+ */
+function cardsSettled<T extends Pick<DraftDocument, 'nodes' | 'edges'>>(before: Pick<DraftDocument, 'nodes' | 'edges'>, after: T): T {
+  if (before.nodes === after.nodes || !after.nodes.some(isFolded)) return after;
+  const kept = keepFolded(before, after);
+  return kept.nodes.filter(isFolded).reduce((next, card) => resizeCard(next, card.id, cardSize(next, card)), kept);
+}
+
+/** How far apart two shapes stand so the words of the connector that will join them fit between. */
+function gapBetween(from: DraftNode, to: DraftNode): number {
+  const semantic = inferRelationship(from, to)?.semantic;
+  return gapForCaption(semantic && relationshipCaptionLabel(semantic, { source: categoryOf(from), target: categoryOf(to) }));
+}
 
 /**
  * Which Service kinds own data of their own — the ones "Add Data Store" makes sense for. An
  * external system's storage is not ours to draw; a scheduler fires jobs and a gateway routes —
  * neither should be shown writing to a store of its own (`service>database`'s own `gateway` row
- * calls that unusual) — and an app on a phone reaches its data through somebody's API. One list, so
+ * calls that unusual) — and an app on a phone reaches its data through somebody's API. A database
+ * proxy keeps nothing, and is here because a store is the one thing it leads to. One list, so
  * the popover and the store can't disagree.
  */
-const OWNS_DATA: ReadonlySet<ServiceKind> = new Set<ServiceKind>(['generic', 'api', 'worker', 'function', 'server', 'web-app']);
+const OWNS_DATA: ReadonlySet<ServiceKind> = new Set<ServiceKind>(['generic', 'api', 'worker', 'function', 'server', 'web-app', 'database-proxy']);
 
 export function ownsData(node: Pick<DraftNode, 'type' | 'serviceKind'>): boolean {
   return node.type === 'service' && OWNS_DATA.has(node.serviceKind ?? 'generic');
+}
+
+/** What a request goes on to a service from: a gateway and its kin, but not what only ever leads to a database. */
+export function routesToServices(node: DraftNode): boolean {
+  const category = categoryOf(node);
+  return baseCategory(category) === 'gateway' && category !== 'databaseProxy';
 }
 
 export type { ArrangePreset };
@@ -645,13 +731,34 @@ export interface EditorStore {
     newOffset?: number,
     participantId?: string,
   ) => void;
+  /**
+   * Moves the end these connectors have at a messaging cluster: to the cluster itself or something in
+   * it (`id`), or to a topic made there for them, by the name given or one still to be typed. Their
+   * meaning is read again for what they now join. `joins` makes it part of the step that drew them,
+   * while that is still the last thing done. The id they end at, or `null` when nothing moved.
+   */
+  landEnds: (
+    edgeIds: readonly string[],
+    end: 'source' | 'target',
+    to: { id: string } | { inside: string; text?: string },
+    options?: { joins?: boolean },
+  ) => string | null;
   /** Swaps a connector's source and target (and their anchors) — nothing else. See `reverseEdge`. */
   reverseEdge: (id: string) => void;
+  /** Puts a new shape into the middle of a connector, with a gap opened for it, in one undo step: the
+   *  splice a shape dropped onto the line makes. Its id, or `null` where it could not. */
+  insertOnEdge: (edgeId: string, what: CompanionSpec, label: string) => string | null;
   /** The "Insert Worker" quick fix (see `document/connectorSemantics.ts`'s `RelationshipQuickFix`):
    *  replaces one edge with a new Worker service node and two new edges (source→worker,
    *  worker→target), their semantics drawn from the same capability matrix as everywhere else —
    *  one undo step. A no-op if the edge or either endpoint no longer resolves. */
   insertWorkerOnEdge: (edgeId: string) => void;
+  /** A connection pooler put into the connector between a service and its database. */
+  insertPoolerOnEdge: (edgeId: string) => void;
+  /** Turns a service's connector to a proxy that already stands in front of the same database. */
+  connectThroughProxy: (edgeId: string, proxyId: string) => void;
+  /** A pooler in front of a database, taking over every service that reached it directly. */
+  addPooler: (databaseId: string) => void;
   /** Puts an existing shape into the middle of a connector: `A → B` becomes `A → node → B`.
    *  False (and nothing changes) when that shape can't stand there — see `canSpliceInto`. */
   spliceIntoEdge: (nodeId: string, edgeId: string) => boolean;
@@ -805,6 +912,30 @@ export interface EditorStore {
    * step, with the new Boundary selected. Says why, and changes nothing, where there is no place.
    */
   addDomainBeside: (groupId: string) => boolean;
+  /**
+   * Puts shapes into a Boundary, wherever each is, arranged among themselves as they were
+   * (`document/containment.ts`). The Boundary grows to hold them; a locked shape stays. One undo step.
+   * Whether anything was put in it.
+   */
+  putInBoundary: (ids: readonly string[], boundaryId: string) => boolean;
+  /** Takes shapes out of the Boundary they share, beside it, into the one round it if there is one. */
+  takeOutOfBoundary: (ids: readonly string[]) => boolean;
+  /** Draws Boundaries in (or out) to what they hold, moving nothing in them. Whether one changed. */
+  fitBoundaries: (ids: readonly string[]) => boolean;
+  /** Draws Boundaries collapsed into cards, or opens them again. One undo step; nothing in them changes. */
+  collapseBoundaries: (ids: readonly string[], collapsed: boolean) => boolean;
+  /**
+   * Declares shapes and Boundaries to be `value` in `dimension`, or nothing in it for `null`. One undo step,
+   * carried to every drawing of the same thing. Whether anything changed.
+   */
+  classify: (ids: readonly string[], dimension: string, value: string | null) => boolean;
+  /**
+   * Gives a dimension, or one value of it, another name everywhere in the file, as one undo step. A value
+   * given another's name joins it; a dimension never does, because an element may be in both.
+   */
+  renameClassification: (dimension: string, value: string | null, name: string) => boolean;
+  /** Takes a dimension, or one value of it, off everything in the file, as one undo step. */
+  removeClassification: (dimension: string, value: string | null) => boolean;
   /**
    * Replaces `find` with `replace` in every label of every room of the file (shape names, connector
    * labels, attachment text, flow titles) as one undo step, staying in the room on screen. Returns
@@ -1045,6 +1176,8 @@ export interface EditorStore {
   /* Focus mode */
   /** `question` only when what is lit is the answer to one (`askAbout`). */
   enterFocus: (nodeIds: string[], edgeIds: string[], question?: FocusQuestion) => void;
+  /** Lights what a classification's legend picked out. Exits like any focus. */
+  lightDeclared: (pick: ClassPick, lit: { nodeIds: string[]; edgeIds: string[] }) => void;
   exitFocus: () => void;
 
   /* Outage walk */
@@ -1224,7 +1357,7 @@ const stepped = (offset: { x: number; y: number }, by: number) => ({ x: offset.x
  */
 function besideTwins(doc: DraftDocument, copies: readonly DraftNode[], offset: { x: number; y: number }, step: number): { x: number; y: number } {
   const bySize = new Map<string, DraftNode[]>();
-  for (const node of doc.nodes) {
+  for (const node of shownNodes(doc.nodes)) {
     const size = `${node.width}x${node.height}`;
     bySize.set(size, [...(bySize.get(size) ?? []), node]);
   }
@@ -1756,6 +1889,7 @@ function resetViewSession(): Pick<EditorStore, 'selection' | 'flowPlayback' | 'e
     sequenceDropTarget: null,
     sequenceLinkTarget: null,
     quickConnect: null,
+    destinationMenu: null,
     contextMenu: null,
     presentationReveal: null,
     presentation: PRESENTATION_AT_REST,
@@ -1857,7 +1991,8 @@ export function flowFitViewNodes(state: EditorStore): { id: string }[] | undefin
       ? playbackFlowOf(state.document, state.flowPlayback.flowId, state.flowPlayback.sequenceNodeId, state.flowPlayback.walk)
       : undefined);
   if (!flow) return undefined;
-  const ids = flowMemberNodeIds(state.document, flow);
+  // As they are drawn: a member inside a collapsed boundary is its card.
+  const ids = [...new Set(flowMemberNodeIds(state.document, flow).map((id) => drawnFor(state.document.nodes, id)))];
   return ids.length > 0 ? ids.map((id) => ({ id })) : undefined;
 }
 
@@ -2059,7 +2194,7 @@ function selectionThatExists(document: DraftDocument, selection: Selection): Sel
   if (selection.nodes.length === 0 && selection.edges.length === 0) return selection;
   const nodes = selection.nodes.filter((id) => nodeIndex(document.nodes).has(id));
   const edges = selection.edges.filter((id) => edgeIndex(document.edges).has(id));
-  return nodes.length === selection.nodes.length && edges.length === selection.edges.length ? selection : { nodes, edges };
+  return pickedAsDrawn(document, nodes.length === selection.nodes.length && edges.length === selection.edges.length ? selection : { nodes, edges });
 }
 
 /**
@@ -2336,7 +2471,8 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     // And a position-locked shape stays where and as big as it was, whichever action this is
     // (`keepHeld`): the operations work around a lock themselves, and this is the same rule kept
     // once more for whatever did not go through them.
-    const next = touch(keepHeld(before, fitSequences(before, linksInStep(before, recipe(before)), () => sizingContext())));
+    // What is inside a collapsed Boundary goes wherever its card does, and the card is as big as its words.
+    const next = touch(cardsSettled(before, keepHeld(before, fitSequences(before, linksInStep(before, recipe(before)), () => sizingContext()))));
     // Structural sharing means an operation that changed nothing returns the
     // same object, so no-op commands never create a dead undo step.
     if (next === before || shallowEqualDocument(next, before)) return;
@@ -2358,7 +2494,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       set((s) => ({
         document: shown,
         ...outerAfter,
-        selection: options?.selection ?? selectionIn(next, before, s.selection),
+        selection: pickedAsDrawn(next, options?.selection ?? selectionIn(next, before, s.selection)),
         revision: s.revision + 1,
         ...focusThatSurvives(shown, s),
       }));
@@ -2368,7 +2504,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       return;
     }
 
-    const selectionAfter = options?.selection ?? selectionIn(next, before, state.selection);
+    const selectionAfter = pickedAsDrawn(next, options?.selection ?? selectionIn(next, before, state.selection));
     // History spans the whole file, not the room the edit happened in: undo has to be able to put
     // back a shape you deleted two rooms ago, and it carries the path so it can take you there.
     const fileBefore = fileOf(state);
@@ -2500,9 +2636,10 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     const node = createNode(input);
     // Made inside a boundary (a key pressed over it, a tool clicked on it), it belongs to it, by the
     // rule a moved shape follows; left out, the boundary's next drag left it behind. A boundary holds
-    // what it is put down round as well. A caller that chose the parent itself keeps its choice.
+    // what it is put down round as well. A caller that chose the parent itself keeps its choice, and
+    // the boundary grows to it.
     const home = (doc: DraftDocument) => {
-      if (input.parentId !== undefined) return doc;
+      if (input.parentId !== undefined) return growToHold(doc, [node.id]);
       return node.type === 'group' ? homeNewBoundary(doc, node.id) : growToHold(reconcileMembershipOp(doc, [node.id]), [node.id]);
     };
     get().apply(`Add ${input.type}`, (doc) => home(addNodes(doc, [node])), {
@@ -2580,7 +2717,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     }
     // Selects where the sentence now ends — not every node the fragment added — so the next offer
     // chains from the tail. Flows are never touched: a continuation is drawing, not narrating.
-    state.apply(offer.actionLabel, (doc) => addEdges(addNodes(doc, offer.nodes), offer.edges), {
+    state.apply(offer.actionLabel, (doc) => growToHold(addEdges(addNodes(doc, offer.nodes), offer.edges), offer.nodes.map((node) => node.id)), {
       selection: { nodes: [offer.continueFromId], edges: [] },
     });
     const ui = useUiStore.getState();
@@ -2948,48 +3085,133 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     });
   },
 
-  insertWorkerOnEdge(edgeId) {
+  landEnds(edgeIds, end, to, options) {
+    const state = get();
+    const { document } = state;
+    const cluster = 'inside' in to ? document.nodes.find((n) => n.id === to.inside && n.type === 'group') : undefined;
+    if ('inside' in to && (!cluster || !roomFor(1, 0))) return null;
+    const added = cluster && 'inside' in to ? withInside(document, cluster, { ...resourceMadeIn(document, cluster), ...(to.text ? { text: to.text } : {}) }) : undefined;
+    const made = added?.made;
+    const landing = made?.id ?? ('id' in to ? to.id : undefined);
+    if (!landing) return null;
+    const moving = document.edges.filter((edge) => edgeIds.includes(edge.id) && edge[end] !== landing);
+    // Judged on the diagram as it stands: a topic made here cannot be joined to anything yet.
+    const free = made ? moving : moving.filter((edge) => reconnectProblem(document, edge, end, landing) === undefined);
+    if (moving.some((edge) => reconnectProblem(document, edge, end, landing) === 'duplicate')) useUiStore.getState().notify('Already connected to that shape.');
+    if (free.length === 0) return null;
+
+    const last = state.history.past.at(-1);
+    // Only into the step that put these ends here: anything done since is a step of its own.
+    const broughtThem = last && viewOf(last.before, last.path)?.edges.every((edge) => !free.some((moved) => moved.id === edge.id && moved[end] === edge[end]));
+    const joins = Boolean(options?.joins) && !interaction && broughtThem === true && last !== undefined && last.after === fileOf(state) && samePath(last.path, state.path);
+    state.apply(
+      'Reconnect',
+      (doc) =>
+        free.reduce(
+          (next, was) => {
+            const turned = reconnectEdgeOp(next, was.id, end, landing, undefined);
+            return turned === next ? next : reinferIfEligible(withBendsThatServe(next, turned, was, [was.id]), was.id, next);
+          },
+          added?.doc ?? doc,
+        ),
+      // A topic nobody has named is what is typed on next; otherwise the connectors stay in hand.
+      { selection: made && 'inside' in to && !to.text ? { nodes: [made.id], edges: [] } : { nodes: [], edges: free.map((edge) => edge.id) } },
+    );
+    // Refused (a diagram that takes no edits), nothing was recorded and there is nothing to fold.
+    if (joins && get().history.past.at(-1) !== last) set((s) => ({ history: foldIntoPrevious(s.history) }));
+    if (made) useUiStore.getState().setSettleNodeIds([made.id]);
+    return landing;
+  },
+
+  insertOnEdge(edgeId, what, label) {
     const state = get();
     const edge = state.document.edges.find((e) => e.id === edgeId);
     const source = edge && state.document.nodes.find((n) => n.id === edge.source);
     const target = edge && state.document.nodes.find((n) => n.id === edge.target);
-    if (!edge || !source || !target) return;
-    // One connector becomes two, plus the worker.
-    if (!roomFor(1, 1)) return;
+    if (!edge || !source || !target) return null;
+    // One connector becomes two, plus what goes between them.
+    if (!roomFor(1, 1)) return null;
 
-    // Same midpoint-of-both-centers placement `detachFromEdge` already uses for a connector's
-    // own detached attachment — no independent placement heuristic invented for this. Vertically it
-    // is the anchors that meet in the middle, not the boxes: a Worker's connectors leave its glyph,
-    // which sits above its box's middle, so centring the box drew both legs with a jog, and a jog is
-    // where a caption loses its room ("consumed by" was cut to "consum…").
-    const size = defaultSizeFor('service', 'worker');
-    const anchorY = (node: DraftNode) => node.y + anchorOffsetY(node);
-    const at = {
-      x: Math.round((source.x + source.width / 2 + target.x + target.width / 2) / 2 - size.width / 2),
-      y: Math.round(
-        (anchorY(source) + anchorY(target)) / 2 - anchorOffsetY({ type: 'service', serviceKind: 'worker', ...size }),
-      ),
-    };
-    const worker = createNode({
-      type: 'service',
-      serviceKind: 'worker',
-      ...at,
-      z: Math.max(source.z, target.z),
-      // Between two nodes in one boundary, the worker joins it — as long as it fits there.
-      parentId: enclosingParentId(state.document, source.parentId === target.parentId ? source.parentId : undefined, {
-        ...at,
-        ...size,
-      }),
-    });
+    const made = madeWhole({ ...what, x: 0, y: 0, z: Math.max(source.z, target.z) });
+    // A line somebody bent keeps its bends, so nothing moves: the step is seated on the line itself.
+    const bent = Boolean(edge.waypoints?.length);
+    const place = placeStep(state.document, edge, made, { into: gapBetween(source, made), out: gapBetween(made, target) });
+    const middle = bent ? middleOfLine(state.document, edge) : undefined;
+    const step: DraftNode = middle
+      ? { ...made, x: Math.round(middle.x - made.width / 2), y: Math.round(middle.y - made.height / 2), ...(place.parentId ? { parentId: place.parentId } : {}) }
+      : { ...made, x: place.x, y: place.y, ...(place.parentId ? { parentId: place.parentId } : {}) };
+    const seat = middle ? seatOnLine(state.document, edgeId, step) : undefined;
 
-    // What the connector said rides on the leg into the worker, and both legs' meanings come from
+    // What the connector said rides on the leg into the step, and both legs' meanings come from
     // the capability matrix, so `Queue → Worker`/`Worker → Topic` fall out as `consumes`/
     // `publishes` — the same splice a shape dropped onto a connector makes (`spliceNodeIntoEdge`).
     state.apply(
-      'Insert worker',
-      (doc) => spliceNodeIntoEdge(addNodes(doc, [worker]), edgeId, worker.id).doc,
-      { selection: { nodes: [worker.id], edges: [] } },
+      label,
+      (doc) => {
+        const base = middle ? doc : place.doc;
+        const node = seat ? { ...step, x: seat.x, y: seat.y } : step;
+        return growToHold(spliceNodeIntoEdge(addNodes(base, [node]), edgeId, node.id, seat?.bends).doc, [node.id]);
+      },
+      { selection: { nodes: [step.id], edges: [] } },
     );
+    useUiStore.getState().setSettleNodeIds([step.id]);
+    return step.id;
+  },
+
+  insertWorkerOnEdge(edgeId) {
+    get().insertOnEdge(edgeId, { type: 'service', serviceKind: 'worker' }, 'Insert worker');
+  },
+
+  insertPoolerOnEdge(edgeId) {
+    const { document } = get();
+    const edge = document.edges.find((e) => e.id === edgeId);
+    if (!edge || !reachesDatabase(document, edge)) return;
+    get().insertOnEdge(edgeId, { type: 'service', serviceKind: 'database-proxy', text: POOLER_NAME }, 'Insert connection pooler');
+  },
+
+  connectThroughProxy(edgeId, proxyId) {
+    const { document } = get();
+    const edge = document.edges.find((e) => e.id === edgeId);
+    const found = edge && proxiesFor(document, edge).find(({ proxy }) => proxy.id === proxyId);
+    if (!edge || !found) return;
+    get().apply('Connect through proxy', (doc) => {
+      const turned = throughProxy(doc, edgeId, found.onward.id);
+      return turned === doc ? doc : withBendsThatServe(doc, turned, edge, [edgeId]);
+    });
+  },
+
+  addPooler(databaseId) {
+    const state = get();
+    const { document } = state;
+    const database = document.nodes.find((n) => n.id === databaseId);
+    if (!database || !takesProxy(database)) return;
+    if (!roomFor(1, 1)) return;
+    const callers = directCallers(document, databaseId);
+    const made = madeWhole({ type: 'service', serviceKind: 'database-proxy', text: POOLER_NAME, x: 0, y: 0, z: database.z });
+    const nodeOf = (id: string) => document.nodes.find((n) => n.id === id)!;
+    const away = (node: DraftNode) => Math.hypot(centerOf(node).x - centerOf(database).x, centerOf(node).y - centerOf(database).y);
+    // Several services share the one pooler, so it stands between the database and the nearest of them.
+    const nearest = callers
+      .map((edge) => ({ edge, node: nodeOf(edge.source) }))
+      .sort((a, b) => away(a.node) - away(b.node))[0];
+    const place = nearest
+      ? placeStep(document, nearest.edge, made, { into: gapBetween(nearest.node, made), out: gapBetween(made, database) })
+      : placeCompanion(document, database, made, gapBetween(made, database), { direction: 'left' });
+    const pooler: DraftNode = { ...made, x: place.x, y: place.y, ...(place.parentId ? { parentId: place.parentId } : {}) };
+    const onward = createEdge({ source: pooler.id, target: databaseId, ...inferRelationship(pooler, database), semanticsOrigin: 'inferred' });
+    state.apply(
+      'Add connection pooler',
+      () => {
+        const base = addEdges(addNodes(place.doc, [pooler]), [onward]);
+        const shared = callers.reduce((view, edge) => {
+          const turned = throughProxy(view, edge.id, onward.id);
+          return turned === view ? view : withBendsThatServe(view, turned, edge, [edge.id]);
+        }, base);
+        return growToHold(shared, [pooler.id]);
+      },
+      { selection: { nodes: [pooler.id], edges: [] } },
+    );
+    useUiStore.getState().setSettleNodeIds([pooler.id]);
   },
 
   spliceIntoEdge(nodeId, edgeId) {
@@ -3026,18 +3248,11 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     if (alreadyHasDlq) return;
     if (!roomFor(1, 1)) return;
 
-    const size = defaultSizeFor('queue');
     const caption = relationshipCaptionLabel('deadLetters', { deliveryAttempts: 3 });
-    const { x, y } = placeNear(state.document, source, size, gapForCaption(caption));
-    const dlq = createNode({
-      type: 'queue',
-      queueKind: 'queue',
-      deliveryRole: 'dead-letter',
-      x,
-      y,
-      z: source.z,
-      parentId: enclosingParentId(state.document, source.parentId, { x, y, ...size }),
-    });
+    const made = createNode({ type: 'queue', queueKind: 'queue', deliveryRole: 'dead-letter', x: 0, y: 0, z: source.z });
+    // A queue beside a queue is level by its top.
+    const place = placeCompanion(state.document, source, made, gapForCaption(caption), { level: false });
+    const dlq: DraftNode = { ...made, x: place.x, y: place.y, ...(place.parentId ? { parentId: place.parentId } : {}) };
     // The relationship comes from the same capability matrix a hand-drawn Queue → DLQ connector
     // reads (`queue>deadLetter`: dead-letters, failure, dashed) — not restated here — and stays
     // `inferred` exactly like that hand-drawn one, so re-pointing it later re-reads it the same way.
@@ -3050,7 +3265,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       deliveryAttempts: 3,
       ...horizontalAnchorsFor(source, dlq),
     });
-    state.apply('Add DLQ', (doc) => addEdges(addNodes(doc, [dlq]), [edge]), {
+    state.apply('Add DLQ', () => growToHold(addEdges(addNodes(place.doc, [dlq]), [edge]), [dlq.id]), {
       selection: { nodes: [dlq.id], edges: [] },
     });
     useUiStore.getState().setSettleNodeIds([dlq.id]);
@@ -3212,35 +3427,24 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     if (!source) return;
     if (!roomFor(1, 1)) return;
 
-    const size = defaultSizeFor(companion.type, familyKindOf(companion));
-    // Same capability matrix every other connection reads — it correctly differentiates a queue's
+    const made = madeWhole({ ...companion, x: 0, y: 0, z: source.z });
+    // Same inference every other connection reads — it correctly differentiates a queue's
     // competing-consumer `consumes` from a topic's fan-out `deliversTo`, a service's `writes` from
-    // a gateway's `routes`, with no special-casing here. Resolved ahead of placement (category only
-    // needs the type/kind, not a real positioned node) so the caption it implies can size the gap
+    // a gateway's `routes`, a database read by a query from one whose change log is tailed, with no
+    // special-casing here. Resolved ahead of placement so the caption it implies can size the gap
     // between source and companion.
-    const capability = capabilityFor(categoryOf(source), categoryOf(companion));
-    const caption = capability?.defaultRelation
-      ? relationshipCaptionLabel(capability.defaultRelation, { source: categoryOf(source), target: categoryOf(companion) })
-      : undefined;
-    const { x, y } = placeNear(state.document, source, size, gapForCaption(caption));
-    const node = createNode({
-      ...companion,
-      x,
-      y,
-      z: source.z,
-      parentId: enclosingParentId(state.document, source.parentId, { x, y, ...size }),
-    });
+    const relationship = inferRelationship(source, made);
+    const place = placeCompanion(state.document, source, made, gapBetween(source, made));
+    const node: DraftNode = { ...made, x: place.x, y: place.y, ...(place.parentId ? { parentId: place.parentId } : {}) };
     // Not restated here, and stays `inferred` so re-pointing it later re-reads it the same way.
     const edge = createEdge({
       source: source.id,
       target: node.id,
-      semantic: capability?.defaultRelation,
-      kind: capability?.defaultBehavior,
-      async: capability?.defaultAsync,
-      semanticsOrigin: capability?.defaultRelation ? 'inferred' : undefined,
-      ...horizontalAnchorsFor(source, node),
+      ...relationship,
+      semanticsOrigin: relationship ? 'inferred' : undefined,
+      ...horizontalAnchorsFor(place.doc.nodes.find((n) => n.id === sourceId)!, node),
     });
-    state.apply(label, (doc) => addEdges(addNodes(doc, [node]), [edge]), {
+    state.apply(label, () => growToHold(addEdges(addNodes(place.doc, [node]), [edge]), [node.id]), {
       selection: { nodes: [node.id], edges: [] },
     });
     // Arrives as a suggestion taken does, and is brought into view like one (`useNamedInView`).
@@ -3251,11 +3455,8 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     const state = get();
     const boundary = state.document.nodes.find((n) => n.id === boundaryId);
     if (!boundary || boundary.type !== 'group' || !roomFor(1, 0)) return null;
-    const sized = createNode({ ...what, x: 0, y: 0 });
-    // Compute runs side by side; topics and queues are a list.
-    const at = placeInside(state.document, boundary, sized, what.type !== 'queue');
-    const node = { ...sized, x: Math.round(at.x), y: Math.round(at.y), z: boundary.z, parentId: boundary.id };
-    state.apply(label, (doc) => fitGroups(addNodes(doc, [node]), node.id), { selection: { nodes: [node.id], edges: [] } });
+    const { doc, made: node } = withInside(state.document, boundary, what);
+    state.apply(label, () => doc, { selection: { nodes: [node.id], edges: [] } });
     // Brought into view like any new shape beside another (`useNamedInView`).
     useUiStore.getState().setSettleNodeIds([node.id]);
     return node;
@@ -3279,7 +3480,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
 
   addRoutedService(gatewayId) {
     const source = get().document.nodes.find((n) => n.id === gatewayId);
-    if (!source || baseCategory(categoryOf(source)) !== 'gateway') return;
+    if (!source || !routesToServices(source)) return;
     get().addCompanion(gatewayId, { type: 'service', serviceKind: 'api' }, 'Add Service');
   },
 
@@ -3538,6 +3739,81 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     // shape's popover would open over the zone and the connectors just drawn beside it.
     state.apply(label, () => view, { selection: EMPTY_SELECTION });
     return get().document !== preview.base;
+  },
+
+  putInBoundary(ids, boundaryId) {
+    const state = get();
+    const boundary = state.document.nodes.find((node) => node.id === boundaryId);
+    const members = outermostSelected(state.document.nodes, ids).map((node) => node.id);
+    if (interaction || !boundary || boundary.type !== 'group' || refusedForLock(members)) return false;
+    // A locked shape stays where it is, so it stays in what it stands in.
+    const moving = members.filter((id) => !state.document.nodes.some((node) => node.id === id && node.held));
+    if (!boundariesFor(state.document, moving).some((entry) => entry.boundary.id === boundaryId)) return false;
+    // Put into a collapsed one they are out of sight at once: its card is what is left to look at.
+    const shown = isFolded(boundary) ? [boundaryId] : moving;
+    state.apply(`Put in ${displayNameFor(boundary).split('\n')[0]}`, (doc) => withOpen(doc, boundaryId, (open) => putInside(open, moving, boundaryId), cardSize), { selection: { nodes: shown, edges: [] } });
+    useUiStore.getState().setSettleNodeIds(shown);
+    return true;
+  },
+
+  takeOutOfBoundary(ids) {
+    const state = get();
+    const members = outermostSelected(state.document.nodes, ids);
+    // Out of the one they share. Shapes from several are each somewhere else, and have no "out" in common.
+    const from = members[0]?.parentId;
+    if (interaction || !from || members.some((node) => node.parentId !== from) || refusedForLock(members.map((node) => node.id))) return false;
+    const boundary = state.document.nodes.find((node) => node.id === from);
+    if (!boundary) return false;
+    const moving = members.filter((node) => !node.held).map((node) => node.id);
+    state.apply(`Take out of ${displayNameFor(boundary).split('\n')[0]}`, (doc) => takeOut(doc, moving, from), { selection: { nodes: moving, edges: [] } });
+    useUiStore.getState().setSettleNodeIds(moving);
+    return true;
+  },
+
+  fitBoundaries(ids) {
+    if (interaction || refusedForLock(ids)) return false;
+    const before = get().document;
+    get().apply('Fit to contents', (doc) => fitToContents(doc, ids, headerRoom));
+    return get().document !== before;
+  },
+
+  collapseBoundaries(ids, collapsed) {
+    if (interaction) return false;
+    const { document } = get();
+    const boundaries = document.nodes.filter((node) => ids.includes(node.id) && isFolded(node) !== collapsed);
+    if (refusedForLock(boundaries.map((node) => node.id))) return false;
+    const changing = boundaries.filter((node) => (collapsed ? canCollapse(document, node) : canExpand(node)));
+    if (changing.length === 0) return false;
+    const verb = collapsed ? 'Collapse' : 'Expand';
+    const label = changing.length === 1 ? `${verb} ${displayNameFor(changing[0]!).split('\n')[0]}` : `${verb} ${changing.length} boundaries`;
+    get().apply(
+      label,
+      (doc) => changing.reduce((next, { id }) => (collapsed ? collapseBoundary(next, id, cardSize(next, next.nodes.find((node) => node.id === id)!)) : openBoundary(next, id)), doc),
+      { selection: { nodes: changing.map((node) => node.id), edges: [] } },
+    );
+    return get().document !== document;
+  },
+
+  classify(ids, dimension, value) {
+    if (interaction) return false;
+    const { document } = get();
+    const chosen = document.nodes.filter((node) => ids.includes(node.id) && canClassify(node));
+    const next = classify(document, chosen.map((node) => node.id), dimension, value ?? undefined);
+    if (value !== null && chosen.some((node) => classIn(next.nodes[document.nodes.indexOf(node)]!, dimension) !== value)) {
+      useUiStore.getState().notify(`Not classified: an element holds ${LIMITS.maxClassifications} classifications at most.`, 'error');
+      return false;
+    }
+    if (next === document) return false;
+    get().apply(value === null ? `Remove ${dimension}` : `Classify as ${value}`, () => next);
+    return get().document !== document;
+  },
+
+  renameClassification(dimension, value, name) {
+    return get().applyToFile(value === null ? 'Rename classification' : `Rename ${value}`, (file) => renameClass(file, dimension, value, name), undefined, AS_GIVEN);
+  },
+
+  removeClassification(dimension, value) {
+    return get().applyToFile(`Remove ${value ?? dimension}`, (file) => removeClass(file, dimension, value), undefined, AS_GIVEN);
   },
 
   addDomainBeside(groupId) {
@@ -3963,7 +4239,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       return;
     }
     const fragment = withChosenInk(extractFragment(state.document, state.selection.nodes), strokes);
-    const result = pasteFragment(state.document, fragment, besideTwins(state.document, fragment.nodes, { x: 24, y: 24 }, 24), { ...totals(fileOf(state)), depth: state.path.length });
+    const result = pasteFragment(state.document, fragment, besideTwins(state.document, shownNodes(fragment.nodes), { x: 24, y: 24 }, 24), { ...totals(fileOf(state)), depth: state.path.length });
     if (result.nodeIds.length === 0) {
       notifyNothingAdded(result.tooDeep);
       return;
@@ -4050,7 +4326,9 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     if (!fragment || (fragment.nodes.length === 0 && !fragment.ink?.length)) return;
     if (fragment.nodes.length === 0 && !canKeepSketches(state)) return;
     const inkBox = fragment.ink?.length ? inkUnionBounds(fragment.ink) : null;
-    const bounds = boundsOf([...fragment.nodes, ...(inkBox ? [inkBox] : [])]);
+    // Aimed by what is seen of it: a collapsed boundary is copied whole and lands as its card.
+    const seen = shownNodes(fragment.nodes);
+    const bounds = boundsOf([...seen, ...(inkBox ? [inkBox] : [])]);
     const fragmentCenter = bounds ? centerOf(bounds) : { x: 0, y: 0 };
     const target = targetCenter ?? { x: fragmentCenter.x + 32, y: fragmentCenter.y + 32 };
     // Consecutive pastes of the same clipboard content step diagonally so they don't perfectly
@@ -4063,7 +4341,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     const repeat = samePlace ? state.pasteRepeat : 0;
     lastPasteTarget = target;
     const aimed = { x: target.x - fragmentCenter.x, y: target.y - fragmentCenter.y };
-    const offset = options?.exact ? aimed : besideTwins(state.document, fragment.nodes, stepped(aimed, repeat * PASTE_STAGGER_STEP), PASTE_STAGGER_STEP);
+    const offset = options?.exact ? aimed : besideTwins(state.document, seen, stepped(aimed, repeat * PASTE_STAGGER_STEP), PASTE_STAGGER_STEP);
     // A part that was cut is the same part where it is put down; one that was copied is a new one.
     const moved = movedThings(state, fragment);
     const sets = movedSets(state, fragment);
@@ -4167,7 +4445,8 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       // A held shape is never nudged, selected or not.
       const fixed = fixedIds(doc.nodes);
       const movable = fixed.size > 0 ? new Set([...(chosen ?? doc.nodes.map((node) => node.id))].filter((id) => !fixed.has(id))) : chosen;
-      const next = straightenConnectors(doc, movable);
+      const drawn = drawnForLayout(doc);
+      const next = laidOut(doc, drawn, straightenConnectors(drawn, movable));
       moved = next !== doc;
       return next;
     });
@@ -4237,9 +4516,10 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       useUiStore.getState().notify(`Nothing grouped — boundaries can be nested ${LIMITS.maxGroupDepth} levels deep at most.`, 'error');
       return;
     }
+    // The Boundary round it held the same shapes with the same air, so the new one's edges would lie on its own.
     state.apply(
       'Group',
-      (doc) => setParent(addNodes(doc, [boundary]), memberIds, boundary.id),
+      (doc) => growToHold(setParent(addNodes(doc, [boundary]), memberIds, boundary.id), [boundary.id], true),
       { selection: { nodes: [boundary.id], edges: [] } },
     );
     if (leftBehind.length > 0) {
@@ -4268,7 +4548,8 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     state.apply(
       'Ungroup',
       (doc) => {
-        let detached = doc;
+        // What a collapsed one holds comes back into sight, so it is given its room first.
+        let detached = boundaries.reduce((next, boundary) => openBoundary(next, boundary.id), doc);
         for (const child of children) detached = setParent(detached, [child.id], survivingParentOf(child.parentId));
         // Remove only the boundary; `removeElements` would take the contents too — but that also
         // means skipping its cascade, so it is repeated here: connectors drawn to the boundary
@@ -4770,7 +5051,8 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   canUndo: () => canUndo(get().history),
   canRedo: () => canRedo(get().history),
 
-  setSelection(selection) {
+  setSelection(asked) {
+    const selection = pickedAsDrawn(get().document, asked);
     // Anything but the quiet connector on its own is a new selection, and a panel opens as usual.
     const quiet = useUiStore.getState().quietEdgeId;
     if (quiet !== null && !(selection.nodes.length === 0 && selection.edges.length === 1 && selection.edges[0] === quiet)) {
@@ -4928,6 +5210,14 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   enterFocus(nodeIds, edgeIds, question) {
     set((s) => ({
       focus: { active: true, nodeIds, edgeIds, ...(question ? { question } : {}) },
+      flowPlayback: s.flowPlayback.active ? { active: false, flowId: null, step: 0 } : s.flowPlayback,
+      outage: s.outage.active ? OUTAGE_OFF : s.outage,
+    }));
+  },
+
+  lightDeclared(declared, { nodeIds, edgeIds }) {
+    set((s) => ({
+      focus: { active: true, nodeIds, edgeIds, declared },
       flowPlayback: s.flowPlayback.active ? { active: false, flowId: null, step: 0 } : s.flowPlayback,
       outage: s.outage.active ? OUTAGE_OFF : s.outage,
     }));
@@ -5168,6 +5458,7 @@ export function putDownAuthoring(): void {
     sequenceDropTarget: null,
     sequenceLinkTarget: null,
     quickConnect: null,
+    destinationMenu: null,
     contextMenu: null,
     framePreview: null,
     editRequestId: null,
@@ -5199,7 +5490,8 @@ function writeFile(label: string, recipe: (file: DraftDocument) => DraftDocument
   const state = useEditorStore.getState();
   if (expectedRevision !== undefined && state.revision !== expectedRevision) return false;
   const file = fileOf(state);
-  const made = recipe(file);
+  const given = recipe(file);
+  const made = options?.asGiven || given === file ? given : mapRooms(given, (graph, at) => cardsSettled(viewOf(file, at) ?? graph, graph));
   // A change to one drawing of a part reaches its other drawings in the same step, as it does
   // from the canvas (`apply`). A file put in as given (`asGiven`) is left as it was handed
   // over. Asked room by room first (`touchesSameAnywhere`): a recipe that changed no shared part
@@ -5367,6 +5659,7 @@ function growNoteToFit(doc: DraftDocument, id: string): DraftDocument {
 function growArchitectureToFit(doc: DraftDocument, id: string): DraftDocument {
   const node = doc.nodes.find((n) => n.id === id);
   if (!node) return doc;
+  if (isFolded(node)) return resizeCard(doc, id, cardSize(doc, node));
   if (node.type === 'group') {
     const width = Math.min(LIMITS.maxNodeSize, Math.max(node.width, naturalBoundaryWidth(node, sizingContext())));
     return width > node.width ? updateNode(doc, id, { width }) : doc;

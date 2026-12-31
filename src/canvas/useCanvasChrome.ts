@@ -4,7 +4,7 @@ import type { Box } from '../lib/math';
 /**
  * The editor's own chrome over the canvas — what a canvas editor must never sit under: the Depth
  * chip, the Flows, Checks and Open points panels, the presence dock, the focus and lens indicators,
- * the selection strip, the playback and Tidy bars, and the banners. Listed here, in one place, by
+ * the selection strip, the playback and Tidy bars, a classification's legend, and the banners. Listed here, in one place, by
  * the class each one's root already carries.
  */
 export const CANVAS_CHROME = [
@@ -16,6 +16,7 @@ export const CANVAS_CHROME = [
   '.dc-explain',
   '.dc-tidy-bar',
   '.dc-read-only-banner',
+  '.dc-class-legend',
   '.dc-dock',
 ].join(', ');
 

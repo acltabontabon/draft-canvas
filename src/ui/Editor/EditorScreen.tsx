@@ -25,6 +25,7 @@ import { slideIntoView } from '../../canvas/keepInView';
 import { sameView } from '../../camera/view';
 import { cameraNow } from '../../canvas/liveCamera';
 import { inkOf } from '../../document/ink';
+import { drawnLookup, seenDocument, shownNodes } from '../../document/folding';
 import type { DraftNode, DraftViewport } from '../../document/types';
 import { fitPadding } from '../../lib/fitPadding';
 import { loadFailureNotice } from '../../lib/staleChunk';
@@ -32,8 +33,10 @@ import { presetForShortcut, type Preset } from '../../lib/presets';
 import { isConvertibleType, type ConvertibleType } from '../../document/convert';
 import { nearestInDirection, nextRelationshipNeighbor, type Direction } from '../../canvas/spatialNav';
 import { QuickConnectMenu } from '../../canvas/QuickConnectMenu';
+import { DestinationMenu } from '../../canvas/DestinationMenu';
 import { offerFor, quickConnectItems, type QuickConnectItem } from '../../canvas/quickConnectItems';
 import { stepContinuation, type AskInstead } from '../../canvas/stepContinuation';
+import { editClassesStage } from '../../commands/classify';
 import { contextMenuCommandsFor } from '../../commands/contextMenu';
 import { openPointTargetsOf, readSafeMenu, starterCommands } from '../../commands/registry';
 import type { Command } from '../../commands/types';
@@ -47,13 +50,16 @@ import { turnSelectedInto } from '../../commands/turning';
 import { builtInKeyStands, commandForChord, hasChosenKeys, isReleased } from '../../commands/keymap';
 import { runCommandById } from '../../commands/run';
 import { createNode, defaultSizeFor } from '../../document/factory';
+import { goesInside, standsOutside } from '../../document/belonging';
 import { technologyStart } from '../../document/technologyKind';
 import { DEFAULTS } from '../../document/limits';
 import { pathKey } from '../../depth/tree';
-import { boundsOf, placeNewShape } from '../../document/operations';
+import { placeNewShape } from '../../document/companion';
+import { boundsOf } from '../../document/operations';
 import type { Rect } from '../../edges/routing';
 import { isActivatableTarget, isEditableTarget, isImeKeyEvent, isInOwnKeyboardRegion, isTextChord, modalIsOpen, runsOver, takesWords } from '../../lib/isEditableTarget';
 import { leaveField } from '../../lib/leaveField';
+import { pointInBox } from '../../lib/math';
 import { MOD_SYMBOL } from '../../lib/platform';
 import { followJunction, junctionKey, type JunctionKeyAction } from '../../commands/junctions';
 import { drawingKey, lookInsideFrom, placeInHandAtCentre } from '../../commands/appearances';
@@ -63,6 +69,7 @@ import { CameFrom } from './CameFrom';
 import { usePendingFocus } from './usePendingFocus';
 import { sourceDropOf, takeSourceDrop } from './sourceDrop';
 import { handleSequenceKey } from '../../canvas/sequence/sequenceKeys';
+import { dimensionShown, hideClasses } from '../../store/classView';
 import { presetInput } from '../../store/presetInput';
 import { onSettle } from '../../store/settle';
 import { sequenceActions, sequenceSeatAt } from '../../store/sequenceActions';
@@ -141,6 +148,8 @@ const ExportDialogChunk = retryableLazy(() => import('./ExportDialog').then((mod
 const SourcesChunk = retryableLazy(() => import('./sources').then((module) => ({ default: module.SourcesSurface })));
 /** Reviewing what a connected source reads differently: loaded the first time a review opens. */
 const LivingChunk = retryableLazy(() => import('./living').then((module) => ({ default: module.ReviewSurface })));
+/** The legend of a classification on show: loaded the first time one is. */
+const ClassLegendChunk = retryableLazy(() => import('./ClassLegend').then((module) => ({ default: module.ClassLegend })));
 const EvidenceLensChunk = retryableLazy(() => import('./living/EvidenceLens').then((module) => ({ default: module.EvidenceLens })));
 const ProposalPanelChunk = __DESKTOP__ ? retryableLazy(() => import('../../desktop/ui/ProposalPanel').then((module) => ({ default: module.ProposalPanel }))) : null;
 
@@ -255,6 +264,8 @@ function EditorScreen({ session }: { session: DocumentSession }) {
   const sourcesOpen = useUiStore((state) => state.sourcesPanelOpen);
   const reviewingSources = useUiStore((state) => state.livingReview !== null);
   const evidenceLens = useUiStore((state) => state.sourceLens !== null);
+  const classView = useUiStore((state) => state.classView);
+  const classesShown = useEditorStore((state) => classView !== null && dimensionShown(state, classView) !== undefined);
   // Living Architecture listens while the editor is up: it reads connected sources on its own and
   // changes nothing in a diagram (`store/living/runs.ts`).
   // Loaded after the editor: its reading of sources is no part of what the canvas needs to draw.
@@ -316,16 +327,17 @@ function EditorScreen({ session }: { session: DocumentSession }) {
   const [canvasInstanceKey, setCanvasInstanceKey] = useState(0);
 
   /**
-   * Puts the picked shape on the canvas: at a point, at its own size, or exactly in `box` when it was
-   * drawn by dragging.
+   * Puts the picked shape on the canvas: at a point, at its own size, exactly in `box` when it was
+   * drawn by dragging, or in the Boundary `into`, where the next thing in it goes. `parentId` is the
+   * Boundary one at a point joins where the point alone does not say (`placeNewShape`).
    */
   const createAt = useCallback(
-    (preset: Preset, position: { x: number; y: number }, autoEdit = true, spliceEdgeId?: string, box?: Rect) => {
+    (preset: Preset, position: { x: number; y: number }, autoEdit = true, { spliceEdgeId, box, into, parentId }: { spliceEdgeId?: string; box?: Rect; into?: string; parentId?: string } = {}) => {
       // A piece of architecture put down on a sequence joins it: a participant of that kind, where
       // the pointer is. The same whichever way it was put
       // down — a tool from the toolbar, a key over the canvas, the palette, the right-click menu.
       // (`position` is the corner of a default shape centred on the point: see below.)
-      if (!spliceEdgeId && isLinkable({ type: preset.type })) {
+      if (!spliceEdgeId && !into && isLinkable({ type: preset.type })) {
         const seat = sequenceSeatAt({ x: position.x + 88, y: position.y + 34 });
         if (seat) {
           const started = preset.technology ? technologyStart(preset.type, preset.technology) : {};
@@ -355,7 +367,7 @@ function EditorScreen({ session }: { session: DocumentSession }) {
       if (startSequence) editor.beginInteraction('Add sequence');
       if (spliceEdgeId) editor.beginInteraction('Insert into connector');
       if (preset.holds) editor.beginInteraction(`Add ${preset.label}`);
-      const node = editor.addNode({ ...input, ...at });
+      const node = (into && editor.addInside(into, input, `Add ${preset.label}`)) || editor.addNode({ ...input, ...at, ...(parentId ? { parentId } : {}) });
       // A messaging cluster arrives with its first topic, and it is the topic that gets named: the
       // cluster goes by its product already. One step to undo, the two of them.
       const held = preset.holds ? editor.addInside(node.id, { type: preset.holds.type, text: preset.holds.text, ...preset.holds.start }, `Add ${preset.label}`) : null;
@@ -489,9 +501,14 @@ function EditorScreen({ session }: { session: DocumentSession }) {
    * sensibly instead, the same way related elements already do everywhere else in the app.
    *
    * A pointer that has not moved since it said where the last shape goes says nothing about this
-   * one: a run of keys goes each beside the one before (never beside a Boundary, which is there to
-   * be put into). By then the view may have slid under it to show the last one. A view the person
-   * has moved since is another matter: what is under the pointer now is what they brought there.
+   * one: a run of keys goes each beside the one before. By then the view may have slid under it to
+   * show the last one. A view the person has moved since is another matter: what is under the pointer
+   * now is what they brought there.
+   *
+   * A Boundary is there to be put into, so with one selected and nothing pointed at, what is added
+   * goes in it (`goesInside`), as its own **Add subnet** would put it. A Boundary does so with the
+   * pointer over the selected one too: it is far too big to stand under a pointer, and a cluster put
+   * down in the middle of a subnet lay across its edges.
    */
   const pointedAt = useRef<{ x: number; y: number; view: DraftViewport | undefined } | null>(null);
   const createAtPointer = useCallback(
@@ -507,9 +524,12 @@ function EditorScreen({ session }: { session: DocumentSession }) {
       const last = pointedAt.current;
       const view = cameraNow()?.camera;
       const unmoved = last?.view && view && sameView(last.view, view) && Math.hypot(pointer.screenX - last.x, pointer.screenY - last.y) <= DRAG_THRESHOLD_PX;
-      const pointed = pointer.known && !(unmoved && host && host.type !== 'group');
+      const over = pointer.known ? pointerFlow() : undefined;
+      const inHost = over && host ? pointInBox(over, host) : false;
+      const into = host && goesInside(state.document, shape, host) && (!over || (shape.type === 'group' ? unmoved || inHost : unmoved && !inHost)) ? host.id : undefined;
+      const pointed = pointer.known && !(unmoved && host && (host.type !== 'group' || standsOutside(shape)));
       const spot = placeNewShape(state.document, shape, {
-        pointer: pointed ? pointerFlow() : undefined,
+        pointer: pointed ? over : undefined,
         host,
         middle: screenToFlowPosition(canvasCenter()),
       });
@@ -518,7 +538,7 @@ function EditorScreen({ session }: { session: DocumentSession }) {
       // Both of this function's own call sites (the bare-letter shortcut, the palette's "Add
       // <type>") are keyboard/command-driven, never a mouse gesture — so unlike `createAt` itself,
       // this one always opens the new element ready to name.
-      const made = createAt(preset, position, true);
+      const made = createAt(preset, position, true, { into, parentId: spot.parentId });
       // Opening its name brings a shape into view (`useNamedInView`); one with no name to type is
       // brought into view here.
       if (made && !hasNameToType(made.type)) slideIntoView(made, setViewport);
@@ -778,14 +798,15 @@ function EditorScreen({ session }: { session: DocumentSession }) {
   // its own chrome.
   const onCanvasCreateAt = useCallback(
     (position: { x: number; y: number }, spliceEdgeId?: string) => {
-      if (armed) createAt(armed, position, true, spliceEdgeId);
+      if (armed) createAt(armed, position, true, { spliceEdgeId });
     },
     [armed, createAt],
   );
   const onDrawShape = useCallback(
-    (preset: Preset, box: Rect) => void createAt(preset, { x: box.x + box.width / 2 - 88, y: box.y + box.height / 2 - 34 }, true, undefined, box),
+    (preset: Preset, box: Rect) => void createAt(preset, { x: box.x + box.width / 2 - 88, y: box.y + box.height / 2 - 34 }, true, { box }),
     [createAt],
   );
+  const editClasses = useCallback((dimension: string) => useUiStore.getState().openCommandPaletteOn(editClassesStage(buildCommandContext(), dimension)), [buildCommandContext]);
   const onFollowJunction = useCallback((nodeId: string) => void followJunction(buildCommandContext(), nodeId), [buildCommandContext]);
   const onQuickConnectMenu = useCallback<NonNullable<CanvasProps['onQuickConnectMenu']>>(
     (source, flowPosition, screenPosition, center, fanIn) => setQuickConnect({ source, flowPosition, screenPosition, center, ...(fanIn?.length ? { fanIn } : {}) }),
@@ -961,6 +982,7 @@ function EditorScreen({ session }: { session: DocumentSession }) {
               onDismiss={dismissQuickConnect}
             />
           )}
+          {!presenting && !tracing && !readOnly && <DestinationMenu />}
           {!presenting && contextMenu && (
             <ContextMenu
               screenPosition={contextMenu.screenPosition}
@@ -1055,6 +1077,14 @@ function EditorScreen({ session }: { session: DocumentSession }) {
                 Exit presentation
               </Button>
             </div>
+          )}
+          {/* In every mode: what is declared is read, and explained, as often as it is written. */}
+          {classesShown && !tracing && (
+            <PanelBoundary onError={() => useUiStore.getState().setClassView(null)}>
+              <Suspense fallback={null}>
+                <ClassLegendChunk.Component onEdit={viewing || presenting || readOnly ? undefined : editClasses} />
+              </Suspense>
+            </PanelBoundary>
           )}
           {/* The two quiet corners, over the foot of the canvas: the canvas runs on beneath them. */}
           {!viewing && status}
@@ -1199,9 +1229,9 @@ export function useKeyboard({
   const selectAndReveal = useCallback(
     (nodeId: string) => {
       const state = useEditorStore.getState();
-      const target = state.document.nodes.find((n) => n.id === nodeId);
+      const target = drawnLookup(state.document.nodes).get(nodeId);
       if (!target) return;
-      state.setSelection({ nodes: [nodeId], edges: [] });
+      state.setSelection({ nodes: [target.id], edges: [] });
       const center = centerOf(target);
       const screen = flowToScreenPosition(center);
       const margin = 96; // clear of the toolbar and edges, not flush against them
@@ -1236,8 +1266,9 @@ export function useKeyboard({
       }
     } else if (edges.length === 1 && nodes.length === 0) {
       const edge = state.document.edges.find((e) => e.id === edges[0]);
-      const source = edge ? state.document.nodes.find((n) => n.id === edge.source) : undefined;
-      const edgeTarget = edge ? state.document.nodes.find((n) => n.id === edge.target) : undefined;
+      const drawn = drawnLookup(state.document.nodes);
+      const source = edge ? drawn.get(edge.source) : undefined;
+      const edgeTarget = edge ? drawn.get(edge.target) : undefined;
       if (edge && source && edgeTarget) {
         // Same source/target-center-average heuristic `detachFromEdge` already uses for placement —
         // not the full routing engine, for the same "not worth the coupling" reason that op gives.
@@ -1456,7 +1487,7 @@ export function useKeyboard({
       if (useUiStore.getState().contextMenu) return;
       // …and Quick Connect, which owns only Escape/arrows/Enter/Tab: a letter would drop a shape behind
       // it, and Backspace would delete the very node it is connecting from.
-      if (useUiStore.getState().quickConnect) return;
+      if (useUiStore.getState().quickConnect || useUiStore.getState().destinationMenu) return;
       // Choosing a recovery destination owns the next canvas click and Escape; ordinary shape
       // shortcuts must not create something behind its waiting arrow.
       if (useUiStore.getState().recoveryConnect && event.key !== 'Escape') return;
@@ -1585,7 +1616,7 @@ export function useKeyboard({
             // Less what a built-up telling being followed has not reached, as the command does.
             state.setSelection(
               pickable(buildUpOf(state), {
-                nodes: state.document.nodes.map((node) => node.id),
+                nodes: shownNodes(state.document.nodes).map((node) => node.id),
                 edges: [],
               }),
             );
@@ -1802,6 +1833,15 @@ export function useKeyboard({
           ) {
             state.endOutage();
           }
+          // What shapes are declared to be is on show the same way, and goes the same way.
+          else if (
+            state.selection.nodes.length === 0 &&
+            state.selection.edges.length === 0 &&
+            !(event.target instanceof Element && event.target.closest('.react-flow__node, .react-flow__edge')) &&
+            dimensionShown(state, useUiStore.getState().classView)
+          ) {
+            hideClasses();
+          }
           // A chosen flow dimming the canvas is a view you stepped into, so with nothing selected
           // Escape steps back out to the whole diagram — before leaving the shape it lives in. Only
           // while the lens is actually on: an empty flow just created dims nothing, and clearing it
@@ -1899,7 +1939,7 @@ export function useKeyboard({
                 relCycleDirection.current = relDirection;
                 relCycleLastLanded.current = null;
               }
-              const next = nextRelationshipNeighbor(state.document, anchorId, relDirection, relCycleLastLanded.current);
+              const next = nextRelationshipNeighbor(seenDocument(state.document), anchorId, relDirection, relCycleLastLanded.current);
               if (!next) return;
               relCycleLastLanded.current = next;
               selectAndReveal(next);
@@ -1915,7 +1955,7 @@ export function useKeyboard({
             const origin = originNode
               ? centerOf(originNode)
               : screenToFlowPosition(canvasCenter());
-            const next = nearestInDirection(state.document.nodes, origin, direction, originNode?.id);
+            const next = nearestInDirection(shownNodes(state.document.nodes), origin, direction, originNode?.id);
             if (!next) return;
             selectAndReveal(next);
             return;

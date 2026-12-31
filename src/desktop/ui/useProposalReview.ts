@@ -6,6 +6,7 @@ import { AgentError } from '../../agent/errors';
 import { runOffThread } from '../../agent/offThread';
 import { agentGhostDiff } from '../../canvas/agentGhostDiff';
 import { pathKey, viewOf } from '../../depth/tree';
+import { asSeen } from '../../document/folding';
 import { boundsOf } from '../../document/geometry';
 import type { DraftDocument } from '../../document/types';
 import { fileOf, isInteracting, useEditorStore } from '../../store/editorStore';
@@ -139,12 +140,16 @@ export function useProposalReview(proposal: Proposal, onChanged: ProposalChanged
   // at a different room would land somewhere arbitrary in it.
   const bounds = useMemo(() => {
     if (!resultFile || !targetsCurrentView) return null;
-    const before = viewOf(dryRun.base ?? live, path);
-    const after = viewOf(resultFile, path);
-    const ghost = agentGhostDiff({ nodes: before?.nodes ?? [], edges: before?.edges ?? [] }, { nodes: after?.nodes ?? [], edges: after?.edges ?? [] });
+    const drawn = (file: DraftDocument) => {
+      const view = viewOf(file, path);
+      return asSeen({ nodes: view?.nodes ?? [], edges: view?.edges ?? [] });
+    };
+    const before = drawn(dryRun.base ?? live);
+    const after = drawn(resultFile);
+    const ghost = agentGhostDiff(before, after);
     // A moved shape touches where it stands now as well as where it goes: the tracing sheet trails
     // from one to the other, and the chip must cover neither.
-    const was = new Map((before?.nodes ?? []).map((n) => [n.id, n]));
+    const was = new Map(before.nodes.map((n) => [n.id, n]));
     const modified = [...ghost.modifiedNodes, ...ghost.modifiedGroups];
     const from = modified.flatMap((n) => was.get(n.id) ?? []);
     return boundsOf([...ghost.addedNodes, ...modified, ...from, ...ghost.removedNodes, ...ghost.addedGroups, ...ghost.removedGroups]);

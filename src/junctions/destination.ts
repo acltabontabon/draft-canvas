@@ -10,6 +10,7 @@
  */
 import { displayNameFor } from '../document/factory';
 import { boundsOf, type Bounds } from '../document/geometry';
+import { drawnLookup, isFloor } from '../document/folding';
 import type { DraftEdge, DraftNode } from '../document/types';
 
 /** How many shapes the context may hold beside the Junction itself. */
@@ -36,6 +37,8 @@ export type JunctionDirection = 'continues' | 'arrives' | 'through';
 export interface JunctionContext {
   /** The Junction itself. */
   node: DraftNode;
+  /** Where it is drawn: its own box, or the card of the collapsed Boundary it is in. */
+  place: Bounds;
   direction: JunctionDirection | null;
   /** The shapes wired directly to it, nearest first. */
   neighbours: DraftNode[];
@@ -128,7 +131,9 @@ export function junctionContext(graph: { nodes: readonly DraftNode[]; edges: rea
   const directedIn = entering.some((edge) => edge.directed);
   const direction: JunctionDirection | null = directedOut && directedIn ? 'through' : directedOut ? 'continues' : directedIn ? 'arrives' : null;
 
-  const framable = (other: DraftNode | undefined): other is DraftNode => other !== undefined && other.id !== id && other.type !== 'group' && !oversized(other);
+  // Where each is drawn: something inside a collapsed Boundary is where its card is.
+  const drawn = drawnLookup(graph.nodes);
+  const framable = (other: DraftNode | undefined): other is DraftNode => other !== undefined && other.id !== id && !isFloor(other) && !oversized(other);
   const direct = new Map<string, DraftNode>();
   for (const edge of leaving) {
     const other = byId.get(edge.target);
@@ -163,11 +168,13 @@ export function junctionContext(graph: { nodes: readonly DraftNode[]; edges: rea
   }
 
   const framed: DraftNode[] = [node];
-  let box: Bounds = { x: node.x, y: node.y, width: node.width, height: node.height };
+  const seen = drawn.get(id)!;
+  const place: Bounds = { x: seen.x, y: seen.y, width: seen.width, height: seen.height };
+  let box = place;
   const take = (candidates: readonly DraftNode[]) => {
     for (const candidate of candidates) {
       if (framed.length > CONTEXT_LIMIT) return;
-      const grown = boundsOf([box, candidate])!;
+      const grown = boundsOf([box, drawn.get(candidate.id)!])!;
       if (grown.width > CONTEXT_MAX_SPAN.width || grown.height > CONTEXT_MAX_SPAN.height) continue;
       framed.push(candidate);
       box = grown;
@@ -188,6 +195,7 @@ export function junctionContext(graph: { nodes: readonly DraftNode[]; edges: rea
 
   return {
     node,
+    place,
     direction,
     neighbours,
     beyond: beyond.filter((other) => framed.includes(other)),

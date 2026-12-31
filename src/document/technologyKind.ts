@@ -125,9 +125,19 @@ add(SERVICE, 'load-balancer', [
 ]);
 add(SERVICE, 'proxy', [
   'nginx', 'envoy', 'traefik', 'caddy', 'squid', 'varnish', 'cloudflare', 'cloudfront', 'amazon cloudfront', 'aws cloudfront',
-  'fastly', 'akamai', 'istio', 'linkerd', 'bunny.net', 'bunny cdn', 'azure cdn', 'cloud cdn', 'google cloud cdn', 'pgbouncer',
-  'proxysql', 'ngrok',
+  'fastly', 'akamai', 'istio', 'linkerd', 'bunny.net', 'bunny cdn', 'azure cdn', 'cloud cdn', 'google cloud cdn', 'ngrok',
 ]);
+// What speaks a database's own protocol and stands in front of one. These two lists were part of the
+// one above, where PgBouncer was the same thing as nginx and its line to PostgreSQL was called unusual.
+add(SERVICE, 'database-proxy', [
+  'pgbouncer', 'pgcat', 'pgdog', 'pgpool', 'pgpool-ii', 'odyssey', 'yandex odyssey', 'supavisor', 'rds proxy', 'amazon rds proxy',
+  'aws rds proxy', 'hyperdrive', 'cloudflare hyperdrive', 'prisma accelerate', 'twemproxy',
+]);
+// Of them, the ones that choose a database for each query, or only carry it there (`routesQueries`).
+const QUERY_ROUTERS = [
+  'proxysql', 'maxscale', 'mariadb maxscale', 'mysql router', 'vtgate', 'cloud sql auth proxy', 'google cloud sql auth proxy',
+];
+add(SERVICE, 'database-proxy', QUERY_ROUTERS);
 // Code run for each request or event by somebody else's machines, and nothing to run it on in sight.
 add(SERVICE, 'function', [
   'lambda', 'aws lambda', 'azure functions', 'google cloud functions', 'cloud functions', 'cloudflare workers',
@@ -171,6 +181,40 @@ export function productOf(technology: string): string | null {
 export function tailsChangeLog(technology: string | undefined): boolean {
   const product = technology ? productOf(technology) : null;
   return product !== null && LOG_TAILERS.includes(product);
+}
+
+/** A name that says what its shape does with a database, where no technology does. */
+const CHANGE_CAPTURE_NAME = /\b(cdc|change[\s-]data[\s-]capture|debezium)\b/i;
+
+/**
+ * Whether a shape is drawn as the reader of a database's change log: by its technology, or by a name
+ * that says so in as many words. Kafka Connect is neither. It hosts connectors that read tables,
+ * files and APIs as readily as a log, so a Worker that is only that much says nothing about how it
+ * reads.
+ */
+export function readsChangeLog(node: { text?: string; technology?: string }): boolean {
+  return tailsChangeLog(node.technology) || CHANGE_CAPTURE_NAME.test(node.text ?? '');
+}
+
+/** A name that says which end of a pipeline a connector is. */
+const PIPELINE_END_NAME = /\b(source|sink)[\s-]connector\b/i;
+
+/**
+ * Which end of a pipeline a shape is, for what is worth offering next to it: one that brings data in
+ * leads to a topic, one that takes it out leads to a store. What reads a change log always brings it
+ * in. Said by the shape's name otherwise, since the same product runs both, so this is asked to make
+ * an offer and never to decide what a connection means.
+ */
+export function pipelineEnd(node: { text?: string; technology?: string }): 'source' | 'sink' | undefined {
+  const named = PIPELINE_END_NAME.exec(node.text ?? '')?.[1]?.toLowerCase();
+  if (named === 'source' || named === 'sink') return named;
+  return readsChangeLog(node) ? 'source' : undefined;
+}
+
+/** Whether a database proxy is known for sending each query to a database of its choosing, not for pooling connections. */
+export function routesQueries(technology: string | undefined): boolean {
+  const product = technology ? productOf(technology) : null;
+  return product !== null && QUERY_ROUTERS.includes(product);
 }
 
 /** The kind `technology` implies for a shape of `type`, if this table knows one. */

@@ -9,6 +9,7 @@ import {
   type EdgeRouting,
   type Side,
 } from '../document/types';
+import { isFloor } from '../document/folding';
 import { compensationDisplayLabel } from '../document/compensation';
 import { BOUNDARY_HEADER_BAND } from '../document/boundaryHeader';
 import { anchorOnShape, bandOf, bandPoint, bandReach, bandSpan, figureParts, middlePointsOnly, type AnchorBand } from '../document/queueGeometry';
@@ -69,7 +70,7 @@ export function rectOf(node: DraftNode): Rect {
   // to `{ x, y, width, height }` for equality-based tests and fixtures.
   return band
     ? { x: node.x, y: node.y, width: node.width, height: node.height, anchorBand: band }
-    : { x: node.x, y: node.y, width: node.width, height: node.height, ...(node.type === 'group' ? { open: true as const } : {}) };
+    : { x: node.x, y: node.y, width: node.width, height: node.height, ...(isFloor(node) ? { open: true as const } : {}) };
 }
 
 /** The stretch of a side its anchors are spread along: where it starts and how long it is, on the
@@ -278,6 +279,8 @@ export interface RoutedEdge {
   /** How wide `trunkLabel`'s caption may be before it leaves its stem: the stem's length. Set only
    *  for a level stem; a caption beside an upright one spreads away from the line. */
   trunkLabelRoom?: number;
+  /** The members of its trunk each say something else (`EdgeSpine.apart`), so none of them speaks there. */
+  wordsApart?: true;
   /**
    * The whole polyline of a connector drawn through hand-placed bends (`DraftEdge.waypoints`), ends
    * included — for a stepped one, with the elbows routing added. Absent for a routed line. What the
@@ -858,6 +861,9 @@ export interface EdgeSpine {
   corridor: number;
   /** How many connectors share this spine — never fewer than `MIN_SPINE_MEMBERS`. */
   count: number;
+  /** Its members say different things: a line at a collapsed Boundary names what it leads to in there. Each
+   *  keeps its words on its own branch, which the trunk then leaves the longer part. */
+  apart?: true;
 }
 
 export interface RouteOptions {
@@ -1092,6 +1098,15 @@ export function responseSpineFor(spine: EdgeSpine | undefined): EdgeSpine | unde
     // of run-in is the same clearance the request branches get.
     trunkGap: Math.min(spine.trunkGap + RESPONSE_TRUNK_LANE, spine.corridor - MIN_SPINE_BRANCH),
   };
+}
+
+/**
+ * Whether a connector's caption is the one its trunk says for every member, drawn at one place on the stem.
+ * One flagged as an unusual pairing keeps its own on its own branch: that is about this relationship, and
+ * on the trunk it would be said of its siblings.
+ */
+export function saidByTrunk(route: Pick<RoutedEdge, 'trunkLabel' | 'wordsApart'>, unusual: boolean): boolean {
+  return route.trunkLabel !== undefined && !route.wordsApart && !unusual;
 }
 
 /** Mirrors `MIN_BRANCH` in `edges/bundles.ts` — the run-in every branch,
@@ -2574,16 +2589,20 @@ function endsFor(
     levelWithBend(from, sourceEnd, waypoints[0]);
     levelWithBend(to, targetEnd, waypoints[waypoints.length - 1]);
   } else {
-    if (isHorizontalSide(sourceSide) && isHorizontalSide(targetSide) && sourceSide !== targetSide) {
-      if (Math.abs(from.y - to.y) < LEVEL_SNAP) to.y = from.y;
-      else levelEnds(from, to, sourceEnd, targetEnd);
-      alignFacingEnds(from, to, sourceRect, targetRect, sourceSide, targetSide, sourcePinned || sourcePlaced, targetPinned || targetPlaced, answered, options?.mode === 'gesture' ? [] : options?.obstacles ?? []);
-      if (!options?.spine) takeOutStep(from, to, sourceEnd, targetEnd, live);
-    } else if (isVerticalSide(sourceSide) && isVerticalSide(targetSide) && sourceSide !== targetSide) {
-      if (Math.abs(from.x - to.x) < LEVEL_SNAP) to.x = from.x;
-      else levelEnds(from, to, sourceEnd, targetEnd);
-      alignFacingEnds(from, to, sourceRect, targetRect, sourceSide, targetSide, sourcePinned || sourcePlaced, targetPinned || targetPlaced, answered, options?.mode === 'gesture' ? [] : options?.obstacles ?? []);
-      if (!options?.spine) takeOutStep(from, to, sourceEnd, targetEnd, live);
+    if (sourceSide === OPPOSITE[targetSide]) {
+      const axis = isHorizontalSide(sourceSide) ? 'y' : 'x';
+      const straighten = (source: HeldEnd, target: HeldEnd) => {
+        if (Math.abs(from[axis] - to[axis]) < LEVEL_SNAP) to[axis] = from[axis];
+        else levelEnds(from, to, source, target);
+        alignFacingEnds(from, to, sourceRect, targetRect, sourceSide, targetSide, sourcePinned || source.placed, targetPinned || target.placed, answered, live ? [] : options?.obstacles ?? []);
+      };
+      // The end a trunk's connectors share is where they meet: the one nearly level with it comes there by
+      // its own end, and only where that can't is the shared one moved for it. Moved every time, it drew two
+      // arrowheads a few pixels apart, with the trunk across the line of the first.
+      const hub = options?.spine?.hub;
+      if (hub) straighten({ ...sourceEnd, placed: sourcePlaced || hub === 'source' }, { ...targetEnd, placed: targetPlaced || hub === 'target' });
+      straighten(sourceEnd, targetEnd);
+      if (!hub) takeOutStep(from, to, sourceEnd, targetEnd, live);
     }
     if (replyStep && options?.avoid && !options.spine) {
       keepReplyApart(from, to, sourceRect, targetRect, sourceSide, targetSide, options.avoid, replyStep);
@@ -2891,6 +2910,7 @@ function drawBetween(
     trunkLabel,
     trunkLabelSide,
     ...(trunkLabelRoom !== undefined ? { trunkLabelRoom } : {}),
+    ...(trunkLabel && options?.spine?.apart ? { wordsApart: true as const } : {}),
     status,
     work,
   };

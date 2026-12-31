@@ -1,5 +1,6 @@
 import { memo, useMemo } from 'react';
 import type { DraftEdge, DraftNode } from '../document/types';
+import { drawnEdges, drawnNodes } from '../store/drawn';
 import { useEditorStore } from '../store/editorStore';
 import { nodeIndex } from '../store/selectors';
 import { resolveEdgeColor } from '../edges/kindStyle';
@@ -36,7 +37,7 @@ export const Markers = memo(function Markers() {
   const diagramStyle = useDiagramStyle();
   // A primitive, so a commit that changes no connector colour (a move, a text edit, an undo of
   // either) re-renders nothing here — not even a fresh `__html` object for React to write back.
-  const colorKey = useEditorStore((state) => edgeColorKey(state.document.nodes, state.document.edges, theme));
+  const colorKey = useEditorStore((state) => edgeColorKey(drawnNodes(state), drawnEdges(state), theme));
   // A boolean, for the same reason: the sleeves' hatching is here only while the room draws a
   // connector as proposed, so a diagram that proposes nothing pays nothing for it.
   const hatched = useEditorStore(roomDrawsProposed);

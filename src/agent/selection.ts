@@ -12,6 +12,7 @@ import type { Selection } from '../history/HistoryStack';
 import { classify, systemBoundaryOf as sharedSystemBoundaryOf } from '../depth/c4';
 import { effectiveLevel } from '../depth/level';
 import { ownerAt, viewOf, type DepthPath } from '../depth/tree';
+import { isFolded } from '../document/folding';
 import type { DraftDocument } from '../document/types';
 import { collectNotes, collectSnippets, withinReadLimit } from './context';
 import { AGENT_LIMITS } from './input';
@@ -71,7 +72,7 @@ export function readSelectionContext(file: DraftDocument, path: DepthPath, selec
       continue;
     }
     if (node.type === 'group') {
-      groups.push({ id: node.id, label: node.text ?? '', ...(node.technology ? { technology: node.technology } : {}), role, ...(node.parentId ? { parent: node.parentId } : {}) });
+      groups.push({ id: node.id, label: node.text ?? '', ...(node.technology ? { technology: node.technology } : {}), ...(isFolded(node) ? { collapsed: true } : {}), ...(node.classifications ? { classifications: node.classifications } : {}), role, ...(node.parentId ? { parent: node.parentId } : {}) });
       continue;
     }
     const systemBoundary = systemBoundaryOf(node.id);
@@ -83,6 +84,7 @@ export function readSelectionContext(file: DraftDocument, path: DepthPath, selec
       role,
       ...(node.description ? { description: node.description } : {}),
       ...(node.technology ? { technology: node.technology } : {}),
+      ...(node.classifications ? { classifications: node.classifications } : {}),
       ...(node.standsAs ? { standsAs: node.standsAs } : {}),
       ...(node.standsWith ? { standsWith: node.standsWith } : {}),
       ...(node.standsWith && node.succession ? { succession: node.succession } : {}),

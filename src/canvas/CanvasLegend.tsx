@@ -1,6 +1,7 @@
 import { memo, useMemo } from 'react';
 import { describeLegend } from '../edges/legend';
 import { emitDisplayList } from '../render/svg/emit';
+import { drawnEdges } from '../store/drawn';
 import { useEditorStore } from '../store/editorStore';
 import { useUiStore } from '../store/uiStore';
 import { useThemeValue } from '../theme/useTheme';
@@ -14,7 +15,7 @@ import { SvgSurface } from './SvgSurface';
  */
 export const CanvasLegend = memo(function CanvasLegend() {
   const shown = useUiStore((state) => state.legendShown);
-  const edges = useEditorStore((state) => state.document.edges);
+  const edges = useEditorStore(drawnEdges);
   const theme = useThemeValue();
   const { connector } = useDiagramStyle();
   const legend = useMemo(() => (shown ? describeLegend(edges, { theme, connector }) : null), [shown, edges, theme, connector]);

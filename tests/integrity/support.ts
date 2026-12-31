@@ -1,4 +1,6 @@
 import { walkGraphs } from '../../src/depth/tree';
+import { visibleEdges } from '../../src/document/compensation';
+import { drawnEdges, drawnFor, edgesBehind, shownNodes } from '../../src/document/folding';
 import { LIMITS } from '../../src/document/limits';
 import type { DraftDocument, DraftNode } from '../../src/document/types';
 import { CAN_HOLD_INSIDE, parseDocument, realRepairs } from '../../src/document/validate';
@@ -82,6 +84,31 @@ export function brokenInvariants(file: DraftDocument): string[] {
       if (!(target.kind === 'node' ? nodeIds : edgeIds).has(target.id)) say([], `open point ${point.id} is attached to ${target.kind} ${target.id}, which is gone`);
     }
   }
+  return broken;
+}
+
+/**
+ * What is drawn of every room, with whatever is collapsed in it: a line only ever runs between two shapes
+ * that are drawn, and each connector is told by one line exactly, or is out of sight inside one card.
+ */
+export function brokenDrawing(file: DraftDocument): string[] {
+  const broken: string[] = [];
+  walkGraphs(file, (graph, path) => {
+    const say = (message: string) => broken.push(`[${path.join('/') || 'root'}] ${message}`);
+    const shown = new Set(shownNodes(graph.nodes).map((node) => node.id));
+    const lines = visibleEdges(graph.edges);
+    const told = new Map<string, number>();
+    for (const line of drawnEdges(graph.nodes, lines)) {
+      if (!shown.has(line.source) || !shown.has(line.target)) say(`line ${line.id} runs to a shape that is not drawn`);
+      if (line.source === line.target) say(`line ${line.id} runs from a shape to itself`);
+      for (const id of edgesBehind(line)) told.set(id, (told.get(id) ?? 0) + 1);
+    }
+    for (const edge of lines) {
+      const within = drawnFor(graph.nodes, edge.source) === drawnFor(graph.nodes, edge.target);
+      const times = told.get(edge.id) ?? 0;
+      if (times !== (within ? 0 : 1)) say(`connector ${edge.id} is told by ${times} lines${within ? ', and is inside one card' : ''}`);
+    }
+  });
   return broken;
 }
 

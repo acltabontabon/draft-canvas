@@ -22,6 +22,7 @@ import { landingCamera } from '../canvas/depthCamera';
 import { headingTo, settled } from '../canvas/liveCamera';
 import { canGoBack, canGoForward, currentStop, EMPTY_PLACES, keeping, peekStop, step, stepBackFrom, travel, withoutStop, type Step, type Stop } from '../depth/history';
 import { resolvePath, samePath, viewOf, type DepthPath } from '../depth/tree';
+import { drawnFor, shownNodes } from '../document/folding';
 import type { DraftDocument, DraftViewport } from '../document/types';
 import { junctionContext, type JunctionContext } from '../junctions/destination';
 import { arrivalFrame, journeyOf, type Journey } from '../junctions/journey';
@@ -65,10 +66,11 @@ export function lightArrival(id: string, ms: number): void {
   arrivalTimer = setTimeout(
     () => {
       arrivalTimer = null;
-      useUiStore.getState().setJumpFlashId(id);
+      // Inside a collapsed boundary, what lights is its card.
+      useUiStore.getState().setJumpFlashId(drawnFor(useEditorStore.getState().document.nodes, id));
       flashTimer = setTimeout(() => {
         flashTimer = null;
-        if (useUiStore.getState().jumpFlashId === id) useUiStore.getState().setJumpFlashId(null);
+        if (useUiStore.getState().jumpFlashId === drawnFor(useEditorStore.getState().document.nodes, id)) useUiStore.getState().setJumpFlashId(null);
       }, ARRIVAL_MS);
     },
     // The journey as the camera takes it: under reduced motion the camera jumps at once (`calm`), and
@@ -105,9 +107,9 @@ function cameraOfContext(ctx: CommandContext): DraftViewport {
  */
 function landingIn(room: DraftDocument, context: JunctionContext | undefined, view: View, insets: Insets, inside: boolean): { camera: DraftViewport; asked: boolean } {
   // As the room lands by itself (`landingCamera`): no closer than full size, its name clear of the chip.
-  const opens = landingCamera(room.nodes, view, null, inside) ?? room.viewport;
+  const opens = landingCamera(shownNodes(room.nodes), view, null, inside) ?? room.viewport;
   if (!context) return { camera: opens, asked: false };
-  return { camera: arrivalFrame(context.bounds, context.node, opens, view, insets).camera, asked: true };
+  return { camera: arrivalFrame(context.bounds, context.place, opens, view, insets).camera, asked: true };
 }
 
 /**
@@ -178,7 +180,7 @@ export async function travelTo(ctx: CommandContext, target: TravelTarget, option
     camera = landing.camera;
     took = SCOPE_MS;
   } else {
-    const arrival = arrivalFrame(context!.bounds, context!.node, from, view, insetsFor(start));
+    const arrival = arrivalFrame(context!.bounds, context!.place, from, view, insetsFor(start));
     const journey = journeyOf(from, arrival.camera, view);
     fly(start, arrival.camera, journey);
     camera = arrival.camera;
@@ -211,12 +213,12 @@ export async function travelTo(ctx: CommandContext, target: TravelTarget, option
  */
 function cameraOf(stop: Stop, room: DraftDocument, view: View, insets: Insets): DraftViewport {
   const context = stop.focusId ? junctionContext(room, stop.focusId) : undefined;
-  const asked = !context || view.width <= 0 || view.height <= 0 || inView(context.node, stop.camera, view) ? stop.camera : arrivalFrame(context.bounds, context.node, stop.camera, view, insets).camera;
+  const asked = !context || view.width <= 0 || view.height <= 0 || inView(context.place, stop.camera, view) ? stop.camera : arrivalFrame(context.bounds, context.place, stop.camera, view, insets).camera;
   // Whatever the place was about, the view has to show something of the room as it is now: its
   // shapes may have been moved, arranged or deleted since. A room change guards its landing this
   // way already; a move within the room on screen flew to the kept camera unlooked at, and could
   // arrive on nothing. Then it is Fit to view (`landingCamera`).
-  return landingCamera(room.nodes, view, { camera: asked }, stop.path.length > 0) ?? asked;
+  return landingCamera(shownNodes(room.nodes), view, { camera: asked }, stop.path.length > 0) ?? asked;
 }
 
 /** The room a place on the history is in, as the file has it now; nothing when it no longer resolves. */

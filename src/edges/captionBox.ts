@@ -18,6 +18,7 @@ import {
   labelLaneOffset,
   labelSideAwayFromResponse,
   responseAwayAt,
+  saidByTrunk,
   type Rect,
   type Side,
 } from './routing';
@@ -97,9 +98,9 @@ export function connectorWords(edge: DraftEdge, routes: EdgeRoutes, ctx: WordsCo
   }
   const caption = connectorCaptionText(edge, ctx.source, ctx.target);
   if (!caption) return null;
-  const collapsed = Boolean(route.trunkLabel) && !caption.unusual;
+  const collapsed = saidByTrunk(route, caption.unusual);
   const at = collapsed ? route.trunkLabel! : { x: labelX, y: labelY };
-  const layout = fittedConnectorCaption(caption.text, ctx.measurer, collapsed ? route.trunkLabelRoom : route.labelRoom);
+  const layout = fittedConnectorCaption(caption.text, ctx.measurer, collapsed ? route.trunkLabelRoom : route.labelRoom, caption.short);
   if (!layout) return null;
   const side = collapsed ? (route.trunkLabelSide ?? route.labelSide) : route.labelSide;
   const anchor = captionAnchor(side, at.x, at.y, layout, captionAwayForLane(collapsed ? 0 : ctx.lane, responseAway, route.captionAway));

@@ -6,6 +6,7 @@
  * Boundary the same air round its contents. It lived in `agent/` until the editor needed it too,
  * and one implementation is the rule.
  */
+import { foldedAway, isFolded, shownNodes } from './folding';
 import type { Bounds } from './geometry';
 import { isHeld } from './held';
 import { rectsOverlap, updateNode } from './operations';
@@ -44,7 +45,8 @@ export function fitGroups(view: DraftDocument, id: string): DraftDocument {
     const group = doc.nodes.find((n) => n.id === current);
     if (!group) break;
     const inside = doc.nodes.filter((n) => n.parentId === group.id);
-    if (inside.length) {
+    // A collapsed one is as big as its words, whatever is put in it.
+    if (inside.length && !isFolded(group)) {
       const pad = BOUNDARY_PAD;
       const header = boundaryHeaderRoom(group);
       const minX = Math.min(group.x, ...inside.map((n) => n.x - pad));
@@ -58,8 +60,18 @@ export function fitGroups(view: DraftDocument, id: string): DraftDocument {
   return doc;
 }
 
-const holds = (outer: Bounds, inner: Bounds) =>
-  inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.width <= outer.x + outer.width && inner.y + inner.height <= outer.y + outer.height;
+/**
+ * How far inside a Boundary another has to stand, where the app drew it and nobody placed it there: with less
+ * the two edges lie on one another, or one is drawn through the other's title. A shape needs none.
+ */
+const EDGES_APART = { side: 12, top: 32 };
+const NO_AIR = { side: 0, top: 0 };
+
+const holds = (outer: Bounds, inner: Bounds, air: typeof NO_AIR) =>
+  inner.x - air.side >= outer.x &&
+  inner.y - air.top >= outer.y &&
+  inner.x + inner.width + air.side <= outer.x + outer.width &&
+  inner.y + inner.height + air.side <= outer.y + outer.height;
 
 /**
  * Grows the Boundaries round what was just put down, where it sticks out of one: a shape dropped over
@@ -68,30 +80,36 @@ const holds = (outer: Bounds, inner: Bounds) =>
  *
  * Nothing shrinks, a locked Boundary stays as it is, and so does one that could only grow over a
  * shape that is not in it. A note or a line of text beside an edge is a remark, not a part.
+ *
+ * `made` says that what was put down is a Boundary the app drew round something, which has to keep
+ * clear of the edges round it as well (`EDGES_APART`), as one that is grown here always does.
  */
-export function growToHold(view: DraftDocument, ids: Iterable<string>): DraftDocument {
+export function growToHold(view: DraftDocument, ids: Iterable<string>, made = false): DraftDocument {
   let doc = view;
   const put = new Set(ids);
+  const away = foldedAway(view.nodes);
   for (const id of put) {
     let inner = doc.nodes.find((node) => node.id === id);
-    if (!inner || inner.type === 'note' || inner.type === 'text') continue;
+    if (!inner || inner.type === 'note' || inner.type === 'text' || away.has(id)) continue;
     const seen = new Set<string>();
+    let air = made ? EDGES_APART : NO_AIR;
     while (inner?.parentId && !seen.has(inner.parentId)) {
       const outer: DraftNode | undefined = doc.nodes.find((node) => node.id === inner!.parentId);
       // Carried along with what it holds, it was put down whole.
-      if (!outer || isHeld(outer) || (put.has(outer.id) && inner.id === id) || holds(outer, inner)) break;
+      if (!outer || isHeld(outer) || (put.has(outer.id) && inner.id === id) || holds(outer, inner, air)) break;
       seen.add(outer.id);
-      const grown = grownRound(doc, outer, inner);
+      const grown = grownRound(doc, outer, inner, air);
       if (!grown) break;
       doc = updateNode(doc, outer.id, grown);
       inner = doc.nodes.find((node) => node.id === outer.id);
+      air = EDGES_APART;
     }
   }
   return doc;
 }
 
-/** `outer` grown to hold `inner`, on the sides it sticks out of alone: with its usual air, or as much as there is. */
-function grownRound(doc: DraftDocument, outer: DraftNode, inner: DraftNode): Bounds | undefined {
+/** `outer` grown to hold `inner`, on the sides it sticks out of (or comes nearer than `air`) alone: with its usual air, or as much as there is. */
+function grownRound(doc: DraftDocument, outer: DraftNode, inner: DraftNode, air: typeof NO_AIR): Bounds | undefined {
   const parents = new Map(doc.nodes.map((node) => [node.id, node.parentId]));
   const under = (id: string, root: string) => {
     const seen = new Set<string>();
@@ -101,13 +119,13 @@ function grownRound(doc: DraftDocument, outer: DraftNode, inner: DraftNode): Bou
     }
     return false;
   };
-  const strangers = doc.nodes.filter((node) => !under(node.id, outer.id) && !under(outer.id, node.id) && !rectsOverlap(node, outer));
+  const strangers = shownNodes(doc.nodes).filter((node) => !under(node.id, outer.id) && !under(outer.id, node.id) && !rectsOverlap(node, outer));
   for (const share of [1, 0.35]) {
     const pad = Math.round(BOUNDARY_PAD * share);
-    const left = inner.x < outer.x ? inner.x - pad : outer.x;
-    const top = inner.y < outer.y ? inner.y - Math.round(boundaryHeaderRoom(outer) * share) : outer.y;
-    const right = inner.x + inner.width > outer.x + outer.width ? inner.x + inner.width + pad : outer.x + outer.width;
-    const bottom = inner.y + inner.height > outer.y + outer.height ? inner.y + inner.height + pad : outer.y + outer.height;
+    const left = inner.x - air.side < outer.x ? inner.x - pad : outer.x;
+    const top = inner.y - air.top < outer.y ? inner.y - Math.round(boundaryHeaderRoom(outer) * share) : outer.y;
+    const right = inner.x + inner.width + air.side > outer.x + outer.width ? inner.x + inner.width + pad : outer.x + outer.width;
+    const bottom = inner.y + inner.height + air.side > outer.y + outer.height ? inner.y + inner.height + pad : outer.y + outer.height;
     const grown = { x: left, y: top, width: right - left, height: bottom - top };
     if (!strangers.some((node) => rectsOverlap(node, grown))) return grown;
   }
@@ -120,9 +138,10 @@ const INSIDE_GAP = 36;
 /**
  * Where the next thing put into a Boundary goes: its first corner when it is empty, else under the
  * last thing in it (topics of a cluster read as a list) or beside it (`across`: what runs on a
- * compute cluster reads as a row). The other way is taken where the first would push the Boundary,
- * grown to hold it, over a shape that is not in it, and past both the first way is kept: a Boundary
- * that has to be moved is better than a shape nobody can find.
+ * compute cluster reads as a row). Another way is taken where it needs no more room than the Boundary
+ * has and the first would, or where the first would push the Boundary, grown to hold it, over a shape
+ * that is not in it. Past all of them the first way is kept: a Boundary that has to be moved is better
+ * than a shape nobody can find.
  */
 export function placeInside(view: DraftDocument, group: DraftNode, size: { width: number; height: number }, across = false): { x: number; y: number } {
   const members = view.nodes.filter((node) => node.parentId === group.id && node.type !== 'note' && node.type !== 'text');
@@ -144,7 +163,7 @@ export function placeInside(view: DraftDocument, group: DraftNode, size: { width
   }
   const above = new Set<string>();
   for (let at = group.parentId; at && !above.has(at); at = view.nodes.find((node) => node.id === at)?.parentId) above.add(at);
-  const around = view.nodes.filter((node) => !inside.has(node.id) && !above.has(node.id));
+  const around = shownNodes(view.nodes).filter((node) => !inside.has(node.id) && !above.has(node.id));
   const clear = (at: { x: number; y: number }) => {
     const grown: Bounds = {
       x: Math.min(group.x, at.x - BOUNDARY_PAD),
@@ -154,5 +173,7 @@ export function placeInside(view: DraftDocument, group: DraftNode, size: { width
     };
     return !members.some((node) => rectsOverlap(node, { ...at, ...size })) && !around.some((node) => rectsOverlap(node, grown) && !rectsOverlap(node, group));
   };
-  return ways.find(clear) ?? ways[0]!;
+  const roomy = (at: { x: number; y: number }) => at.x + size.width + BOUNDARY_PAD <= group.x + group.width && at.y + size.height + BOUNDARY_PAD <= group.y + group.height;
+  const possible = ways.filter(clear);
+  return possible.find(roomy) ?? possible[0] ?? ways[0]!;
 }

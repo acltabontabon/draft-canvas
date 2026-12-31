@@ -14,6 +14,8 @@ export const UNLISTED_TECHNOLOGIES = [
   'Azure Files', 'Azure Front Door', 'Debezium', 'Redpanda', 'Pinecone', 'Weaviate', 'pgvector', 'NATS JetStream',
   'AWS Lambda', 'Azure Functions', 'Google Cloud Functions', 'Cloudflare Workers', 'AWS WAF', 'Azure Firewall', 'Google Cloud Armor',
   'Amazon EC2', 'Google Compute Engine', 'Azure Virtual Machines', 'React Native', 'SwiftUI',
+  'PgBouncer', 'Amazon RDS Proxy', 'ProxySQL', 'PgCat', 'Pgpool-II', 'MariaDB MaxScale', 'MySQL Router', 'Cloud SQL Auth Proxy',
+  'Cloudflare Hyperdrive',
 ];
 
 const plain = (text: string) => text.toLowerCase().split(/[^a-z0-9.+#/]+/).filter(Boolean);

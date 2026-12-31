@@ -1,3 +1,4 @@
+import { drawnLookup } from '../document/folding';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { useInternalNode, useNodesStore } from '@xyflow/react';
@@ -334,7 +335,7 @@ function JunctionPeekBody({
   const picture = ready ?? (drawn && drawn.id === pictureId ? drawn.picture : undefined);
 
   // Kept off the shapes this Junction is wired to: they are half of what is being read.
-  const wired = useMemo(() => junctionContext(document, id)?.neighbours.map((other) => ({ x: other.x, y: other.y, width: other.width, height: other.height })) ?? [], [document, id]);
+  const wired = useMemo(() => junctionContext(document, id)?.neighbours.map((other) => drawnLookup(document.nodes).get(other.id)!).map(({ x, y, width, height }) => ({ x, y, width, height })) ?? [], [document, id]);
   const rect = nodeInternal ? rectOfInternal(nodeInternal) : null;
   const anchors = rect ? anchorsForRect(rect) : null;
   const toolbarHeight = useToolbarHeight(true);

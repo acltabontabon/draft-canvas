@@ -1,4 +1,5 @@
 import { holdsTheOther } from '../document/connectorSemantics';
+import { isFloor } from '../document/folding';
 import { ATTACHABLE_TYPES, type DraftDocument, type DraftNode, type DraftNodeType } from '../document/types';
 import { centerOf, overlapArea, pointInBox } from '../lib/math';
 import { hasAttachmentRoom } from '../document/operations';
@@ -117,13 +118,13 @@ export function evaluateAttachCandidates(
 /**
  * The shape at a point, as the canvas paints it: the highest, and of two at one height the later in
  * the file, which is drawn over the earlier. `lifted` is what is selected, which React Flow brings up
- * over the rest. A boundary is behind everything and is no answer here.
+ * over the rest. A boundary is behind everything and is no answer here, until it is collapsed.
  */
 export function shapeAt(nodes: readonly DraftNode[], point: { x: number; y: number }, lifted: readonly string[] = []): DraftNode | undefined {
   let top: DraftNode | undefined;
   let topIsLifted = false;
   for (const node of nodes) {
-    if (node.type === 'group' || !pointInBox(point, node)) continue;
+    if (isFloor(node) || !pointInBox(point, node)) continue;
     const isLifted = lifted.includes(node.id);
     if (top && (topIsLifted === isLifted ? node.z < top.z : topIsLifted)) continue;
     top = node;
@@ -143,11 +144,11 @@ export function boundaryForArrow(nodes: readonly DraftNode[], point: { x: number
   return at;
 }
 
-/** The innermost boundary round a point. */
+/** The innermost boundary round a point. A collapsed one is a shape there (`shapeAt`), with no inside to be in. */
 export function boundaryAt(nodes: readonly DraftNode[], point: { x: number; y: number }): DraftNode | undefined {
   let inner: DraftNode | undefined;
   for (const node of nodes) {
-    if (node.type === 'group' && pointInBox(point, node) && (!inner || rectArea(node) < rectArea(inner))) inner = node;
+    if (isFloor(node) && pointInBox(point, node) && (!inner || rectArea(node) < rectArea(inner))) inner = node;
   }
   return inner;
 }

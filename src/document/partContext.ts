@@ -20,7 +20,7 @@ const HIDDEN = /[\u0000-\u001F\u007F\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEF
 const HAS_HIDDEN = /[\u0000-\u001F\u007F\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/;
 
 /** One line of plain words: hidden characters dropped, runs of space made one, trimmed and capped. */
-function line(raw: string, max: number): string {
+export function oneLine(raw: string, max: number): string {
   if (raw.length > max * 4) raw = raw.slice(0, max * 4);
   return raw.replace(HIDDEN, ' ').replace(/\s+/g, ' ').trim().slice(0, max).trim();
 }
@@ -28,7 +28,7 @@ function line(raw: string, max: number): string {
 /** Who looks after a part, as it is kept: one line, or `undefined` for nothing. */
 export function cleanOwner(raw: unknown): string | undefined {
   if (typeof raw !== 'string') return undefined;
-  return line(raw, LIMITS.maxOwnerLength) || undefined;
+  return oneLine(raw, LIMITS.maxOwnerLength) || undefined;
 }
 
 /**
@@ -55,7 +55,7 @@ export function webAddress(raw: unknown): string | undefined {
 /** A link's title as kept: one line, or `undefined`. */
 export function cleanLinkTitle(raw: unknown): string | undefined {
   if (typeof raw !== 'string') return undefined;
-  return line(raw, LIMITS.maxLinkTitleLength) || undefined;
+  return oneLine(raw, LIMITS.maxLinkTitleLength) || undefined;
 }
 
 /**

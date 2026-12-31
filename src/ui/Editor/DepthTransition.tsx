@@ -3,6 +3,7 @@ import { useReactFlow, type Viewport } from '@xyflow/react';
 import { takeArrival } from '../../canvas/arrival';
 import { settle as cameraSettled } from '../../canvas/liveCamera';
 import { cameraEntering, cameraLeaving, DEPTH_MOVE_MS, depthEase, landingCamera, type PaneRect } from '../../canvas/depthCamera';
+import { drawnLookup, shownNodes } from '../../document/folding';
 import { boundsOf, type Bounds } from '../../document/geometry';
 import { motionMs } from '../../lib/motion';
 import { SCOPE_HANG_MS } from '../../camera/moves';
@@ -68,7 +69,7 @@ export function DepthTransition() {
     // Where the person will be when the flight ends: Fit to view, or the landing a command asked
     // for on the way here (the view this room was left with, the frame of what a jump is going to).
     // Taken here, once, so nothing flies a second move to it after this one has landed.
-    const landing = box ? landingCamera(room.nodes, box, takeArrival(state.path), state.path.length > 0) : null;
+    const landing = box ? landingCamera(shownNodes(room.nodes), box, takeArrival(state.path), state.path.length > 0) : null;
     const duration = motionMs(DEPTH_MOVE_MS);
     // The camera is set at once below, whichever way this goes: no move of the app's is in flight
     // after it, so where the camera is, is where it stands (`liveCamera.ts`).
@@ -79,7 +80,7 @@ export function DepthTransition() {
       return;
     }
     const onPane = (rect: PaneRect): PaneRect => ({ ...rect, x: rect.x - box.x, y: rect.y - box.y });
-    const plan = flightOf(transition, picture, room.nodes, onPane, box, landing ?? room.viewport);
+    const plan = flightOf(transition, picture, shownNodes(room.nodes), onPane, box, landing ?? room.viewport);
 
     // The picture rides above the live room, inside the canvas, so every control stays above both.
     const ghost = document.createElement('div');
@@ -148,7 +149,7 @@ export function DepthTransition() {
       // The observer can be delivered later on a busy frame. Never scale its parent until all
       // arriving handles have been measured; an interrupted/replaced move cancels this wait.
       // Check the current shapes: an edit can remove one while image decoding is pending.
-      if (useEditorStore.getState().document.nodes.some((node) => !getInternalNode(node.id)?.internals.handleBounds)) {
+      if (shownNodes(useEditorStore.getState().document.nodes).some((node) => !getInternalNode(node.id)?.internals.handleBounds)) {
         readyFrame = requestAnimationFrame(startFlight);
         return;
       }
@@ -301,7 +302,8 @@ function flightOf(
   }
   // Coming out, the shape starts around where the room's shapes were, so the room shrinks back
   // into it; the room around it only shows once the shape is near its own size again.
-  const owner = useEditorStore.getState().document.nodes.find((node) => node.id === transition.nodeId);
+  // The shape stepped out of, or the card of the collapsed boundary it is in.
+  const owner = drawnLookup(useEditorStore.getState().document.nodes).get(transition.nodeId);
   const left = picture?.content ? onPane(picture.content) : transition.from ? onPane(transition.from) : pane;
   if (!owner) return about(to, centreOf(left), 1 / EMPTY_ZOOM, [0, 0.4], [0, 0.4]);
   const from = cameraLeaving(owner, left);

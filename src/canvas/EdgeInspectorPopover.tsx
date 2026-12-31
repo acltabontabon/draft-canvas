@@ -3,6 +3,7 @@ import { autoSwatch } from './autoSwatch';
 import { createContext, memo, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useNodesStore, useReactFlowStoreApi } from '@xyflow/react';
+import { edgesBehind, saidAtCard } from '../document/folding';
 import {
   ACCENTS,
   CONNECTOR_KINDS,
@@ -17,6 +18,8 @@ import {
   type EdgeRouting,
 } from '../document/types';
 import { accentName } from '../commands/recolour';
+import { clusterEnd, resourceMadeIn } from '../document/destinations';
+import { displayNameFor } from '../document/factory';
 import { stepIndexOf } from '../document/flow';
 import { normalizeCompensationHttpLabel } from '../document/compensation';
 import { LIMITS } from '../document/limits';
@@ -31,6 +34,7 @@ import {
 } from '../document/connectorSemantics';
 import { relationLabel } from '../document/edgeSemantics';
 import type { EdgeEnd } from '../document/operations';
+import { drawnDocument, drawnNodes, lineOf } from '../store/drawn';
 import { useEditorStore } from '../store/editorStore';
 import { useUiStore } from '../store/uiStore';
 import { useAuthoring } from '../store/authoring';
@@ -177,9 +181,9 @@ export function EdgeInspectorPopover() {
     if (state.selection.edges[0] === quietEdgeId) return null;
     return edgeIndex(state.document.edges).get(state.selection.edges[0]!) ?? null;
   });
-  const measured = useNodesStore((state) =>
-    selectedEdge ? state.nodeLookup.has(selectedEdge.source) && state.nodeLookup.has(selectedEdge.target) : false,
-  );
+  // The shapes its line is drawn between: the card, for one that leads into a collapsed boundary.
+  const line = useEditorStore((state) => (selectedEdge ? lineOf(state, selectedEdge.id) : undefined));
+  const measured = useNodesStore((state) => (line ? state.nodeLookup.has(line.source) && state.nodeLookup.has(line.target) : false));
   const open = selectedEdge !== null && measured;
   const { mounted, closing } = usePopoverPresence(open, POPOVER_EXIT_MS);
   // The connector it was showing, kept for the fade-out after selection has already moved on.
@@ -294,8 +298,8 @@ function EdgeInspectorBody({ edgeId, closing }: { edgeId: string; closing: boole
 
   const { target, placement, place } = useOverlayPosition<OverlayName>(panelRef, 'above', (frame) => {
     const rest = overlay.rest();
-    // Only the snapshot of this connector, in this document: anything else is stale.
-    if (!rest || rest.edgeId !== edgeId || rest.doc !== useEditorStore.getState().document) return null;
+    // Only the snapshot of this connector, in this document as it is drawn: anything else is stale.
+    if (!rest || rest.edgeId !== edgeId || rest.doc !== drawnDocument(useEditorStore.getState())) return null;
     const origin = frame.flowToScreenPosition({ x: 0, y: 0 });
     const zoom = frame.flowToScreenPosition({ x: 1, y: 0 }).x - origin.x;
     const screen = { toScreen: frame.flowToScreenPosition, zoom };
@@ -318,7 +322,7 @@ function EdgeInspectorBody({ edgeId, closing }: { edgeId: string; closing: boole
     // Other shapes within an editor's reach of the anchor: the diagram it should cover least of.
     const reach = AROUND_REACH / Math.max(zoom, 0.05);
     const words = rest.anchor;
-    const around = shapesNear(useEditorStore.getState().document.nodes, {
+    const around = shapesNear(drawnNodes(useEditorStore.getState()), {
       x: words.x - reach,
       y: words.y - reach,
       width: words.width + reach * 2,
@@ -1429,6 +1433,65 @@ function RelationshipGuidance({
 }
 
 /**
+ * At a collapsed boundary one line can stand for several connectors, and what is edited here is one of them:
+ * which, and the way to each of the others. Nothing where the line is one connector's own.
+ */
+function BehindSection({ edge }: { edge: DraftEdge }) {
+  const document = useEditorStore((state) => state.document);
+  const line = useEditorStore((state) => lineOf(state, edge.id));
+  const behind = new Set(line ? edgesBehind(line) : []);
+  if (behind.size < 2) return null;
+  // In the diagram's order: the line leads with whichever is picked, and a list that did would move under the hand.
+  const all = document.edges.filter((each) => behind.has(each.id));
+  return (
+    <section className="dc-inspector-section">
+      <span className="dc-inspector-section-label">{`One of ${all.length} on this line`}</span>
+      <div className="dc-inspector-section-row">
+        <InspectorSelect
+          value={edge.id}
+          ariaLabel={`Connector, one of ${all.length} on this line`}
+          options={all.map((each) => ({ value: each.id, label: saidAtCard(document.nodes, each) || 'No caption' }))}
+          onChange={(id) => useEditorStore.getState().setSelection({ nodes: [], edges: [id] })}
+        />
+      </div>
+    </section>
+  );
+}
+
+/**
+ * Which topic of a cluster this connector means, for one that ends at a cluster or at a topic in one:
+ * the only place that says so where several run along one line, or where the cluster is drawn closed.
+ */
+function TopicSection({ edge, nodes }: { edge: DraftEdge; nodes: DraftNode[] }) {
+  const found = clusterEnd({ nodes }, edge);
+  if (!found) return null;
+  const { cluster, at, end } = found;
+  const label = resourceMadeIn({ nodes }, cluster).text;
+  const name = at.id === cluster.id ? 'Whole cluster' : displayNameFor(at).split('\n')[0]!;
+  return (
+    <section className="dc-inspector-section">
+      <span className="dc-inspector-section-label">{label}</span>
+      <div className="dc-inspector-section-row">
+        <button
+          type="button"
+          className="dc-inspector-control dc-inspector-select-button dc-edge-inspector-topic"
+          aria-haspopup="dialog"
+          aria-label={`${label}: ${name}`}
+          title={at.id === cluster.id ? undefined : `${name}, in ${displayNameFor(cluster).split('\n')[0]}`}
+          onClick={(event) => {
+            const { x, y, width, height } = event.currentTarget.getBoundingClientRect();
+            useUiStore.getState().setDestinationMenu({ edges: [edge.id], end, at: { x, y, width, height } });
+          }}
+        >
+          <span className="dc-inspector-select-value">{name}</span>
+          <span className="dc-inspector-select-chevron" aria-hidden="true" />
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/**
  * The connector's contextual editor — shown immediately under the compact row for every selected
  * connector, no click required (see this file's own top comment) — grouped into labelled sections
  * rather than one flat control grid. Only the sections/fields relevant to *this* connector render:
@@ -1589,7 +1652,9 @@ function ExpandedPanel({
 
   return (
     <div className="dc-edge-inspector-panel dc-edge-inspector-expanded">
+      <BehindSection edge={edge} />
       <RelationshipGuidance edge={edge} capability={capability} />
+      <TopicSection edge={edge} nodes={nodes} />
       {linkedParent ? (
         <RecoverySection parent={linkedParent} actions={[edge]} nodes={nodes} singleAction />
       ) : isServiceToService ? (

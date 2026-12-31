@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent } from 'react';
 import { useReactFlow } from '@xyflow/react';
 import type { CommandContext } from '../../commands/types';
+import { drawnLookup } from '../../document/folding';
 import type { DraftDocument } from '../../document/types';
 import { canvasBounds } from '../../canvas/canvasFrame';
 import { focusCanvas } from '../../canvas/canvasFocus';
@@ -158,13 +159,15 @@ function OutlineTree({ buildCommandContext }: { buildCommandContext: () => Comma
         const node = selectNode(editor.document, row.id);
         if (!node) return;
         editor.setSelection({ nodes: [row.id], edges: [] });
-        center = centerOf(node);
+        // Inside a collapsed boundary, what there is to see of it is the card.
+        center = centerOf(drawnLookup(editor.document.nodes).get(row.id) ?? node);
       } else {
         const edge = selectEdge(editor.document, row.id);
         if (!edge) return;
         editor.setSelection({ nodes: [], edges: [row.id] });
-        const source = selectNode(editor.document, edge.source);
-        const target = selectNode(editor.document, edge.target);
+        const drawn = drawnLookup(editor.document.nodes);
+        const source = drawn.get(edge.source);
+        const target = drawn.get(edge.target);
         if (source && target) {
           const a = centerOf(source);
           const b = centerOf(target);

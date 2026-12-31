@@ -80,8 +80,9 @@ export function layoutEdgeLabel(text: string, measurer?: TextMeasurer, room?: nu
   });
 }
 
-/** A relationship caption's widest line: one line, then an ellipsis. */
-const CAPTION_MAX_WIDTH = 120;
+/** A relationship caption's widest line: one line, then an ellipsis. As wide as a label's, since a line at a
+ *  collapsed Boundary names what it leads to; what a plain relationship says is about half of it. */
+const CAPTION_MAX_WIDTH = EDGE_LABEL_MAX_WIDTH;
 /** The narrowest a label or caption is laid out to fit a short line — any less and only the ellipsis
  *  would be left to read; the full text is always in its tooltip. */
 const MIN_FIT_WIDTH = 56;
@@ -121,9 +122,12 @@ const CAPTION_OVERHANG = 8;
  * letters under each one. A caption that cannot be read is left out: the line's own style and its
  * inspector still say what the relationship is, and the caption returns as soon as the two shapes
  * are far enough apart to hold it.
+ *
+ * `short` is a caption's other wording, drawn whole where the first would have been cut.
  */
-export function fittedConnectorCaption(text: string, measurer?: TextMeasurer, room?: number): TextLayout | null {
+export function fittedConnectorCaption(text: string, measurer?: TextMeasurer, room?: number, short?: string): TextLayout | null {
   const layout = layoutConnectorCaption(text, measurer, room);
+  if (short && layout.truncated) return fittedConnectorCaption(short, measurer, room);
   return room !== undefined && layout.width > room + CAPTION_OVERHANG ? null : layout;
 }
 

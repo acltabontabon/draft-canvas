@@ -5,7 +5,9 @@ import { describeContext, describeNode } from '../nodes/describe';
 import type { Shape } from '../render/displayList';
 import { beginClipScope, emitDisplayList } from '../render/svg/emit';
 import { serialize } from '../render/svg/element';
-import { edgeIndex, nodeIndex } from '../store/selectors';
+import { edgesBehind } from '../document/folding';
+import { drawnEdges, drawnNodes } from '../store/drawn';
+import { nodeIndex } from '../store/selectors';
 import { useCollabStore } from '../store/collabStore';
 import { useEditorStore } from '../store/editorStore';
 import { holdingsOf, peersInRoom, roomOf, type PeerPresence } from '../ui/collab/presence/model';
@@ -43,17 +45,21 @@ export const PresenceLayer = memo(function PresenceLayer() {
   const holdings = useMemo(() => holdingsOf(shown), [shown]);
   const holdsShapes = holdings.nodes.size > 0;
   // Nobody holding a shape: no reason to hear about every edit to the document.
-  const nodes = useEditorStore((state) => (holdsShapes ? state.document.nodes : NO_NODES));
+  const nodes = useEditorStore((state) => (holdsShapes ? drawnNodes(state) : NO_NODES));
   const byId = holdsShapes ? nodeIndex(nodes) : null;
   const theme = useThemeValue();
   const diagramStyle = useDiagramStyle();
   // Only connectors that exist in this room get a rule — a peer can name any ids it likes.
   const holdsEdges = holdings.edges.size > 0;
-  const edges = useEditorStore((state) => (holdsEdges ? state.document.edges : NO_EDGES));
+  const edges = useEditorStore((state) => (holdsEdges ? drawnEdges(state) : NO_EDGES));
   const edgeRules = useMemo(() => {
     if (!holdsEdges) return '';
-    const here = edgeIndex(edges);
-    return edgeRingRules(new Map([...holdings.edges].filter(([id]) => here.has(id))));
+    // By the line each is drawn on: at a collapsed boundary several connectors share one.
+    const held = edges.flatMap((line) => {
+      const holders = [...new Set(edgesBehind(line).flatMap((id) => holdings.edges.get(id) ?? []))];
+      return holders.length > 0 ? [[line.id, holders] as const] : [];
+    });
+    return edgeRingRules(new Map(held));
   }, [holdsEdges, edges, holdings.edges]);
 
   if (shown.length === 0) return null;

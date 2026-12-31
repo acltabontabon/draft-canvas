@@ -1,6 +1,6 @@
 import { relationLabel, SEMANTIC_DEFAULTS } from './edgeSemantics';
 import { clusterHolds } from './boundaryKinds';
-import { tailsChangeLog } from './technologyKind';
+import { readsChangeLog, routesQueries } from './technologyKind';
 import type { ConnectorKind, DraftEdge, DraftNode, EdgeSemantic } from './types';
 
 /**
@@ -49,6 +49,7 @@ export type NodeCategory =
   | 'gateway'
   | 'loadBalancer'
   | 'proxy'
+  | 'databaseProxy'
   | 'firewall'
   | 'internet'
   | 'webApp'
@@ -82,7 +83,7 @@ export type NodeCategory =
   | 'generic';
 
 export type CategorizableNode = Pick<DraftNode, 'type'> &
-  Partial<Pick<DraftNode, 'serviceKind' | 'databaseKind' | 'queueKind' | 'deliveryRole' | 'componentKind' | 'actorKind' | 'artifactKind' | 'technology' | 'boundaryPreset'>>;
+  Partial<Pick<DraftNode, 'text' | 'serviceKind' | 'databaseKind' | 'queueKind' | 'deliveryRole' | 'componentKind' | 'actorKind' | 'artifactKind' | 'technology' | 'boundaryPreset'>>;
 
 export function categoryOf(node: CategorizableNode): NodeCategory {
   switch (node.type) {
@@ -114,6 +115,11 @@ export function categoryOf(node: CategorizableNode): NodeCategory {
           return 'loadBalancer';
         case 'proxy':
           return 'proxy';
+        // The one router whose far side is storage by definition. It passes connections and queries on,
+        // not requests, so it has rows of its own on both sides (`service>databaseProxy`,
+        // `databaseProxy>database`) and shares a gateway's everywhere else.
+        case 'database-proxy':
+          return 'databaseProxy';
         // The same business again, with a caption of its own: a firewall filters what it passes on.
         case 'firewall':
           return 'firewall';
@@ -597,6 +603,19 @@ export const MATRIX: Record<string, ConnectionCapability> = {
   // "serves from" (`relationLabel`). A Gateway or Load Balancer in front of a store keeps the nudge.
   'proxy>objectStorage': capability(['reads', 'dependsOn'], 'reads', []),
   'proxy>fileSystem': capability(['reads', 'dependsOn'], 'reads', []),
+  // A proxy in front of a database is an ordinary thing to run: HAProxy or Envoy before PostgreSQL, a
+  // managed proxy before a cluster. It fell to `gateway>database` and was told that it was unusual. A
+  // plain Proxy is one by where it stands, and forwards the queries it is given; a Gateway or a Load
+  // Balancer there keeps the nudge, because neither speaks a database's protocol.
+  'proxy>database': capability(['routes', 'reads', 'writes', 'query', 'dependsOn'], 'routes', []),
+  // A Database Proxy is one by what it is. What goes in is a connection, and what comes out is fewer of
+  // them ('routes', captioned "pools connections to") or the queries themselves ('query', "forwards
+  // queries to", which is where a proxy that picks the database for each one starts:
+  // `refinementBetween`). Reads to a replica and writes to a primary are one pick away. A cache has the
+  // same row: what fronts Redis or Memcached is there to share connections too.
+  'service>databaseProxy': capability(['calls', 'readsWrites', 'reads', 'writes', 'query', 'dependsOn'], 'calls', []),
+  'databaseProxy>database': capability(['routes', 'query', 'reads', 'writes', 'readsWrites', 'dependsOn'], 'routes', []),
+  'databaseProxy>cache': capability(['routes', 'query', 'reads', 'writes', 'dependsOn'], 'routes', []),
   // A firewall stands in front of anything, a database as readily as a service, and does the same
   // thing there: it neither reads nor publishes what it lets past, so none of the words for a
   // service at a store or a broker are true of it, and none of these is a drawing to query.
@@ -637,8 +656,8 @@ export const MATRIX: Record<string, ConnectionCapability> = {
  *  wrong — two Components talking to each other — has its own exact `component>component` row
  *  above instead, checked first by `capabilityFor` before this fallback is ever reached. */
 /**
- * The category whose rules a finer category follows. A Load Balancer, a Proxy and a Firewall are
- * gateways to every rule in this file and to everything that asks "does this route?"; an app and a
+ * The category whose rules a finer category follows. A Load Balancer, a Proxy (a Database Proxy too)
+ * and a Firewall are gateways to every rule in this file and to everything that asks "does this route?"; an app and a
  * function are services; every kind of Artifact but the plain File (`ARTIFACT_KIND_CATEGORIES`) is
  * an artifact. Anything that branches on what a shape *does* asks about this; only wording
  * (`edgeSemantics.ts`'s `relationLabel`) and the few rows of the matrix a finer category has of its
@@ -647,7 +666,7 @@ export const MATRIX: Record<string, ConnectionCapability> = {
 const ARTIFACT_KIND_CATEGORIES: ReadonlySet<NodeCategory> = new Set(['config', 'secret', 'certificate', 'package', 'schema', 'policy', 'model']);
 
 export function baseCategory(category: NodeCategory): NodeCategory {
-  if (category === 'loadBalancer' || category === 'proxy' || category === 'firewall') return 'gateway';
+  if (category === 'loadBalancer' || category === 'proxy' || category === 'databaseProxy' || category === 'firewall') return 'gateway';
   if (category === 'webApp' || category === 'mobileApp' || category === 'function') return 'service';
   if (ARTIFACT_KIND_CATEGORIES.has(category)) return 'artifact';
   return category;
@@ -763,10 +782,11 @@ export function isSyncPairing(source: NodeCategory, target: NodeCategory): boole
  * is excluded for the same reason as Scheduler, checked before the `resolved()`
  * fold rather than after: its exact `component>component` matrix row defaults
  * to 'uses', not a call, so a reply line has nothing to be a reply *to*. Nor has a push to a phone
- * (`service>mobileApp`).
+ * (`service>mobileApp`). A Database Proxy answers, as the database behind it does, and neither draws
+ * it: with a pooler put in the middle, one plain line to a database must not come back as two.
  */
 export function defaultsToResponse(source: NodeCategory, target: NodeCategory): boolean {
-  if (source === 'scheduler' || target === 'mobileApp') return false;
+  if (source === 'scheduler' || target === 'mobileApp' || target === 'databaseProxy') return false;
   if (source === 'component' && target === 'component') return false;
   return resolved(source) === 'service' && resolved(target) === 'service';
 }
@@ -955,14 +975,20 @@ export function holdsTheOther(a: PlacedNode, b: PlacedNode, nodes?: readonly Dra
  * is the one case where the kind says "a dataset in a pipeline"; an operational database landing in
  * a table is still ingestion.
  *
- * And one the technology decides: a database drawn into a change-data-capture tool (Debezium, AWS
- * DMS — `tailsChangeLog`) is its change log being tailed, `cdc`, where any other service reading it
- * is an ordinary read. Only in that direction: the same tool pointed *at* a database may be loading
+ * And one the reader decides: a database drawn into a change-data-capture tool (Debezium, AWS DMS, or
+ * a shape somebody called a CDC connector: `readsChangeLog`) is its change log being tailed, `cdc`,
+ * where any other service reading it is an ordinary read. Only in that direction: the same tool pointed *at* a database may be loading
  * a copy into it.
+ *
+ * And another: a database proxy known for choosing a database for each query (ProxySQL, MaxScale:
+ * `routesQueries`) forwards queries, where any other pools the connections it is given.
  */
 export function refinementBetween(source: CategorizableNode, target: CategorizableNode): Relationship | undefined {
-  if (source.type === 'database' && target.type === 'service' && categoryOf(source) === 'database' && tailsChangeLog(target.technology)) {
+  if (source.type === 'database' && target.type === 'service' && categoryOf(source) === 'database' && readsChangeLog(target)) {
     return { semantic: 'cdc' };
+  }
+  if (categoryOf(source) === 'databaseProxy' && categoryOf(target) === 'database' && routesQueries(source.technology)) {
+    return { semantic: 'query' };
   }
   if (source.type !== 'database' || target.type !== 'database') return undefined;
   if (source.databaseKind !== 'table' || target.databaseKind !== 'table') return undefined;

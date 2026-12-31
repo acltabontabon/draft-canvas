@@ -3,6 +3,7 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import { CAMERA_MS } from '../../../camera/moves';
 import { focusBoundsInView } from '../../../commands/search';
 import { samePath } from '../../../depth/tree';
+import { shownNodes } from '../../../document/folding';
 import { boundsOf } from '../../../document/geometry';
 import { motionMs } from '../../../lib/motion';
 import { isImeKeyEvent, overlayAboveCanvasIsOpen } from '../../../lib/isEditableTarget';
@@ -57,7 +58,7 @@ export function SourcePreviewBar() {
     }
     if (preview.committing || !samePath(useEditorStore.getState().path, preview.path)) return;
     origin.current ??= getViewport();
-    focusBoundsInView({ viewWidth, viewHeight, setViewport }, boundsOf([...preview.nodes]));
+    focusBoundsInView({ viewWidth, viewHeight, setViewport }, boundsOf(shownNodes(preview.nodes)));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- framed once per preview, not on every pane resize
   }, [preview]);
 

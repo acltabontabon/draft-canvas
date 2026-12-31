@@ -1,0 +1,174 @@
+/*
+ * The legend of a classification on show: in the page only while one is (`ui/Editor/ClassLegend.tsx`),
+ * never in an always-loaded sheet. It stands where the legend of lines does, and above it when both are up.
+ */
+.dc-class-legend {
+  position: absolute;
+  bottom: calc(var(--dc-status-height) + 8px);
+  left: 12px;
+  z-index: 6;
+  display: grid;
+  min-width: 176px;
+  max-width: min(280px, calc(100% - 28px));
+  max-height: min(46vh, 360px);
+  padding: 4px 4px 6px;
+  overflow: auto;
+  border: 1px solid var(--dc-border);
+  border-radius: var(--dc-radius);
+  background: color-mix(in srgb, var(--dc-surface-raised) 94%, transparent);
+  color: var(--dc-text-muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.dc-class-legend[data-over-lines] {
+  bottom: calc(var(--dc-status-height) + 48px);
+}
+
+/* A diagram being read has no status bar under it. */
+.dc-shared-reader .dc-class-legend {
+  bottom: 16px;
+}
+
+/* Presenting, the foot is for the story and what steps through it, so it stands at the head. */
+.dc-editor[data-mode='present'] .dc-class-legend {
+  top: 14px;
+  bottom: auto;
+}
+
+/* In a small window the foot is for the camera controls and for a shape's details. */
+@media (max-width: 760px), (max-height: 560px) {
+  .dc-shared-reader .dc-class-legend {
+    top: 10px;
+    bottom: auto;
+    left: max(10px, env(safe-area-inset-left, 0px));
+  }
+
+  .dc-shared-reader .dc-depth ~ .dc-class-legend {
+    top: 52px;
+  }
+}
+
+/* Under the name of the room, or the way back along a linked Junction, where one is there. */
+.dc-editor[data-mode='present'] .dc-depth ~ .dc-class-legend,
+.dc-editor[data-mode='present'] .dc-junction-trail ~ .dc-class-legend {
+  top: 56px;
+}
+
+.dc-class-legend header {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 0 0 2px 8px;
+}
+
+.dc-class-legend h2,
+.dc-class-legend select {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--dc-text);
+  font: inherit;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dc-class-legend select {
+  height: 24px;
+  margin-left: -4px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dc-radius-xs);
+  background: transparent;
+  cursor: pointer;
+}
+
+.dc-class-legend ul {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dc-class-legend button {
+  border: 0;
+  border-radius: var(--dc-radius-xs);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.dc-class-legend li button,
+.dc-class-legend-between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  width: 100%;
+  min-height: 24px;
+  padding: 3px 8px;
+  text-align: left;
+}
+
+.dc-class-legend svg {
+  display: block;
+  flex: none;
+}
+
+.dc-class-legend li button > span:last-child,
+.dc-class-legend-between > span:last-child {
+  flex: none;
+  color: var(--dc-text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The word starts where a tag's word does. */
+.dc-class-legend-none {
+  padding-left: 6px;
+}
+
+.dc-class-legend button:not(:disabled):hover {
+  background: var(--dc-surface-hover);
+  color: var(--dc-text);
+}
+
+.dc-class-legend button[aria-pressed='true'],
+.dc-class-legend button[aria-pressed='true']:not(:disabled):hover {
+  background: var(--dc-selection-soft);
+  color: var(--dc-text);
+}
+
+.dc-class-legend button:disabled {
+  cursor: default;
+}
+
+.dc-class-legend button:focus-visible,
+.dc-class-legend select:focus-visible {
+  outline: 2px solid var(--dc-selection);
+  outline-offset: -2px;
+}
+
+.dc-class-legend-between {
+  margin-top: 3px;
+  padding-left: 14px;
+}
+
+.dc-class-legend p {
+  margin: 2px 0 0;
+  padding: 0 8px 0 14px;
+  color: var(--dc-text-faint);
+}
+
+.dc-class-legend .dc-class-legend-tool {
+  display: inline-grid;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  font-size: 14px;
+  line-height: 1;
+}

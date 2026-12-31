@@ -232,6 +232,21 @@ export const STYLE_SHAPE_KEYS: readonly string[] = NODE_TYPES.flatMap((type) => 
 
 const SHAPE_KEYS = new Set(STYLE_SHAPE_KEYS);
 
+/**
+ * A kind that was drawn as another until it had a drawing of its own, by the key of the kind it was.
+ * A style made before then has a look for the older kind alone, and a pooler in a diagram that wears a
+ * gallery pack was one of that pack's proxies: it stays one until the pack, or the person, draws it,
+ * where the app's own picture in the middle of a painted set would look like a mistake.
+ */
+const GREW_OUT_OF: Readonly<Record<string, string>> = {
+  'service:database-proxy': 'service:proxy',
+};
+
+/** The kind whose look `kind` borrows in a style that has none for it. */
+export function olderKindOf(type: DraftNodeType, kind: string | undefined): string | undefined {
+  return kind === undefined ? undefined : GREW_OUT_OF[shapeKey(type, kind)]?.split(':')[1];
+}
+
 /** The field each shape type keeps its kind in. A type with no kinds has none. */
 export const KIND_FIELDS = {
   service: 'serviceKind',

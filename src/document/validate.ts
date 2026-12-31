@@ -1,3 +1,4 @@
+import { canClassify, cleanClassifications } from './classifications';
 import { finite, oneOf, oneOfOptional, safeId, text } from './validationValues';
 import { parseAttachments, validateAttachableFields } from './validateAttachments';
 import { confirmedHolds, parseEvidence } from './evidence';
@@ -516,6 +517,15 @@ export function normalizeDocument(raw: unknown, repairs: string[] = [], parent?:
 
     if (type === 'group') {
       node.boundaryPreset = oneOf<BoundaryPreset>(candidate.boundaryPreset, BOUNDARY_PRESETS, 'boundary');
+      // The size it opens to is read like any other. One that is unreadable leaves the Boundary open, at
+      // the size it has: smaller than it was, and nothing hidden.
+      const folded = isRecord(candidate.folded) ? candidate.folded : undefined;
+      if (folded && typeof folded.width === 'number' && typeof folded.height === 'number' && Number.isFinite(folded.width) && Number.isFinite(folded.height)) {
+        node.folded = {
+          width: Math.round(clamp(folded.width, LIMITS.minNodeSize, LIMITS.maxNodeSize)),
+          height: Math.round(clamp(folded.height, LIMITS.minNodeSize, LIMITS.maxNodeSize)),
+        };
+      }
     }
     if (type === 'service') node.serviceKind = oneOf<ServiceKind>(candidate.serviceKind, SERVICE_KINDS, 'generic');
     if (type === 'service' || node.boundaryPreset === 'cluster') {
@@ -575,6 +585,10 @@ export function normalizeDocument(raw: unknown, repairs: string[] = [], parent?:
       if (owner) node.owner = owner;
       const links = parseLinks(candidate.links);
       if (links) node.links = links;
+    }
+    if (canClassify(node)) {
+      const classifications = cleanClassifications(candidate.classifications);
+      if (classifications) node.classifications = classifications;
     }
     // How the part stands among others like it, and the scope a Boundary fails in. Read on its
     // own, like `link` and `same`: a set is an id on each member, never checked against the rest.

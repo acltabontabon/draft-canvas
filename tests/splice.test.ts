@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { createAttachment, createDocument, createEdge, createNode, type CreateNodeInput } from '../src/document/factory';
 import { createFlow } from '../src/document/flow';
 import { LIMITS } from '../src/document/limits';
-import { addEdges, addNodes } from '../src/document/operations';
+import { addEdges, addNodes, setParent } from '../src/document/operations';
 import { bridgeProblems, bridgeThrough, canSpliceInto, removeAndBridge, spliceNodeIntoEdge } from '../src/document/splice';
 import type { Attachment, DraftDocument, DraftEdge, DraftNode } from '../src/document/types';
 import { connectorRoutes } from '../src/edges/connectorRoutes';
@@ -408,8 +408,9 @@ describe('store: splice and delete-keeping-lines', () => {
     const b = addNode({ type: 'service', x: 800, y: 0 });
     const edge = connect(a.id, b.id)!;
     // The line runs level just under this one; the shape is let go with its middle still inside it.
+    const between = addNode({ type: 'service', text: 'Between', x: 300, y: -20 });
     const above = addNode({ type: 'group', x: 260, y: -180, width: 260, height: 200 });
-    const between = addNode({ type: 'service', text: 'Between', x: 300, y: -20, parentId: above.id });
+    store.getState().apply('Put in', (doc) => setParent(doc, [between.id], above.id));
     expect(spliceIntoEdge(between.id, edge.id)).toBe(true);
     const settled = store.getState().document.nodes.find((n) => n.id === between.id)!;
     expect(settled.y).toBe(0);

@@ -369,8 +369,8 @@ chooses; an agent reads it and cannot set it.
   label, places: [{id, view}]}]` for every such part with a drawing on the page. `label` is the
   name the drawings share. A drawing that keeps its own words has `ownLabel: true`: its label is
   not the part's. `query` finds every drawing of a part by its `same`.
-- `set.label`, `set.technology`, `set.type`, `set.replicas`, `set.owner` and `set.links` on one
-  drawing change every drawing, in every view. The receipt names each one that changed with its
+- `set.label`, `set.technology`, `set.type`, `set.replicas`, `set.owner`, `set.links` and
+  `set.classifications` on one drawing change every drawing, in every view. The receipt names each one that changed with its
   view, a review or proposal lists each as its own row, and a `scope` that does not hold them
   refuses the change. A drawing with
   `ownLabel` neither sends its label nor takes one. Relationships drawn at the other drawings
@@ -441,6 +441,24 @@ product or a position, and an agent must not invent zones, replicas, guarantees 
   while that step is told, the view shows that outage and the step lights nothing of its own.
   Steps read back with it and the review names it ("shown as an outage: Orders DB down"). It is a
   scenario someone presents and marks nothing as down; use it only when asked to present a failure.
+
+### Classifications and collapsed boundaries
+
+- Elements and groups read back with `classifications`: what the person declares each to be, by name
+  (`{"Security zone": "CDE"}`). `add` takes the same. `set.classifications` changes the names it is
+  given and keeps the rest; `null` on a name takes that one off, and `set.classifications: null`
+  clears them all. At most 8 on one element. A name or a value the diagram already has keeps its
+  spelling, so `security zone: cde` does not found a second one. On a note, a label or a junction
+  they are refused.
+- An agent writes only what the person, or a source they point it to, declares. The guidance it gets
+  says so in as many words: nothing is worked out from a name, a product, a network, a neighbour or
+  the group an element is in, no value implies another, and what nobody said is left out and
+  reported as not classified. The proposal review lists each one under **Classified**.
+- A group reads back with `collapsed: true` while it is drawn as one shape. Reads return everything in
+  it as usual, with its ids and relationships, and `add`, `update` and `remove` work in there.
+  `set.collapsed` collapses or opens one. An `arrange` of what is inside, or a `set.place` on it, is
+  refused: it is not drawn, so there is nothing to lay out. Images and the layout checks are of what
+  is drawn.
 
 ### Context and replies
 
@@ -832,8 +850,9 @@ attachments and flow steps stay.
   `technology`.
 - **Boundaries** are groups of kind `system`, `domain`, `network`, `zone`, `subnet`,
   `public-subnet`, `private-subnet`, `cluster`, `deployment`, `group` or `boundary`, nested by
-  `parent`. A `cluster` takes `technology` and `replicas` (its brokers or nodes). A relationship may
-  end at a group neither end is in.
+  `parent`. A `cluster` takes `technology` and `replicas` (its brokers or nodes). A Kubernetes
+  namespace is a `group` with its name; a Kafka Connect or MSK Connect runtime is a `cluster` that
+  holds its connectors. A relationship may end at a group neither end is in.
 - **Relationship technology** goes in the label, as in "Makes API calls [JSON/HTTPS]"; there is no
   relationship `technology` field.
 

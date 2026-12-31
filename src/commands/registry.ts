@@ -1,11 +1,14 @@
+import { isFolded } from '../document/folding';
 import { failureDomainNoun } from '../document/standing';
 import { presentable } from '../presentation/presentable';
 import { mayTakeDown } from '../traffic';
+import { dimensionShown } from '../store/classView';
 import { useLivingStore } from '../store/livingStore';
 import { startReview } from '../store/living/review';
 import { livingOff } from '../store/living/watching';
 import { closeEvidenceLens, openEvidenceLens } from '../store/living/lens';
 import { takeArrow } from './arrowTool';
+import { classifyCommands, classNamesCommands, classViewCommands, SHOW_CLASSES } from './classify';
 import { startOutage } from './outage';
 import { beginStandIn, canComposeFor } from './standIn';
 import { isArchitecture } from '../document/architectureShapes';
@@ -22,13 +25,15 @@ import { bridgeProblems } from '../document/splice';
 import { CONVERTIBLE_TYPES, CONVERTIBLE_TYPE_NAMES, isConvertibleType } from '../document/convert';
 import { proposedStanding } from '../document/proposed';
 import { reconnectProblem } from '../document/reconnect';
-import { baseCategory, capabilityFor, categoryOf, edgeRelationLabel, holdsTheOther, isServiceInteraction } from '../document/connectorSemantics';
+import { capabilityFor, categoryOf, edgeRelationLabel, holdsTheOther, isServiceInteraction } from '../document/connectorSemantics';
 import { relationLabel } from '../document/edgeSemantics';
-import { createAttachment, defaultSizeFor, displayNameFor } from '../document/factory';
+import { createAttachment, createNode, defaultSizeFor, displayNameFor } from '../document/factory';
 import { stepIndexOf } from '../document/flow';
 import { LIMITS } from '../document/limits';
 import { routingPlan } from '../edges/bundles';
-import { boundsOf, descendantsOf, NEW_NEIGHBOUR_GAP, placeNear, sizeMatchTargets } from '../document/operations';
+import { goesInside } from '../document/belonging';
+import { placeNewShape } from '../document/companion';
+import { boundsOf, descendantsOf, sizeMatchTargets } from '../document/operations';
 import {
   CONNECTOR_KINDS,
   EDGE_SEMANTICS,
@@ -50,11 +55,14 @@ import { inheritedLevel, LEVEL_HINTS, LEVEL_LABELS } from '../depth/level';
 import { buildUpOf, pickable } from '../presentation/buildUp';
 import { WALK_OF_DIAGRAM, walkOfSelection } from '../presentation/walk';
 import { historyCommands } from './evolution';
-import { fileOf, fileWithLiveViewport, outermostSelected, ownsData, useEditorStore, viewLevel } from '../store/editorStore';
+import { fileOf, fileWithLiveViewport, outermostSelected, ownsData, routesToServices, useEditorStore, viewLevel } from '../store/editorStore';
 import { pointer, pointerFlow, type UiStore } from '../store/uiStore';
 import { authoringIn } from '../store/authoring';
 import { deleteSelected } from './deleting';
 import { GROUP_KINDS, groupSelected } from './grouping';
+import { databaseCommands, databaseConnectorCommands, sinkConnectorCommand } from './dataPaths';
+import { containmentCommands, foldCommands, runtimeCommands } from './containing';
+import { destinationCommands, messagingCommands } from './destinations';
 import { insideBoundaryCommands } from './insideBoundary';
 import { pasteHeld } from './pasting';
 import { colourStage } from './recolour';
@@ -100,6 +108,7 @@ import { useGalleryStore } from '../store/galleryStore';
 import type { Command, CommandContext, CommandGroup, CommandOption, CommandStage } from './types';
 import { count, selectionCount } from '../lib/plural';
 import { openPointsOverview, unresolvedTargetsIn } from '../openPoints/collect';
+import { pipelineEnd } from '../document/technologyKind';
 import type { OpenPointTarget } from '../document/types';
 
 /**
@@ -150,8 +159,14 @@ function createCommand(preset: Preset): Command {
  * the query matched, so these are never ranked and carry no keywords of their own.
  */
 export function technologyCommand(preset: Preset): Command {
-  return { ...createCommand(preset), keywords: [] };
+  return { ...createCommand(preset), id: `${TECHNOLOGY_COMMAND}${preset.id}`, keywords: [] };
 }
+
+/**
+ * How the id of every one of those starts, whether the product is a shape or a cluster. They are words from
+ * one search: no other list has them, so whoever runs one asks whether a shape can be added at all.
+ */
+export const TECHNOLOGY_COMMAND = 'add-technology:';
 
 /** Same as `createCommand`, but places the new node at an explicit document coordinate instead of
  *  the tracked pointer — for a caller that already knows exactly where (the right-click menu's own
@@ -385,6 +400,8 @@ function presentModeCommands(ctx: CommandContext): Command[] {
         void inner.camera.fitView({ padding: fitPadding(0.2), duration: CAMERA_MS.nudge });
       },
     },
+    // What things are declared to be is often what is being explained.
+    ...classViewCommands(ctx),
     {
       id: 'present-exit',
       title: 'Exit presentation',
@@ -670,6 +687,7 @@ export function viewCommands(ctx: CommandContext): Command[] {
       hint: ctx.ui.legendShown ? 'On the canvas and in exported images' : 'Name the kinds of line this diagram uses, here and in exported images',
       run: (inner) => inner.ui.setLegendShown(!inner.ui.legendShown),
     },
+    ...classViewCommands(ctx),
     {
       id: 'fit',
       title: 'Fit to view',
@@ -787,7 +805,7 @@ function copyExportCommands(): Command[] {
       keywords: ['png', 'clipboard', 'picture', 'screenshot', 'paste'],
       run: (inner) => {
         void clipboard()
-          .then(({ copyImage }) => copyImage(inner.editor.document, { theme: systemTheme(), preset: deviceHand(), deviceStyle: deviceStyle(), editable: editable(inner, 'png') }))
+          .then(({ copyImage }) => copyImage(inner.editor.document, { theme: systemTheme(), preset: deviceHand(), deviceStyle: deviceStyle(), classes: dimensionShown(inner.editor, inner.ui.classView), editable: editable(inner, 'png') }))
           .then(announce(inner.ui, 'Image'))
           .catch(fail(inner.ui, 'Copy as image'));
       },
@@ -799,7 +817,7 @@ function copyExportCommands(): Command[] {
       keywords: ['svg', 'clipboard', 'vector', 'markup', 'readme'],
       run: (inner) => {
         void clipboard()
-          .then(({ copySvg }) => copySvg(inner.editor.document, { theme: systemTheme(), preset: deviceHand(), deviceStyle: deviceStyle(), editable: editable(inner, 'svg') }))
+          .then(({ copySvg }) => copySvg(inner.editor.document, { theme: systemTheme(), preset: deviceHand(), deviceStyle: deviceStyle(), classes: dimensionShown(inner.editor, inner.ui.classView), editable: editable(inner, 'svg') }))
           .then(announce(inner.ui, 'SVG'))
           .catch(fail(inner.ui, 'Copy as SVG'));
       },
@@ -845,7 +863,7 @@ export function lockCommands(ctx: CommandContext): Command[] {
 }
 
 export function canvasCommands(ctx: CommandContext): Command[] {
-  const commands: Command[] = [];
+  const commands: Command[] = classNamesCommands(ctx);
   if (ctx.editor.canUndo()) {
     commands.push({
       id: 'undo',
@@ -1315,13 +1333,14 @@ function connectToStage(ctx: CommandContext, source: DraftNode): CommandStage {
         // Beside the source where there is room — a fixed spot to its right could land on a
         // neighbour already there. `createAt` takes the top-left a default 176×68 shape centred on
         // the point would have, so the real-size spot is handed over in that form.
-        const spot = placeNear(inner.editor.document, live, size, NEW_NEIGHBOUR_GAP);
+        const spot = placeNewShape(inner.editor.document, createNode({ type: preset.type, ...preset.start, x: 0, y: 0 }), { host: live, middle: live });
         const created = inner.createAt(
           preset,
           { x: spot.x - 88 + size.width / 2, y: spot.y - 34 + size.height / 2 },
           // Only reachable via ⌘K/Shift+F10 on a selected node — never a mouse gesture — so this
           // opens ready to name, same as every other keyboard-driven creation path.
           true,
+          { parentId: spot.parentId },
         );
         if (!created) return;
         inner.editor.connect(source.id, created.id);
@@ -1690,12 +1709,14 @@ function lookInsideCommand(ctx: CommandContext, node: DraftNode): Command {
   };
 }
 
-function serviceQuickCommands(node: DraftNode, level?: ViewLevel): Command[] {
-  const commands: Command[] = [];
+function serviceQuickCommands(ctx: CommandContext, node: DraftNode, level?: ViewLevel): Command[] {
+  const messaging = messagingCommands(ctx, node);
+  const commands: Command[] = messaging.filter((command) => command.primary);
   // What a system keeps its data in is true, and a level down from a view that has said it is a
   // system overview — the same reason `SERVICE_NEXT`'s data rows go quiet there. Offering it as
   // the shape's *first* action is the loudest way to pull a picture of a business out of altitude.
-  if (ownsData(node) && level !== 'context') {
+  // What brings data in leads to a topic, not to a store of its own.
+  if (ownsData(node) && pipelineEnd(node) !== 'source' && level !== 'context') {
     commands.push({
       // Titled for the relationship it draws, never "Add Data Store" — that is the creation
       // command's own title, and an identical title would take the palette's "data store" query
@@ -1708,7 +1729,7 @@ function serviceQuickCommands(node: DraftNode, level?: ViewLevel): Command[] {
       run: (inner) => inner.editor.addDataStore(node.id),
     });
   }
-  if (baseCategory(categoryOf(node)) === 'gateway') {
+  if (routesToServices(node)) {
     commands.push({
       id: 'add-routed-service',
       title: 'Route to Service',
@@ -1718,7 +1739,7 @@ function serviceQuickCommands(node: DraftNode, level?: ViewLevel): Command[] {
       run: (inner) => inner.editor.addRoutedService(node.id),
     });
   }
-  return commands;
+  return [...commands, ...messaging.filter((command) => !command.primary)];
 }
 
 /**
@@ -1786,14 +1807,15 @@ function standingCommands(ctx: CommandContext, ids: readonly string[]): Command[
 /** A Boundary's own structural action — reused by both `nodeCommands` (single-node selection) and
  *  `primaryCommandsFor`. Multi-selection's own "Ungroup" (`multiCommands`) is a separate command
  *  object, since it acts over the whole selection rather than one specific node. */
-function boundaryUngroupCommand(): Command {
+function boundaryUngroupCommand(node: DraftNode): Command {
   return {
     id: 'ungroup',
     title: 'Ungroup',
     group: 'selection',
     keywords: ['dissolve boundary', 'remove group'],
     shortcut: `${MOD_SYMBOL} Shift G`,
-    primary: true,
+    // On a collapsed one, opening it comes first.
+    ...(isFolded(node) ? {} : { primary: true }),
     run: (inner) => inner.editor.ungroupSelection(),
   };
 }
@@ -1846,14 +1868,17 @@ export function primaryCommandsFor(ctx: CommandContext, node: DraftNode): Comman
   const inside = canLookInside(ctx, node) ? [lookInsideCommand(ctx, node)] : [];
   if (node.type === 'queue') return [...inside, ...queueQuickCommands(ctx, node)];
   if (node.type === 'service') {
-    const quick = serviceQuickCommands(node, viewLevel(ctx.editor));
+    const quick = serviceQuickCommands(ctx, node, viewLevel(ctx.editor)).filter((command) => command.primary);
     return inside[0]?.primary ? [...inside, ...quick] : [...quick, ...inside];
   }
-  // A Data Store's one tile: the copy a store most often gets. Whether it can take over, and where
-  // it goes, are chosen in its preview. Everything else keeps the tiles it had: a standby or a peer
+  // A Data Store's first tile: the copy a store most often gets. Whether it can take over, and where
+  // it goes, are chosen in its preview. One known to be a database also has what callers reach it
+  // through and what reads its changes. Everything else keeps the tiles it had: a standby or a peer
   // is in the shape's menu and the palette.
-  if (node.type === 'database') return [...inside, ...standInCommands(ctx, [node.id], 'replica').filter((command) => command.primary)];
-  if (node.type === 'group') return [...insideBoundaryCommands(node), boundaryUngroupCommand()];
+  if (node.type === 'database') return [...inside, ...[...standInCommands(ctx, [node.id], 'replica'), ...databaseCommands(ctx, node)].filter((command) => command.primary)];
+  // A collapsed one is opened first: what it holds, and what could be added to it, is behind that.
+  if (isFolded(node)) return foldCommands(ctx, [node]);
+  if (node.type === 'group') return [...insideBoundaryCommands(ctx, node), boundaryUngroupCommand(node)];
   if (node.type === 'sequence') return sequenceQuickCommands(node).filter((command) => command.primary);
   // Where it continues, and the way to give it somewhere to continue.
   if (node.type === 'ellipse') return junctionCommands(ctx, node).filter((command) => command.primary);
@@ -2003,10 +2028,12 @@ export function nodeCommands(ctx: CommandContext, node: DraftNode): Command[] {
   }
   if (node.type === 'queue') {
     commands.push(...queueQuickCommands(ctx, node));
+    if (categoryOf(node) === 'topic' || categoryOf(node) === 'stream') commands.push(sinkConnectorCommand(node));
   }
   if (node.type === 'service') {
-    commands.push(...serviceQuickCommands(node));
+    commands.push(...serviceQuickCommands(ctx, node));
   }
+  commands.push(...databaseCommands(ctx, node));
   commands.push(
     {
       id: 'spotlight',
@@ -2048,9 +2075,9 @@ export function nodeCommands(ctx: CommandContext, node: DraftNode): Command[] {
     sendToBackCommand(),
   );
   if (isBoundary) {
-    commands.push(...insideBoundaryCommands(node));
+    commands.push(...insideBoundaryCommands(ctx, node));
     const descendantIds = descendantsOf(ctx.editor.document, node.id);
-    if (descendantIds.length > 0) {
+    if (descendantIds.length > 0 && !isFolded(node)) {
       const descendantSet = new Set(descendantIds);
       commands.push({
         id: 'select-contents',
@@ -2066,9 +2093,9 @@ export function nodeCommands(ctx: CommandContext, node: DraftNode): Command[] {
         },
       });
     }
-    commands.push(boundaryUngroupCommand());
+    commands.push(boundaryUngroupCommand(node));
     // A zone or a region is rarely drawn alone: the next one, empty, the same size and beside it.
-    if (node.failureDomain) {
+    if (node.failureDomain && !isFolded(node)) {
       const word = failureDomainNoun(node.failureDomain);
       commands.push({
         id: 'add-domain-beside',
@@ -2083,13 +2110,17 @@ export function nodeCommands(ctx: CommandContext, node: DraftNode): Command[] {
     }
   }
   // Wrapping one shape is how a boundary is often started, as ⌘G already does.
-  commands.push(groupCommand(1), ...groupAsCommands());
+  const runtime = runtimeCommands(ctx, node);
+  // "Put in connector runtime" is that one, said for the shape it is about.
+  commands.push(groupCommand(1), ...groupAsCommands(ctx, [node]).filter(({ id }) => runtime.length === 0 || id !== 'group-as-runtime'));
   commands.push(...turnIntoCommands(ctx));
   commands.push(deleteCommand('Delete'));
   const keepingLines = deleteKeepingLinesCommand(ctx);
   if (keepingLines) commands.push(keepingLines);
   if (!drawnAgain) commands.push(...drawing);
   commands.push(...proposedCommands(ctx, { nodes: [node.id], edges: [] }));
+  // Where it stands: after what a shape has always had, so none of that has moved.
+  commands.push(...containmentCommands(ctx, [node.id]), ...runtime, ...classifyCommands(ctx, [node.id]));
   // What stands in for it, after everything the shape already offered: each opens a preview.
   commands.push(...standInCommands(ctx, [node.id], node.type === 'database' ? 'replica' : undefined), ...standingCommands(ctx, [node.id]));
   return commands;
@@ -2107,16 +2138,26 @@ function groupCommand(members: number): Command {
   };
 }
 
-/** The same, already the kind that was asked for: found by typing it, and in no menu. */
-function groupAsCommands(): Command[] {
-  return GROUP_KINDS.map(({ id, title, keywords, ...as }) => ({
-    id: `group-as-${id}`,
-    title: `Group as ${title}`,
-    group: 'selection' as const,
-    glyph: 'boundary' as const,
-    keywords: ['group', 'wrap', 'boundary', ...keywords],
-    run: () => groupSelected(as),
-  }));
+/**
+ * The same, already the kind that was asked for: found by typing it, and in no menu. Round what that kind
+ * usually holds it answers to the looser words for it too. Round anything else it answers to its name
+ * alone, and gives way to the shape of that name: with a network selected, "cluster" is one to add in it.
+ */
+function groupAsCommands(ctx: CommandContext, selected: readonly DraftNode[]): Command[] {
+  return GROUP_KINDS.map(({ id, title, keywords, products: _, ...as }) => {
+    // A namespace is in a cluster, and holds what one does.
+    const made = createNode({ type: 'group', ...as, ...(id === 'namespace' ? { boundaryPreset: 'cluster' as const } : {}), x: 0, y: 0 });
+    const usual = selected.every((node) => goesInside(ctx.editor.document, node, made));
+    return {
+      id: `group-as-${id}`,
+      title: `Group as ${title}`,
+      group: 'selection' as const,
+      glyph: 'boundary' as const,
+      keywords: ['group', 'wrap', 'boundary', ...(usual ? keywords : [])],
+      ...(usual ? {} : { handicap: CONCEPT_HANDICAP + 1 }),
+      run: () => groupSelected(as),
+    };
+  });
 }
 
 function deleteCommand(title: string): Command {
@@ -2382,6 +2423,7 @@ export function edgeCommands(ctx: CommandContext, edge: DraftEdge): Command[] {
       hint: edgeTitle(ctx, edge),
       run: (inner) => inner.editor.reverseEdge(edge.id),
     },
+    ...destinationCommands(ctx, edge),
     {
       id: 'edge-reconnect-source',
       title: 'Reconnect source…',
@@ -2470,7 +2512,7 @@ export function edgeCommands(ctx: CommandContext, edge: DraftEdge): Command[] {
       addAttachmentCommand({ hostKind: 'edge', edge }, 'code', 'connector'),
     );
   }
-  commands.push(...cutConnectorCommands(ctx, edge));
+  commands.push(...databaseConnectorCommands(ctx, edge), ...cutConnectorCommands(ctx, edge));
   // Nowhere left to add it: every flow already has it or is full, and no room for a new one.
   if (flowsAvailable.length === 0 && !canStartFlow) return commands.filter((command) => command.id !== 'edge-add-to-flow');
   commands.push(...proposedCommands(ctx, { nodes: [], edges: [edge.id] }));
@@ -2484,7 +2526,9 @@ export function multiCommands(ctx: CommandContext): Command[] {
   const outer = outermostSelected(document.nodes, selection.nodes);
   const commands: Command[] = [];
   // One is enough: a boundary and its own contents selected together wrap as the boundary alone.
-  if (outer.length >= 1) commands.push(groupCommand(outer.length), ...groupAsCommands());
+  if (outer.length >= 1) commands.push(groupCommand(outer.length), ...groupAsCommands(ctx, outer), ...containmentCommands(ctx, outer.map((node) => node.id)));
+  // Every one that was picked, a boundary's own contents with it: a classification goes where it is put.
+  commands.push(...classifyCommands(ctx, selection.nodes));
   if (nodes.some((node) => node.type === 'group')) {
     commands.push({
       id: 'ungroup',
@@ -2600,6 +2644,8 @@ export function multiCommands(ctx: CommandContext): Command[] {
 export function arrangeSelectionCommands(ctx: CommandContext): Command[] {
   if (ctx.ui.readOnly || !ctx.editor.selection.nodes.some((id) => {
     const node = ctx.editor.document.nodes.find((item) => item.id === id);
+    // A collapsed Boundary is laid out as the one shape it is drawn as: alone, there is nothing to arrange.
+    if (isFolded(node)) return ctx.editor.selection.nodes.length > 1;
     if (node?.type === 'group') return descendantsOf(ctx.editor.document, id).some((childId) => {
       const child = ctx.editor.document.nodes.find((item) => item.id === childId);
       return child && !['group', 'note', 'text', 'code'].includes(child.type);
@@ -2811,6 +2857,9 @@ const READ_SAFE_COMMANDS: ReadonlySet<string> = new Set([
   // A list of what the drawing says, and a way to each part: it changes nothing.
   'checks',
   'open-points-focus',
+  // What shapes are declared to be, shown on them: a view. Declaring it is not.
+  SHOW_CLASSES,
+  'classes-hide',
   // Camera, depth and spotlight — all transient view state.
   'fit',
   'fit-selection',

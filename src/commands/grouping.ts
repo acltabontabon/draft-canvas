@@ -10,13 +10,23 @@ export interface GroupKind {
   failureDomain?: FailureDomainWord;
 }
 
-/** The kinds worth asking for by name while shapes are selected (`⌘K`, "Group as VPC"). */
-export const GROUP_KINDS: readonly (GroupKind & { id: string; title: string; keywords: string[] })[] = [
+/**
+ * The kinds worth asking for by name while shapes are selected (`⌘K`, "Group as VPC"). `products` are found
+ * where a boundary has been asked for already ("Put in boundary…"), and not beside every other command:
+ * there a product's name is asking for the product, and "msk" and Enter put a runtime round the network
+ * that was selected to hold the cluster.
+ */
+export const GROUP_KINDS: readonly (GroupKind & { id: string; title: string; keywords: string[]; products?: string[] })[] = [
   { id: 'vpc', title: 'VPC', boundaryPreset: 'network', text: 'VPC', keywords: ['network', 'vnet', 'virtual private cloud'] },
   { id: 'public-subnet', title: 'public subnet', boundaryPreset: 'public-subnet', text: 'Public Subnet', keywords: ['subnet', 'network'] },
   { id: 'private-subnet', title: 'private subnet', boundaryPreset: 'private-subnet', text: 'Private Subnet', keywords: ['subnet', 'network'] },
   { id: 'zone', title: 'availability zone', boundaryPreset: 'zone', text: 'Availability Zone', failureDomain: 'zone', keywords: ['az', 'zone', 'failure domain'] },
-  { id: 'cluster', title: 'cluster', boundaryPreset: 'cluster', text: 'Cluster', keywords: ['kubernetes', 'k8s', 'nodes', 'kafka'] },
+  { id: 'cluster', title: 'cluster', boundaryPreset: 'cluster', text: 'Cluster', keywords: ['kubernetes', 'k8s', 'nodes'], products: ['kafka', 'msk', 'rabbitmq', 'eks', 'gke', 'aks'] },
+  { id: 'region', title: 'region', boundaryPreset: 'deployment', text: 'Region', failureDomain: 'region', keywords: ['data center', 'site', 'failure domain'] },
+  { id: 'account', title: 'cloud account', boundaryPreset: 'deployment', text: 'Account', keywords: ['aws', 'azure', 'subscription', 'project', 'public cloud'] },
+  // Light on purpose: what it holds shares a name and a set of rules, inside a cluster that is drawn.
+  { id: 'namespace', title: 'namespace', boundaryPreset: 'group', text: 'Namespace', keywords: ['kubernetes', 'k8s'] },
+  { id: 'runtime', title: 'connector runtime', boundaryPreset: 'cluster', text: 'Connector Runtime', keywords: ['worker cluster'], products: ['kafka connect', 'msk connect', 'debezium server'] },
 ];
 
 /**

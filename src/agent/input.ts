@@ -8,11 +8,18 @@
  * nothing, a containment cycle, an unknown type or text past its limit is refused here.
  */
 
+import { canClassify, cleanClassifications } from '../document/classifications';
 import {
   ACCENTS,
   CODE_LANGUAGES,
   CONNECTOR_KINDS,
   EDGE_SEMANTICS,
+  OPEN_POINT_KINDS,
+  TEXT_ALIGNS,
+  TEXT_BACKGROUNDS,
+  TEXT_FONTS,
+  TEXT_ROLES,
+  STEP_SHOWS,
   type Accent,
   type AttachableType,
   type CodeLanguage,
@@ -20,17 +27,12 @@ import {
   type EdgeSemantic,
   type NoteKind,
   type OpenPointKind,
-  OPEN_POINT_KINDS,
-  TEXT_ALIGNS,
-  TEXT_BACKGROUNDS,
-  TEXT_FONTS,
-  TEXT_ROLES,
   type DraftNode,
   type DraftNodeType,
   type NodeLink,
-  STEP_SHOWS,
   type StepShow,
   type ViewLevel,
+  type Classifications,
 } from '../document/types';
 import { isArchitecture } from '../document/architectureShapes';
 import { cleanOwner, parseLinks, webAddress } from '../document/partContext';
@@ -48,6 +50,7 @@ import { CREATE_FIELDS, ROOM_FIELDS, unknownFieldHint } from './fields';
 import { readPlace, readRoute, type PlaceSpec, type RouteSpec } from './placement';
 import { readSequences, SEQUENCE_LIMITS, type SequenceSpec } from './sequences';
 import { GROUP_KINDS, LINE_STYLE_NAMES, NOTE_FORM_NAMES, NOTE_KIND_NAMES, resolveType, suggestTypes, type LineStyleName, type NativeShape } from './vocabulary';
+import { spelledAs, type ClassSpelling } from '../classifications/names';
 
 /** What one request may carry. Published through `get_capabilities` and the tool schemas. */
 export const AGENT_LIMITS = {
@@ -116,6 +119,7 @@ export interface NodeSpec {
   proposed?: true;
   owner?: string;
   links?: NodeLink[];
+  classifications?: Classifications;
   /** How it stands among others like it (`document/standing.ts`): what a person or a source said. */
   standsAs?: string;
   standsWith?: string;
@@ -173,6 +177,7 @@ export interface GroupSpec {
   replicas?: number;
   /** What fails together inside it, where someone said (`DraftNode.failureDomain`). */
   failureDomain?: string;
+  classifications?: Classifications;
   parent?: string;
   color?: Accent;
 }
@@ -570,6 +575,8 @@ export interface RoomContext {
    * the rooms nested inside, since a group may span them.
    */
   junctionLabels?: Map<string, { label: string; at: string }>;
+  /** The one spelling of each classification: the document's, then the first in this request. Shared the same way. */
+  spell?: ClassSpelling;
   /** Elements, groups and relationships already in the room being edited (updates only), and its
    *  flows (each with the flow it is a variant of, if any). */
   existing?: {
@@ -612,6 +619,7 @@ export function boundaryDepths(nodes: readonly Pick<DraftNode, 'id' | 'type' | '
  *  within the room (plus, for an update, what the room already holds). */
 export function readRoom(r: Reader, raw: Json, path: string, ctx: RoomContext): RoomSpec {
   const level = r.oneOf(raw.level, `${path}/level`, ['context', 'container', 'component'] as const);
+  const spell = (ctx.spell ??= spelledAs([]));
   const groups: GroupSpec[] = [];
   r.array(raw.groups, `${path}/groups`, AGENT_LIMITS.groupsPerRequest).forEach((g, i) => {
     const at = `${path}/groups/${i}`;
@@ -626,7 +634,8 @@ export function readRoom(r: Reader, raw: Json, path: string, ctx: RoomContext): 
     const failureDomain = readFailureDomain(r, item.failureDomain, `${at}/failureDomain`);
     const technology = r.text(item.technology, `${at}/technology`, AGENT_LIMITS.technologyLength, { singleLine: true });
     const replicas = readClusterCount(r, item.replicas, `${at}/replicas`, kind);
-    if (id && label) groups.push({ id, label, kind, ...(technology ? { technology } : {}), ...(replicas ? { replicas } : {}), ...(failureDomain ? { failureDomain } : {}), ...(parent ? { parent } : {}), ...(color ? { color } : {}) });
+    const classifications = declared(readClassifications(r, item.classifications, `${at}/classifications`, spell));
+    if (id && label) groups.push({ id, label, kind, ...(technology ? { technology } : {}), ...(replicas ? { replicas } : {}), ...(failureDomain ? { failureDomain } : {}), ...(classifications ? { classifications } : {}), ...(parent ? { parent } : {}), ...(color ? { color } : {}) });
   });
   const groupIds = new Set([...groups.map((g) => g.id), ...(ctx.existing?.groups ?? [])]);
   groups.forEach((g, i) => {
@@ -698,6 +707,7 @@ export function readRoom(r: Reader, raw: Json, path: string, ctx: RoomContext): 
     const proposed = readProposed(r, item.proposed, `${at}/proposed`, shape?.type);
     const owner = readOwner(r, item.owner, `${at}/owner`, shape?.type);
     const links = readLinks(r, item.links, `${at}/links`, shape?.type);
+    const classifications = declared(readClassifications(r, item.classifications, `${at}/classifications`, spell, shape?.type));
     const standing = readStanding(r, item, at, shape?.type);
     if (standing.succession && !standing.standsWith) r.problems.add('INVALID_INPUT', `${at}/succession`, 'says its place in a set, so it needs standsWith: the set it stands in');
     if (standing.successionOrder && standing.succession !== 'candidate') r.problems.add('INVALID_INPUT', `${at}/successionOrder`, 'is the place in line of a candidate (succession: "candidate")');
@@ -726,7 +736,7 @@ export function readRoom(r: Reader, raw: Json, path: string, ctx: RoomContext): 
       } else if (insideRaw && ctx.depth + 1 > AGENT_LIMITS.insideDepth) {
         r.problems.add('LIMIT_EXCEEDED', insideAt, `inside views nest at most ${AGENT_LIMITS.insideDepth} deep`);
       } else if (insideRaw) {
-        inside = readRoom(r, insideRaw, insideAt, { taken: ctx.taken, depth: ctx.depth + 1, fallbackType: ctx.fallbackType, junctionLabels: (ctx.junctionLabels ??= new Map()) });
+        inside = readRoom(r, insideRaw, insideAt, { taken: ctx.taken, depth: ctx.depth + 1, fallbackType: ctx.fallbackType, junctionLabels: (ctx.junctionLabels ??= new Map()), spell });
         if (inside.nodes.length === 0) {
           r.problems.add('INVALID_INPUT', `${insideAt}/nodes`, 'an inside view needs at least one element');
           inside = undefined;
@@ -746,6 +756,7 @@ export function readRoom(r: Reader, raw: Json, path: string, ctx: RoomContext): 
         ...(proposed ? { proposed } : {}),
         ...(owner ? { owner } : {}),
         ...(links ? { links } : {}),
+        ...(classifications ? { classifications } : {}),
         ...(standing.standsAs ? { standsAs: standing.standsAs } : {}),
         ...(standing.standsWith ? { standsWith: standing.standsWith } : {}),
         ...(standing.succession ? { succession: standing.succession } : {}),
@@ -1209,6 +1220,48 @@ export function readOwner(r: Reader, value: unknown, at: string, type?: string):
     return undefined;
   }
   return cleanOwner(text) ?? null;
+}
+
+/**
+ * What an element or a group is declared to be, `{"Security zone": "CDE"}`: names a person gave, in the
+ * spelling the diagram has for them. Each pair as sent, `null` where the value was: that one is taken away.
+ * `null` for the whole clears them all. What is not named is not touched, so one more can be said without
+ * knowing the others.
+ */
+export function readClassifications(r: Reader, value: unknown, at: string, spell: ClassSpelling, type?: string): Map<string, string | null> | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (typeof value !== 'object' || Array.isArray(value)) {
+    r.problems.add('INVALID_INPUT', at, 'must be an object of names, each with its value: {"Security zone": "CDE"}');
+    return undefined;
+  }
+  if (type !== undefined && !canClassify({ type: type as DraftNodeType })) {
+    r.problems.add('UNSUPPORTED', at, 'classifications belong to an architecture element or a group');
+    return undefined;
+  }
+  const entries = Object.entries(value);
+  // Every one an element holds, taken away and replaced in one request, and no more.
+  if (entries.length > LIMITS.maxClassifications * 2) {
+    r.problems.add('LIMIT_EXCEEDED', at, `at most ${LIMITS.maxClassifications} classifications on one element`);
+    return undefined;
+  }
+  const out = new Map<string, string | null>();
+  for (const [name, given] of entries) {
+    const dimension = r.text(name, at, LIMITS.maxClassificationLength, { required: true, singleLine: true });
+    const said = given === null ? null : r.text(given, `${at}/${name}`, LIMITS.maxClassificationLength, { required: true, singleLine: true });
+    if (dimension === undefined || said === undefined) continue;
+    const spelled = spell(dimension, said);
+    out.set(spelled.dimension, spelled.value);
+  }
+  if ([...out.values()].filter((said) => said !== null).length > LIMITS.maxClassifications) {
+    r.problems.add('LIMIT_EXCEEDED', at, `at most ${LIMITS.maxClassifications} classifications on one element`);
+  }
+  return out;
+}
+
+/** The same for something new, where there is nothing to take away. */
+function declared(read: ReturnType<typeof readClassifications>): Classifications | undefined {
+  return read ? cleanClassifications(Object.fromEntries(read)) : undefined;
 }
 
 /**

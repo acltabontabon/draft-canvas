@@ -7,6 +7,7 @@
  * Shown on the page as an `<img>` of the SVG, never as markup, so nothing in it can run.
  */
 
+import { shownNodes } from '../document/folding';
 import type { DocumentStyle } from '../document/style';
 import { boundsOf, type Bounds } from '../document/geometry';
 import { shapeKindOf } from '../document/shape';
@@ -106,7 +107,7 @@ export async function renderPreview(input: unknown, look: PreviewLook): Promise<
   });
   const background = backgroundOf(rendered.svg, rendered.width, rendered.height);
   const { origin } = rendered;
-  const core = document.nodes.filter((node) => shapeKindOf(node) !== null).map((node) => ({ x: node.x - origin.x, y: node.y - origin.y, width: node.width, height: node.height }));
+  const core = shownNodes(document.nodes).filter((node) => shapeKindOf(node) !== null).map((node) => ({ x: node.x - origin.x, y: node.y - origin.y, width: node.width, height: node.height }));
   const frame = look.whole ? null : tileFrame(core, { x: 0, y: 0, width: rendered.width, height: rendered.height });
   if (!frame) return { ok: true, svg: rendered.svg, width: rendered.width, height: rendered.height, background };
   return { ok: true, svg: framed(rendered.svg, rendered.width, rendered.height, frame), width: frame.width, height: frame.height, background };

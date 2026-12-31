@@ -1,17 +1,19 @@
+import { canClassify } from '../../document/classifications';
+import { drawnEdges, drawnFor, isFloor, keptApart, openPointsDrawn, shownNodes } from '../../document/folding';
 import { proposedIn } from '../../document/proposed';
 import { LIMITS } from '../../document/limits';
 import { describeEdge } from '../../edges/describe';
 import { obstaclesForEdge } from '../../edges/obstacles';
 import { connectorRouteInputs } from '../../edges/connectorRoutes';
 import { edgeRoutes } from '../../edges/edgeRoutes';
-import { describeNode, describeContext, type DescribeContext } from '../../nodes/describe';
+import { cornerWordsWidth, describeContext, describeNode, type DescribeContext } from '../../nodes/describe';
 import { technologyMarkBounds } from '../../nodes/technology';
 import { findFlow, stepIndexOf } from '../../document/flow';
 import { visibleEdges } from '../../document/compensation';
 import { recoverCappedSequence } from '../../nodes/sequenceFit';
 import { boundsOf } from '../../document/operations';
 import type { DraftDocument, DraftEdge, DraftFlow, DraftNode, OpenPoint } from '../../document/types';
-import { unresolvedOpenPoints, unresolvedOpenPointsFor } from '../../document/openPoints';
+import { unresolvedOpenPointsFor } from '../../document/openPoints';
 import { MARKER_SIZE, describeMarker, describeMarkerKey, nodeMarkerOrigin } from '../../openPoints/marker';
 import { describeAttachmentBadge } from '../../edges/attachmentChips';
 import { flattenPath, laneIndex } from '../../edges/routing';
@@ -35,6 +37,9 @@ import type { PersonalityPreset } from '../../theme/usePersonality';
 import type { Shape } from '../displayList';
 import { inkOf, inkPaintBounds } from '../../document/ink';
 import { inkPaint } from '../ink';
+import type { Dimension } from '../../classifications/names';
+import { describeClassKey, describeTag, TAG_HEIGHT, tagOrigin } from '../../classifications/tag';
+import { readClasses, tagOf } from '../../classifications/view';
 
 export interface ExportOptions {
   theme?: ThemeName;
@@ -71,7 +76,7 @@ export interface ExportOptions {
    * approval.
    */
   openPoints?: boolean;
-  /** The exported legend is unnecessary when drawing a transient camera-sized room picture. */
+  /** No key of any kind is needed when drawing a transient camera-sized room picture. */
   openPointKey?: boolean;
   /**
    * Whether the picture carries a legend of the line styles it uses (`edges/legend.ts`), below the
@@ -79,6 +84,11 @@ export interface ExportOptions {
    * asked, and an export shows what the canvas does.
    */
   legend?: boolean;
+  /**
+   * The classification the picture shows, read from the whole file (`classifications/names.ts`): a tag on
+   * everything declared in it, and a key that counts them. Absent, the picture says nothing of any.
+   */
+  classes?: Dimension;
   /** Preserve element ids in SVG data attributes for an interactive embedding. */
   identifyElements?: boolean;
   /**
@@ -158,6 +168,8 @@ export interface SceneOptions {
   ) => (Decoration & { pulsePhase?: number; pulseTarget?: 'request' | 'response' }) | undefined;
   /** The unresolved points whose markers the scene draws. Absent or empty draws none. */
   openPoints?: readonly OpenPoint[];
+  /** The classification whose tags the scene draws. */
+  classes?: Dimension;
 }
 
 export interface Scene {
@@ -254,9 +266,10 @@ export function buildScene(
   },
   options: SceneOptions = {},
 ): Scene {
-  let nodes = options.only
-    ? document.nodes.filter((node) => options.only!.has(node.id))
-    : document.nodes;
+  // As the canvas draws it: what is inside a collapsed boundary is its card, and what leads in there leads to that.
+  const shownOnly = options.only && new Set([...options.only].map((id) => drawnFor(document.nodes, id)));
+  let nodes = shownNodes(document.nodes) as DraftNode[];
+  if (shownOnly) nodes = nodes.filter((node) => shownOnly.has(node.id));
   if (nodes.some((node) => node.type === 'sequence' && (node.width === LIMITS.maxNodeSize || node.height === LIMITS.maxNodeSize))) {
     nodes = nodes.map((node) => recoverCappedSequence(node, nodeCtx));
   }
@@ -266,7 +279,7 @@ export function buildScene(
   // "selection only" export leaves some out). `routingPlan` and `crossingPlan` are memoized on
   // array identity, so a fresh copy here made every call re-plan the whole diagram: an animated
   // export builds one scene per frame, and paid for the full crossing analysis on each of them.
-  const renderEdges = visibleEdges(document.edges);
+  const renderEdges = drawnEdges(document.nodes, visibleEdges(document.edges), [], keptApart(document, options.selectedFlow)) as DraftEdge[];
   const edges = renderEdges.every(isVisible) ? renderEdges : renderEdges.filter(isVisible);
 
   const nodeMap = new Map(nodes.map((node) => [node.id, node]));
@@ -388,7 +401,7 @@ export function buildScene(
       },
       els,
     );
-    if (node.type === 'group') backdropEls.push(group);
+    if (isFloor(node)) backdropEls.push(group);
     else nodeEls.push(group);
     nodeEntries.push({ node, els });
     // A Quiet corner mark sits outside the silhouette. Include it even when exporting with no
@@ -421,6 +434,16 @@ export function buildScene(
         })),
       );
       overlayRects.push({ x, y, width: MARKER_SIZE, height: MARKER_SIZE });
+    }
+
+    const tag = options.classes && canClassify(node) ? tagOf(document.nodes, node, options.classes) : undefined;
+    if (tag) {
+      const drawn = describeTag(tag, nodeCtx);
+      const beside = { technology: Boolean(technologyMark), attachments: node.attachments?.length, openPoints: nodePoints.length > 0 };
+      const origin = tagOrigin(node, drawn.width, beside, cornerWordsWidth(node, nodeCtx));
+      const box = { x: node.x + origin.x, y: node.y + origin.y, width: drawn.width, height: TAG_HEIGHT };
+      markerEls.push(el('g', { transform: `translate(${n(box.x)} ${n(box.y)})`, ...decorateGroupAttrs(decoration) }, emitDisplayList({ ...box, shapes: drawn.shapes })));
+      overlayRects.push(box);
     }
   }
 
@@ -462,9 +485,9 @@ function drawDocumentSvg(document: DraftDocument, options: ExportOptions): Rende
   const edgeCtx = { theme, measurer, showSequence: document.settings.showSequence, style, ...(options.proposedEdges ? { proposedEdges: options.proposedEdges } : {}) };
   const selectedFlow = options.selectedFlowId ? findFlow(document, options.selectedFlowId) : undefined;
 
-  const openPoints = options.openPoints === false ? [] : unresolvedOpenPoints(document);
+  const openPoints = options.openPoints === false ? [] : openPointsDrawn(document).filter((point) => !point.resolved);
   const scene = buildScene(document, nodeCtx, edgeCtx, {
-    only: options.only, selectedFlow, openPoints, identifyElements: options.identifyElements,
+    only: options.only, selectedFlow, openPoints, classes: options.classes, identifyElements: options.identifyElements,
     decorateNode: options.decorateNode, decorateEdge: options.decorateEdge,
   });
   const withInk = options.ink !== false && !options.only;
@@ -474,7 +497,7 @@ function drawDocumentSvg(document: DraftDocument, options: ExportOptions): Rende
   const bounds = boundsOf([...scene.nodes, ...scene.overlayRects, ...inkRects]) ?? { x: 0, y: 0, width: 320, height: 160 };
   // Only the kinds actually in the picture — a "selection only" export of an unmarked corner needs
   // no key at all. Below the architecture, inside the margin, so it never reads as part of it.
-  const shown = scene.markerEls.length || scene.edgeEntries.some((entry) => unresolvedOpenPointsFor(openPoints, { kind: 'edge', id: entry.edge.id }).length);
+  const shown = openPoints.length > 0 && (scene.nodes.some((node) => unresolvedOpenPointsFor(openPoints, { kind: 'node', id: node.id }).length) || scene.edgeEntries.some((entry) => unresolvedOpenPointsFor(openPoints, { kind: 'edge', id: entry.edge.id }).length));
   let key: ReturnType<typeof describeMarkerKey> | null = null;
   if (shown && options.openPointKey !== false) {
     // Sets, not a scan of every shape and connector per target: at the limits that was millions of
@@ -488,10 +511,17 @@ function drawDocumentSvg(document: DraftDocument, options: ExportOptions): Rende
   }
   // The line styles among the connectors drawn, under the key when there is one.
   const legend = options.legend ? describeLegend(scene.edgeEntries.map((entry) => entry.edge), { theme, measurer, connector: style.connector }) : null;
-  const keyBlock = key ? key.height + KEY_GAP : 0;
-  const legendBlock = legend ? legend.height + KEY_GAP : 0;
-  const width = Math.max(1, Math.round(Math.max(bounds.width, key?.width ?? 0, legend?.width ?? 0) + padding * 2));
-  const height = Math.max(1, Math.round(bounds.height + keyBlock + legendBlock + padding * 2));
+  // What is declared of what is in the picture, a collapsed boundary's contents with it: first, because it
+  // is what the picture is of.
+  const inPicture = (id: string) => !options.only || options.only.has(drawnFor(document.nodes, id));
+  const declared = options.classes && readClasses(
+    options.only ? { nodes: document.nodes.filter(({ id }) => inPicture(id)), edges: document.edges.filter(({ source, target }) => inPicture(source) && inPicture(target)) } : document,
+    options.classes,
+  );
+  const classKey = declared && declared.rows.length > 0 && options.openPointKey !== false ? describeClassKey(declared, { theme, measurer }) : null;
+  const keys = [classKey, key, legend].filter((entry) => entry !== null);
+  const width = Math.max(1, Math.round(Math.max(bounds.width, ...keys.map((entry) => entry.width)) + padding * 2));
+  const height = Math.max(1, Math.round(bounds.height + keys.reduce((sum, entry) => sum + entry.height + KEY_GAP, 0) + padding * 2));
   const originX = bounds.x - padding;
   const originY = bounds.y - padding;
 
@@ -528,16 +558,11 @@ function drawDocumentSvg(document: DraftDocument, options: ExportOptions): Rende
       ...inkEls,
     ]),
   );
-  if (key) {
-    children.push(
-      el('g', { transform: `translate(${n(padding)} ${n(bounds.height + padding + KEY_GAP)})` }, emitDisplayList({ width: key.width, height: key.height, shapes: key.shapes })),
-    );
-  }
-
-  if (legend) {
-    children.push(
-      el('g', { transform: `translate(${n(padding)} ${n(bounds.height + padding + KEY_GAP + keyBlock)})` }, emitDisplayList({ width: legend.width, height: legend.height, shapes: legend.shapes })),
-    );
+  let below = bounds.height + padding;
+  for (const entry of keys) {
+    below += KEY_GAP;
+    children.push(el('g', { transform: `translate(${n(padding)} ${n(below)})` }, emitDisplayList(entry)));
+    below += entry.height;
   }
 
   const root = el(
@@ -557,8 +582,7 @@ function drawDocumentSvg(document: DraftDocument, options: ExportOptions): Rende
 }
 
 function paintOrder(a: DraftNode, b: DraftNode): number {
-  if (a.type === 'group' && b.type !== 'group') return -1;
-  if (b.type === 'group' && a.type !== 'group') return 1;
+  if (isFloor(a) !== isFloor(b)) return isFloor(a) ? -1 : 1;
   return a.z - b.z;
 }
 

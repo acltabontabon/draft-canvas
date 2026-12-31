@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { dimensionShown } from '../../store/classView';
 import { proposedSetOf } from '../../store/proposed';
 import {
   collectLevels,
@@ -140,6 +141,7 @@ export function ExportDialog() {
   const [selectionOnly, setSelectionOnly] = useState(false);
   const [includeOpenPoints, setIncludeOpenPoints] = useState(true);
   const legendShown = useUiStore((state) => state.legendShown);
+  const classView = useUiStore((state) => state.classView);
   // One image per room, zipped. Per open, like "Selection only": it is a choice about this picture.
   const [everyLevel, setEveryLevel] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -304,8 +306,10 @@ export function ExportDialog() {
     preset,
     deviceStyle: mine,
     openPoints: hasOpenPoints ? includeOpenPoints : false,
-    // What the canvas shows is what the image carries: the legend follows the canvas's own switch.
+    // What the canvas shows is what the image carries: the legend follows the canvas's own switch, and
+    // so does what shapes are declared to be.
     legend: legendShown,
+    classes: dimensionShown(useEditorStore.getState(), classView),
     // Drawn as proposed as the canvas draws it: what the whole file leaves out of what exists.
     proposedEdges: proposedSetOf(useEditorStore.getState()).edges,
   };

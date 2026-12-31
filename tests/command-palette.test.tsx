@@ -191,6 +191,24 @@ describe('CommandPalette', () => {
     expect(useUiStore.getState().commandPaletteOpen).toBe(false);
   });
 
+  it('a picker that takes a new name lists what was typed below what it found, and Enter takes the first', () => {
+    const service = useEditorStore.getState().addNode({ type: 'service', text: 'Orders', x: 0, y: 0 })!;
+    useEditorStore.getState().setSelection({ nodes: [service.id], edges: [] });
+    const mounted = mount();
+    const titles = () => screen.queryAllByRole('option').map((row) => row.querySelector('.dc-command-title')?.textContent ?? row.textContent);
+    fireEvent.change(input(), { target: { value: 'classify' } });
+    key('Enter');
+    expect(input().placeholder).toBe('Choose one, or type your own: Security zone: CDE');
+    fireEvent.change(input(), { target: { value: 'cde' } });
+    expect(highlighted().textContent).toContain('CDE');
+    // A name nobody has used: nothing of the list is near it, and it is one key away.
+    fireEvent.change(input(), { target: { value: 'Security zone: Vault only' } });
+    expect(titles()).toHaveLength(1);
+    key('Enter');
+    expect(useEditorStore.getState().document.nodes[0]!.classifications).toEqual({ 'Security zone': 'Vault only' });
+    expect(mounted.container.querySelector('[role="dialog"]')).toBeNull();
+  });
+
   it('reopening after running a command starts from an empty query', () => {
     mount();
     fireEvent.change(input(), { target: { value: 'keyboard' } });
@@ -411,6 +429,51 @@ describe('CommandPalette', () => {
     expect(made[0]!.type).toBe('queue');
     // A word from one search, not a command to list under Recent next time.
     expect(prefs.size).toBe(0);
+  });
+
+  it('adds a product that is a cluster as the boundary it is', () => {
+    mount();
+    fireEvent.change(input(), { target: { value: 'msk' } });
+    fireEvent.click(screen.getByRole('option', { name: /Add Amazon MSK cluster/ }));
+    expect(useEditorStore.getState().document.nodes.map((node) => node.type)).toEqual(['group']);
+    expect(prefs.size).toBe(0);
+  });
+
+  it('means the cluster by a cluster’s own name, before the shapes that only have the name among their words', () => {
+    mount();
+    for (const typed of ['kubernetes', 'k8s', 'msk', 'eks']) {
+      fireEvent.change(input(), { target: { value: typed } });
+      expect(highlighted(), typed).toHaveTextContent(/^Add (Kubernetes|Amazon (MSK|EKS)) cluster/);
+    }
+  });
+
+  it('with a network selected, adds what was named in it and does not wrap it', () => {
+    const state = useEditorStore.getState();
+    state.addNode({ type: 'group', boundaryPreset: 'network', x: 0, y: 0, width: 600, height: 400, text: 'Harbor VPC' });
+    mount();
+    for (const typed of ['msk', 'kubernetes', 'cluster', 'kafka connect', 'namespace']) {
+      fireEvent.change(input(), { target: { value: typed } });
+      expect(highlighted(), typed).toHaveTextContent(/^Add /);
+    }
+    // Asked for by its name it is still there, and what does go round a network answers to its other words.
+    fireEvent.change(input(), { target: { value: 'group as cluster' } });
+    expect(highlighted()).toHaveTextContent('Group as cluster');
+    fireEvent.change(input(), { target: { value: 'aws' } });
+    expect(highlighted()).toHaveTextContent('Group as cloud account');
+  });
+
+  it('with services selected, groups them by the words for what usually holds them', () => {
+    const state = useEditorStore.getState();
+    const ids = ['Orders', 'Payments'].map((text, i) => state.addNode({ type: 'service', x: i * 300, y: 0, text }).id);
+    useEditorStore.getState().setSelection({ nodes: ids, edges: [] });
+    mount();
+    for (const [typed, kind] of [['kubernetes', 'cluster'], ['vnet', 'VPC']] as const) {
+      fireEvent.change(input(), { target: { value: typed } });
+      expect(highlighted(), typed).toHaveTextContent(`Group as ${kind}`);
+    }
+    // A product's name is asking for the product.
+    fireEvent.change(input(), { target: { value: 'kafka' } });
+    expect(highlighted()).toHaveTextContent('Add Queue');
   });
 
   it('offers a technology by a name as short as "s3", and before any command that only shares its letters', () => {

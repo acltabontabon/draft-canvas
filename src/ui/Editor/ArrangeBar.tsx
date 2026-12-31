@@ -2,6 +2,7 @@ import { useReactFlow, useViewportStore as useReactFlowStore, type Viewport } fr
 import { useEffect, useMemo, useRef } from 'react';
 import { withArrangeMotion } from '../../canvas/arrangeMotion';
 import { focusBoundsInView } from '../../commands/search';
+import { shownNodes } from '../../document/folding';
 import { boundsOf } from '../../document/geometry';
 import type { DraftDocument } from '../../document/types';
 import { isImeKeyEvent, overlayAboveCanvasIsOpen } from '../../lib/isEditableTarget';
@@ -104,7 +105,7 @@ export function ArrangeBar() {
     }
     const run = (): boolean => {
       const applied = applyArrange(latest);
-      if (applied) focusBoundsInView(camera, boundsOf(latest.options[latest.direction]?.nodes ?? []));
+      if (applied) focusBoundsInView(camera, boundsOf(shownNodes(latest.options[latest.direction]?.nodes ?? [])));
       else goBack();
       return applied;
     };
@@ -132,7 +133,7 @@ export function ArrangeBar() {
     if (!shown || !preview) return;
     origin.current ??= getViewport();
     if (show === 'before') goBack();
-    else focusBoundsInView(above(), show === 'moves' ? unionBounds(preview.base, shown) : boundsOf(shown.nodes));
+    else focusBoundsInView(above(), show === 'moves' ? unionBounds(preview.base, shown) : boundsOf(shownNodes(shown.nodes)));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- framed once per arrangement shown, not on every pane resize
   }, [shown, show]);
 
@@ -302,8 +303,8 @@ async function rearrange(change: { direction?: ArrangeDirection; follow?: string
 }
 
 function unionBounds(a: DraftDocument, b: DraftDocument) {
-  const one = boundsOf(a.nodes);
-  const two = boundsOf(b.nodes);
+  const one = boundsOf(shownNodes(a.nodes));
+  const two = boundsOf(shownNodes(b.nodes));
   if (!one || !two) return one ?? two;
   const x = Math.min(one.x, two.x);
   const y = Math.min(one.y, two.y);

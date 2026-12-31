@@ -3,12 +3,14 @@ import { cameraNow, settled, type Standing } from '../canvas/liveCamera';
 import { lastAt, peekStop, standingAt, travel, type Stop } from '../depth/history';
 import { canCreateInside, hasInside, ownerAt, samePath, viewOf, type DepthPath } from '../depth/tree';
 import { displayNameFor } from '../document/factory';
+import { drawnLookup, shownNodes } from '../document/folding';
 import { boundsOf } from '../document/geometry';
 import { LIMITS } from '../document/limits';
 import type { DraftDocument, DraftViewport } from '../document/types';
 import { isEditableTarget } from '../lib/isEditableTarget';
 import { prefersReducedMotion } from '../lib/motion';
 import { roomShown } from '../presentation/shown';
+import { dimensionShown } from '../store/classView';
 import { fileOf, useEditorStore, type EditorStore } from '../store/editorStore';
 import { proposedSetOf } from '../store/proposed';
 import { useUiStore } from '../store/uiStore';
@@ -63,7 +65,7 @@ export function roomLabel(file: DraftDocument, path: DepthPath): string {
 /** The camera a room will be arrived in with, for the history: the landing asked for, else Fit to view. */
 function landedIn(room: DraftDocument, standing: Standing, landing: AskedLanding | null, path: DepthPath): DraftViewport {
   const { view } = standing;
-  if (view.width > 0 && view.height > 0) return landingCamera(room.nodes, view, landing, path.length > 0) ?? room.viewport;
+  if (view.width > 0 && view.height > 0) return landingCamera(shownNodes(room.nodes), view, landing, path.length > 0) ?? room.viewport;
   return landing?.camera ?? room.viewport;
 }
 
@@ -134,7 +136,7 @@ async function stepIn(nodeId: string, how: Step): Promise<boolean> {
   // inside a shape showed everything still to come, at full strength, for the length of the move.
   if (!prefersReducedMotion()) {
     const shown = roomShown(state);
-    pictureRoom({ grid: true, room: shown.room, selectedFlowId: state.selectedFlowId, shown, proposedEdges: proposedSetOf(state).edges });
+    pictureRoom({ grid: true, room: shown.room, selectedFlowId: state.selectedFlowId, shown, proposedEdges: proposedSetOf(state).edges, classes: dimensionShown(state, useUiStore.getState().classView) });
   }
   // Before the room changes: whatever lands it reads this as it does (`canvas/arrival.ts`).
   ui.setArrival(landing ? { path, ...landing } : null);
@@ -195,7 +197,7 @@ async function stepOut(depth: number | undefined, how: Step): Promise<boolean> {
       : (how.landing ?? null);
   if (!prefersReducedMotion()) {
     const shown = roomShown(state);
-    pictureRoom({ grid: false, room: shown.room, selectedFlowId: state.selectedFlowId, shown, proposedEdges: proposedSetOf(state).edges });
+    pictureRoom({ grid: false, room: shown.room, selectedFlowId: state.selectedFlowId, shown, proposedEdges: proposedSetOf(state).edges, classes: dimensionShown(state, useUiStore.getState().classView) });
   }
   ui.setArrival(landing ? { path, ...landing } : null);
   state.exitTo(target);
@@ -380,7 +382,7 @@ export async function navigateToRoom(path: readonly string[], going: Going = {})
 function frameOf(room: DraftDocument, target: { kind: 'node' | 'edge'; id: string }): { bounds: ReturnType<typeof boundsOf>; name: string } | null {
   if (target.kind === 'node') {
     const node = room.nodes.find((candidate) => candidate.id === target.id);
-    return node ? { bounds: boundsOf([node]), name: displayNameFor(node) } : null;
+    return node ? { bounds: boundsOf([drawnLookup(room.nodes).get(node.id)!]), name: displayNameFor(node) } : null;
   }
   const edge = room.edges.find((candidate) => candidate.id === target.id);
   if (!edge) return null;
@@ -390,7 +392,7 @@ function frameOf(room: DraftDocument, target: { kind: 'node' | 'edge'; id: strin
     const end = ends.find((node) => node.id === id);
     return end ? displayNameFor(end) : '?';
   };
-  return { bounds: boundsOf(ends), name: edge.label?.trim() || `${named(edge.source)} → ${named(edge.target)}` };
+  return { bounds: boundsOf(ends.map((node) => drawnLookup(room.nodes).get(node.id)!)), name: edge.label?.trim() || `${named(edge.source)} → ${named(edge.target)}` };
 }
 
 /**

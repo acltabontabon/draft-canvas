@@ -1877,9 +1877,14 @@ describe('what the technology says about a connector', () => {
       expect(capabilityFor('gateway', target)!.status).toBe('unusual');
       expect(capabilityFor('loadBalancer', target)!.status).toBe('unusual');
     }
-    // Every other proxy pairing is still a gateway's.
+    // Every other proxy pairing is still a gateway's, but for the database one a person drew as a
+    // plain proxy: it forwards queries, and neither a gateway nor a load balancer does that.
     expect(capabilityFor('proxy', 'service')).toEqual(capabilityFor('gateway', 'service'));
-    expect(capabilityFor('proxy', 'database')!.status).toBe('unusual');
+    expect(capabilityFor('proxy', 'cache')!.status).toBe('unusual');
+    expect(capabilityFor('proxy', 'database')).toMatchObject({ defaultRelation: 'routes' });
+    expect(capabilityFor('proxy', 'database')!.status).toBeUndefined();
+    expect(capabilityFor('gateway', 'database')!.status).toBe('unusual');
+    expect(capabilityFor('loadBalancer', 'database')!.status).toBe('unusual');
     const cdn = { type: 'service', serviceKind: 'proxy', technology: 'Amazon CloudFront' } as const;
     expect(inferRelationship(cdn, { type: 'database', databaseKind: 'object-storage' })).toMatchObject({ semantic: 'reads' });
   });

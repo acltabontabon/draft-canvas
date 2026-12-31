@@ -37,7 +37,32 @@ function acrossTheMiddle(far: number, shift = 0) {
   return { nodes, edges };
 }
 
+/**
+ * Three topics stacked in a cluster, 36 apart, two services publishing to the first two and a connector to
+ * the last, as a payments platform was drawn: the rest is what their lines have to find a way past.
+ */
+function stackedTopics() {
+  const drawing = (id: string, x: number, y: number, extra: Parameters<typeof createNode>[0]) => createNode({ ...extra, id, x, y, text: id });
+  const service = (id: string, x: number, y: number) => drawing(id, x, y, { type: 'service', x, y, width: 176, height: 68 });
+  const glyph = (id: string, x: number, serviceKind: 'database-proxy' | 'worker') => drawing(id, x, 481, { type: 'service', serviceKind, x, y: 481, width: 120, height: 128 });
+  const topic = (id: string, y: number, height = 72) => drawing(id, 2403, y, { type: 'queue', queueKind: 'stream', x: 2403, y, width: 140, height });
+  const nodes = [
+    service('payments', 654, 501), service('vault', 654, 601), service('checkout', 1110, 501), service('catalog', 1110, 601),
+    glyph('pooler', 1639, 'database-proxy'), glyph('connector', 2175, 'worker'),
+    topic('captured', 676, 91), topic('placed', 803), topic('changes', 911),
+  ];
+  const edges = [['3', 'vault', 'pooler'], ['1', 'payments', 'captured'], ['2', 'checkout', 'placed'], ['4', 'connector', 'changes']] as const;
+  return { nodes, edges: edges.map(([id, source, target]) => createEdge({ id, source, target })) };
+}
+
 describe('side plan', () => {
+  // The two came to a stop against each other in the gap, and read as one arrow between the topics.
+  it('brings no two lines head-on into the gap between two shapes that stand close', () => {
+    const { nodes, edges } = stackedTopics();
+    const lines = drawn(nodes, edges);
+    expect(['1', '2', '4'].map((id) => lines[id]!.target.side)).toEqual(['left', 'left', 'left']);
+  });
+
   // Every line it judged, and every other pair of sides it tried, was compared with every line in the
   // diagram: on 1,000 shapes a drop spent most of a third of a second here.
   it('compares a line only with the lines near it, however large the diagram', () => {

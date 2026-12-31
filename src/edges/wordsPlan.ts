@@ -19,6 +19,7 @@
  */
 import { visibleEdges } from '../document/compensation';
 import { categoryOf } from '../document/connectorSemantics';
+import { isFloor } from '../document/folding';
 import type { DraftEdge, DraftNode } from '../document/types';
 import { boundaryHeaderTextBox, sizingContext } from '../nodes/describe';
 import { badgeCrowds, badgePoint } from './badgePoint';
@@ -625,7 +626,7 @@ function compute(nodes: readonly DraftNode[], edges: readonly DraftEdge[], scope
 }
 
 /** What draws an edge of its own round other shapes. */
-const framed = (node: DraftNode) => node.type === 'group' || node.type === 'sequence';
+const framed = (node: DraftNode) => isFloor(node) || node.type === 'sequence';
 
 /** Every trunk's members that show its caption, the one with the shortest stem first: a place found on
  *  that is on them all. */
@@ -661,7 +662,7 @@ function boundsOf(points: readonly PathVertex[]): Rect {
 
 /** Every boundary's title, where it is drawn: words may have to cross a boundary's edge, never its name. */
 function titlesOf(nodes: readonly DraftNode[]): Rect[] {
-  const boundaries = nodes.filter((node) => node.type === 'group');
+  const boundaries = nodes.filter(isFloor);
   if (boundaries.length === 0) return [];
   const ctx = sizingContext();
   return boundaries.flatMap((node) => {
@@ -674,7 +675,7 @@ function titlesOf(nodes: readonly DraftNode[]): Rect[] {
 function sameFrames(a: readonly DraftNode[], b: readonly DraftNode[]): boolean {
   return a.every((node, i) => {
     const next = b[i]!;
-    return node === next || !framed(node) || (node.x === next.x && node.y === next.y && node.width === next.width && node.height === next.height && node.text === next.text && node.boundaryPreset === next.boundaryPreset);
+    return node === next || (!framed(node) && !framed(next)) || (node.x === next.x && node.y === next.y && node.width === next.width && node.height === next.height && node.text === next.text && node.boundaryPreset === next.boundaryPreset);
   });
 }
 

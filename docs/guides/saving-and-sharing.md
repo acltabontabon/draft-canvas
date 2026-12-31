@@ -104,6 +104,9 @@ Image options:
 - Inside a level: that level or **The whole canvas**. **Every level** zips one image per level.
 - Open-point markers are included unless you untick them. [Sketches](sketching.md) are drawn too,
   except in a **Selection only** image.
+- What you see is what you get: a [collapsed boundary](shapes-and-connectors.md#collapse-a-boundary)
+  is drawn collapsed, and [classifications](shapes-and-connectors.md#classifications) are drawn, with
+  a key, while the canvas shows them.
 - **Editable** embeds the whole diagram so the image can be imported and edited again. It is on by
   default for SVG, off for PNG. The diagram inside leaves out its source references unless you tick
   **Include source references** under it.

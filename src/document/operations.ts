@@ -24,6 +24,7 @@ import { dropParticipantLinks, mapSequenceText, repointParticipantLinks } from '
 import { centerOf, clamp, pointInBox } from '../lib/math';
 import { boundsOf, clampCoord, type Bounds } from './geometry';
 import { BOUNDARY_HEADER_BAND } from './boundaryHeader';
+import { foldedAway, isFloor, isFolded, shownNodes } from './folding';
 import { isHeld } from './held';
 import { isArchitecture } from './architectureShapes';
 import { GRID_MODES } from './types';
@@ -1387,9 +1388,9 @@ export function distributeBlocked(nodes: readonly DraftNode[], axis: 'x' | 'y'):
  * boundaries only when nothing but boundaries is selected. A boundary is a frame around shapes, so
  * ⌘A then Same height must not make every shape as tall as the boundary that holds them.
  */
-export function sizeMatchTargets<T extends Pick<DraftNode, 'type'>>(selected: readonly T[]): T[] {
-  // Nor a sequence, which is the size of what it holds.
-  const sized = selected.filter((node) => node.type !== 'ellipse' && node.type !== 'sequence');
+export function sizeMatchTargets<T extends Pick<DraftNode, 'type' | 'folded'>>(selected: readonly T[]): T[] {
+  // Nor a sequence, which is the size of what it holds, nor a collapsed boundary, which is the size of its words.
+  const sized = selected.filter((node) => node.type !== 'ellipse' && node.type !== 'sequence' && !isFolded(node));
   const shapes = sized.filter((node) => node.type !== 'group');
   return shapes.length > 0 ? shapes : sized;
 }
@@ -1697,7 +1698,7 @@ export function containsRect(
 export function enclosingParentId(doc: DraftDocument, parentId: string | undefined, rect: Bounds): string | undefined {
   if (!parentId) return undefined;
   const parent = doc.nodes.find((n) => n.id === parentId);
-  return parent?.type === 'group' && containsRect(parent, rect) ? parent.id : undefined;
+  return parent && isFloor(parent) && containsRect(parent, rect) ? parent.id : undefined;
 }
 
 /**
@@ -1712,10 +1713,14 @@ export type CompanionDirection = 'right' | 'below' | 'left' | 'above';
 export interface PlaceNearOptions {
   /** Try this primary direction's candidate first (default `'right'`, today's only behaviour). */
   direction?: CompanionDirection;
-  /** When given, candidates that land fully inside this boundary are tried before ones that
-   *  don't — a companion prefers to stay inside its host's boundary when there is room, without
-   *  ever being forced there (its own boundary is never an obstacle; see `tryPlaceNear`). */
-  parent?: Pick<DraftNode, 'x' | 'y' | 'width' | 'height'>;
+  /** The boundaries round the host the new shape can be in, innermost first (`belonging.ts`).
+   *  Candidates that land fully inside the first are tried before ones inside the next one out — a
+   *  companion prefers to stay inside its host's boundary when there is room, without ever being
+   *  forced there (none of them is an obstacle; see `tryPlaceNear`). */
+  within?: readonly Bounds[];
+  /** The ones round the host that it is no part of, innermost first: a consumer made from a topic
+   *  stands clear of the cluster the topic is in, not `gap` from the topic. */
+  notIn?: readonly Bounds[];
   /**
    * Rects a candidate should stay off when it can — the connectors already drawn through this
    * stretch of canvas and their captions (`edges/clearance.ts`). **Never blocking:** a candidate
@@ -1731,8 +1736,7 @@ export interface PlaceNearOptions {
    * puts them one over the other — instead of top-to-top and left-to-left, which jogs the line
    * whenever the two shapes' anchors are not at their boxes' centres (a Queue's anchor is its tube,
    * a Data Store's its glyph). Without it, the candidates are exactly the fixed offsets they always
-   * were: `addConsumer` and `addDeadLetterQueue` want those, since `horizontalAnchorsFor` pins their
-   * connector only between shapes at the same `y`.
+   * were, which is all `addDeadLetterQueue` needs: a queue beside a queue is level by its top.
    */
   align?: PlaceAlignment;
 }
@@ -1800,65 +1804,27 @@ export function tryPlaceNear(
   gap: number = COMPANION_GAP,
   options: PlaceNearOptions = {},
 ): { x: number; y: number } | undefined {
-  const obstacles = doc.nodes.filter((n) => n.id !== host.id && n.type !== 'group');
-  // A boundary the host isn't in counts as an obstacle too: a node set down inside one (or across
-  // its edge) looks like a member while not being one, and stays behind when the boundary moves.
-  const foreignBoundaries = doc.nodes.filter(
-    (n) => n.type === 'group' && n.id !== host.id && n !== options.parent && !containsRect(n, host),
-  );
-  const candidates = candidatesFor(host, size, gap, options);
-  const chosen = candidates.find(
-    (rect) => !obstacles.some((n) => rectsOverlap(rect, n)) && !foreignBoundaries.some((n) => rectsOverlap(rect, n)),
-  );
-  if (!chosen) return undefined;
-  return clampCompanion(chosen, host, size);
+  const [chosen] = clearSpotsNear(doc, host, size, gap, options);
+  return chosen && clampCompanion(chosen, host, size);
 }
 
-/** How far from a shape a new one lands that an arrow is likely to join to it: room for the arrow with
- *  its words on it. A UX choice, not a rule. */
-export const NEW_NEIGHBOUR_GAP = 120;
-
-/**
- * Where a shape made without a gesture goes: by its key, from the palette, from the toolbar. The
- * top-left of `shape`.
- *
- * Under the pointer when it is over the canvas, near the one selected shape (`host`) when it is not,
- * and in the middle of the view otherwise. Wherever that is, a shape already there is not covered:
- * the new one goes beside it (`placeNear`).
- *
- * Under the pointer, pressing a shape's key again without moving the mouse once put each new shape
- * exactly on the one before. The middle used to be taken as it was, too: a diagram is opened with
- * its content fitted to the view, so the middle is where a shape most likely already is, and the
- * first "Add" from the palette, before the mouse had moved over the canvas, landed on top of it.
- *
- * Beside another part of the architecture it stands on one level with it, and far enough off for an
- * arrow between them to say something: a Service and then a Queue, by their keys, stood 32 px apart,
- * and the arrow drawn next was too short for its words.
- */
-export function placeNewShape(
-  doc: DraftDocument,
-  shape: { width: number; height: number } & Partial<Pick<DraftNode, 'type'>>,
-  where: { pointer?: { x: number; y: number }; host?: DraftNode; middle: { x: number; y: number } },
-): { x: number; y: number } {
-  const size = { width: shape.width, height: shape.height };
-  const beside = (host: DraftNode): { x: number; y: number } => {
-    const { type } = shape;
-    if (!type || !isArchitecture({ type }) || !isArchitecture(host)) return placeNear(doc, host, size);
-    const at = placeNear(doc, host, size, NEW_NEIGHBOUR_GAP, {
-      parent: doc.nodes.find((node) => node.id === host.parentId),
-      align: { host: anchorOffsetY(host), self: anchorOffsetY({ ...shape, type }) },
-    });
-    // The middle of a tube is on a part of a pixel, and each step along a row rounds it: a Service, a
-    // Queue and a Service left the second Service a pixel lower than the first.
-    const twin = doc.nodes.find((node) => node.type === type && node.height === size.height && Math.abs(node.y - at.y) < 2);
-    return twin ? { x: at.x, y: twin.y } : at;
-  };
-  if (!where.pointer && where.host) return beside(where.host);
-  const centre = where.pointer ?? where.middle;
-  const spot = { x: centre.x - size.width / 2, y: centre.y - size.height / 2 };
-  // A Boundary is not in the way: a shape put down inside one is the usual thing to do.
-  const covered = doc.nodes.find((node) => node.type !== 'group' && rectsOverlap(node, { ...spot, ...size }));
-  return covered ? beside(covered) : spot;
+/** Every spot beside `host` that covers nothing, best first: what `tryPlaceNear` takes the first of. */
+export function clearSpotsNear(
+  doc: Pick<DraftDocument, 'nodes'>,
+  host: Pick<DraftNode, 'id' | 'x' | 'y' | 'width' | 'height'>,
+  size: { width: number; height: number },
+  gap: number = COMPANION_GAP,
+  options: PlaceNearOptions = {},
+): Bounds[] {
+  // What is drawn: the room a collapsed boundary's contents will take is made when it is opened.
+  const shown = shownNodes(doc.nodes);
+  const within: readonly Bounds[] = options.within ?? [];
+  const notIn: readonly Bounds[] = options.notIn ?? [];
+  // A boundary the host isn't in counts as an obstacle too: a node set down inside one (or across
+  // its edge) looks like a member while not being one, and stays behind when the boundary moves. So
+  // does one the host is in and the new shape has no part in.
+  const obstacles = shown.filter((n) => n.id !== host.id && (!isFloor(n) || notIn.includes(n) || (!within.includes(n) && !containsRect(n, host))));
+  return candidatesFor(host, size, gap, options).filter((rect) => !obstacles.some((n) => rectsOverlap(rect, n)));
 }
 
 /**
@@ -1875,7 +1841,7 @@ export function placeNear(
 ): { x: number; y: number } {
   return (
     tryPlaceNear(doc, host, size, gap, options) ??
-    clampCompanion(companionCandidates(host, size, gap, options.direction, options.align)[0]!, host, size)
+    clampCompanion(companionCandidates(host, edgeOf(host, options), size, gap, options.direction, options.align)[0]!, host, size)
   );
 }
 
@@ -1891,21 +1857,23 @@ function candidatesFor(
   gap: number,
   options: PlaceNearOptions,
 ): Bounds[] {
-  const own = orderCandidates(companionCandidates(host, size, gap, options.direction, options.align), options.parent, options.avoid);
+  const edge = edgeOf(host, options);
+  const own = orderCandidates(companionCandidates(host, edge, size, gap, options.direction, options.align), options.within, options.avoid);
   if (options.direction !== 'left' && options.direction !== 'above') return own;
   const seen = new Set(own.map((c) => `${c.x},${c.y}`));
-  const ordinary = companionCandidates(host, size, gap, 'right', options.align).filter((c) => !seen.has(`${c.x},${c.y}`));
-  return [...own, ...orderCandidates(ordinary, options.parent, options.avoid)];
+  const ordinary = companionCandidates(host, edge, size, gap, 'right', options.align).filter((c) => !seen.has(`${c.x},${c.y}`));
+  return [...own, ...orderCandidates(ordinary, options.within, options.avoid)];
 }
 
 /**
  * The candidate list, best first. Two preferences, in strict order of importance:
  *
- * 1. **Where it sits against the host's boundary** — membership is meaning, and a companion that
+ * 1. **Where it sits against the host's boundaries** — membership is meaning, and a companion that
  *    leaves the boundary says something the diagram didn't. Fully inside is best (it becomes a
- *    member); fully outside is clean (it is visibly not one); a candidate that crosses the
- *    boundary's edge is worst, since it looks like a member while not being one and stays behind
- *    when the boundary moves. That last ranking applies even when no candidate fits inside.
+ *    member), then fully inside the next one out; fully outside is clean (it is visibly not one); a
+ *    candidate that crosses a boundary's edge is worst, since it looks like a member while not being
+ *    one and stays behind when the boundary moves. That last ranking applies even when no candidate
+ *    fits inside.
  * 2. **Staying off the connectors already drawn here** (and a boundary's title row) — cosmetic, so
  *    it only ever reorders candidates that agree on the first question.
  *
@@ -1914,17 +1882,27 @@ function candidatesFor(
  */
 function orderCandidates(
   candidates: Bounds[],
-  parent?: Pick<DraftNode, 'x' | 'y' | 'width' | 'height'>,
+  within: readonly Bounds[] = [],
   avoid?: readonly Bounds[],
 ): Bounds[] {
   const crowded = avoid !== undefined && avoid.length > 0;
-  if (parent === undefined && !crowded) return candidates;
-  const against = (c: Bounds) => (parent === undefined || containsRect(parent, c) ? 0 : rectsOverlap(c, parent) ? 4 : 2);
-  const rank = (c: Bounds) => against(c) + (crowded && avoid!.some((a) => rectsOverlap(c, a)) ? 1 : 0);
+  if (within.length === 0 && !crowded) return candidates;
+  const rank = (c: Bounds) => againstBoundaries(within, c) * 2 + (crowded && avoid!.some((a) => rectsOverlap(c, a)) ? 1 : 0);
   return candidates
     .map((candidate, index) => ({ candidate, index }))
     .sort((a, b) => rank(a.candidate) - rank(b.candidate) || a.index - b.index)
     .map(({ candidate }) => candidate);
+}
+
+/**
+ * Where a box lies against the boundaries round its host, innermost first: how many out is the first
+ * that holds it, their number where none does, and one more where it crosses the edge of any.
+ */
+export function againstBoundaries(within: readonly Bounds[], box: Bounds): number {
+  const home = within.findIndex((boundary) => containsRect(boundary, box));
+  const left = home < 0 ? within : within.slice(0, home);
+  if (left.some((boundary) => rectsOverlap(box, boundary))) return within.length + 1;
+  return home < 0 ? within.length : home;
 }
 
 /**
@@ -1936,14 +1914,19 @@ export function companionRegion(
   host: Pick<DraftNode, 'x' | 'y' | 'width' | 'height'>,
   size: { width: number; height: number },
   gap: number = COMPANION_GAP,
-  direction: CompanionDirection = 'right',
-  align?: PlaceAlignment,
+  options: Pick<PlaceNearOptions, 'direction' | 'align' | 'notIn'> = {},
 ): Bounds {
-  return boundsOf(candidatesFor(host, size, gap, { direction, align }))!;
+  return boundsOf(candidatesFor(host, size, gap, options))!;
+}
+
+/** What a new shape stands clear of: its host, or the outermost boundary round it that it is no part of. */
+function edgeOf(host: Bounds, { notIn = [] }: Pick<PlaceNearOptions, 'notIn'>): Bounds {
+  return notIn.filter((boundary) => containsRect(boundary, host)).at(-1) ?? host;
 }
 
 function companionCandidates(
   host: Pick<DraftNode, 'x' | 'y' | 'width' | 'height'>,
+  edge: Bounds,
   size: { width: number; height: number },
   gap: number,
   direction: CompanionDirection = 'right',
@@ -1954,21 +1937,24 @@ function companionCandidates(
   // axis with the host, so they keep their fixed offsets.
   const rightY = align ? host.y + align.host - align.self : host.y;
   const columnX = align ? host.x + (host.width - size.width) / 2 : host.x;
-  const right = { x: host.x + host.width + gap, y: rightY, ...size };
-  const below = { x: columnX, y: host.y + host.height + COMPANION_GAP, ...size };
-  const belowRight = { x: host.x + host.width + gap, y: host.y + host.height + COMPANION_GAP, ...size };
-  const aboveRight = { x: host.x + host.width + gap, y: host.y - size.height - COMPANION_GAP, ...size };
-  const furtherBelow = { x: columnX, y: host.y + host.height + COMPANION_GAP * 2 + size.height, ...size };
+  const rightX = edge.x + edge.width + gap;
+  const belowY = edge.y + edge.height + COMPANION_GAP;
+  const right = { x: rightX, y: rightY, ...size };
+  const below = { x: columnX, y: belowY, ...size };
+  const belowRight = { x: rightX, y: host.y + host.height + COMPANION_GAP, ...size };
+  const aboveRight = { x: rightX, y: host.y - size.height - COMPANION_GAP, ...size };
+  const furtherBelow = { x: columnX, y: belowY + COMPANION_GAP + size.height, ...size };
   if (direction === 'below') return [below, right, belowRight, aboveRight, furtherBelow];
   if (direction === 'right') return [right, below, belowRight, aboveRight, furtherBelow];
   // The mirrored lists, for a flow already running left or up: the same five shapes of search,
   // turned to face the way the diagram reads.
-  const leftX = host.x - gap - size.width;
+  const leftX = edge.x - gap - size.width;
+  const aboveY = edge.y - COMPANION_GAP - size.height;
   const left = { x: leftX, y: rightY, ...size };
-  const above = { x: columnX, y: host.y - COMPANION_GAP - size.height, ...size };
+  const above = { x: columnX, y: aboveY, ...size };
   const belowLeft = { x: leftX, y: host.y + host.height + COMPANION_GAP, ...size };
   const aboveLeft = { x: leftX, y: host.y - size.height - COMPANION_GAP, ...size };
-  const furtherAbove = { x: columnX, y: host.y - COMPANION_GAP * 2 - size.height * 2, ...size };
+  const furtherAbove = { x: columnX, y: aboveY - COMPANION_GAP - size.height, ...size };
   return direction === 'left'
     ? [left, below, belowLeft, aboveLeft, furtherBelow]
     : [above, right, aboveRight, aboveLeft, furtherAbove];
@@ -2008,7 +1994,7 @@ const DROP_NEIGHBOURS = 24;
  */
 export function clearSpotNear(doc: DraftDocument, rect: Bounds, link?: DropLink): { x: number; y: number } {
   const wanted = { x: clampCoord(rect.x), y: clampCoord(rect.y) };
-  const shapes = doc.nodes.filter((n) => n.type !== 'group');
+  const shapes = shownNodes(doc.nodes).filter((n) => !isFloor(n));
   const near = (at: { x: number; y: number }, n: Bounds, across: number, down: number) =>
     at.x < n.x + n.width + across && at.x + rect.width + across > n.x && at.y < n.y + n.height + down && at.y + rect.height + down > n.y;
   const cramped = (at: { x: number; y: number }) => link !== undefined && near(at, link.from, link.beside, link.below);
@@ -2155,6 +2141,8 @@ export function carryDescendants(
  *  - A boundary only ever *leaves* one it was carried out of (its centre no longer inside its
  *    parent). Dropping a boundary onto another does not nest it — nesting boundaries is what
  *    Group is for, and a stray drop across a diagram should never do it silently.
+ *  - A collapsed boundary takes nothing in, and what is inside one stays in it: neither is anywhere
+ *    a person could have put a shape, or left one.
  */
 export function reconcileMembership(doc: DraftDocument, movedIds: Iterable<string>): DraftDocument {
   const moved = new Set(movedIds);
@@ -2162,7 +2150,8 @@ export function reconcileMembership(doc: DraftDocument, movedIds: Iterable<strin
   const byId = new Map(doc.nodes.map((node) => [node.id, node]));
   // Once, not per moved node: a marquee drag of hundreds of shapes scanned every node for every one
   // of them for the deepest boundary under it, then rebuilt the node list once per re-homed shape (`setParent`).
-  const boundaries = doc.nodes.filter((node) => node.type === 'group');
+  const boundaries = shownNodes(doc.nodes).filter(isFloor);
+  const away = foldedAway(doc.nodes);
 
   const carriedByAnother = (node: DraftNode): boolean => {
     const seen = new Set<string>();
@@ -2206,7 +2195,7 @@ export function reconcileMembership(doc: DraftDocument, movedIds: Iterable<strin
   };
   for (const id of moved) {
     const node = byId.get(id);
-    if (!node || carriedByAnother(node)) continue;
+    if (!node || away.has(id) || carriedByAnother(node)) continue;
     const centre = centerOf(node);
     let target: string | undefined;
     if (node.type === 'group') {
@@ -2295,8 +2284,8 @@ export function reconcileAfterResize(doc: DraftDocument, id: string): DraftDocum
 export function homeNewBoundary(doc: DraftDocument, id: string): DraftDocument {
   const made = doc.nodes.find((node) => node.id === id);
   if (made?.type !== 'group') return doc;
-  const others = doc.nodes.filter((node) => node.type === 'group' && node.id !== id);
-  const holders = others.filter((node) => containsRect(node, made)).sort((a, b) => a.width * a.height - b.width * b.height);
+  const others = shownNodes(doc.nodes).filter((node) => node.type === 'group' && node.id !== id);
+  const holders = others.filter((node) => isFloor(node) && containsRect(node, made)).sort((a, b) => a.width * a.height - b.width * b.height);
   // `setParent` leaves out what would nest deeper than a file may: it stays beside, as it was.
   let next = holders[0] ? setParent(doc, [id], holders[0].id) : doc;
   const outer = next.nodes.find((node) => node.id === id)?.parentId;

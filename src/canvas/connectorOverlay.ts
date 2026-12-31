@@ -16,6 +16,7 @@
  * None of it is saved, undone, shared or exported: it is how the editor is placed, nothing more.
  */
 import type { DraftPoint, EdgeRouting } from '../document/types';
+import type { DraftNode } from '../document/types';
 import { handlesFor, MIN_HANDLE_RUN_PX, quantizedZoom } from '../edges/bendHandles';
 import { inflate, segmentBoxes, type Box } from '../lib/math';
 import { coarsePointer, hitRing } from './hitRings';
@@ -129,6 +130,7 @@ interface ShapeLike {
   width: number;
   height: number;
   type?: string;
+  folded?: DraftNode['folded'];
 }
 
 function gridOf(nodes: readonly ShapeLike[]): ShapeGrid {
@@ -137,7 +139,7 @@ function gridOf(nodes: readonly ShapeLike[]): ShapeGrid {
   const cells = new Map<string, Box[]>();
   for (const node of nodes) {
     // A boundary holds shapes; covering part of its frame hides nothing anyone reaches for.
-    if (node.type === 'group') continue;
+    if (node.type === 'group' && !node.folded) continue;
     const box = { x: node.x, y: node.y, width: node.width, height: node.height };
     for (let cx = Math.floor(box.x / GRID_CELL); cx <= Math.floor((box.x + box.width) / GRID_CELL); cx++) {
       for (let cy = Math.floor(box.y / GRID_CELL); cy <= Math.floor((box.y + box.height) / GRID_CELL); cy++) {

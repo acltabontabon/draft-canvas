@@ -19,6 +19,10 @@ const WORDS: readonly { says: RegExp; label: string; preset: BoundaryPreset; fai
   { says: /\bsubnet\b/, label: 'Subnet', preset: 'subnet' },
   { says: /\b(az|availability zone)\b|\b[a-z]{2}-[a-z]+-\d[a-z]\b/, label: 'Availability zone', preset: 'zone', failureDomain: 'zone' },
   { says: /\b(vpc|vnet|virtual private cloud|virtual network|dmz)\b/, label: 'Network', preset: 'network' },
+  { says: /\bregion\b|\b[a-z]{2}-[a-z]+-\d\b/, label: 'Region', preset: 'deployment', failureDomain: 'region' },
+  { says: /\b(aws|azure|gcp|cloud) (account|subscription|project)\b/, label: 'Cloud account', preset: 'deployment' },
+  { says: /\bnamespace\b/, label: 'Namespace', preset: 'group' },
+  { says: /\bconnector runtime\b/, label: 'Connector runtime', preset: 'cluster' },
   { says: /\bcluster\b/, label: 'Cluster', preset: 'cluster' },
 ];
 

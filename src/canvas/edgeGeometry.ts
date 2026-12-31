@@ -6,6 +6,7 @@
  */
 import type { useInternalNode } from '@xyflow/react';
 import { anchorBandOf, bandWords, type BandShape } from '../document/queueGeometry';
+import { isFloor } from '../document/folding';
 import type { DraftEdge, DraftNode, Side } from '../document/types';
 import { visibleEdges } from '../document/compensation';
 import { connectorRouteInputs } from '../edges/connectorRoutes';
@@ -40,7 +41,7 @@ export function rectOfInternal(node: InternalNode, kind?: BandKind): Rect | null
     height,
   };
   const band = kind ? anchorBandOf({ ...bandWords(kind), type: kind.type, x: rect.x, y: rect.y, width, height }) : undefined;
-  if (kind?.type === 'group') return { ...rect, open: true };
+  if (kind && isFloor(kind)) return { ...rect, open: true };
   return band ? { ...rect, anchorBand: band } : rect;
 }
 

@@ -9,18 +9,22 @@ import { rectOfInternal } from '../../canvas/edgeGeometry';
 import { edgeAnchor } from '../../canvas/presentation/presentationAnchor';
 import { useOverlayPosition, type OverlayFrame } from '../../canvas/useOverlayPosition';
 import { pathKey } from '../../depth/tree';
+import { displayNameFor } from '../../document/factory';
 import { OPEN_POINT_LABELS } from '../../document/openPoints';
 import { NOTE_LABELS } from '../../nodes/describe';
 import type { ElementTarget } from '../../openPoints/locate';
 import { inflate, placeCallout, type Box, type CalloutPlacementName } from '../../presentation/calloutPlacement';
 import type { ReaderContextItem } from '../../share/context';
+import { drawnDocument, whereDrawn } from '../../store/drawn';
 import { useEditorStore } from '../../store/editorStore';
-import { edgeIndex } from '../../store/selectors';
+import { edgeIndex, nodeIndex } from '../../store/selectors';
 import { Button } from '../common/Button';
 import { Icon } from '../common/Icon';
 
 export interface ReaderAttachmentSelection { id: string; target: ElementTarget }
-interface AttachmentGroup { target: ElementTarget; items: ReaderContextItem[] }
+/** What there is to read at one place on the canvas, with the thing each item is about there: `at` itself, or
+ *  something inside `at` while that boundary is collapsed. */
+interface AttachmentGroup { at: ElementTarget; items: ReaderContextItem[]; about: ReadonlyMap<string, ElementTarget> }
 interface Props {
   items: ReaderContextItem[];
   selected: ReaderAttachmentSelection | null;
@@ -42,17 +46,27 @@ function DetailGlyph({ item }: { item: ReaderContextItem }) {
 export function SharedReaderAttachments({ items, selected, onSelect, onClose }: Props) {
   const path = useEditorStore((state) => state.path);
   const compact = useViewportStore((state) => state.width <= 650 || state.height < 340);
+  const document = useEditorStore((state) => state.document);
   const groups = useMemo(() => {
-    const byHost = new Map<string, AttachmentGroup>();
+    const byPlace = new Map<string, { at: ElementTarget; items: ReaderContextItem[]; about: Map<string, ElementTarget> }>();
+    const state = useEditorStore.getState();
     for (const item of items) for (const target of item.targets) {
       if (pathKey(target.path) !== pathKey(path)) continue;
-      const key = `${target.kind}:${target.id}`;
-      const group = byHost.get(key);
-      if (group) group.items.push(item);
-      else byHost.set(key, { target, items: [item] });
+      const at = whereDrawn({ ...state, document }, target);
+      const key = `${at.kind}:${at.id}`;
+      let group = byPlace.get(key);
+      if (!group) {
+        // A collapsed boundary is named itself: what is read on it may be about several things it holds.
+        const card = at.kind === 'node' && at.id !== target.id ? nodeIndex(document.nodes).get(at.id) : undefined;
+        group = { at: card ? { ...at, label: displayNameFor(card) } : at, items: [], about: new Map() };
+        byPlace.set(key, group);
+      }
+      if (group.about.has(item.id)) continue;
+      group.items.push(item);
+      group.about.set(item.id, target);
     }
-    return [...byHost.values()];
-  }, [items, path]);
+    return [...byPlace.values()];
+  }, [document, items, path]);
   const item = items.find((entry) => entry.id === selected?.id);
   const here = selected && pathKey(selected.target.path) === pathKey(path);
   const card = item && selected && here ? (
@@ -64,14 +78,14 @@ export function SharedReaderAttachments({ items, selected, onSelect, onClose }: 
       }} onTarget={(target) => onSelect(item, target, true)} />
   ) : null;
   return <>
-    {groups.map((group) => <AttachmentMarker key={`${group.target.kind}:${group.target.id}`} group={group} selected={selected} onSelect={onSelect} onClose={onClose} />)}
-    {card && (compact ? <div className="dc-reader-attachment-dock">{card}</div> : <FloatingDetail target={selected!.target}>{card}</FloatingDetail>)}
+    {groups.map((group) => <AttachmentMarker key={`${group.at.kind}:${group.at.id}`} group={group} selected={selected} onSelect={onSelect} onClose={onClose} />)}
+    {card && (compact ? <div className="dc-reader-attachment-dock">{card}</div> : <FloatingDetail target={whereDrawn(useEditorStore.getState(), selected!.target)}>{card}</FloatingDetail>)}
   </>;
 }
 
 /** Read geometry only when its host changes; camera frames reuse it without rendering React. */
 function useDetailAnchor(target: ElementTarget) {
-  const document = useEditorStore((state) => state.document);
+  const document = useEditorStore(drawnDocument);
   const edge = target.kind === 'edge' ? edgeIndex(document.edges).get(target.id) : undefined;
   const host = useInternalNode(target.kind === 'node' ? target.id : '');
   const source = useInternalNode(edge?.source ?? '');
@@ -90,9 +104,10 @@ function useDetailAnchor(target: ElementTarget) {
 
 function AttachmentMarker({ group, selected, onSelect, onClose }: Pick<Props, 'selected' | 'onSelect' | 'onClose'> & { group: AttachmentGroup }) {
   const ref = useRef<HTMLButtonElement>(null);
-  const anchor = useDetailAnchor(group.target);
-  const loop = useMemo(() => markerLoop({ x: 6, y: 5, width: 108, height: 22 }, `reader:${group.target.kind}:${group.target.id}`), [group.target.kind, group.target.id]);
-  const active = selected?.target.id === group.target.id && group.items.some((item) => item.id === selected.id);
+  const { at } = group;
+  const anchor = useDetailAnchor(at);
+  const loop = useMemo(() => markerLoop({ x: 6, y: 5, width: 108, height: 22 }, `reader:${at.kind}:${at.id}`), [at.kind, at.id]);
+  const active = selected !== null && group.about.get(selected.id)?.id === selected.target.id;
   const item = group.items.find((entry) => entry.id === selected?.id) ?? group.items.find((entry) => !entry.point?.resolved) ?? group.items[0]!;
   const { target } = useOverlayPosition(ref, 'above', (frame) => {
     if (!anchor) return null;
@@ -100,8 +115,8 @@ function AttachmentMarker({ group, selected, onSelect, onClose }: Pick<Props, 's
     return { placement: 'above', transform: `translate(${point.x - frame.size.width / 2}px, ${point.y - frame.size.height - 10}px)` };
   });
   if (!target || !anchor) return null;
-  return createPortal(<button type="button" ref={ref} className="dc-reader-attachment-marker nodrag nopan" style={{ fontFamily: familyOf('hand') }} data-reader-host={`${group.target.kind}:${group.target.id}`} aria-label={`Attachments on ${group.target.label}`} aria-expanded={active}
-    onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); event.currentTarget.focus(); if (active) onClose(); else onSelect(item, group.target); }}>
+  return createPortal(<button type="button" ref={ref} className="dc-reader-attachment-marker nodrag nopan" style={{ fontFamily: familyOf('hand') }} data-reader-host={`${at.kind}:${at.id}`} aria-label={`Attachments on ${at.label}`} aria-expanded={active}
+    onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); event.currentTarget.focus(); if (active) onClose(); else onSelect(item, group.about.get(item.id)!); }}>
     <svg className="dc-reader-annotation-strokes" viewBox="0 0 120 32" preserveAspectRatio="none" aria-hidden="true" focusable="false">
       <path className="dc-reader-annotation-underline" d="M9 27 Q49 29 110 25 M20 30 Q63 28 102 29" />
       <path className="dc-reader-annotation-loop" d={loop} />

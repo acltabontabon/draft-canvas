@@ -6,6 +6,7 @@ import type { DraftEdge, DraftNode } from '../document/types';
 import { count, selectionCount } from '../lib/plural';
 import { QUEUE_KIND_OPTION_LABELS } from '../lib/nodeKindLabels';
 import { MOD_SYMBOL } from '../lib/platform';
+import { CLASSIFY, classifyStage, hasClasses } from './classify';
 import {
   canvasCommands,
   arrangeSelectionCommands,
@@ -21,6 +22,8 @@ import {
   turnIntoCommands,
   viewCommands,
 } from './registry';
+import { couldBePutIn, PUT_IN_BOUNDARY, putInStage } from './containing';
+import { INSIDE_IDS } from './insideBoundary';
 import { SEQUENCE_WRAP_IDS } from './sequence';
 import type { Command, CommandContext } from './types';
 import type { ContextMenuTarget } from '../store/uiStore';
@@ -266,6 +269,31 @@ function turnIntoRow(ctx: CommandContext, node: DraftNode): Command[] {
   ];
 }
 
+/**
+ * One row for the Boundary a selection stands in, and the palette opened on the ones it could stand
+ * in. Only once a Boundary is drawn that could take it: two boxes and an arrow have no such row.
+ */
+function putInRow(ctx: CommandContext, ids: readonly string[], always = false): Command[] {
+  if (!always && !couldBePutIn(ctx, ids)) return [];
+  return [
+    {
+      id: PUT_IN_BOUNDARY,
+      title: 'Put in boundary…',
+      group: 'selection',
+      run: (inner) => inner.ui.openCommandPaletteOn(putInStage(inner, ids)),
+    },
+  ];
+}
+
+/**
+ * What a shape or a Boundary is declared to be, chosen in the palette. A row only once the diagram
+ * classifies something: until then it is one of the things a menu leaves to **More…**.
+ */
+function classifyRow(ctx: CommandContext, commands: Command[], ids: readonly string[]): Command[] {
+  if (!hasClasses(ctx)) return [];
+  return pick(commands, [CLASSIFY]).map((command) => ({ ...command, run: (inner) => inner.ui.openCommandPaletteOn(classifyStage(inner, ids)) }));
+}
+
 function regularNodeMenu(ctx: CommandContext, node: DraftNode, commands: Command[]): ContextMenuEntry[] {
   // `flow-start-here` resolves directly only with exactly one outgoing edge — with more, its
   // `run()` returns a `CommandStage` (a picker), which the stage-command rule excludes.
@@ -281,13 +309,16 @@ function regularNodeMenu(ctx: CommandContext, node: DraftNode, commands: Command
   return grouped(nodeHeader(node), [
     [...pick(commands, ['edit-text']), ...turnIntoRow(ctx, node), ...pick(commands, ['look-inside'])],
     pick(commands, drawnAgain),
-    pick(commands, ['add-consumer', 'add-dead-letter-queue', 'remove-dead-letter-queue', 'add-subscriber']),
+    pick(commands, ['add-consumer', 'add-dead-letter-queue', 'remove-dead-letter-queue', 'add-subscriber', 'add-pooler', 'add-cdc-connector']),
+    // Of the ways to a topic, only a connector's own next step: any other service is dragged to one, or
+    // finds both by name.
+    [...pick(commands, ['publish-to-topic', 'consume-from-topic']).filter((command) => command.primary), ...pick(commands, ['put-in-runtime'])],
     pick(commands, ATTACH),
     // What stands in for it: the one its kind most often wants, which opens a preview and never a
     // picker. The others are a keystroke away in the palette, and this menu is long enough. Below
     // what was always first here, so the rows a hand already knows have not moved.
     pick(commands, [...(standIn ? [`add-${standIn}`] : []), 'stand-apart']),
-    pick(commands, PLACE),
+    [...pick(commands, PLACE), ...putInRow(ctx, [node.id]), ...classifyRow(ctx, commands, [node.id])],
     pick(commands, lastGroup),
     pick(commands, ['save-shape-default', 'reset-shape-default']),
     pick(commands, ['delete', 'delete-keep-lines']),
@@ -299,11 +330,12 @@ function regularNodeMenu(ctx: CommandContext, node: DraftNode, commands: Command
  *  `select-contents` is present in `commands` only when the boundary actually has descendants (see
  *  `nodeCommands`' own gating), so `pick` already omits it correctly for an empty boundary. Tidying
  *  stays here, unlike on a single shape: for a boundary it lays out everything inside. */
-function boundaryMenu(node: DraftNode, commands: Command[]): ContextMenuEntry[] {
+function boundaryMenu(ctx: CommandContext, node: DraftNode, commands: Command[]): ContextMenuEntry[] {
   return grouped(nodeHeader(node), [
-    pick(commands, ['edit-text', 'add-inside-topic', 'add-inside-queue', 'add-inside-service', 'select-contents', 'arrange-selection', 'add-domain-beside']),
+    pick(commands, ['edit-text', 'boundary-expand', ...INSIDE_IDS, 'select-contents', 'arrange-selection', 'add-domain-beside', 'boundary-collapse']),
     pick(commands, ATTACH),
-    pick(commands, PLACE),
+    // A Boundary is never nested by a drop, so its row is always here: with none to go in, a new one.
+    [...pick(commands, PLACE), ...putInRow(ctx, [node.id], true), ...classifyRow(ctx, commands, [node.id]), ...pick(commands, ['fit-to-contents'])],
     pick(commands, ['spotlight', 'take-down', 'take-down-also', 'bring-back-up']),
     pick(commands, ['ungroup', 'delete']),
   ]);
@@ -314,7 +346,7 @@ function nodeMenu(ctx: CommandContext, node: DraftNode): ContextMenuEntry[] {
   // is borrowed in here the same way `paneMenu` borrows Select all — one command object, picked
   // into a second menu, never a second copy of it.
   const commands = [...arrangeSelectionCommands(ctx), ...nodeCommands(ctx, node), ...lockCommands(ctx), ...pick(openPointCommands(ctx), ['open-point-add'])];
-  if (node.type === 'group') return boundaryMenu(node, commands);
+  if (node.type === 'group') return boundaryMenu(ctx, node, commands);
   if (node.type === 'sequence') return sequenceMenu(ctx, node, commands);
   if (categoryOf(node) === 'junction') return junctionMenu(node, commands);
   return regularNodeMenu(ctx, node, commands);
@@ -327,7 +359,9 @@ function nodeMenu(ctx: CommandContext, node: DraftNode): ContextMenuEntry[] {
  *  the same stage-command rule as `connect-to`. */
 function edgeMenu(ctx: CommandContext, edge: DraftEdge, commands: Command[]): ContextMenuEntry[] {
   return grouped(edgeHeader(ctx, edge), [
-    pick(commands, ['edit-text']),
+    // One of the two at most: with a proxy already in front of the database, sharing it is the
+    // likelier wish, and a pooler of its own is under More….
+    [...pick(commands, ['edit-text', 'edge-destination']), ...pick(commands, ['edge-through-proxy', 'insert-pooler']).slice(0, 1)],
     // The routing entries are plain actions, not pickers, so they clear the stage-command rule
     // above. `pick` silently drops whichever is absent — "Convert to junction" only exists while
     // this connector is actually drawn through a shared trunk.
@@ -369,7 +403,7 @@ function selectionMenu(ctx: CommandContext, commands: Command[]): ContextMenuEnt
   const align = pick(commands, ALIGN_IDS).map((command) => ({ ...itemOf(command), icon: command.id as AlignIcon }));
   return grouped({ type: 'header', title: selectionCount(nodes.length, edges.length) }, [
     // One shared point for everything selected — the header already says how many.
-    pick(commands, ['group', 'ungroup', 'tidy', 'arrange-selection', 'open-point-add']),
+    [...pick(commands, ['group']), ...putInRow(ctx, nodes), ...classifyRow(ctx, commands, nodes), ...pick(commands, ['ungroup', 'boundary-expand', 'boundary-collapse', 'fit-to-contents', 'tidy', 'arrange-selection', 'open-point-add'])],
     pick(commands, ['junctions-link', 'junctions-unlink']),
     pick(commands, ['stand-together', 'stand-apart', 'add-standby', 'add-peer', 'add-replica']),
     pick(commands, ['sequence-from-selection']),

@@ -64,6 +64,7 @@ export const SERVICE_KIND_OPTION_LABELS: Record<ServiceKind, string> = {
   gateway: 'Gateway',
   'load-balancer': 'Load Balancer',
   proxy: 'Proxy',
+  'database-proxy': 'Database Proxy',
   internet: 'Internet',
   'web-app': 'Web App',
   'mobile-app': 'Mobile App',

@@ -19,12 +19,42 @@ this file. See [Release notes](docs/reference/releases.md#release-notes).
   drawings of their own, and a new network, subnet or cluster starts in its own colour.
 - **Group as…** — Select shapes, press `⌘K` and make them a VPC, a subnet, a zone or a cluster. Name
   a boundary "Shop VPC" and `Tab` makes it a network.
+- **Collapse a boundary** — Draw a cluster or a network as one shape that says what it holds, such as
+  "4 topics". Each connector still names the topic it is about, and opening it puts everything back.
+  See [Collapse a boundary](docs/guides/shapes-and-connectors.md#collapse-a-boundary). <!-- highlight -->
+- **Classifications** — Say what a shape is in your own words, such as a security zone or a compliance
+  scope, whatever network it stands in. Show them as tags with a legend, light one, or see only the
+  connectors between two. See
+  [Classifications](docs/guides/shapes-and-connectors.md#classifications). <!-- highlight -->
+- **Connection poolers** — Database Proxy has a drawing of its own, for PgBouncer, RDS Proxy and
+  ProxySQL. Put one into a connector to a database, or in front of the database for all its callers.
+  See [Databases](docs/guides/shapes-and-connectors.md#databases-poolers-and-change-data-capture). <!-- highlight -->
+- **Change data capture** — A database offers a CDC connector that reads its change log, and the
+  connector offers the topic its changes go to. Source and sink connectors too, inside a Kafka Connect
+  or MSK Connect runtime if you want one.
+- **Which topic?** — Drop an arrow on a cluster and choose the topic from a short list, name a new one,
+  or leave it at the cluster. **Publish to…** and **Consume from…** do it from the service.
+- **Boundaries inside boundaries** — A boundary offers what usually goes in it. Put a selection in
+  another by name, take it out, wrap it, fit a boundary to its contents, and see what a shape stands
+  in from its panel.
+- **More names** — `internet gateway`, `nat gateway`, `egress`, `account`, `namespace` and `deployment`
+  each find their shape.
+- **Your agent** — It can draw, read and collapse all of these. It classifies only what you tell it to.
 
 #### Changed
 
 - A boundary grows when you drop a shape over its edge.
+- What you add goes where it belongs: into the selected boundary when you add it by name, and into the
+  boundary of the shape you add it beside. People, the Internet and outside systems go beside it.
+- A replica or standby put in another zone goes in the subnet that matches its own.
+- Connectors keep off a boundary's edge and title, and two arrows no longer meet head-on between shapes
+  stacked close together.
 - `kafka` offers a topic and a cluster, and `amazon msk` finds exactly that.
 - Mermaid arrows to a subgraph are kept, and end at its boundary.
+- PgBouncer and other database proxies are no longer called unusual in front of a database. A Proxy
+  there forwards queries.
+- **Upgrading** — Diagrams are now file format 45. Every earlier diagram opens as it was; one saved by
+  this version does not open in 2.1.
 
 ## [2.1.0] - 2026-12-29
 

@@ -55,7 +55,7 @@ export function useContinuation(interactive: boolean): void {
   const cycle = useUiStore((state) => state.continuationCycle);
   const recent = useUiStore((state) => state.continuationRecent);
   const interactionActive = useUiStore((state) => state.interactionActive);
-  const quickConnectOpen = useUiStore((state) => state.quickConnect !== null);
+  const quickConnectOpen = useUiStore((state) => state.quickConnect !== null || state.destinationMenu !== null);
   // The Pencil hides the ghost (`canvas.css`), and an offer nobody can see must not take Tab or `]`.
   const pencilActive = useUiStore((state) => state.pencil !== null);
 

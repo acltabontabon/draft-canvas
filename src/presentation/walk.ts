@@ -13,6 +13,7 @@
  * Pure: `document/` only, no React, no store.
  */
 import { displayNameFor } from '../document/factory';
+import { isFolded } from '../document/folding';
 import { LIMITS } from '../document/limits';
 import type { DraftDocument, DraftEdge, DraftFlow, DraftFlowStep, DraftNode } from '../document/types';
 
@@ -232,6 +233,8 @@ export function walkOfSelection(graph: Graph, picked: Picked): Walk | null {
     steps.length >= MIN_SELECTION_STEPS ? { about: 'selection', flow: flowOf(WALK_OF_SELECTION, title, steps) } : null;
 
   const shapes = picked.nodes.filter((id) => nodes.has(id));
+  // Everything a collapsed Boundary could tell of itself happens where nobody sees it.
+  if (picked.edges.length === 0 && shapes.length === 1 && isFolded(nodes.get(shapes[0]!))) return null;
   if (picked.edges.length === 0 && shapes.length === 1 && nodes.get(shapes[0]!)!.type !== 'group') {
     const from = shapes[0]!;
     return made(`From ${name(from)}`, arrowOrder(downstream(from, edges), nodes, from));

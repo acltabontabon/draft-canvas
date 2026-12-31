@@ -20,6 +20,7 @@ import { getMeasurer } from '../src/render/text/measure';
 import { DARK } from '../src/render/theme/tokens';
 import type { Shape } from '../src/render/displayList';
 import type { DraftEdge, DraftNode } from '../src/document/types';
+import { drawnConnectors } from './fixtures/routing/drawn';
 
 /**
  * Smart Routing's planning layer.
@@ -144,6 +145,33 @@ describe('routingPlan recognises a fan-out and gives it one shared spine', () =>
     // Side included: members disagreeing on it would render the one collapsed
     // caption twice, a few pixels apart, as a faint double image.
     expect(new Set(placements).size).toBe(1);
+  });
+});
+
+describe('a shared trunk and the edge of a boundary', () => {
+  const { nodes, edges } = fanOut(4);
+  const hub = nodes[0]!;
+  const trunkOf = (shapes: readonly DraftNode[]) => hub.x + hub.width + routingPlan(shapes, edges, 'transient').spineFor('e0')!.trunkGap;
+  const at = trunkOf(nodes);
+  const frame = (id: string, x: number, width: number) => createNode({ id, type: 'group', x, y: -200, width, height: 1400 });
+
+  it('stands beside the edge and not on it', () => {
+    // The hub in a subnet whose far side is where the trunk would be, and the others in one whose near side is.
+    for (const subnet of [frame('subnet', at - 600, 600), frame('subnet', at, 900)]) {
+      const off = Math.abs(trunkOf([...nodes, subnet]) - at);
+      expect(off).toBeGreaterThanOrEqual(10);
+      expect(off).toBeLessThanOrEqual(24);
+    }
+  });
+
+  it('stays where it was with an edge that is elsewhere, or that it only crosses', () => {
+    expect(trunkOf([...nodes, frame('wide', at - 900, 2000)])).toBe(at);
+    expect(trunkOf([...nodes, createNode({ id: 'low', type: 'group', x: at, y: 5000, width: 400, height: 400 })])).toBe(at);
+  });
+
+  it('stays on the edge when every place near it is one too', () => {
+    const frames = [-32, -24, -16, -8, 0, 8, 16, 24, 32].map((by, i) => frame(`f${i}`, at + by, 1200 - 2 * by));
+    expect(trunkOf([...nodes, ...frames])).toBe(at);
   });
 });
 
@@ -325,6 +353,19 @@ describe('a bundled route draws a shared trunk without moving any anchor', () =>
   it('marks where each fan-out member stops sharing and becomes its own branch', () => {
     const route = routeEdge(edges[0]!, nodeMap, { spine: plan.spineFor('e0') })!;
     expect(route.branchStart).toEqual({ x: 200 + plan.spineFor('e0')!.trunkGap, y: route.target.y });
+  });
+
+  it('brings the member nearly level with the stem onto it, rather than the stem\'s end to the member', () => {
+    // A short card its first publisher is twelve pixels out of line with, and a second one coming up from below:
+    // the first line used to get an arrowhead of its own, under the trunk's, and the trunk crossed it.
+    const box = (id: string, x: number, y: number, width: number, height: number) => createNode({ id, type: 'service', x, y, width, height });
+    const nodes = [box('payments', 0, 0, 176, 68), box('checkout', 0, 216, 176, 68), box('card', 350, -11, 214, 66)];
+    const edges = ['payments', 'checkout'].map((source) => createEdge({ id: source, source, target: 'card' }));
+    const [payments, checkout] = drawnConnectors(nodes, edges).map((drawn) => drawn.request);
+
+    expect(checkout!.target).toMatchObject({ side: 'left', y: 22 });
+    expect(payments!.target).toEqual(checkout!.target);
+    expect(payments!.source.y).toBe(22);
   });
 
   it('is byte-identical to the old route when no spine is supplied', () => {

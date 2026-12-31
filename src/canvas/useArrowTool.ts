@@ -3,6 +3,7 @@ import { useEffect, type RefObject } from 'react';
 import { sayOfArrow } from '../commands/arrowTool';
 import { isEditableTarget, isImeKeyEvent, overlayAboveCanvasIsOpen } from '../lib/isEditableTarget';
 import { asksForMenu } from '../lib/platform';
+import { drawnNodes } from '../store/drawn';
 import { useEditorStore } from '../store/editorStore';
 import { nodeIndex } from '../store/selectors';
 import { useUiStore } from '../store/uiStore';
@@ -96,8 +97,8 @@ export function useArrowTool(paneRef: RefObject<HTMLDivElement | null>, interact
       // A dot is its shape's, though half of it lies outside the shape.
       const dot = (event.target as Element).closest('.react-flow__handle');
       if (dot) return dot.closest('.react-flow__node')?.getAttribute('data-id') ?? undefined;
-      const { document, selection } = useEditorStore.getState();
-      return shapeAt(document.nodes, screenToFlowPosition({ x: at.clientX, y: at.clientY }), selection.nodes)?.id;
+      const state = useEditorStore.getState();
+      return shapeAt(drawnNodes(state), screenToFlowPosition({ x: at.clientX, y: at.clientY }), state.selection.nodes)?.id;
     };
     const travelled = (from: Spot, to: Spot) => Math.hypot(to.clientX - from.clientX, to.clientY - from.clientY) >= DRAW_THRESHOLD_PX;
 

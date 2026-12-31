@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react';
-import { artSlotOf, isOldApiCard, type DocumentStyle, type ShapeStyle, type StyleFit } from '../../document/style';
-import type { DraftNodeType } from '../../document/types';
+import { artSlotOf, isOldApiCard, olderKindOf, shapeKey as keyOf, type DocumentStyle, type ShapeStyle, type StyleFit } from '../../document/style';
+import type { DraftNodeType, ServiceKind } from '../../document/types';
 import { importSvgArt, MAX_SVG_BYTES, type SvgArtMode } from '../../import/svgArt';
+import { SERVICE_KIND_OPTION_LABELS } from '../../lib/nodeKindLabels';
 import { Button } from '../common/Button';
 import { Icon } from '../common/Icon';
 import { SegmentedControl } from '../common/SegmentedControl';
@@ -66,7 +67,9 @@ export function ShapeArtwork({ style, shapeKey: key, type, kind, what, family, e
   if (!slot) return null;
 
   const own = style.shapes?.[key];
-  const fromFamily = kind !== undefined && !own?.art && !own?.builtin ? style.shapes?.[type]?.art : undefined;
+  const olderKind = olderKindOf(type, kind);
+  const older = olderKind !== undefined && !own?.art && !own?.builtin ? style.shapes?.[keyOf(type, olderKind)] : undefined;
+  const fromFamily = kind !== undefined && !own?.art && !own?.builtin && !older?.art && !older?.builtin ? style.shapes?.[type]?.art : undefined;
   const kept = own?.art === undefined ? undefined : style.assets?.find((asset) => asset.id === own.art);
   const has = kept !== undefined && !isOldApiCard(type, kind, kept);
 
@@ -112,6 +115,8 @@ export function ShapeArtwork({ style, shapeKey: key, type, kind, what, family, e
             ? `This ${what} is drawn with your picture. Its name and its connectors stay where they are.`
             : own?.builtin
             ? `This ${what} keeps the built-in drawing.`
+            : older?.art
+            ? `Drawn with the picture chosen for ${SERVICE_KIND_OPTION_LABELS[olderKind as ServiceKind]}.`
             : fromFamily
             ? `Drawn with the picture chosen for ${family}.`
             : `Use an SVG picture of your own in place of the built-in drawing.`

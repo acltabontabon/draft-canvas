@@ -10,6 +10,8 @@
  * reviewer reads — that stays the review panel's job.
  */
 
+import { sameClassifications } from '../document/classifications';
+import { isFloor, type FoldedCard } from '../document/folding';
 import type { DraftEdge, DraftNode } from '../document/types';
 
 export interface AgentGhostView {
@@ -59,10 +61,14 @@ function nodeChanged(before: DraftNode, after: DraftNode): boolean {
     before.standsAs !== after.standsAs ||
     before.succession !== after.succession ||
     before.successionOrder !== after.successionOrder ||
+    // Drawn only while someone shows it, and still a change the review has to point at.
+    !sameClassifications(before.classifications, after.classifications) ||
     // A Junction linked or unlinked reads as "modified" in the text list; it needs a ghost to point at.
     before.link !== after.link ||
     before.code !== after.code ||
     before.language !== after.language ||
+    // A collapsed boundary says what it holds, which a change inside it rewrites.
+    (before as FoldedCard).holds !== (after as FoldedCard).holds ||
     // Styling can change the artwork without changing its box (for example, aligning a multiline
     // label). It still needs an after-image; otherwise review shows the unchanged label until Accept.
     before.annotation !== after.annotation ||
@@ -117,8 +123,9 @@ export function agentGhostDiff(before: AgentGhostView, after: AgentGhostView): A
   const modifiedGroups: DraftNode[] = [];
   for (const [id, node] of afterNodes) {
     const was = beforeNodes.get(id);
-    const added = node.type === 'group' ? addedGroups : addedNodes;
-    const modified = node.type === 'group' ? modifiedGroups : modifiedNodes;
+    // A collapsed boundary is drawn as the shape it looks like, not as a frame.
+    const added = isFloor(node) ? addedGroups : addedNodes;
+    const modified = isFloor(node) ? modifiedGroups : modifiedNodes;
     if (!was) added.push(node);
     else if (nodeChanged(was, node)) modified.push(node);
   }
@@ -127,7 +134,7 @@ export function agentGhostDiff(before: AgentGhostView, after: AgentGhostView): A
   const removedGroups: DraftNode[] = [];
   for (const [id, was] of beforeNodes) {
     if (afterNodes.has(id)) continue;
-    (was.type === 'group' ? removedGroups : removedNodes).push(was);
+    (isFloor(was) ? removedGroups : removedNodes).push(was);
   }
 
   const beforeEdges = new Map(before.edges.map((e) => [e.id, e]));
@@ -167,7 +174,7 @@ export function movedShapes(before: AgentGhostView, after: AgentGhostView): Move
     const from = was.get(node.id);
     // Only a shape that changes place: a boundary growing to fit a new member, or a box growing with
     // its label, is still where it was, and treating it as a move put a plain addition on the sheet.
-    if (from && node.type !== 'group' && (from.x !== node.x || from.y !== node.y)) moved.push({ node, from });
+    if (from && !isFloor(node) && (from.x !== node.x || from.y !== node.y)) moved.push({ node, from });
   }
   return moved;
 }

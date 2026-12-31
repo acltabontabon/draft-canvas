@@ -1,6 +1,7 @@
 import { useReactFlow, useReactFlowStoreApi } from '@xyflow/react';
 import { useCallback } from 'react';
 import { CAMERA_MS } from '../../../camera/moves';
+import { drawnLookup } from '../../../document/folding';
 import { boundsOf } from '../../../document/geometry';
 import { motionMs } from '../../../lib/motion';
 import { coveredBy, frameOverview } from '../../../presentation/framing';
@@ -32,8 +33,8 @@ export function useShowBesidePanel(): (ids: readonly string[], options?: { onlyI
   return useCallback(
     async (ids, options = {}) => {
       await nextPaint();
-      const wanted = new Set(ids);
-      const box = boundsOf(useEditorStore.getState().document.nodes.filter((node) => wanted.has(node.id)));
+      const shapes = drawnLookup(useEditorStore.getState().document.nodes);
+      const box = boundsOf(ids.flatMap((id) => shapes.get(id) ?? []));
       const pane = store.getState().domNode?.getBoundingClientRect();
       if (!box || !pane || pane.width <= 0 || pane.height <= 0) return;
       const cover = panelRect();

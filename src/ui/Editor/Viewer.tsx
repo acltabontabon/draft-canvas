@@ -1,9 +1,11 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { useReactFlow, useViewportStore } from '@xyflow/react';
+import { dimensionsOf } from '../../classifications/names';
 import { namedKey } from '../../commands/chords';
 import { effectiveConnectorText } from '../../document/edgeSemantics';
 import { displayNameFor } from '../../document/factory';
+import { drawnFor, drawnLookup, shownNodes } from '../../document/folding';
 import { linkLabel, webAddress } from '../../document/partContext';
 import { CAMERA_MS } from '../../camera/moves';
 import { LANDING_MAX_ZOOM } from '../../camera/view';
@@ -25,6 +27,7 @@ import { motionMs } from '../../lib/motion';
 import { PRODUCT } from '../../product';
 import { describeFlowStep } from '../../presentation/flowChrome';
 import { useStepVoice } from '../../presentation/useStepVoice';
+import { dimensionShown, hideClasses, showClasses } from '../../store/classView';
 import { useExplore } from '../../store/explore';
 import { nodeIndex } from '../../store/selectors';
 import { resolveFlowSteps, type FlowPlaybackController, type FlowPlaybackStep } from '../../presentation/useFlowPlayback';
@@ -97,6 +100,9 @@ export function Viewer({ session, playback, top, below, fitOnOpen, following, bu
   const source: ViewerSource = readOnly ? (readOnly.collaborative ? 'session' : 'shared') : 'own';
   const rooms = useMemo(() => collectRooms(file), [file]);
   const attachments = useMemo(() => readerAttachments(file), [file]);
+  const dimensions = useMemo(() => dimensionsOf(file), [file]);
+  const classView = useUiStore((state) => state.classView);
+  const classesShown = useEditorStore((state) => dimensionShown(state, classView) !== undefined);
   const { fitView, zoomIn, zoomOut, getViewport } = useReactFlow();
   const zoom = useViewportStore((state) => Math.round(state.transform[2] * 100));
   const viewWidth = useViewportStore((state) => state.width);
@@ -170,7 +176,7 @@ export function Viewer({ session, playback, top, below, fitOnOpen, following, bu
       // these inputs. When the pane settles after it (the heading laying out), fitting again
       // changed nothing a reader could see and was a second camera move: found in Firefox, as a
       // move of 0.008px.
-      const fit = fitCamera(useEditorStore.getState().document.nodes, { width: viewWidth, height: viewHeight }, readerPadding, LANDING_MAX_ZOOM);
+      const fit = fitCamera(shownNodes(useEditorStore.getState().document.nodes), { width: viewWidth, height: viewHeight }, readerPadding, LANDING_MAX_ZOOM);
       const now = getViewport();
       if (fit && Math.abs(fit.x - now.x) < 0.5 && Math.abs(fit.y - now.y) < 0.5 && Math.abs(fit.zoom - now.zoom) < 1e-3) return;
     }
@@ -284,7 +290,7 @@ export function Viewer({ session, playback, top, below, fitOnOpen, following, bu
     // A fit either way, so it is worked out again for the pane the room lands in: the heading above
     // the canvas gains a line inside a level, and the pane is that much shorter by then.
     const refit = ids ? { padding: REVEAL_PADDING, closest: LANDING_MAX_ZOOM, ids } : { padding: readerPadding, closest: LANDING_MAX_ZOOM };
-    const landing = !room ? null : fitCamera(ids ? room.nodes.filter((entry) => ids.includes(entry.id)) : room.nodes, pane, refit.padding, refit.closest);
+    const landing = !room ? null : fitCamera(ids ? ids.flatMap((id) => drawnLookup(room.nodes).get(id) ?? []) : shownNodes(room.nodes), pane, refit.padding, refit.closest);
     landedRoom.current = landing && pathKey(roomPath) !== pathKey(useEditorStore.getState().path) ? pathKey(roomPath) : null;
     pendingStep.current = null;
     setAttachment(null);
@@ -316,7 +322,8 @@ export function Viewer({ session, playback, top, below, fitOnOpen, following, bu
     if (!reveal && !changedRoom) return;
     useUiStore.getState().setPresentation({ framing: 'manual' });
     if (landed) return;
-    const ids = on(editor.document);
+    // As they are drawn: a shape inside a collapsed boundary is its card.
+    const ids = [...new Set(on(editor.document).map((id) => drawnFor(editor.document.nodes, id)))];
     requestAnimationFrame(() => { void fitView({ nodes: ids.map((id) => ({ id })), padding: REVEAL_PADDING, maxZoom: 1, duration: motionMs(CAMERA_MS.reader) }); });
   };
 
@@ -327,6 +334,8 @@ export function Viewer({ session, playback, top, below, fitOnOpen, following, bu
         closeAttachment();
         setContentsOpen(false);
         if (useEditorStore.getState().focus.active) useEditorStore.getState().exitFocus();
+        // One thing at a time: what was picked out of the legend first, then the legend.
+        else hideClasses();
         useEditorStore.getState().setSelection({ nodes: [], edges: [] });
         return;
       }
@@ -397,6 +406,8 @@ export function Viewer({ session, playback, top, below, fitOnOpen, following, bu
             const target = first.targets.find((target) => pathKey(target.path) === pathKey(path)) ?? first.targets[0];
             if (target) void revealAttachment(first, target, true);
           }}><span className="dc-reader-action-label">Attachments</span></Button>}
+          {/* Only in a diagram that classifies something; which of several is chosen in the legend itself. */}
+          {dimensions.length > 0 && <Button icon="tag" active={classesShown} aria-pressed={classesShown} onClick={() => (classesShown ? hideClasses() : showClasses(dimensions[0]!.name))}><span className="dc-reader-action-label">Classifications</span></Button>}
           {source === 'shared' && session.sharedLink && <Button variant="quiet" icon="lock" onClick={session.sharedLink.lock}>Lock</Button>}
           {source === 'shared' && <Button variant="quiet" icon="close" aria-label="Close shared diagram" onClick={() => void session.closeDocument()} />}
           {/* The person chose to look, in a window they can draw in: the way back is one press, in plain sight. */}
@@ -443,6 +454,7 @@ export function Viewer({ session, playback, top, below, fitOnOpen, following, bu
           <div>
             <h2>{detailTitle}</h2>
             {node?.technology && <p className="dc-reader-muted">{node.technology}</p>}
+            {node?.classifications && <p className="dc-reader-muted">{Object.entries(node.classifications).map(([dimension, value]) => `${dimension}: ${value}`).join(' · ')}</p>}
             <p>{node ? node.description || ((node.type === 'note' || node.type === 'text') ? node.text : '') : edge?.label || effectiveConnectorText(edge!)}</p>
             {node?.code && <ReadOnlyCode code={node.code} language={node.language ?? 'plaintext'} />}
             {node && explore && <ExploreLine nodeId={node.id} reading={explore} inside={null} onSources={() => {}} buildCommandContext={buildCommandContext} />}
@@ -477,7 +489,7 @@ export function Viewer({ session, playback, top, below, fitOnOpen, following, bu
   return (
     <>
       {document.nodes.length === 0 && <p className="dc-reader-empty">{source === 'shared' ? 'This shared diagram has no shapes.' : path.length > 0 ? 'Nothing is drawn inside this shape yet.' : 'Nothing is drawn here yet.'}</p>}
-      {!hinted && document.nodes.length > 0 && !playbackActive && attachment === null && <p className="dc-reader-hint" aria-hidden="true">{coarsePointer() ? 'Tap' : 'Click'} a shape to see its details</p>}
+      {!hinted && document.nodes.length > 0 && !playbackActive && attachment === null && !classesShown && <p className="dc-reader-hint" aria-hidden="true">{coarsePointer() ? 'Tap' : 'Click'} a shape to see its details</p>}
       <div className="dc-reader-camera"><Button icon="overview" aria-label="Fit diagram" onClick={fit} /><Button aria-label="Zoom out" onClick={() => changeZoom('out')}>−</Button><span>{zoom}%</span><Button icon="plus" aria-label="Zoom in" onClick={() => changeZoom('in')} /></div>
       {top && createPortal(header, top)}
       {below && createPortal(panels, below)}

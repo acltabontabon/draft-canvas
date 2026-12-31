@@ -1,6 +1,6 @@
 import { shapeForTechnology } from '../../../document/technologyKind';
 import { ALL_PRESETS, type Preset } from '../../../lib/presets';
-import { clusterProduct } from '../../../document/boundaryKinds';
+import { clusterProduct, type ClusterProduct } from '../../../document/boundaryKinds';
 import { answersName, clusterProducts, UNLISTED_TECHNOLOGIES } from '../../../lib/products';
 import { DATABASE_KIND_OPTION_LABELS, QUEUE_KIND_OPTION_LABELS, SERVICE_KIND_OPTION_LABELS } from '../../../lib/nodeKindLabels';
 import { GENERIC_TECHNOLOGY_ICON, technologyIcon, technologySuggestions } from '../../../nodes/technology';
@@ -63,25 +63,33 @@ function presetFor(technology: string, slug: string): { preset: Preset; known: b
 /** Self-hosted brokers people name when they mean a topic or a queue; a managed service is a cluster first. */
 const TOPIC_FIRST = new Set(['Apache Kafka', 'Redpanda', 'RabbitMQ']);
 
+/** The first thing a cluster of a product arrives with, where it is one thing: what it carries, or a connector it runs. */
+function firstInside({ holds, runs }: ClusterProduct): { word: string; holds: NonNullable<Preset['holds']> } | undefined {
+  if (runs === 'connectors') return { word: 'connector', holds: { type: 'service', text: 'Source Connector', start: { serviceKind: 'worker' } } };
+  if (holds === 'stream') return { word: 'topic', holds: { type: 'queue', text: 'Topic', start: { queueKind: 'stream' } } };
+  if (holds === 'queue') return { word: 'queue', holds: { type: 'queue', text: 'Queue', start: { queueKind: 'queue' } } };
+  return undefined;
+}
+
 /**
  * A product that runs as a cluster, as the Boundary it is: Amazon MSK holding its first topic, or
  * Amazon EKS waiting for what runs on it.
  */
 function clusterPreset(name: string): Preset {
-  const { holds } = clusterProduct(name)!;
+  const product = clusterProduct(name)!;
   const base = ALL_PRESETS.find((preset) => preset.type === 'group')!;
-  const held = holds === 'stream' ? 'topic' : 'queue';
+  const first = firstInside(product);
   return {
     id: `cluster:${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
-    label: `${name} cluster`,
+    label: `${name} ${product.runs ? 'runtime' : 'cluster'}`,
     type: 'group',
     shortcut: '',
-    hint: holds ? `Boundary · Cluster with a ${held}` : 'Boundary · Cluster',
-    description: holds ? `A cluster of ${name}, holding its first ${held}. Add more from the cluster.` : `A cluster of ${name}, for what runs on it.`,
+    hint: first ? `Boundary · Cluster with a ${first.word}` : 'Boundary · Cluster',
+    description: first ? `A cluster of ${name}, holding its first ${first.word}. Add more from the cluster.` : `A cluster of ${name}, for what runs on it.`,
     glyph: base.id,
     technology: name,
     start: { boundaryPreset: 'cluster' },
-    ...(holds ? { holds: { type: 'queue' as const, text: holds === 'stream' ? 'Topic' : 'Queue', start: { queueKind: holds } } } : {}),
+    ...(first ? { holds: first.holds } : {}),
   };
 }
 

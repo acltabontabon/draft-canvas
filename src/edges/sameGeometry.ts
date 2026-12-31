@@ -1,6 +1,8 @@
 import { categoryOf } from '../document/connectorSemantics';
 import { bandOf, BAND_WORD_FIELDS, sameBand } from '../document/queueGeometry';
+import { isFloor } from '../document/folding';
 import type { DraftEdge, DraftNode } from '../document/types';
+import { sameFloor } from './boundaryLines';
 import { sequenceAnchorRect } from './sequenceAnchors';
 import { OBSTACLE_REACH, rectOf } from './routing';
 
@@ -24,7 +26,7 @@ export function sameNodeGeometry(a: readonly DraftNode[], b: readonly DraftNode[
     const x = a[i]!;
     const y = b[i]!;
     if (x === y) continue;
-    if (x.id !== y.id || x.type !== y.type || x.x !== y.x || x.y !== y.y || x.width !== y.width || x.height !== y.height) {
+    if (x.id !== y.id || x.type !== y.type || x.x !== y.x || x.y !== y.y || x.width !== y.width || x.height !== y.height || !sameFloor(x, y)) {
       return false;
     }
     if (!sameEnds(x, y)) return false;
@@ -124,7 +126,7 @@ function dependenceBoxes(nodes: readonly DraftNode[], edges: readonly DraftEdge[
   const grow = (id: string, node: DraftNode) => {
     const box = around.get(id);
     if (!box) {
-      around.set(id, { left: node.x, top: node.y, right: node.x + node.width, bottom: node.y + node.height });
+      around.set(id, boxOf(node));
       return;
     }
     box.left = Math.min(box.left, node.x);
@@ -149,9 +151,21 @@ function dependenceBoxes(nodes: readonly DraftNode[], edges: readonly DraftEdge[
   }));
 }
 
+const boxOf = ({ x, y, width, height }: DraftNode): Box => ({ left: x, top: y, right: x + width, bottom: y + height });
+
 /** Touching counts: a box is only ever too big, never too small. */
-const meets = (node: DraftNode, box: Box) =>
-  node.x <= box.right && node.x + node.width >= box.left && node.y <= box.bottom && node.y + node.height >= box.top;
+const meets = (a: Box, b: Box) => a.left <= b.right && a.right >= b.left && a.top <= b.bottom && a.bottom >= b.top;
+
+/**
+ * What of a shape the plans read, as boxes: all of it, or a boundary's four edges. A boundary is no
+ * obstacle, but a line is drawn beside its edge and not on it (`boundaryLines.ts`). Its title is right
+ * under the top one, well within `PLAN_REACH`.
+ */
+const readOf = (node: DraftNode): Box[] => {
+  const box = boxOf(node);
+  if (!isFloor(node)) return [box];
+  return [{ ...box, right: box.left }, { ...box, left: box.right }, { ...box, bottom: box.top }, { ...box, top: box.bottom }];
+};
 
 interface StrayVerdict {
   previous: readonly DraftNode[];
@@ -164,7 +178,7 @@ const strayVerdicts = new WeakMap<readonly DraftNode[], StrayVerdict>();
 /**
  * Whether `next` differs from `previous` only in where (or how big) shapes are that nothing is
  * joined to and no connector's plan reads — a stray note or text, a shape just dropped on open
- * canvas, a boundary with no connectors of its own.
+ * canvas, a boundary with no connectors of its own and none near its edges.
  *
  * Every plan built for `previous` is then the plan for `next`, exactly: each is a function of the
  * connectors' own shapes, their order, and the obstacle lists the shapes near them make, and none of
@@ -187,7 +201,7 @@ function judgeStrayMoves(previous: readonly DraftNode[], next: readonly DraftNod
     const x = previous[i]!;
     const y = next[i]!;
     if (x === y) continue;
-    if (x.id !== y.id || x.type !== y.type) return false;
+    if (x.id !== y.id || x.type !== y.type || !sameFloor(x, y)) return false;
     // A shape whose glyph or caption category changed in place has moved its connectors' ends.
     if (x.x !== y.x || x.y !== y.y || x.width !== y.width || x.height !== y.height || !sameEnds(x, y)) moved.push(i);
   }
@@ -198,12 +212,9 @@ function judgeStrayMoves(previous: readonly DraftNode[], next: readonly DraftNod
     joined.add(edge.source);
     joined.add(edge.target);
   }
-  // A boundary is read by no plan except as an end of a connector.
-  const shapes = moved.filter((i) => next[i]!.type !== 'group');
   for (const i of moved) if (joined.has(next[i]!.id)) return false;
-  if (shapes.length === 0) return true;
   const boxes = dependenceBoxes(next, edges);
-  return shapes.every((i) => !boxes.some((box) => meets(previous[i]!, box) || meets(next[i]!, box)));
+  return moved.every((i) => [...readOf(previous[i]!), ...readOf(next[i]!)].every((part) => !boxes.some((box) => meets(part, box))));
 }
 
 /** `sameNodeGeometry`, or a difference in nothing but stray shapes — see `onlyStrayShapesMoved`. For

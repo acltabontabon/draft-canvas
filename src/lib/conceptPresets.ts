@@ -40,11 +40,18 @@ interface Concept {
   /**
    * Other things people type for it. Matched from the start of a word.
    *
+   * Leave out a product that starts like another one: `technologyShapes` answers it with the product
+   * itself, and "kafka connect" here put Source Connector above Apache Kafka for "kafka".
+   *
    * None may begin with another entry's name, or with the first word of one. A keyword typed from
    * its start outranks a title in `⌘K` (an "Add …" title spends that bonus on its verb), so "tls
    * termination" on Reverse Proxy took "tls" from TLS Certificate, and "firewall" on WAF took it
    * from Firewall. Put the word later in the phrase ("terminates tls") and it still finds the
    * entry, after the one actually called that. `tests/commands-registry.test.ts` holds this.
+   *
+   * "Database" is the exception, and the reason `conceptShapes` puts what goes by a word before what
+   * is only called something longer that starts with it: a Database Proxy is not what anybody typing
+   * "database" is after.
    */
   keywords: string[];
 }
@@ -67,12 +74,21 @@ const CONCEPTS: Concept[] = [
 
   // What one of those, or a plain Service, is usually called.
   { label: 'Reverse Proxy', type: 'service', start: { serviceKind: 'proxy' }, named: true, description: 'A proxy in front of your services: clients talk to it, not to them.', keywords: ['nginx', 'terminates tls', 'ssl termination', 'edge'] },
-  { label: 'Forward Proxy', type: 'service', start: { serviceKind: 'proxy' }, named: true, description: 'A proxy your services call out through.', keywords: ['egress', 'outbound', 'squid', 'http proxy'] },
+  { label: 'Forward Proxy', type: 'service', start: { serviceKind: 'proxy' }, named: true, description: 'A proxy your services call out through.', keywords: ['outbound', 'squid', 'http proxy'] },
+  // A kind, and listed with the names all the same: "proxy" means the ordinary ones first.
+  { label: 'Database Proxy', type: 'service', start: { serviceKind: 'database-proxy' }, description: 'What services reach a database through: it shares connections, or picks which database answers.', keywords: ['db proxy', 'pools connections', 'query router', 'read write splitting'] },
+  { label: 'Connection Pooler', type: 'service', start: { serviceKind: 'database-proxy' }, named: true, description: 'Keeps a few connections to a database open and shares them among many callers.', keywords: ['connection pool', 'connection pooling', 'pooler', 'pooling'] },
+  { label: 'CDC Connector', type: 'service', start: { serviceKind: 'worker' }, named: true, description: 'Reads a database’s change log and passes each change on. An arrow into it from the database says so.', keywords: ['change data capture', 'reads the change log', 'log based replication', 'transactional outbox relay'] },
+  { label: 'Source Connector', type: 'service', start: { serviceKind: 'worker' }, named: true, description: 'Brings data from somewhere else into a topic.', keywords: ['jdbc', 'brings data in', 'ingestion'] },
+  { label: 'Sink Connector', type: 'service', start: { serviceKind: 'worker' }, named: true, description: 'Takes what arrives on a topic and writes it somewhere else.', keywords: ['writes data out', 'exports data'] },
   { label: 'CDN', type: 'service', start: { serviceKind: 'proxy' }, named: true, description: 'A content delivery network: an edge proxy that caches close to the client.', keywords: ['content delivery network', 'edge cache', 'static assets'] },
   { label: 'WAF', type: 'service', start: { serviceKind: 'firewall' }, named: true, description: 'A web application firewall inspecting requests on the way in.', keywords: ['application firewall', 'filter', 'owasp'] },
   { label: 'Sidecar', type: 'service', start: { serviceKind: 'proxy' }, named: true, description: 'A helper that runs beside one service and handles its traffic. Draw both inside a Pod.', keywords: ['service mesh', 'mesh', 'istio', 'linkerd', 'dapr'] },
   { label: 'Ingress', type: 'service', start: { serviceKind: 'gateway' }, named: true, description: 'Where traffic enters a cluster and is routed by host and path.', keywords: ['ingress controller', 'kubernetes', 'k8s', 'entry'] },
-  { label: 'VPN', type: 'service', start: { serviceKind: 'gateway' }, named: true, description: 'A private way in over a public network.', keywords: ['wireguard', 'openvpn', 'ipsec', 'site to site', 'remote access'] },
+  { label: 'Egress', type: 'service', start: { serviceKind: 'gateway' }, named: true, description: 'The one way out of a cluster or a network, where what leaves can be watched and allowed.', keywords: ['egress gateway', 'way out', 'outbound traffic'] },
+  { label: 'Internet Gateway', type: 'service', start: { serviceKind: 'gateway' }, named: true, description: 'Joins a network to the internet, both ways.', keywords: ['igw', 'way in and out'] },
+  { label: 'NAT Gateway', type: 'service', start: { serviceKind: 'gateway' }, named: true, description: 'Lets what is in a private subnet call out, and lets nothing in.', keywords: ['nat', 'address translation', 'snat', 'outbound only'] },
+  { label: 'VPN', type: 'service', start: { serviceKind: 'gateway' }, named: true, description: 'A private way in over a public network.', keywords: ['vpn gateway', 'wireguard', 'openvpn', 'ipsec', 'site to site', 'remote access'] },
   { label: 'DNS', type: 'service', start: { serviceKind: 'generic' }, named: true, description: 'Turns a name into the address to call.', keywords: ['resolver', 'nameserver', 'name server', 'hostname', 'route 53'] },
   { label: 'BFF', type: 'service', start: { serviceKind: 'api' }, named: true, description: 'A backend for one frontend: composes the services its screens need.', keywords: ['backend for frontend', 'aggregator'] },
   { label: 'Identity Provider', type: 'service', start: { serviceKind: 'external' }, named: true, description: 'Signs people in and issues the tokens services trust.', keywords: ['idp', 'sso', 'auth', 'authentication', 'oauth', 'oidc', 'saml', 'login'] },
@@ -112,8 +128,8 @@ const CONCEPTS: Concept[] = [
   { label: 'System Actor', type: 'actor', start: { actorKind: 'system' }, description: 'Another system acting as a participant.', keywords: ['machine', 'client system', 'service account'] },
 
   // Component kinds.
-  { label: 'Module', type: 'component', start: { componentKind: 'module' }, description: 'An internal subdivision of one deployment.', keywords: ['package', 'library', 'namespace'] },
-  { label: 'Adapter', type: 'component', start: { componentKind: 'adapter' }, description: 'Translates between the core and something outside it.', keywords: ['hexagonal', 'driver', 'connector', 'anti-corruption'] },
+  { label: 'Module', type: 'component', start: { componentKind: 'module' }, description: 'An internal subdivision of one deployment.', keywords: ['package', 'library', 'code namespace'] },
+  { label: 'Adapter', type: 'component', start: { componentKind: 'adapter' }, description: 'Translates between the core and something outside it.', keywords: ['hexagonal', 'driver', 'a connector', 'anti-corruption'] },
   { label: 'Port', type: 'component', start: { componentKind: 'port' }, description: 'A contract: an interface one side defines and the other implements.', keywords: ['interface', 'contract', 'hexagonal'] },
 
   // Artifact kinds, and the files people actually name.
@@ -150,10 +166,14 @@ const CONCEPTS: Concept[] = [
   { label: 'System', type: 'group', start: { boundaryPreset: 'system' }, named: true, description: 'One system, and what it is made of.', keywords: ['platform', 'product'] },
   { label: 'Domain', type: 'group', start: { boundaryPreset: 'domain' }, named: true, description: 'One part of the business, and what belongs to it.', keywords: ['bounded context', 'ddd', 'subdomain'] },
   { label: 'Network', type: 'group', start: { boundaryPreset: 'network' }, named: true, description: 'One network, and what is on it.', keywords: ['lan', 'network zone', 'network segment'] },
-  { label: 'Public Cloud', type: 'group', start: { boundaryPreset: 'deployment' }, named: true, description: 'Everything that runs with one cloud provider.', keywords: ['cloud provider', 'cloud account', 'subscription'] },
+  { label: 'Public Cloud', type: 'group', start: { boundaryPreset: 'deployment' }, named: true, description: 'Everything that runs with one cloud provider.', keywords: ['aws', 'azure', 'gcp', 'a cloud provider'] },
+  { label: 'Account', type: 'group', start: { boundaryPreset: 'deployment' }, named: true, description: 'One account, subscription or project with a cloud provider, and what runs in it.', keywords: ['aws account', 'azure subscription', 'gcp project', 'cloud account', 'landing zone'] },
   { label: 'On-Premises', type: 'group', start: { boundaryPreset: 'deployment' }, named: true, description: 'What runs on machines of your own.', keywords: ['on prem', 'onprem', 'own data center', 'a private cloud'] },
-  { label: 'Pod', type: 'group', start: { boundaryPreset: 'deployment' }, named: true, description: 'Containers deployed together: a service and its sidecars.', keywords: ['kubernetes', 'k8s', 'service and sidecar', 'containers', 'deployment'] },
+  { label: 'Pod', type: 'group', start: { boundaryPreset: 'deployment' }, named: true, description: 'Containers deployed together: a service and its sidecars.', keywords: ['kubernetes', 'k8s', 'service and sidecar', 'containers'] },
+  { label: 'Namespace', type: 'group', start: { boundaryPreset: 'group' }, named: true, description: 'One named part of a cluster, and what runs in it.', keywords: ['kubernetes', 'k8s'] },
+  { label: 'Deployment', type: 'group', start: { boundaryPreset: 'deployment' }, named: true, description: 'Where something runs: one runtime, one machine, or the copies of one workload.', keywords: ['kubernetes', 'k8s', 'replica set', 'runtime environment'] },
   { label: 'Cluster', type: 'group', start: { boundaryPreset: 'cluster' }, named: true, description: 'Several machines working as one, and what they hold or run.', keywords: ['kubernetes', 'k8s', 'nodes'] },
+  { label: 'Connector Runtime', type: 'group', start: { boundaryPreset: 'cluster' }, named: true, description: 'Where source and sink connectors run: a Kafka Connect cluster, or a managed one. Optional: a connector can be drawn on its own.', keywords: ['runs connectors', 'connect cluster'] },
   { label: 'VPC', type: 'group', start: { boundaryPreset: 'network' }, named: true, description: 'One private network.', keywords: ['virtual private cloud', 'vnet', 'isolated network'] },
   { label: 'Subnet', type: 'group', start: { boundaryPreset: 'subnet' }, named: true, description: 'One part of a network.', keywords: ['cidr block', 'subnetwork'] },
   { label: 'Public Subnet', type: 'group', start: { boundaryPreset: 'public-subnet' }, named: true, description: 'A part of a network the internet can reach.', keywords: ['public facing', 'web facing subnet'] },
@@ -220,7 +240,7 @@ export const CONCEPT_PRESETS: Preset[] = ENTRIES.map((entry) => entry.preset);
  * its list. In the order a system is usually drawn in, from the people using it inwards.
  */
 export const PICTURED_SERVICES: Preset[] = (
-  ['web-app', 'mobile-app', 'internet', 'firewall', 'gateway', 'load-balancer', 'api', 'proxy', 'worker', 'function', 'scheduler', 'server', 'external'] as const
+  ['web-app', 'mobile-app', 'internet', 'firewall', 'gateway', 'load-balancer', 'api', 'proxy', 'database-proxy', 'worker', 'function', 'scheduler', 'server', 'external'] as const
 ).map((kind) => ENTRIES.find(({ preset }) => preset.start?.serviceKind === kind && preset.text === undefined)!.preset);
 
 /** The other names a concept answers to, for the palette's own matcher. */
@@ -236,7 +256,9 @@ const LIMIT = 6;
  * one of its other names ("rev pro" is a Reverse Proxy; "tls" is a TLS Certificate): "contains
  * these letters" finds far too much in a table this size. A name that starts with what was typed is
  * the best answer, then something that goes by exactly that ("cloud" is the Internet before it is a
- * Public Cloud), then a name that has it further in, then an alias that begins with it.
+ * Public Cloud), then a name that has it further in, then an alias that begins with it. The first two
+ * change places where what was typed is a whole word of a longer name: "database" is what people call
+ * a SQL Database before it is the start of Database Proxy.
  */
 export function conceptShapes(query: string): Preset[] {
   const typed = wordsOf(query);
@@ -250,7 +272,8 @@ export function conceptShapes(query: string): Preset[] {
       return typed.every((word) => parts.some((part) => part.startsWith(word)));
     });
     if (!inName && keyword === undefined) return;
-    const rank = entry.name === whole ? 0 : entry.name.startsWith(whole) ? 1 : entry.keywords.includes(whole) ? 2 : inName ? 3 : 4;
+    const goesBy = entry.keywords.includes(whole);
+    const rank = entry.name === whole ? 0 : entry.name.startsWith(`${whole} `) ? 2 : entry.name.startsWith(whole) ? 1 : goesBy ? 1.5 : inName ? 3 : 4;
     ranked.push({ preset: entry.preset, rank, order });
   });
   return ranked

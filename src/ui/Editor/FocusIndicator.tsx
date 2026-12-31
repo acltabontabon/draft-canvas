@@ -33,7 +33,8 @@ export function FocusIndicator() {
     if (question) settleAnswer();
   }, [question, answer, focus.nodeIds, focus.edgeIds]);
 
-  if (!focus.active) return null;
+  // Picked from a classification's legend, which says what is lit and is the way to let it go.
+  if (!focus.active || focus.declared) return null;
 
   const close = <Button icon="close" variant="quiet" aria-label="Exit spotlight" title="Exit spotlight (Esc)" onClick={exitFocus} />;
 

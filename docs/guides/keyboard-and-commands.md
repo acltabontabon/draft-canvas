@@ -121,6 +121,10 @@ A few commands worth knowing, each explained in its own guide:
 | Shapes selected | Align, distribute and match sizes; **Tidy up selection**; **Lock position** | [Line things up](layout.md#line-things-up) |
 | One Service, Data Store, Queue, Actor, Component or Artifact | **Draw this in another view…**, then **Where else is this?** and **Make this its own thing** | [Draw one thing in more than one view](depth.md#draw-one-thing-in-more-than-one-view) |
 | Shapes or connectors selected | **Colour…**, one colour for all of them, picked by name | [Appearance](shapes-and-connectors.md#appearance) |
+| Shapes or boundaries selected | **Put in boundary…**, **Take out of …**, **Fit to contents**, **Collapse** | [Boundaries inside boundaries](shapes-and-connectors.md#boundaries-inside-boundaries) |
+| Shapes or boundaries selected | **Classify…**, then **Show classifications** and **Edit classifications…** | [Classifications](shapes-and-connectors.md#classifications) |
+| A database, or a connector to one | **Add connection pooler**, **Add CDC connector**, **Insert connection pooler** | [Databases](shapes-and-connectors.md#databases-poolers-and-change-data-capture) |
+| A service, once the view has a topic or a queue | **Publish to…** and **Consume from…** | [To a topic in a cluster](shapes-and-connectors.md#to-a-topic-in-a-cluster) |
 | A connected shape | **What does this reach?**, **What reaches this?**, **What's around this?** and **Which flows include this?**, lit on the canvas until `Esc` | [Ask about one shape](checking-a-diagram.md#ask-about-one-shape) |
 | Any diagram | **Connect a source…**, and **Sources** once the diagram lists one | [Connected sources](connected-sources.md#connect-a-source) |
 | Any diagram | **View only**, to read without editing until you press **Edit** | [Where you can edit](viewing.md) |

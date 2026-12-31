@@ -60,8 +60,8 @@ const NEVER_SUGGESTED: ReadonlySet<string> = new Set(['delete', 'delete-keep-lin
 /** Several things: make them one, line them up. */
 const MULTI_ACTIONS = ['junctions-link', 'group', 'arrange-selection', 'align-left', 'align-top', 'match-width', 'duplicate', 'lock-position', 'spotlight', 'copy', 'export-selection'] as const;
 
-/** One connector: say what it means, then which way it runs. */
-const CONNECTOR_ACTIONS = ['edit-text', 'edge-semantic', 'edge-reverse', 'edge-add-to-flow', 'edge-async', 'edge-response', 'spotlight'] as const;
+/** One connector: say what it means, then the topic of a cluster it ends at or the proxy its database is reached through, where there is one, then which way it runs. */
+const CONNECTOR_ACTIONS = ['edit-text', 'edge-semantic', 'edge-destination', 'edge-through-proxy', 'edge-reverse', 'edge-add-to-flow', 'edge-async', 'edge-response', 'spotlight'] as const;
 
 /** A presentation offers only moving through it; the registry lists those in the order they matter. */
 const PRESENTING = 'Presenting';

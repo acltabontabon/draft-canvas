@@ -82,6 +82,10 @@ export const LIMITS = {
   maxReplyByLength: 60,
   /** Who looks after a part ("Payments team"): a few words, not an org chart. */
   maxOwnerLength: 80,
+  /** Classifications on one element: the few ways a diagram is read by, not a set of tags. */
+  maxClassifications: 8,
+  /** The name of a classification or of a value in one ("Compliance scope", "Pending assessment"). */
+  maxClassificationLength: 40,
   /** Links on one shape: a runbook and a design note, not a bookmark list. */
   maxNodeLinks: 5,
   maxLinkUrlLength: 2048,

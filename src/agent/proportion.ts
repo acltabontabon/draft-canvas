@@ -164,7 +164,7 @@ export function proportionFindings(
     }
     const caption = connectorCaptionText(edge, categoryOf(source), categoryOf(target));
     if (!caption) continue;
-    const fitted = fittedConnectorCaption(caption.text, ctx.measurer, route.labelRoom);
+    const fitted = fittedConnectorCaption(caption.text, ctx.measurer, route.labelRoom, caption.short);
     if (!fitted || fitted.truncated) findings.push({ kind: 'hidden-caption', id: edge.id });
   }
 

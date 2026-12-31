@@ -1,3 +1,4 @@
+import { foldedAway, isFloor, shownNodes } from './folding';
 import { inkAbsolutePoints, inkOf, translateInk } from './ink';
 import { LIMITS } from './limits';
 import { clamp } from '../lib/math';
@@ -7,7 +8,8 @@ import type { DraftDocument, DraftNode } from './types';
  * Making room: everything past a line across the view moves away from it (or back toward it), the
  * way pushing books along a shelf opens a gap without touching the ones before it. A boundary the
  * line passes through stretches with what it holds; a connector's own bends past the line go along.
- * Nothing before the line moves, and nothing is laid out again.
+ * Nothing before the line moves, and nothing is laid out again. A collapsed boundary is a shape like any
+ * other: it moves whole, and what is inside it with it (`collapse.ts`'s `keepFolded`).
  */
 
 export type RoomAxis = 'x' | 'y';
@@ -38,11 +40,11 @@ const onCanvas = (value: number) => clamp(value, -LIMITS.maxCoordinate, LIMITS.m
  */
 export function roomToClose(doc: Pick<DraftDocument, 'nodes'>, axis: RoomAxis, at: number): number {
   let room = Infinity;
-  for (const node of doc.nodes) {
+  for (const node of shownNodes(doc.nodes)) {
     const start = startOf(node, axis);
     const end = start + sizeOf(node, axis);
     if (start >= at) room = Math.min(room, start - at);
-    else if (node.type === 'group' && end > at) room = Math.min(room, Math.max(0, end - at - BOUNDARY_KEEPS));
+    else if (isFloor(node) && end > at) room = Math.min(room, Math.max(0, end - at - BOUNDARY_KEEPS));
   }
   return Number.isFinite(room) ? room : 0;
 }
@@ -56,7 +58,8 @@ export function roomToClose(doc: Pick<DraftDocument, 'nodes'>, axis: RoomAxis, a
  * `delta` itself when nothing is locked.
  */
 function aroundLocked(doc: DraftDocument, axis: RoomAxis, at: number, delta: number): number {
-  const locked = doc.nodes.filter((node) => node.held === true);
+  const shown = shownNodes(doc.nodes);
+  const locked = shown.filter((node) => node.held === true);
   if (locked.length === 0 || delta === 0) return delta;
   const across: RoomAxis = axis === 'x' ? 'y' : 'x';
   const byId = new Map(locked.map((node) => [node.id, node]));
@@ -67,7 +70,7 @@ function aroundLocked(doc: DraftDocument, axis: RoomAxis, at: number, delta: num
     for (let up = node.parentId; up !== undefined && !holding.has(up); up = all.get(up)?.parentId) holding.add(up);
   }
   let room = Math.abs(delta);
-  for (const node of doc.nodes) {
+  for (const node of shown) {
     if (node.held === true || startOf(node, axis) < at) continue;
     if (holding.has(node.id)) return 0;
     const start = startOf(node, axis);
@@ -78,7 +81,7 @@ function aroundLocked(doc: DraftDocument, axis: RoomAxis, at: number, delta: num
       room = Math.min(room, Math.max(0, within));
     }
     for (const wall of locked) {
-      if (wall === frame || wall.type === 'group') continue;
+      if (wall === frame || isFloor(wall)) continue;
       // Only what it would run into: a locked shape in another row is passed, not met.
       if (startOf(wall, across) >= startOf(node, across) + sizeOf(node, across) || startOf(wall, across) + sizeOf(wall, across) <= startOf(node, across)) continue;
       const wallStart = startOf(wall, axis);
@@ -95,9 +98,10 @@ export function makeRoom(doc: DraftDocument, push: RoomPush): DraftDocument {
   const delta = aroundLocked(doc, axis, at, Math.round(Math.max(push.delta, -roomToClose(doc, axis, at))));
   if (delta === 0) return doc;
   let changed = false;
+  const away = foldedAway(doc.nodes);
   const nodes = doc.nodes.map((node) => {
     // A position-locked shape stays where it is; the rest of the diagram opens up around it.
-    if (node.held === true) return node;
+    if (node.held === true || away.has(node.id)) return node;
     const start = startOf(node, axis);
     if (start >= at) {
       const moved = onCanvas(start + delta);
@@ -105,7 +109,7 @@ export function makeRoom(doc: DraftDocument, push: RoomPush): DraftDocument {
       changed = true;
       return axis === 'x' ? { ...node, x: moved } : { ...node, y: moved };
     }
-    if (node.type === 'group' && start + sizeOf(node, axis) > at) {
+    if (isFloor(node) && start + sizeOf(node, axis) > at) {
       // Stretched no bigger than a shape can be, for the same reason.
       const size = Math.min(sizeOf(node, axis) + delta, LIMITS.maxNodeSize);
       if (size === sizeOf(node, axis)) return node;

@@ -4,6 +4,7 @@ import { peekSubject, type PresentationHostKind } from '../../presentation/prese
 import { useEditorStore } from '../../store/editorStore';
 import { selectEdge, selectNode } from '../../store/selectors';
 import { useUiStore } from '../../store/uiStore';
+import { isFloor } from '../../document/folding';
 
 /** How long the pointer rests on a shape before it tells what it carries: long enough that crossing
  *  the diagram on the way somewhere else never opens anything. */
@@ -82,7 +83,7 @@ export function useAttachmentPeek(enabled: boolean): PeekHost | null {
         if (!node || !peekSubject('node', node) || selection.nodes.includes(nodeId)) return null;
         // A boundary or a sequence diagram is mostly room for other things: resting anywhere inside
         // one is not asking about it. Its own attachment tab is.
-        if ((node.type === 'group' || node.type === 'sequence') && !under?.closest('.dc-attachment-badge')) return null;
+        if ((isFloor(node) || node.type === 'sequence') && !under?.closest('.dc-attachment-badge')) return null;
         return `node:${nodeId}`;
       }
       // A connector is hit by geometry, not by the DOM (`edgePick.ts`): the canvas already knows which

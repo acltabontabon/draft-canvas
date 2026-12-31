@@ -132,6 +132,7 @@ function elementFor(spec: NodeSpec, ctx: DescribeContext, parentId?: string): Dr
   if (spec.proposed) node.proposed = true;
   if (spec.owner) node.owner = spec.owner;
   if (spec.links?.length) node.links = spec.links;
+  if (spec.classifications) node.classifications = spec.classifications;
   // How it stands among others like it, kept as a load keeps it (`document/standing.ts`).
   Object.assign(node, standingOfNode(spec as unknown as Record<string, unknown>, node));
   const attachments = attachmentsOf(spec.attachments);
@@ -843,6 +844,7 @@ export function boundaryFor(g: RoomSpec['groups'][number]): DraftNode {
     ...(g.technology ? { technology: g.technology } : {}),
     ...(g.replicas ? { replicas: g.replicas } : {}),
     ...(g.failureDomain ? { failureDomain: g.failureDomain } : {}),
+    ...(g.classifications ? { classifications: g.classifications } : {}),
   };
 }
 

@@ -58,6 +58,8 @@ const stream = (id: string): Spec => ({ id, type: 'queue', queueKind: 'stream' }
 const dlq = (id: string): Spec => ({ id, type: 'queue', queueKind: 'queue', deliveryRole: 'dead-letter' });
 const worker = (id: string): Spec => ({ id, type: 'service', serviceKind: 'worker' });
 const gateway = (id: string): Spec => ({ id, type: 'service', serviceKind: 'gateway' });
+const databaseProxy = (id: string): Spec => ({ id, type: 'service', serviceKind: 'database-proxy' });
+const cdc = (id: string): Spec => ({ id, type: 'service', serviceKind: 'worker', text: 'CDC Connector' });
 const webApp = (id: string): Spec => ({ id, type: 'service', serviceKind: 'web-app' });
 const scheduler = (id: string): Spec => ({ id, type: 'service', serviceKind: 'scheduler' });
 const database = (id: string): Spec => ({ id, type: 'database' });
@@ -501,6 +503,8 @@ const RULE_ANCHORS: Record<string, DraftDocument> = {
   // path belongs to whoever reads it.
   'stream-consumer-dead-letter': graph([service('p'), stream('s'), worker('t')], [['p', 's'], ['s', 't']]),
   'gateway-route': graph([actor('p'), gateway('t')], [['p', 't']]),
+  'database-proxy-store': graph([service('p'), databaseProxy('t')], [['p', 't']]),
+  'change-log-stream': graph([database('p'), cdc('t')], [['p', 't']]),
   'scheduler-trigger-service': graph([scheduler('t')], []),
   'scheduler-trigger-worker': graph([scheduler('t')], []),
   'object-storage-fan-out-queue': graph([service('p'), objectStorage('t')], [['p', 't']]),
@@ -716,7 +720,7 @@ describe('ambiguity — never silently empty when asked', () => {
     gateway: gateway('t'),
     scheduler: scheduler('t'),
     ...Object.fromEntries(
-      (['api', 'load-balancer', 'proxy', 'firewall', 'function', 'server', 'web-app', 'mobile-app', 'internet'] as const).map((serviceKind) => [serviceKind, { id: 't', type: 'service', serviceKind } as Spec]),
+      (['api', 'load-balancer', 'proxy', 'database-proxy', 'firewall', 'function', 'server', 'web-app', 'mobile-app', 'internet'] as const).map((serviceKind) => [serviceKind, { id: 't', type: 'service', serviceKind } as Spec]),
     ),
     actor: actor('t'),
     component: component('t'),
@@ -1160,10 +1164,9 @@ describe('materialize — a suggestion lands where its connector is straight and
     expect(points.every((p) => Math.abs(p.y - points[0]!.y) < 0.5) || points.every((p) => Math.abs(p.x - points[0]!.x) < 0.5)).toBe(false);
   });
 
-  it('leaves addConsumer and addDeadLetterQueue where they were: level boxes, for `horizontalAnchorsFor`', () => {
+  it('sets boxes level by their tops where no alignment is asked for, as `addDeadLetterQueue` wants', () => {
     const doc = graph([service('s'), queue('q')], [['s', 'q']]);
     const host = doc.nodes.find((n) => n.id === 'q')!;
-    // `placeNear` without `align` is the fixed offset those two commands use.
     expect(placeNear(doc, host, defaultSizeFor('service'), 40).y).toBe(host.y);
   });
 });

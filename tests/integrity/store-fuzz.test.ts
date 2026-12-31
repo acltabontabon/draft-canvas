@@ -1,23 +1,26 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as fc from 'fast-check';
 import { fileOf, useEditorStore } from '../../src/store/editorStore';
-import { clock, op, reset, run } from './fuzz-ops';
-import { brokenInvariants, contentOf, reloadDifferences } from './support';
+import { shownNodes } from '../../src/document/folding';
+import { boundariesSession, clock, op, reset, run } from './fuzz-ops';
+import { brokenDrawing, brokenInvariants, contentOf, reloadDifferences } from './support';
 
 /**
- * Random sequences of the editor's own actions, held to three things after every step:
+ * Random sequences of the editor's own actions, held to four things after every step:
  *
  *  1. the file is structurally whole, in every room (`brokenInvariants`);
- *  2. saving it and opening it again changes nothing and reports no repair (`reloadDifferences`);
- *  3. undo all the way back gives the file it started as, and redo all the way gives the file it
+ *  2. what is drawn of it leaves no connector out and leads none to a shape that is not there to see
+ *     (`brokenDrawing`), whatever is collapsed;
+ *  3. saving it and opening it again changes nothing and reports no repair (`reloadDifferences`);
+ *  4. undo all the way back gives the file it started as, and redo all the way gives the file it
  *     ended as, with every stop on the way a file that was really on screen.
  */
 const store = useEditorStore;
 
-/** The selection names only what the room on screen holds. */
+/** The selection names only what the room on screen shows: nothing inside a collapsed Boundary. */
 function strandedSelection(): string[] {
   const { document, selection } = store.getState();
-  const nodes = new Set(document.nodes.map((node) => node.id));
+  const nodes = new Set(shownNodes(document.nodes).map((node) => node.id));
   const edges = new Set(document.edges.map((edge) => edge.id));
   return [...selection.nodes.filter((id) => !nodes.has(id)), ...selection.edges.filter((id) => !edges.has(id))];
 }
@@ -56,8 +59,9 @@ describe('random editing sessions', () => {
   it.each([
     ['any actions', session],
     ['parts drawn in several views', partsSession],
-  ])('keeps the file whole, reloadable and undoable through %s', (_name, sessions) => {
-    fc.assert(
+    ['boundaries opened and collapsed', boundariesSession],
+  ])('keeps the file whole, reloadable and undoable through %s', async (_name, sessions) => {
+    await fc.assert(
       fc.property(sessions, (steps) => {
         const started = contentOf(reset());
         const seen = new Set<string>([started]);
@@ -67,6 +71,7 @@ describe('random editing sessions', () => {
           const file = fileOf(store.getState());
           const where = `after step ${index} (${JSON.stringify(step)})`;
           expect(brokenInvariants(file), `invariants ${where}`).toEqual([]);
+          expect(brokenDrawing(file), `drawing ${where}`).toEqual([]);
           expect(reloadDifferences(file), `reload ${where}`).toEqual([]);
           expect(strandedSelection(), `selection ${where}`).toEqual([]);
           seen.add(contentOf(file));

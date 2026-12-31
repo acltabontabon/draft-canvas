@@ -1,8 +1,12 @@
+import { roomsFor } from '../document/belonging';
+import { growToHold } from '../document/boundaryFit';
+import { suggestedSpot } from '../document/companion';
 import { familyKindOf } from '../document/dataStoreGeometry';
 import { capabilityFor, categoryOf, inferRelationship } from '../document/connectorSemantics';
 import { relationshipCaptionLabel } from '../document/edgeSemantics';
 import { BOUNDARY_HEADER_BAND } from '../document/boundaryHeader';
 import { createEdge, createNode, defaultSizeFor } from '../document/factory';
+import { isFloor, shownNodes } from '../document/folding';
 import type { Bounds } from '../document/geometry';
 import { incidenceOf } from '../document/incidence';
 import {
@@ -11,9 +15,8 @@ import {
   clearSpotNear,
   COMPANION_GAP,
   companionRegion,
-  enclosingParentId,
+  containsRect,
   reconcileMembership,
-  tryPlaceNear,
   type CompanionDirection,
 } from '../document/operations';
 import type { DraftDocument, DraftEdge, DraftNode, EdgeAnchor } from '../document/types';
@@ -63,7 +66,6 @@ export function materialize(
     if (!node) return undefined;
     existing.set(ref.key, node);
   }
-  const parent = anchor.parentId ? doc.nodes.find((n) => n.id === anchor.parentId) : undefined;
   // What placement falls back to wherever the drawing gives no clear direction: the way the
   // anchor's own connectors meet it, right or below — what every continuation did before #181.
   const fallback = preferredDirection(doc, anchor);
@@ -106,7 +108,8 @@ export function materialize(
     const direction = (went.has(host.id) ? went.get(host.id) : flowDirectionAt(doc, link)) ?? fallback;
     // A Worker for a Queue already drawn belongs with that Queue — and in that Queue's boundary. So
     // does what follows a shape put down by hand: with it, wherever that was.
-    const hostParent = existingHosts.has(host) || (options.at && index > 0) ? (host.parentId ? doc.nodes.find((n) => n.id === host.parentId) : undefined) : parent;
+    const member = existingHosts.has(host) || (options.at && index > 0) ? host : anchor;
+    const { within, notIn } = roomsFor(working, member, spec);
     // The two ends of the connector into this node, level: its anchor is a Queue's tube or a Data
     // Store's glyph, not its box's middle, so top-aligning the boxes drew most suggestions' connectors
     // with a jog — and a jog is where a caption loses its room.
@@ -118,7 +121,7 @@ export function materialize(
     // routes the canvas already cached: a `working` that differs by a node re-routes every connector
     // in the diagram on each fragment node (half a second at 1000 nodes). The boundary's title row
     // is on the list too: a shape set down in it reads as part of the heading.
-    const region = companionRegion(host, size, gap, direction, align);
+    const region = companionRegion(host, size, gap, { direction, align, notIn });
     const avoid = [...connectorClearance(doc, region), ...titleRowsOver(doc, region), ...ownLines];
 
     // A drop is where the person chose; otherwise the next slot of a steady row or column the
@@ -126,11 +129,11 @@ export function materialize(
     const byHand = index === 0 ? options.at : undefined;
     // Let go inside the boundary it was pulled from, it goes there: kept clear of that one, it was put
     // down outside, a long way from the pointer.
-    const within = byHand && host.type === 'group' && holds(host, { x: byHand.x + size.width / 2, y: byHand.y + size.height / 2 });
-    const position = byHand
-      ? rounded(clearSpotNear(doc, { ...byHand, ...size }, within ? undefined : { from: host, beside: gap, below: COMPANION_GAP }))
+    const letGoInside = byHand && isFloor(host) && holds(host, { x: byHand.x + size.width / 2, y: byHand.y + size.height / 2 });
+    const position: { x: number; y: number; parentId?: string } | undefined = byHand
+      ? rounded(clearSpotNear(doc, { ...byHand, ...size }, letGoInside ? undefined : { from: host, beside: gap, below: COMPANION_GAP }))
       : ((index === 0 && host === anchor ? siblingSlot(doc, link, size, anchorOffsetY) : undefined) ??
-          tryPlaceNear(working, host, size, gap, { direction, parent: hostParent, avoid, align }));
+          suggestedSpot(working, host, createNode({ ...spec, ...size, x: 0, y: 0 }), gap, { direction, within, notIn, avoid, align }));
     if (!position) return undefined;
 
     const derived = spec.text === undefined ? derivedName(hostForGap, spec) : undefined;
@@ -148,9 +151,9 @@ export function materialize(
       componentKind: spec.componentKind,
       deliveryRole: spec.deliveryRole,
       kindOrigin: spec.kindOrigin,
-      // Stays inside the anchor's boundary only if it actually fits there — a companion poking
-      // out of a boundary would silently *mean* something (membership) it visibly isn't.
-      parentId: enclosingParentId(doc, hostParent?.id, { ...position, ...size }),
+      // In the innermost of the anchor's boundaries it lies in, or the one that will grow round it — one
+      // poking out of a boundary would otherwise *mean* membership it visibly hasn't.
+      parentId: position.parentId ?? within.find((boundary) => containsRect(boundary, { ...position, ...size }))?.id,
     });
     // A derived name is still a default: it stays `auto`, so changing the kind renames it as usual.
     const textOrigin = spec.textOrigin ?? (derived !== undefined ? 'auto' : undefined);
@@ -162,7 +165,7 @@ export function materialize(
     nodes.push(node);
     went.set(node.id, compassBetween(host, node));
     ownLines.push(runBetween(host, node));
-    working = addNodes(working, [node]);
+    working = growToHold(addNodes(working, [node]), [node.id]);
     previous = node;
   }
 
@@ -262,11 +265,10 @@ function anchorsForPlacement(
  * unchanged and separate rather than folded into the general version, so generalizing continuation
  * edges' anchors doesn't also change those two commands' existing, already-tested behaviour.
  */
-export function horizontalAnchorsFor(
-  source: Pick<DraftNode, 'x' | 'y' | 'width' | 'height' | 'type'>,
-  target: Pick<DraftNode, 'x' | 'y' | 'width' | 'height' | 'type'>,
-): { sourceAnchor?: EdgeAnchor; targetAnchor?: EdgeAnchor } {
-  const isHorizontal = target.y === source.y && target.x >= source.x + source.width;
+export function horizontalAnchorsFor(source: DraftNode, target: DraftNode): { sourceAnchor?: EdgeAnchor; targetAnchor?: EdgeAnchor } {
+  // By the level their connector meets each of them at, which is what the companion was placed by.
+  const apart = Math.abs(source.y + anchorOffsetY(source) - target.y - anchorOffsetY(target));
+  const isHorizontal = apart <= 1 && target.x >= source.x + source.width;
   if (!isHorizontal) return {};
   return {
     // Pinning the side (not the offset) is all a queue-family end needs: routing itself lands a
@@ -307,8 +309,8 @@ const holds = (box: Bounds, at: { x: number; y: number }) => at.x > box.x && at.
  *  the heading, whichever boundary it is — not only the anchor's own. */
 function titleRowsOver(doc: DraftDocument, region: Bounds): Bounds[] {
   const rows: Bounds[] = [];
-  for (const node of doc.nodes) {
-    if (node.type !== 'group') continue;
+  for (const node of shownNodes(doc.nodes)) {
+    if (!isFloor(node)) continue;
     const row = { x: node.x, y: node.y, width: node.width, height: BOUNDARY_HEADER_BAND };
     if (row.x < region.x + region.width && row.x + row.width > region.x && row.y < region.y + region.height && row.y + row.height > region.y) rows.push(row);
   }

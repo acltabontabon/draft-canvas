@@ -11,6 +11,8 @@ declare module '/src/*' {
   /** The whole file, with the room being edited folded back into it. */
   // oxlint-disable-next-line typescript/no-explicit-any
   export const fileOf: (state: any) => any;
+  /** The shapes on the canvas: all of the room's, less what is inside a collapsed boundary (`store/drawn.ts`). */
+  export const drawnNodes: (state: unknown) => readonly unknown[];
   /** Whether a gesture is in hand, and whether and why the viewer is on screen (`viewer.spec.ts`). */
   export const isInteracting: () => boolean;
   export const viewingIn: (ui: unknown) => boolean;

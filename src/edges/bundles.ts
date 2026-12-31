@@ -1,5 +1,7 @@
+import { behindOf, isFloor } from '../document/folding';
 import type { DraftEdge, DraftNode, Side } from '../document/types';
 import { type EdgeSpine, type Rect, anchorPoint, laneIndex, rectOf, resolveSides } from './routing';
+import { BESIDE_LINE, boundaryLines, lineAlong, type BoundaryLines } from './boundaryLines';
 import { sameNodeGeometry, type PlanScope } from './sameGeometry';
 
 /**
@@ -55,6 +57,8 @@ const MIN_BRANCH = 28;
  * requirement, bought with arithmetic instead of with remembered state.
  */
 const TRUNK_QUANTUM = 8;
+/** How far a trunk goes out of its way to stand beside a boundary's edge or title and not on it. */
+const OFF_LINE = 24;
 
 /** How far apart the far ends must be spread, across the trunk, before a fan
  *  is a fan. Destinations all at one height have nothing to fan out. */
@@ -70,6 +74,12 @@ export const MIN_FAN_SPREAD = 32;
  * run to sit on, well clear of both the hub and every branch bend.
  */
 const TRUNK_BIAS = 0.62;
+
+/** The same when every branch carries words of its own (`EdgeSpine.apart`): a short stem, and the rest of the
+ *  corridor to say them in. */
+const TRUNK_BIAS_APART = 0.16;
+/** Shortest stem of such a trunk: the arrowhead, and enough straight line before it to read as one. */
+const MIN_STEM_APART = 40;
 
 /** Clearance kept between the trunk and any node it would otherwise run through. */
 export const TRUNK_OBSTACLE_MARGIN = 20;
@@ -272,6 +282,8 @@ function planTrunkGap(
   hub: 'source' | 'target',
   candidates: readonly { id: string; rect: Rect }[],
   endpoints: ReadonlySet<string>,
+  apart: boolean,
+  boundaries: BoundaryLines,
   budget: { remaining: number },
 ): { gap: number; corridor: number } | null {
   const outward = hubSide === 'right' || hubSide === 'bottom' ? 1 : -1;
@@ -336,18 +348,27 @@ function planTrunkGap(
     });
   };
 
-  const first = Math.min(usable, Math.max(MIN_STEM, Math.round((nearest * TRUNK_BIAS) / TRUNK_QUANTUM) * TRUNK_QUANTUM));
-  if (!blocked(first)) return { gap: first, corridor: nearest };
+  // Along a boundary's edge the trunk is clear of everything and still can't be seen.
+  const onBoundary = (gap: number, near?: number) =>
+    lineAlong(verticalTrunk ? boundaries.upright : boundaries.level, start + outward * gap, crossFrom, crossTo, near) !== undefined;
+
+  const wanted = Math.round((nearest * (apart ? TRUNK_BIAS_APART : TRUNK_BIAS)) / TRUNK_QUANTUM) * TRUNK_QUANTUM;
+  const first = Math.min(usable, Math.max(apart ? MIN_STEM_APART : MIN_STEM, wanted));
+  let clear = blocked(first) ? undefined : first;
+  if (clear !== undefined && !onBoundary(clear)) return { gap: clear, corridor: nearest };
   // Walk outward and inward together, so the trunk lands on the nearest clear
   // position on either side rather than always drifting one way.
   for (let step = TRUNK_QUANTUM; step <= usable; step += TRUNK_QUANTUM) {
-    if (budget.remaining <= 0) return null;
+    // One already found is only moved off a boundary's line, and that is a step or two away.
+    if (clear !== undefined && Math.abs(first - clear) + OFF_LINE < step) break;
+    if (budget.remaining <= 0) break;
     for (const gap of [first + step, first - step]) {
-      if (gap < MIN_STEM || gap > usable) continue;
-      if (!blocked(gap)) return { gap, corridor: nearest };
+      if (gap < MIN_STEM || gap > usable || blocked(gap)) continue;
+      if (!onBoundary(gap, BESIDE_LINE)) return { gap, corridor: nearest };
+      clear ??= gap;
     }
   }
-  return null;
+  return clear === undefined ? null : { gap: clear, corridor: nearest };
 }
 
 const planCache = new WeakMap<readonly DraftNode[], WeakMap<readonly DraftEdge[], RoutingPlan>>();
@@ -407,7 +428,8 @@ function internSpine(spine: EdgeSpine): EdgeSpine {
     previous.hubSide === spine.hubSide &&
     previous.trunkGap === spine.trunkGap &&
     previous.corridor === spine.corridor &&
-    previous.count === spine.count
+    previous.count === spine.count &&
+    previous.apart === spine.apart
   ) {
     return previous;
   }
@@ -442,7 +464,7 @@ function computePlan(nodes: readonly DraftNode[], edges: readonly DraftEdge[], s
     // one would be second-guessing that. A boundary isn't a connection
     // endpoint in this sense either.
     if (source.type === 'ellipse' || target.type === 'ellipse') continue;
-    if (source.type === 'group' || target.type === 'group') continue;
+    if (isFloor(source) || isFloor(target)) continue;
     const sourceRect = rectOf(source);
     const targetRect = rectOf(target);
     const sides = resolveSides(sourceRect, targetRect, {
@@ -458,8 +480,9 @@ function computePlan(nodes: readonly DraftNode[], edges: readonly DraftEdge[], s
   // detour around — the same rule both edge renderers already use for
   // per-edge obstacle avoidance.
   const obstacles = nodes
-    .filter((node) => node.type !== 'group')
+    .filter((node) => !isFloor(node))
     .map((node) => ({ id: node.id, rect: rectOf(node) }));
+  const boundaries = boundaryLines(nodes);
 
   const members = new Map<string, readonly string[]>();
   const assigned = new Map<string, EdgeSpine>();
@@ -510,6 +533,10 @@ function computePlan(nodes: readonly DraftNode[], edges: readonly DraftEdge[], s
       endpoints.add(group.hub === 'source' ? candidate.edge.target : candidate.edge.source);
     }
 
+    // What a line at a card says is about what it leads to in there, so its siblings mostly say something else.
+    const said = behindOf(free[0]!.edge)?.says;
+    const apart = free.some((candidate) => behindOf(candidate.edge)?.says !== said);
+
     const placed = planTrunkGap(
       hubRect,
       group.hubSide,
@@ -518,6 +545,8 @@ function computePlan(nodes: readonly DraftNode[], edges: readonly DraftEdge[], s
       group.hub,
       obstacles,
       endpoints,
+      apart,
+      boundaries,
       budget,
     );
     if (placed === null) continue;
@@ -529,6 +558,7 @@ function computePlan(nodes: readonly DraftNode[], edges: readonly DraftEdge[], s
       trunkGap: placed.gap,
       corridor: placed.corridor,
       count: free.length,
+      ...(apart ? { apart } : {}),
     };
     // Interned only for the canvas: another document's trunk under the same id would replace the
     // canvas's own, and its connectors would re-render for nothing on the next commit.

@@ -68,7 +68,13 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   BFF, an auth service or an orchestrator is a name. Code that asks what a shape does asks
   `baseCategory`, which folds the finer kinds; `internet` folds into nothing, has no caption and is
   passed through by an outage. A kind with a drawing of its own is in `PICTURED_SERVICES`, and
-  `countsInstances` says whether a number of it is ever asked for.
+  `countsInstances` says whether a number of it is ever asked for. A kind that grew out of another
+  (`database-proxy`, once a `proxy`) borrows that one's look in a style or a pack made before it
+  (`GREW_OUT_OF` in `document/style.ts`), and stored shapes keep the kind they were given.
+- A CDC, source or sink connector is a Worker with a name, not a kind, and what runs it is a `cluster`
+  that holds connectors. Only a product known for it or a name that says so reads a change log
+  (`readsChangeLog`): never Kafka Connect alone, and never a Worker for being one. What reads a change
+  log is not a caller, so nothing puts a pooler in front of it (`document/databaseProxy.ts`).
 - What a Boundary is comes from `boundaryPreset`, never its name. `document/boundaryKinds.ts` holds
   what each kind says: the products a `cluster` may be, what it holds and counts, and the colour a
   kind starts in. That colour is stamped when a Boundary is made or its kind is changed
@@ -80,6 +86,18 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   nothing of what is inside, so a reading that depends on that says it is unknown. The ring it wears
   is `edges/entry.ts`, in both renderers.
 - A kind read from a name being typed (`lib/boundaryOffer.ts`) is offered and never applied by itself.
+- A collapsed Boundary (`DraftNode.folded`) is the same graph drawn with less of it, and
+  `document/folding.ts` alone says what is drawn instead. Code that asks where something *is* (a
+  route, a press, a snap, a marquee, an export) reads `store/drawn.ts` or `shownNodes`; code that asks
+  what the diagram *says* reads the document, and shows what it finds at the shape that is drawn for it
+  (`drawnFor`). The two are the same object while nothing is collapsed: keep it so. Collapse and open
+  only through `document/collapse.ts`, and never re-point, merge or drop a connector for it.
+- `classifications` is what a person declared, by name. It is never inferred, never read from the
+  Boundary round a shape, spread to its contents only when asked for in so many words
+  (`commands/classify.ts`), and read by no analysis; no value implies another. What nobody classified is
+  counted as that. There is no list of names in the file: ask `dimensionsOf`, and spell with
+  `spelledAs`. Which one is shown is `uiStore.classView`, transient, and an export draws it only while
+  the canvas does. Its tag is `classifications/tag.ts`, in both renderers.
 - Wrap text only in `src/render/text/layout.ts`. The DOM renders the lines it produces.
 - No network calls, dynamic code execution or webfonts in `src/`. The privacy test rejects `fetch`,
   `XMLHttpRequest`, `EventSource`, `sendBeacon`, `eval` and `new Function` everywhere, and
@@ -195,12 +213,20 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
 - A connector let go over a Boundary lands on it (`boundaryForArrow` in `canvas/dragTargets.ts`),
   unless its own shape stands in there or `⌥` is held: then the picker opens. A shape dropped over the
   edge of the Boundary it joins grows it in the same step (`growToHold`): never a locked one, never
-  over a stranger, and nothing shrinks.
-- Where a new shape goes is asked of `placeNewShape`, `placeNear` or `clearSpotNear`
-  (`document/operations.ts`), and `canvas/keepInView.ts` keeps one being named, or just added
-  (`settleNodeIds`), on screen. Never add an offset to a neighbour by hand. What an agent or a source
-  adds is placed by `placeBlock` and `levelWithRow` (`agent/place.ts`). A Note or Text being
-  typed into is taller on screen than in the diagram: what stands round it asks `uiStore.grownBox`.
+  over a stranger, and nothing shrinks. One let go over a messaging cluster lands there first and is
+  asked about after (`canvas/DestinationMenu.tsx`): no connection waits for an answer.
+- Where a new shape goes is asked of `placeNewShape` or `placeCompanion` (`document/companion.ts`), or
+  of `placeNear` or `clearSpotNear` (`document/operations.ts`), and `canvas/keepInView.ts` keeps one
+  being named, or just added (`settleNodeIds`), on screen. Never add an offset to a neighbour by hand.
+  What an agent or a source adds is placed by `placeBlock` and `levelWithRow` (`agent/place.ts`). A Note
+  or Text being typed into is taller on screen than in the diagram: what stands round it asks
+  `uiStore.grownBox`.
+- Which Boundary it joins, where nobody pointed, is `document/belonging.ts`: beside a shape, the
+  innermost one round it that takes such a thing (`roomsFor`: a topic's consumer stands outside the
+  cluster), which grows to hold it; by its name with a Boundary selected, that one (`goesInside`);
+  people, the internet and outside systems beside it (`standsOutside`). Nothing lands across an edge.
+  It says where new things are put down and nothing else: it checks nothing that is drawn, and any
+  shape can be put in any Boundary by hand.
 - Render handles in every mode, including presentation. Hide them with `visibility: hidden`, never
   `display: none` or opacity alone. Revealing a handle sets both `visibility: visible` and `opacity: 1`.
 - A stylesheet that is always loaded must not put `:has()` on a shape's or connector's wrapper, nor
@@ -285,8 +311,8 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   size or connector semantics. Their shared glyph is `openPoints/marker.ts`; use it in both canvas
   and export. Delete elements through `removeElements`, or prune attachments in the same operation
   with `pruneOpenPoints`.
-- The marks above a shape's top-right corner (technology mark, attachment tab, open-point tab) are
-  placed only by `document/markerRail.ts`, in one row. Never position one on its own, and draw each
+- The marks above a shape's top-right corner (technology mark, attachment tab, open-point tab), and the
+  classification tag at its top left, are placed only by `document/markerRail.ts`, in one row. Never position one on its own, and draw each
   from its shared describe function (`describeAttachmentTab`, `describeMarker`) in canvas and export.
 - Where a connector meets a shape is `anchorBandOf` and `bandSpan` in `document/queueGeometry.ts`,
   read by the router, the handles (`DraftNodeView`) and the layout alike. Never work out a point on
@@ -318,6 +344,11 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   (`edges/seat.ts`), and bends after a re-point or an insert go through `edges/bends.ts`. Any change
   to routing or captions can change which arrangement an agent is given: run
   `tests/routing-quality.test.ts` and `tests/agent/{gallery,trial-online-store,proportion}.test.ts`.
+- A Boundary is no obstacle to a line, and what is drawn of it is still kept off: a trunk or an inner run
+  goes beside its edge, the rule under its header and its title (`edges/boundaryLines.ts`, read by
+  `bundles.ts` and `separation.ts`), where a clear place no worse is near, and stays where it is
+  otherwise. The end a trunk's connectors share is all of theirs: one nearly level with it comes to it by
+  its own end (`endsFor` in `edges/routing.ts`).
 - Connector visuals have two renderers: `canvas/DraftEdgeView.tsx` and `edges/describe.ts`.
   Update both for badges, dashes, chips or other visual changes. Continuation and agent previews
   are not exported and reuse the shared ghost routing, dash and marker helpers.
@@ -607,7 +638,9 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   the editor's gesture and the agent's `standIn` op alike (`tests/agent/resilience.test.ts` holds
   them equal). Each action creates only what it says: a replica is in no set and takes over nothing
   unless that is asked; a path from a caller is asked for. It never moves a shape it was not asked
-  about: Boundaries round what it adds grow, and it refuses where there is no clear place.
+  about: Boundaries round what it adds grow, and it refuses where there is no clear place. In another
+  zone, what it adds is drawn in the Boundary there that answers to its own (`answeringBoundary`: the one
+  of the same kind and name, or the only one of its kind), which says where it is and nothing more.
 - Its preview is `uiStore.composePreview`, never the document, history or autosave; only
   `editorStore.commitCompose` applies it, as one undo step, to the room it was worked out from.
   Every way in goes through `commands/standIn.ts`.
@@ -1177,7 +1210,7 @@ The reasoning behind these rules is in [Architecture](docs/reference/architectur
   where there is none) names the thing. A group takes the id of the shape it was founded from, so a
   part keeps its identity the first time it is drawn again; say which kind of id a field holds.
 - What the drawings share is `SHARED_FIELDS` in `src/appearances/groups.ts` (type, kind, technology,
-  replicas, delivery role, name). Position, style, boundary, notes, description, evidence and the
+  replicas, delivery role, classifications, name). Position, style, boundary, notes, description, evidence and the
   inside are each drawing's own, and `ownName` lets one keep its own words. Do not add a field to
   the shared list without saying why every view must agree on it.
 - Only `settleSame` carries a shared field across drawings, after a local edit, behind the
@@ -1389,7 +1422,7 @@ and the presence hooks in `ui/collab/`. The theme and personality hooks live in 
 labels and presets in `lib/`.
 Library and editor are states of `src/App.tsx`, with no router. Keep the editor's Vite `base: './'`.
 
-`capability/` imports nothing. `depth/` and `gallery/` import only `document/` (`gallery/` and `evolution/` also `lib/keptDatabase.ts`); `traffic/` also imports `model/`'s loop finder; `layout/` also imports `edges/bundles`. `camera/` imports only `document/`, and `junctions/` also imports it; `model/` imports `document/`, `depth/` and `appearances/`; `appearances/` imports `document/` and `depth/`; `checks/` imports those, `model/`, `traffic/` and `discovery/`; `discovery/` imports `document/` and `lib/sha256.ts`. `sources/` imports `document/`, `lib/`, `living/contract` and, from `discovery/`, only its contract, reader, refusals, `.gitignore` matcher, protocol and comparison. `living/` imports `document/`, `depth/`, `lib/sha256.ts` and discovery's contract, comparison and sentences. `junctions/` imports `document/` and `depth/`, and so does `resilience/`. `library/` imports `document/`, `depth/`, `lib/sha256.ts` and `lib/isRecord.ts`. `collab/`
+`capability/` imports nothing. `depth/` and `gallery/` import only `document/` (`gallery/` and `evolution/` also `lib/keptDatabase.ts`); `traffic/` also imports `model/`'s loop finder; `layout/` also imports `edges/bundles`. `camera/` imports only `document/`, and `junctions/` also imports it; `model/` imports `document/`, `depth/` and `appearances/`; `appearances/` imports `document/` and `depth/`; `checks/` imports those, `model/`, `traffic/` and `discovery/`; `classifications/` imports `document/`, `depth/`, `appearances/` and `render/`; `discovery/` imports `document/` and `lib/sha256.ts`. `sources/` imports `document/`, `lib/`, `living/contract` and, from `discovery/`, only its contract, reader, refusals, `.gitignore` matcher, protocol and comparison. `living/` imports `document/`, `depth/`, `lib/sha256.ts` and discovery's contract, comparison and sentences. `junctions/` imports `document/` and `depth/`, and so does `resilience/`. `library/` imports `document/`, `depth/`, `lib/sha256.ts` and `lib/isRecord.ts`. `collab/`
 imports `document/`, `depth/` and `lib/`. `history/` imports `document/` and `depth/`, plus `collab/selective`'s
 `changeKeys`, which records what an edit touched while a session is live. `continuation/` also imports
 `render/text` and `edges/` routing helpers; `openPoints/` also imports `depth/` and `render/` types. None of these import UI, canvas or

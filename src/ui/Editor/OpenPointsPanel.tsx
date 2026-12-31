@@ -8,6 +8,7 @@ import { OpenPointReplies } from '../../canvas/OpenPointReplies';
 import { usePopoverPresence } from '../../canvas/usePopoverPresence';
 import { isImeKeyEvent } from '../../lib/isEditableTarget';
 import { openPointsOverview, unresolvedTargetsIn, type OpenPointRow } from '../../openPoints/collect';
+import { whereDrawn } from '../../store/drawn';
 import { fileOf, useEditorStore } from '../../store/editorStore';
 import { useUiStore } from '../../store/uiStore';
 import type { ElementTarget } from '../../openPoints/locate';
@@ -88,8 +89,10 @@ function OpenPointsBody({ buildCommandContext }: { buildCommandContext: () => Co
       await navigateToElement(target, buildCommandContext);
       // Arrived: the point's own popover opens beside the element, so what was said is one glance
       // away and settling it is one click — without the list having to grow controls of its own.
-      const anchor = { kind: target.kind, id: target.id } as const;
-      useUiStore.getState().setOpenPointPopover({ anchor, targets: [anchor], creating: false, pointId: row.point.id });
+      const about = { kind: target.kind, id: target.id } as const;
+      // Beside the card, for one about something inside a collapsed boundary: that is where it is marked.
+      const anchor = whereDrawn(useEditorStore.getState(), about);
+      useUiStore.getState().setOpenPointPopover({ anchor, targets: [about], creating: false, pointId: row.point.id });
     },
     [buildCommandContext],
   );

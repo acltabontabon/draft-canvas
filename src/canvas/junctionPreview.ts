@@ -10,6 +10,7 @@
  * proposed can depend on another room (`proposedIn(file)`), so the picture also keeps which of its
  * few connectors were, and is drawn again when that changes.
  */
+import { asSeen, drawnFor, edgesBehind } from '../document/folding';
 import type { DraftDocument, DraftNode } from '../document/types';
 import type { JunctionContext } from '../junctions/destination';
 import { renderDocumentSvg } from '../render/svg/document';
@@ -73,11 +74,14 @@ export function junctionPicture(room: DraftDocument, context: JunctionContext, s
   }
   const ids = new Set(context.contextIds);
   const edgeIds = new Set(context.edgeIds);
+  // Drawn as it is in its own room, where some of it may be inside a collapsed boundary.
+  const seen = asSeen(room);
+  for (const each of [...ids]) ids.add(drawnFor(room.nodes, each));
   // The context alone, as a document of its own: what the renderer never sees, it never lays out.
   const scene: DraftDocument = {
     ...room,
-    nodes: room.nodes.filter((node) => ids.has(node.id)),
-    edges: room.edges.filter((edge) => edgeIds.has(edge.id)),
+    nodes: seen.nodes.filter((node) => ids.has(node.id)),
+    edges: seen.edges.filter((edge) => edgesBehind(edge).some((each) => edgeIds.has(each))),
     flows: [],
     openPoints: [],
   };
@@ -99,7 +103,7 @@ export function junctionPicture(room: DraftDocument, context: JunctionContext, s
     svg: rendered.svg,
     width: rendered.width,
     height: rendered.height,
-    focus: { x: context.node.x - rendered.origin.x, y: context.node.y - rendered.origin.y, width: context.node.width, height: context.node.height },
+    focus: { ...context.place, x: context.place.x - rendered.origin.x, y: context.place.y - rendered.origin.y },
   };
   kept.delete(id);
   const edgeIdList = scene.edges.map((edge) => edge.id);

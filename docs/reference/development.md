@@ -65,8 +65,10 @@ Two suites edit at random from a seed and hold the result to what must always be
 prints its seed and the steps it took; the same seed takes them again.
 
 `tests/integrity/` runs the editor's own actions, an agent's updates and undo through a
-collaborator's edits with no browser: after every step the file must be whole in every room, saving
-and reopening must change nothing, and undo and redo must give back the files they started from.
+collaborator's edits with no browser: after every step the file must be whole in every room, every
+connector must be drawn once or be inside one collapsed boundary, saving and reopening must change
+nothing, and undo and redo must give back the files they started from. A new way to edit belongs in
+`fuzz-ops.ts`.
 
 ```bash
 FUZZ_RUNS=2000 npx vitest run tests/integrity    # more sessions than the default
@@ -74,9 +76,9 @@ FUZZ_SEED=7 npx vitest run tests/integrity/store-fuzz.test.ts
 ```
 
 `e2e/interaction-fuzz.spec.ts` does the same with a real pointer and keyboard over boundaries
-nested in boundaries: after every step no gesture may be left half open, every shape's connection
-points must be measured, nothing may have thrown, and a handle picked at random must start a
-connector.
+nested in boundaries, open and collapsed: after every step no gesture may be left half open, every
+shape's connection points must be measured, nothing may have thrown, and a handle picked at random
+must start a connector.
 
 ```bash
 FUZZ_SEED=23 PLAYWRIGHT_BROWSER=firefox npx playwright test e2e/interaction-fuzz.spec.ts

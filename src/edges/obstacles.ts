@@ -4,6 +4,7 @@
  * set of nearby nodes instead of every node on the canvas.
  */
 import { bandKey } from '../document/queueGeometry';
+import { isFloor } from '../document/folding';
 import type { DraftNode } from '../document/types';
 import { OBSTACLE_REACH, rectOf, type Rect } from './routing';
 import { sameNodeGeometry, type PlanScope } from './sameGeometry';
@@ -55,7 +56,7 @@ function gridFor(nodes: readonly DraftNode[], scope: PlanScope): ObstacleGrid {
   grid = { byId: new Map(), cells: new Map(), order: new Map(), results: new Map() };
   nodes.forEach((node, index) => {
     grid!.byId.set(node.id, node);
-    if (node.type === 'group') return;
+    if (isFloor(node)) return;
     grid!.order.set(node, index);
     for (let cx = Math.floor(node.x / OBSTACLE_CELL); cx <= Math.floor((node.x + node.width) / OBSTACLE_CELL); cx += 1) {
       for (let cy = Math.floor(node.y / OBSTACLE_CELL); cy <= Math.floor((node.y + node.height) / OBSTACLE_CELL); cy += 1) {
@@ -105,7 +106,7 @@ export function obstaclesForEdge(
 
   const found = new Set<DraftNode>();
   const consider = (node: DraftNode) => {
-    if (node === source || node === target || node.type === 'group') return;
+    if (node === source || node === target || isFloor(node)) return;
     if (node.x < maxX && node.x + node.width > minX && node.y < maxY && node.y + node.height > minY) found.add(node);
   };
   const cellsX = Math.floor(maxX / OBSTACLE_CELL) - Math.floor(minX / OBSTACLE_CELL) + 1;

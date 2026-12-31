@@ -2,6 +2,7 @@ import type { Edge, Node } from '@xyflow/react';
 import { handleIdForAnchor } from '../edges/routing';
 import type { DraftDocument, DraftEdge, DraftNode } from '../document/types';
 import { visibleEdges } from '../document/compensation';
+import { drawnEdges, isFloor, shownNodes } from '../document/folding';
 import { connectorReading, nodeLookupOf } from '../nodes/readings';
 
 /**
@@ -32,7 +33,8 @@ const SELECTED_LIFT = 1000;
  * that much lower, so selecting one never changes what is in front of it.
  */
 function zIndexOf(node: DraftNode, selected: boolean): number {
-  if (node.type !== 'group') return node.z;
+  // A collapsed one is a shape: it has nothing in front of it to stay behind.
+  if (!isFloor(node)) return node.z;
   return node.z - 1000 - (selected ? SELECTED_LIFT : 0);
 }
 
@@ -54,7 +56,7 @@ function edgeZIndexOf(edge: DraftEdge, selected: boolean, lookup: ReturnType<typ
   let over = -Infinity;
   for (const [id, anchor] of [[edge.source, edge.sourceAnchor], [edge.target, edge.targetAnchor]] as const) {
     const node = lookup(id);
-    if (!node || node.type === 'group') continue;
+    if (!node || isFloor(node)) continue;
     if (anchor?.participantId) over = Math.max(over, node.z + (selectedNodes.has(id) ? SELECTED_LIFT : 0) + 1);
     else z = Math.min(z, node.z);
   }
@@ -89,9 +91,11 @@ export function projectNodes(
   options: ProjectionOptions,
 ): DraftRfNode[] {
   const before = new Map(previous.map((node) => [node.id, node]));
-  let changed = previous.length !== document.nodes.length;
+  // What is inside a collapsed boundary is not on the canvas at all.
+  const shown = shownNodes(document.nodes);
+  let changed = previous.length !== shown.length;
 
-  const projected = document.nodes.map((node) => {
+  const projected = shown.map((node) => {
     const selected = options.selectedNodes.has(node.id);
     const existing = before.get(node.id);
     // A position-locked shape (`DraftNode.held`) is never React Flow's to drag: grabbed, it stays,
@@ -154,7 +158,7 @@ export function projectEdges(
   document: DraftDocument,
   previous: readonly DraftRfEdge[],
   options: ProjectionOptions,
-  displayEdges: readonly DraftEdge[] = visibleEdges(document.edges),
+  displayEdges: readonly DraftEdge[] = drawnEdges(document.nodes, visibleEdges(document.edges)),
 ): DraftRfEdge[] {
   const before = new Map(previous.map((edge) => [edge.id, edge]));
   let changed = previous.length !== displayEdges.length;

@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createDocument, createNode } from '../src/document/factory';
-import { KIND_FIELDS, STYLE_KINDS, STYLE_LIMITS, STYLE_SHAPE_KEYS, artSlotOf, normalizeStyle, type DocumentStyle, type StyleScheme } from '../src/document/style';
+import { KIND_FIELDS, STYLE_KINDS, STYLE_LIMITS, STYLE_SHAPE_KEYS, artSlotOf, normalizeStyle, olderKindOf, shapeKey, type DocumentStyle, type StyleScheme } from '../src/document/style';
 import { readStyleFile, serializeStyleFile } from '../src/document/styleFile';
 import { ACCENTS, NODE_TYPES, type DraftNode, type DraftNodeType } from '../src/document/types';
 import { parseCatalog } from '../src/gallery/catalog';
@@ -86,10 +86,13 @@ describe.each(IDS)('%s', (id) => {
   });
 
   it('draws every kind of every shape, or says it keeps the app’s own drawing', () => {
-    const missing = ART_KEYS.filter(({ key, type }) => {
+    const missing = ART_KEYS.filter(({ key, type, kind }) => {
       const own = style.shapes?.[key];
+      // A kind made after the pack was wears the look of the kind it grew out of (`olderKindOf`).
+      const older = olderKindOf(type, kind);
+      const borrowed = older ? style.shapes?.[shapeKey(type, older)] : undefined;
       const family = style.shapes?.[type];
-      return !(own?.art || own?.builtin || family?.art || family?.builtin);
+      return ![own, borrowed, family].some((look) => look?.art || look?.builtin);
     }).map(({ key }) => key);
     expect(missing).toEqual([]);
   });
@@ -186,6 +189,8 @@ describe.each(IDS)('%s', (id) => {
   it('gives every kind that has a drawing one of its own', () => {
     const byArt = new Map<string, string[]>();
     for (const { key, type, kind } of ART_KEYS) {
+      // Not one with no look of its own in this pack: it shares the drawing of the kind it came from.
+      if (olderKindOf(type, kind) && !style.shapes?.[key]) continue;
       const art = resolved.shape(nodeOf(type, kind)).art;
       if (art) byArt.set(art.id, [...(byArt.get(art.id) ?? []), key]);
     }
