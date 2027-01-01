@@ -505,8 +505,11 @@ export function configProblems(channelName, part, config, recordedMigrations = n
   if (config.assets !== undefined) {
     const dir = config.assets?.directory;
     if (typeof dir !== 'string' || !/^\.\.\/[a-z-]+$/.test(dir)) problems.push('assets.directory must be a sibling folder of the configs.');
-    for (const key of Object.keys(config.assets ?? {})) {
-      if (!['directory', 'html_handling', 'not_found_handling'].includes(key)) problems.push(`assets.${key} is not allowed.`);
+    // Only the site has a Worker in front of files, and only of the film (www/cloudflare/site.js).
+    const ofTheFilm = part === 'site' && config.main === 'site.js' ? { binding: 'ASSETS', run_worker_first: ['/film/*.mp4'] } : {};
+    for (const [key, value] of Object.entries(config.assets ?? {})) {
+      if (['directory', 'html_handling', 'not_found_handling'].includes(key)) continue;
+      if (!(key in ofTheFilm) || JSON.stringify(ofTheFilm[key]) !== JSON.stringify(value)) problems.push(`assets.${key} is not allowed.`);
     }
   }
   if (part === 'relay') {

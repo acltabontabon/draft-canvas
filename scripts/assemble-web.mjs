@@ -78,6 +78,7 @@ const required = [
   ['app/index.html', 'the editor entry document'],
   ['app/sw.js', "the editor's own service worker"],
   ['cloudflare/site.jsonc', 'the deploy config for draftcanvas.dev'],
+  ['cloudflare/site.js', 'the Worker that answers for a part of the film'],
   ['cloudflare/app.jsonc', 'the deploy config for app.draftcanvas.dev'],
   ['cloudflare/www.jsonc', 'the deploy config for the www. redirect'],
   ['cloudflare/relay.jsonc', 'the deploy config for relay.draftcanvas.dev'],

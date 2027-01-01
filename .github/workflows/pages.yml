@@ -12,7 +12,7 @@ name: Deploy the web
 # (acltabontabon.com/draft-canvas/) is retired and no longer published; the workflow keeps its name.
 #
 # Releases call this only after verification and desktop acceptance. This is the only workflow that
-# deploys, and its last job is the only one that holds Cloudflare credentials (the `production`
+# deploys, and its `cloudflare` job is the only one that holds Cloudflare credentials (the `production`
 # environment's secrets; there are no repository-level ones). That job runs nothing from the tag or
 # the artifact: it checks out the default branch, installs Wrangler from that checkout's lockfile
 # without install scripts, and runs scripts/deploy-web.mjs, which reads the deployment records and
@@ -184,12 +184,15 @@ jobs:
       # build:web checks the links of the docs this deploys; this commit's own CI checks its tree.
       # The semantics reference is the same: it lists what this commit's editor can say, so the first
       # kind of shape or connector added after a release would stop every site deploy until the next.
+      # So are the deploy's own rules: that release's tests hold its rules to this commit's configs, but
+      # the deploy below judges them by the default branch's rules, whose CI held them to each other.
       - name: Run the unit tests
         env:
           MIXED: ${{ steps.release.outcome == 'success' }}
         run: |
           if [ "$MIXED" = true ]; then
-            npm run test:coverage -- --exclude tests/docs.test.ts --exclude tests/semantics-doc.test.ts
+            npm run test:coverage -- --exclude tests/docs.test.ts --exclude tests/semantics-doc.test.ts \
+              --exclude tests/release-channel.test.ts --exclude tests/deploy-web.test.ts
           else
             npm run test:coverage
           fi

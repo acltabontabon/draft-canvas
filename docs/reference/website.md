@@ -54,6 +54,10 @@ what Draft Canvas does, the film, and the downloads.
   leaves out the film and every link to it; with one, it stops if the captions or the poster are
   missing or the times are not filled in.
 - The film is never fetched before it is wanted and never starts by itself.
+- **Jumping to a part:** a browser asks for the film from the middle (an HTTP range request), which
+  Cloudflare's static files answer with the whole file. `www/cloudflare/site.js` stands in front of
+  `/film/*.mp4` alone and answers with the part asked for. `scripts/serve-web.mjs` runs the same Worker,
+  so the browser tests go through it.
 
 ## The documentation
 
@@ -104,10 +108,17 @@ the release, rollback or bootstrap `tag`. The site and docs come from the workfl
   the site's web tests and example fixtures.
 - **From the release:** the relay and the editor's hosting files (`relay*.js`, `relay.jsonc`,
   `app.jsonc`, `app.headers`).
-- **Unit tests:** the build runs that release's unit tests except two that would hold the release to the
-  commit's docs: `tests/docs.test.ts` (its own Markdown) and `tests/semantics-doc.test.ts` (what its
-  connectors can say). The site build checks the published docs' links, and CI holds the semantics
-  reference to its own commit's editor on every change to code.
+- **Unit tests:** the build runs that release's unit tests except four that would hold the release to
+  this commit. CI runs all four against their own commit.
+  - `tests/docs.test.ts` (its own Markdown) and `tests/semantics-doc.test.ts` (what its connectors can
+    say). The site build checks the published docs' links.
+  - `tests/release-channel.test.ts` and `tests/deploy-web.test.ts` (its deploy rules, held to this
+    commit's Worker configs). The deploy itself goes by `main`'s rules.
+
+After a production deploy, run `node scripts/check-live-site.mjs` from your own machine: it asks
+draftcanvas.dev for parts of the film and fails unless exactly those come back. It is read-only and
+needs no credentials. No workflow runs it: Cloudflare's Bot Fight Mode challenges GitHub's runners, so
+there it gets a 403 and never reaches the film.
 
 ### Draft Canvas Preview
 
@@ -137,7 +148,7 @@ newer than what production serves.
 
 ### The deploy boundary
 
-Only the last job, `cloudflare`, holds Cloudflare credentials, and it runs nothing the tag or the
+Only the `cloudflare` job holds Cloudflare credentials, and it runs nothing the tag or the
 artifact supplies.
 - It checks out `main` once and installs Wrangler from that checkout's lockfile with
   `--ignore-scripts`.
@@ -174,9 +185,10 @@ and the records differ, Cloudflare wins and is recorded as a `reconcile`.
 - `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` exist only as **environment secrets** of the
   `production` environment, never at repository level.
   - A called workflow sees only the secrets it declares and is passed, even in a job that names an
-    environment. `pages.yml` declares both under `workflow_call`, and `release.yml` passes them by
-    name to its two deploys. The caller has none to pass, so the deploy job's environment supplies
-    them; no other job names an environment, so none can read them.
+    environment. `pages.yml` declares both under `workflow_call`, and `release.yml` and
+    `pages-site.yml` pass them by name (`tests/workflow-secrets.test.ts` holds every caller to it).
+    The caller has none to pass, so the deploy job's environment supplies them; no other job names an
+    environment, so none can read them.
   - Older tags' workflows name the retired `cloudflare` environment, which holds nothing, so a re-run
     of one cannot deploy.
 - The same two secrets exist separately in the `preview` environment, which deploys only from `v*`

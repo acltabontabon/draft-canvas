@@ -41,9 +41,11 @@ describe('release workflows', () => {
 
   // Was: 2.0.0's and 2.0.1's release runs deployed nothing to the web. pages.yml declared no secrets,
   // so its deploy job saw empty Cloudflare credentials although it names the environment that holds
-  // them: a called workflow sees only the secrets it declares and is passed.
+  // them: a called workflow sees only the secrets it declares and is passed. Site deploys had the
+  // same fault for longer, held in place by this test, which let only the release pass them.
   it('hand the Cloudflare credentials only to the deploy job, by name, from the environment', () => {
     const NAMES = ['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ACCOUNT_ID'];
+    const CALLERS: Record<string, string> = { 'release.yml': 'pages', 'pages-site.yml': 'deploy' };
     const passed = (block: string) => (block.match(/(?<=secrets\.)CLOUDFLARE_[A-Z_]+/g) ?? []).sort();
     for (const file of files) {
       const text = read(file);
@@ -53,9 +55,9 @@ describe('release workflows', () => {
         expect(passed(text)).toEqual([...NAMES].sort());
         expect(passed(job(text, 'cloudflare'))).toEqual([...NAMES].sort());
         expect(job(text, 'cloudflare')).toContain('did not reach this job');
-      } else if (file === 'release.yml') {
-        // Passed by name to the production deploy, and to nothing else in the release.
-        const block = job(text, 'pages');
+      } else if (CALLERS[file]) {
+        // Passed by name to the production deploy, and to nothing else in the release or site change.
+        const block = job(text, CALLERS[file]);
         expect(block).toContain('uses: ./.github/workflows/pages.yml');
         for (const secret of NAMES) expect(block).toContain(`${secret}: \${{ secrets.${secret} }}`);
         expect(passed(text)).toEqual([...NAMES].sort());

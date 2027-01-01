@@ -3,7 +3,8 @@
  * owner letting someone in, the end-to-end encrypted carry channel, the engine's session on top of
  * it, and a relay that restarts under a live session. Nothing here is a double.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { connect, createServer, type AddressInfo, type Socket } from 'node:net';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { GuestSession } from '../../src/collab/guestSession';
 import { HostSession } from '../../src/collab/hostSession';
 import { HostLobby, knock, type Knocking, type RelayAccess } from '../../src/collab/lobby';
@@ -16,6 +17,70 @@ import { addNodes, updateNode } from '../../src/document/operations';
 import type { DraftDocument } from '../../src/document/types';
 import { PRODUCT } from '../../src/product';
 import { startRelay, token, type RunningRelay } from './relay';
+
+/**
+ * Node's WebSocket, giving each message a task of its own, as every browser does. Node gives all that
+ * arrived in one packet at once, so whoever starts listening on hearing one message misses the next:
+ * the app's side of a channel never heard the owner's confirm when it came right behind `paired`, and
+ * stayed `connecting`. That happened only on a busy machine, and never in a browser.
+ */
+class BrowserLikeWebSocket extends WebSocket {
+  private waiting: Event[] = [];
+
+  override dispatchEvent(event: Event): boolean {
+    this.waiting.push(event);
+    if (this.waiting.length === 1) setImmediate(() => this.next());
+    return true;
+  }
+
+  private next(): void {
+    super.dispatchEvent(this.waiting[0]!);
+    this.waiting.shift();
+    if (this.waiting.length > 0) setImmediate(() => this.next());
+  }
+}
+beforeAll(() => {
+  vi.stubGlobal('WebSocket', BrowserLikeWebSocket);
+});
+afterAll(() => {
+  vi.unstubAllGlobals();
+});
+
+/**
+ * The relay behind a network that holds what it sends the one who knocks for a moment, then delivers it
+ * all in one packet. Not what it sends the owner, who has then confirmed before the other hears `paired`.
+ */
+async function inBursts(url: string): Promise<{ url: string; stop: () => void }> {
+  const open = new Set<Socket>();
+  const server = createServer((near) => {
+    const far = connect(Number(new URL(url).port), '127.0.0.1');
+    let held: Buffer[] = [];
+    let slow = false;
+    near.once('data', (request) => (slow = request.toString().includes('role=guest')));
+    far.on('data', (chunk) => {
+      if (!slow) return void near.write(chunk);
+      if (held.push(chunk as Buffer) > 1) return;
+      setTimeout(() => {
+        near.write(Buffer.concat(held));
+        held = [];
+      }, 40);
+    });
+    near.pipe(far);
+    for (const socket of [near, far]) {
+      open.add(socket.setNoDelay(true));
+      socket.on('error', () => {});
+      socket.on('close', () => [near, far].forEach((end) => end.destroy()));
+    }
+  });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  return {
+    url: `ws://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    stop: () => {
+      server.close();
+      for (const socket of open) socket.destroy();
+    },
+  };
+}
 
 let relays: RunningRelay[] = [];
 afterEach(async () => {
@@ -103,6 +168,25 @@ describe('the app through the official relay', () => {
     live.host.end();
     await room.lobby.close();
   }, 60_000);
+
+  it('opens when the relay’s messages arrive together', async () => {
+    const relay = await startRelay({ auth: 'open' });
+    relays.push(relay);
+    const network = await inBursts(relay.url);
+    try {
+      const room = await owner(access(network.url));
+      const knocking = await knock(room.link, access(network.url), { name: 'Gus' }, '', () => {});
+      await vi.waitFor(() => expect(room.knocks()).toHaveLength(1), { timeout: 10_000 });
+      await room.lobby.allow(room.knocks()[0]!.id, 'editor');
+      const transport = (await knocking.transport)!;
+      await vi.waitFor(() => expect(transport.state).toBe('open'), { timeout: 5_000 });
+      await vi.waitFor(() => expect(room.admitted[0]?.transport.state).toBe('open'), { timeout: 5_000 });
+      transport.close();
+      await room.lobby.close();
+    } finally {
+      network.stop();
+    }
+  }, 30_000);
 
   it('gets the room back after the relay restarts, and lets the returning collaborator straight back in', async () => {
     const first = await startRelay({ auth: 'open' });
