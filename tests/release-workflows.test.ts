@@ -95,6 +95,16 @@ describe('release workflows', () => {
     expect(deploy).not.toMatch(/node (artifact|dist-web)\//);
   });
 
+  it('ask the live site for a part of the film after a production deploy, without credentials', () => {
+    const live = job(read('pages.yml'), 'live');
+    expect(live).toContain('needs: cloudflare');
+    // `!cancelled()`: a release skips the build job, and a skipped ancestor would skip this one too.
+    expect(live).toContain("!cancelled() && needs.cloudflare.result == 'success' && (inputs.channel || 'production') == 'production'");
+    expect(live).toContain('ref: ${{ github.event.repository.default_branch }}');
+    expect(live).toContain('node scripts/check-live-site.mjs');
+    expect(live).not.toMatch(/secrets\.|environment:/);
+  });
+
   it('build a site-only or rollback editor from a published release, run from the default branch', () => {
     const build = job(read('pages.yml'), 'build');
     expect(build).toContain('node scripts/deploy-web.mjs current --channel production --part app');

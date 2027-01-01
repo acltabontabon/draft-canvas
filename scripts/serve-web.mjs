@@ -10,15 +10,24 @@
  * That matters because every build here uses a relative `base` — a page served without its
  * trailing slash would resolve its relative URLs one directory too high and they would 404.
  *
+ * Like the host, it answers a request for part of a file with all of it, except where the site's own
+ * Worker (www/cloudflare/site.js, as built into dist-web/) stands in front: that runs here too. When
+ * this server gave out parts by itself, the live film could not be jumped about in and no test knew.
+ *
  * Run through `npm run site:preview`, which builds, assembles and stages first.
  */
 
-import { createReadStream, existsSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, openAsBlob, readFileSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, extname, join, posix } from 'node:path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
+import { parseJsonc } from './release-channel.mjs';
 
-const staged = join(dirname(fileURLToPath(import.meta.url)), '..', '.preview-web');
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const staged = join(root, '.preview-web');
+const cloudflare = join(root, 'dist-web', 'cloudflare');
 const port = Number(process.argv[2] ?? 4174);
 
 const TYPES = {
@@ -42,8 +51,32 @@ if (!existsSync(staged)) {
   process.exit(1);
 }
 
+// The one thing site.js uses that only Cloudflare has: a stream that says its length beforehand.
+globalThis.FixedLengthStream ??= class extends TransformStream {
+  constructor() {
+    super();
+  }
+};
+
+/** The site's Worker and the paths it is asked for first, both as they would be deployed. */
+const { default: worker } = await import(new URL('../dist-web/cloudflare/site.js', import.meta.url));
+const first = parseJsonc(readFileSync(join(cloudflare, 'site.jsonc'), 'utf8')).assets.run_worker_first.map(
+  (pattern) => new RegExp(`^${pattern.split('*').map((text) => text.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`),
+);
+
+/** Sends one file through the Worker. Like Cloudflare, the file it is given says no length. */
+async function throughWorker(request, response, file, headers) {
+  const ASSETS = { fetch: async () => new Response((await openAsBlob(file)).stream(), { headers }) };
+  const asked = new Request(new URL(request.url, 'http://localhost'), { method: request.method, headers: request.headers });
+  const answer = await worker.fetch(asked, { ASSETS });
+  response.writeHead(answer.status, Object.fromEntries(answer.headers));
+  if (!answer.body || request.method === 'HEAD') response.end();
+  // A browser that jumps again drops the connection part-way, which is no fault of anybody's.
+  else await pipeline(Readable.fromWeb(answer.body), response).catch(() => {});
+}
+
 /** One static host. `notFound` is the page a missing path gets, as each real host does it. */
-function serve(root, notFound) {
+function serve(root, notFound, workerFirst = []) {
   return createServer((request, response) => {
     let path;
     try {
@@ -83,23 +116,13 @@ function serve(root, notFound) {
       return;
     }
 
-    // The hosts answer byte ranges, which is what lets a video seek: so does this.
-    const size = statSync(file).size;
-    const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.range ?? '');
-    const headers = {
-      'content-type': TYPES[extname(file)] ?? 'application/octet-stream',
-      'cache-control': 'no-store',
-      'accept-ranges': 'bytes',
-    };
-    if (range && (range[1] || range[2])) {
-      const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
-      const end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
-      if (start > end || start >= size) {
-        response.writeHead(416, { 'content-range': `bytes */${size}` }).end();
-        return;
-      }
-      response.writeHead(206, { ...headers, 'content-range': `bytes ${start}-${end}/${size}`, 'content-length': end - start + 1 });
-      createReadStream(file, { start, end }).pipe(response);
+    const { size, mtimeMs } = statSync(file);
+    const headers = { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-store' };
+    if (workerFirst.some((pattern) => pattern.test(path))) {
+      void throughWorker(request, response, file, { ...headers, etag: `"${size}-${mtimeMs}"` }).catch((error) => {
+        console.error(error);
+        response.destroy(error);
+      });
       return;
     }
     response.writeHead(200, { ...headers, 'content-length': size });
@@ -107,7 +130,7 @@ function serve(root, notFound) {
   });
 }
 
-serve(join(staged, 'site'), '404.html').listen(port);
+serve(join(staged, 'site'), '404.html', first).listen(port);
 serve(join(staged, 'app'), null).listen(port + 1, () => {
   console.log(`serve-web: site    http://localhost:${port}/`);
   console.log(`serve-web: editor  http://localhost:${port + 1}/`);
