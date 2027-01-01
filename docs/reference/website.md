@@ -115,9 +115,10 @@ the release, rollback or bootstrap `tag`. The site and docs come from the workfl
   - `tests/release-channel.test.ts` and `tests/deploy-web.test.ts` (its deploy rules, held to this
     commit's Worker configs). The deploy itself goes by `main`'s rules.
 
-After a production deploy, the `live` job runs `node scripts/check-live-site.mjs`: it asks
-draftcanvas.dev for parts of the film and fails unless exactly those come back. It is read-only, needs
-no credentials and can be run by hand at any time. A failure undoes nothing.
+After a production deploy, run `node scripts/check-live-site.mjs` from your own machine: it asks
+draftcanvas.dev for parts of the film and fails unless exactly those come back. It is read-only and
+needs no credentials. No workflow runs it: Cloudflare's Bot Fight Mode challenges GitHub's runners, so
+there it gets a 403 and never reaches the film.
 
 ### Draft Canvas Preview
 
