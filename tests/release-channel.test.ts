@@ -237,6 +237,24 @@ describe('deploy configs from the artifact', () => {
   });
 });
 
+describe('the site’s Worker', () => {
+  const site = { name: 'draftcanvas-site', main: 'site.js', workers_dev: false, assets: { directory: '../site', binding: 'ASSETS', run_worker_first: ['/film/*.mp4'] } };
+
+  it('stands in front of the film and nothing else', () => {
+    expect(rc.configProblems('production', 'site', site)).toEqual([]);
+    for (const run_worker_first of [true, ['/*'], ['/film/*.mp4', '/docs/*']]) {
+      expect(rc.configProblems('production', 'site', { ...site, assets: { ...site.assets, run_worker_first } }), String(run_worker_first)).toEqual(['assets.run_worker_first is not allowed.']);
+    }
+    // The editor is files alone: no code of the deploy's ever stands between it and a browser.
+    const app = { ...site, name: 'draftcanvas-app', assets: { ...site.assets, directory: '../app' } };
+    expect(rc.configProblems('production', 'app', app)).toEqual(['assets.binding is not allowed.', 'assets.run_worker_first is not allowed.']);
+  });
+
+  it('is not asked of a release made before it', () => {
+    expect(rc.configProblems('production', 'site', { name: 'draftcanvas-site', workers_dev: false, assets: { directory: '../site', not_found_handling: '404-page' } })).toEqual([]);
+  });
+});
+
 describe('capabilities', () => {
   it('reads format, databases, protocols and migrations from sources', () => {
     const files: Record<string, string> = {
