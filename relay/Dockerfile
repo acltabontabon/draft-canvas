@@ -17,7 +17,7 @@
 #   -v ./relay.toml:/etc/draft-canvas-relay/relay.toml:ro -e DCR_CONFIG=/etc/draft-canvas-relay/relay.toml
 
 # rust:1.98.1-alpine3.23. Alpine's Rust targets musl and links statically.
-FROM rust:1.100.1-alpine3.23@sha256:b9b9d6f45c5f82e9e4fa064028381e9fda9092f38dd880f90d5471355b4711ee AS build
+FROM rust:1.101.0-alpine3.23@sha256:bb23459397cc77c1f1ba3b01b2ec60ac88b97ca4b8070f722828f49027aad1bd AS build
 ARG DCR_BUILD_VERSION=""
 ENV DCR_BUILD_VERSION=${DCR_BUILD_VERSION}
 WORKDIR /src
