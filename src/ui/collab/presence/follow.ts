@@ -2,13 +2,13 @@ import { CAMERA_MS, easeOut } from '../../../camera/moves';
 import type { View } from '../../../camera/view';
 import type { FollowState } from '../../../collab/protocol';
 import type { DepthPath } from '../../../depth/tree';
+import { drawnLookup } from '../../../document/folding';
 import { playbackFlowOf } from '../../../document/sequenceFlow';
 import type { DraftDocument, DraftViewport } from '../../../document/types';
 import { toldOf, type Told } from '../../../presentation/composition';
 import { narrativeFootprint, PRESENTATION_INSETS } from '../../../presentation/insets';
 import { regionFor, type NarrativeRegion } from '../../../presentation/narrativePlacement';
 import { resolveFlowSteps } from '../../../presentation/useFlowPlayback';
-import { nodeIndex } from '../../../store/selectors';
 
 /**
  * Following the presenter — the camera half, as pure arithmetic beside `presentation/framing.ts`.
@@ -139,7 +139,7 @@ export function followedTold(followed: FollowedPlayback | null, document: Pick<D
   if (!followed || followed.stage || followed.step < 1) return null;
   const flow = playbackFlowOf(document, followed.flowId, followed.sequenceNodeId);
   const step = flow ? resolveFlowSteps(flow, document.edges, document.nodes)[followed.step - 1] : undefined;
-  return step ? { told: toldOf(step, nodeIndex(document.nodes)), scene: !!step.scene } : null;
+  return step ? { told: toldOf(step, drawnLookup(document.nodes)), scene: !!step.scene } : null;
 }
 
 /** Where those words sit under `camera`, the one the follower's is going to; `current` with none to seat. */

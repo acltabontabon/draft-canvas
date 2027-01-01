@@ -101,6 +101,25 @@ export interface QuickConnectState {
   note?: string;
 }
 
+/**
+ * The list that says which topic an arrow means (`commands/destinations.ts`): for connectors that end
+ * at a messaging cluster, or for a shape asked where it publishes or what it consumes.
+ */
+export type DestinationMenuState = (
+  | {
+      edges: readonly string[];
+      end: 'source' | 'target';
+      /** The gesture that opened the list drew them: what is chosen is part of that undo step. */
+      drawn?: boolean;
+    }
+  | { shape: string; way: 'publish' | 'consume' }
+) & {
+  /** Where it opens, on screen: a point, or the button that asked for it. Absent, beside what it is about. */
+  at?: { x: number; y: number; width?: number; height?: number };
+  /** The cluster it asks about, to stand clear of while there is room near `at`: its topics are the answer. */
+  beside?: string;
+};
+
 /** A Note/Code card standing in as its own capsule mid-drag — see `dragCapsule` below and
  *  `src/canvas/dragCapsule.ts` for when a card collapses into one. */
 export interface DragCapsuleState {
@@ -695,6 +714,7 @@ export interface UiStore {
   historyLens: boolean;
   toasts: Toast[];
   quickConnect: QuickConnectState | null;
+  destinationMenu: DestinationMenuState | null;
   contextMenu: ContextMenuState | null;
   /** The node id a dragged attachable node is currently armed against. */
   attachArmedTarget: string | null;
@@ -1033,6 +1053,13 @@ export interface UiStore {
    * exported, turned on only by the person, and off when another diagram opens or presenting starts.
    */
   sourceLens: SourceLens | null;
+  /**
+   * The classification on show, and the diagram it is shown over: a tag on everything declared in it and the
+   * legend that counts them (`classifications/view.ts`). Transient like the lens: never saved, undone or
+   * shared. It stays on while presenting, where it is what is being explained, and never follows its name
+   * into another diagram.
+   */
+  classView: { document: string; dimension: string } | null;
   /** Arrange or Tidy up is being worked out, off the page's thread: what `LayoutBusyBar` says, and the
    *  Cancel that stops it. Transient like the previews it leads to. */
   layoutBusy: LayoutBusy | null;
@@ -1157,6 +1184,7 @@ export interface UiStore {
   setBringToStableOpen: (open: boolean) => void;
   setCollabSettingsOpen: (open: boolean) => void;
   setQuickConnect: (state: QuickConnectState | null) => void;
+  setDestinationMenu: (state: DestinationMenuState | null) => void;
   setContextMenu: (state: ContextMenuState | null) => void;
   setAttachArmedTarget: (nodeId: string | null) => void;
   setAttachArmedEdgeTarget: (edgeId: string | null) => void;
@@ -1263,6 +1291,7 @@ export interface UiStore {
   setLivingReview: (review: LivingReview | null) => void;
   setLivingPreview: (preview: LivingPreview | null) => void;
   setSourceLens: (lens: SourceLens | null) => void;
+  setClassView: (view: UiStore['classView']) => void;
   setTidyPreview: (preview: TidyPreview | null) => void;
   setComposePreview: (preview: ComposePreview | null) => void;
   setArrangePreview: (preview: ArrangePreview | null) => void;
@@ -1423,6 +1452,7 @@ export const useUiStore = create<UiStore>((set, get) => ({
   historyLens: false,
   toasts: [],
   quickConnect: null,
+  destinationMenu: null,
   contextMenu: null,
   attachArmedTarget: null,
   attachArmedEdgeTarget: null,
@@ -1500,6 +1530,7 @@ export const useUiStore = create<UiStore>((set, get) => ({
   livingReview: null,
   livingPreview: null,
   sourceLens: null,
+  classView: null,
   layoutBusy: null,
   setLayoutBusy: (layoutBusy) => set({ layoutBusy }),
   continuationDismissals: new Set<DismissalKey>(),
@@ -1561,6 +1592,7 @@ export const useUiStore = create<UiStore>((set, get) => ({
   setBringToStableOpen: (bringToStableOpen) => set({ bringToStableOpen }),
   setCollabSettingsOpen: (collabSettingsOpen) => set({ collabSettingsOpen }),
   setQuickConnect: (quickConnect) => set({ quickConnect }),
+  setDestinationMenu: (destinationMenu) => set({ destinationMenu }),
   setContextMenu: (contextMenu) => set({ contextMenu }),
   setAttachArmedTarget: (attachArmedTarget) =>
     set((state) => (state.attachArmedTarget === attachArmedTarget ? state : { attachArmedTarget })),
@@ -1772,7 +1804,9 @@ export const useUiStore = create<UiStore>((set, get) => ({
   setSourcePreview: (sourcePreview) => set({ sourcePreview }),
   // One reading of the sources at a time over the canvas: a review and the lens share the bar's place.
   setLivingReview: (livingReview) => set(livingReview ? { livingReview, sourceLens: null } : { livingReview: null, livingPreview: null }),
-  setSourceLens: (sourceLens) => set(sourceLens ? { sourceLens, livingReview: null, livingPreview: null } : { sourceLens }),
+  setSourceLens: (sourceLens) => set(sourceLens ? { sourceLens, livingReview: null, livingPreview: null, classView: null } : { sourceLens }),
+  // One reading of the diagram at a time: the lens's marks and these tags would both be on every shape.
+  setClassView: (classView) => set(classView ? { classView, sourceLens: null } : { classView }),
   setLivingPreview: (livingPreview) => set({ livingPreview }),
   // One cleanup decided at a time: opening either preview closes the other.
   // One preview at a time: each is a question about the same canvas.

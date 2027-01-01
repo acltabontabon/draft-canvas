@@ -3,11 +3,12 @@ import { memo, useDeferredValue, useMemo } from 'react';
 import { categoryOf } from '../document/connectorSemantics';
 import { displayNameFor } from '../document/factory';
 import { relationshipCaptionLabel } from '../document/edgeSemantics';
+import { asSeen, drawnLookup } from '../document/folding';
 import type { DraftEdge, DraftNode } from '../document/types';
 import { touchingLine } from '../edges/contact';
 import { edgeRoutes } from '../edges/edgeRoutes';
 import { RESPONSE_DASH, dashForEdge, markerVariantForEdge } from '../edges/kindStyle';
-import { LABEL_LINE_GAP, captionAnchor, captionAwayForLane, labelChipSide, labelLaneOffset, rectOf, responseAwayAt, type Side } from '../edges/routing';
+import { LABEL_LINE_GAP, captionAnchor, captionAwayForLane, labelChipSide, labelLaneOffset, rectOf, responseAwayAt, saidByTrunk, type Side } from '../edges/routing';
 import { withWords } from '../edges/wordsPlan';
 import { fittedConnectorCaption, layoutEdgeLabel } from '../edges/labelLayout';
 import { drawnOf } from '../nodes/contact';
@@ -17,6 +18,7 @@ import { markerRef } from '../render/svg/markers';
 import { beginClipScope, emitDisplayList } from '../render/svg/emit';
 import { FONTS, cssFont } from '../render/text/fonts';
 import { useEditorStore } from '../store/editorStore';
+import { edgeIndex } from '../store/selectors';
 import { useUiStore, type ContinuationOffer } from '../store/uiStore';
 import { useDiagramStyle } from './useDiagramStyle';
 import type { ResolvedStyle } from '../render/style/resolve';
@@ -74,17 +76,18 @@ function GhostBody({ offer, anchor }: { offer: ContinuationOffer; anchor: DraftN
   // real one will (see `ghostRoutes.ts`).
   const nodes = useEditorStore((state) => state.document.nodes);
   const edges = useEditorStore((state) => state.document.edges);
-  const graph = useMemo(
-    () => ghostGraph([...nodes, ...offer.nodes], [...edges, ...offer.edges]),
-    [nodes, edges, offer.nodes, offer.edges],
-  );
+  const [graph, offered] = useMemo(() => {
+    const seen = asSeen({ nodes: [...nodes, ...offer.nodes], edges: [...edges, ...offer.edges] });
+    const lines = edgeIndex(seen.edges);
+    return [ghostGraph(seen.nodes, seen.edges), offer.edges.flatMap((edge) => lines.get(edge.id) ?? [])];
+  }, [nodes, edges, offer.nodes, offer.edges]);
   // Endpoints a ghost connector can reach: the anchor, the fragment's own new nodes, and — for a
   // connect-to-existing offer — nodes already drawn, read live so the preview follows them.
   const endpoints = useMemo(() => {
     const byId = new Map<string, DraftNode>([[anchor.id, anchor]]);
     for (const ref of offer.fragment.existing ?? []) {
-      const node = nodes.find((n) => n.id === ref.nodeId);
-      if (node) byId.set(node.id, node);
+      const node = drawnLookup(nodes).get(ref.nodeId);
+      if (node) byId.set(ref.nodeId, node);
     }
     for (const node of offer.nodes) byId.set(node.id, node);
     return byId;
@@ -116,7 +119,7 @@ function GhostBody({ offer, anchor }: { offer: ContinuationOffer; anchor: DraftN
         />
       ))}
       <svg className="dc-ghost-edges" width={1} height={1} aria-hidden="true" focusable="false">
-        {offer.edges.map((edge) => {
+        {offered.map((edge) => {
           const route = ghostRouteFor(graph, edge);
           return route && <GhostEdge key={edge.id} edge={edge} {...route} />;
         })}
@@ -267,7 +270,7 @@ export const GhostEdge = memo(function GhostEdge({
   // running under shapes that the diagram it previews would never draw there.
   const nudge = labelLaneOffset(route.source.side, route.target.side, lane);
   const away = responseAwayAt(route, routes.response, lane);
-  const onStem = !edge.label && Boolean(route.trunkLabel);
+  const onStem = !edge.label && saidByTrunk(route, false);
   const point = onStem ? route.trunkLabel! : { x: route.labelX + nudge.x, y: route.labelY + nudge.y };
   const words = !caption
     ? null

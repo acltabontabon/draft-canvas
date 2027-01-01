@@ -1,4 +1,5 @@
 import { CONNECTOR_STYLE, connectorStrokePath, styledConnectorPath } from '../render/connectorStyle';
+import { isFloor } from '../document/folding';
 import type { DraftEdge, DraftNode, OpenPoint } from '../document/types';
 import { drawnOf, touching, type Drawn } from '../nodes/contact';
 import { MARKER_SIZE, describeMarker, type OccupiedRect } from '../openPoints/marker';
@@ -22,6 +23,7 @@ import {
   rectOf,
   responseAwayAt,
   responseLabelAnchor,
+  saidByTrunk,
   strokeSeed,
   type EdgeSpine,
   type Rect,
@@ -279,7 +281,7 @@ export function describeEdge(
   const obstacles =
     ctx.obstacles ??
     [...nodes.values()]
-      .filter((node) => node.id !== edge.source && node.id !== edge.target && node.type !== 'group')
+      .filter((node) => node.id !== edge.source && node.id !== edge.target && !isFloor(node))
       .map(rectOf);
   const routes = ctx.routes ?? routesOf(edge, nodes, ctx, obstacles);
   if (!routes) return null;
@@ -508,15 +510,12 @@ export function describeEdge(
     // label the moment the user gives one (the `!edge.label` guard above). A
     // request/response connector gets one too now — see the matching comment
     // in `DraftEdgeView.tsx`.
-    if (edge.semantic) {
-      const sourceNode = nodes.get(edge.source);
-      const targetNode = nodes.get(edge.target);
-      // Worded once for both renderers and routing (`connectorCaptionText`).
-      const { text, unusual: isUnusual } = connectorCaptionText(
-        edge,
-        sourceNode ? categoryOf(sourceNode) : undefined,
-        targetNode ? categoryOf(targetNode) : undefined,
-      )!;
+    const sourceNode = nodes.get(edge.source);
+    const targetNode = nodes.get(edge.target);
+    // Worded once for both renderers and routing (`connectorCaptionText`).
+    const relation = connectorCaptionText(edge, sourceNode ? categoryOf(sourceNode) : undefined, targetNode ? categoryOf(targetNode) : undefined);
+    if (relation) {
+      const { text, unusual: isUnusual, short } = relation;
       // A bundle's members all share one relationship, so repeating its
       // caption down every branch is pure noise — the exact "calls / calls /
       // calls / calls / calls" column this feature exists to remove. Every
@@ -527,14 +526,14 @@ export function describeEdge(
       // own caption on its own branch: that warning is about this specific
       // relationship, and hoisting it onto the trunk would attach it to
       // siblings it isn't true of.
-      const collapsed = Boolean(route.trunkLabel) && !isUnusual;
+      const collapsed = saidByTrunk(route, isUnusual);
       const captionAt = collapsed ? route.trunkLabel! : { x: labelX, y: labelY };
       // A collapsed caption sits on the shared trunk, well clear of any member's own badge, so it
       // is measured where it actually lands rather than at this connector's midpoint.
       // On the trunk the caption is clear of every member's ends; at its own point it fits the room
       // its line leaves before a shape or the arrowhead, and is left out of a line with no room for
       // it at all (`fittedConnectorCaption`), exactly as the canvas leaves it out.
-      const captionLayout = fittedConnectorCaption(text, ctx.measurer, collapsed ? route.trunkLabelRoom : route.labelRoom);
+      const captionLayout = fittedConnectorCaption(text, ctx.measurer, collapsed ? route.trunkLabelRoom : route.labelRoom, short);
       if (captionLayout && !(badgeAt !== null && badgeCrowds(badgeAt, captionAt))) {
         const captionSide = collapsed ? (route.trunkLabelSide ?? route.labelSide) : route.labelSide;
         const caption = captionAnchor(captionSide, captionAt.x, captionAt.y, captionLayout, captionAwayForLane(collapsed ? 0 : (ctx.lane ?? 0), responseAway, route.captionAway));

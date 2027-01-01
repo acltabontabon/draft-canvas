@@ -8,6 +8,7 @@ import { crossingPlan } from '../src/edges/crossings';
 import { edgeRoutes, rawRouteInputs } from '../src/edges/edgeRoutes';
 import { separationPlan } from '../src/edges/separation';
 import { stepPolyline } from '../src/edges/waypoints';
+import { boundaryMarks } from '../src/nodes/describe';
 
 /**
  * Connectors that would run on top of each other through one corridor get parallel tracks — only
@@ -194,5 +195,83 @@ describe('separating connectors that share a corridor', () => {
     expect(first).toBeDefined();
     const renamed = nodes.map((n) => (n.id === 'r0' ? { ...n, text: 'Renamed' } : n));
     expect(separationPlan(renamed, edges).tracksFor('a')).toBe(first);
+  });
+});
+
+/**
+ * A boundary is no obstacle, and a line drawn on its edge can't be told from the edge: with a cluster in
+ * a subnet in a network there is an edge every few pixels for one to land on.
+ */
+describe('a line beside a boundary\'s edge', () => {
+  const frame = (id: string, x: number, y: number, width: number, height: number, extra: Partial<DraftNode> = {}) => createNode({ id, type: 'group', x, y, width, height, ...extra });
+  const step = [box('a', 0, 0), box('b', 600, 400)];
+  const call = [edge('call', 'a', 'b', { sourceAnchor: right, targetAnchor: left })];
+  const drawn = (nodes: readonly DraftNode[], edges: readonly DraftEdge[] = call) => lines(nodes, edges)[0]!.drawn;
+  /** Where the line steps down, with nothing for it to stand clear of. */
+  const at = drawn(step)[1]!.x;
+
+  it('steps down beside the edge and not on it, one connector alone too', () => {
+    const line = drawn([...step, frame('subnet', at, -200, 700, 900)]);
+    expect(line.map((p) => p.x)).not.toContain(at);
+    expect(Math.abs(line[1]!.x - at)).toBeCloseTo(10);
+    // Where it leaves and where it lands are what they were.
+    expect([line[0], line.at(-1)]).toEqual([drawn(step)[0], drawn(step).at(-1)]);
+  });
+
+  it('stands clear of the second edge a cluster has', () => {
+    // The box ends eight past the line, and its front edge three past it.
+    const cluster = frame('cluster', at - 400, -200, 408, 900, { boundaryPreset: 'cluster' });
+    expect(drawn([...step, { ...cluster, boundaryPreset: 'network' }])[1]!.x).toBe(at);
+    const x = drawn([...step, cluster])[1]!.x;
+    for (const line of [at + 8, at + 3]) expect(Math.abs(x - line)).toBeGreaterThanOrEqual(6);
+  });
+
+  it('leaves a line that only goes through the edge, or turns beside it', () => {
+    expect(drawn([...step, frame('around', at - 60, -200, 900, 900)])).toEqual(drawn(step));
+    // Its lower edge is level with the start of the step: ten of it lie beside the line.
+    expect(drawn([...step, frame('above', at, -200, 700, 250)])).toEqual(drawn(step));
+  });
+
+  it('leaves it on the edge when there is no better place beside it', () => {
+    const edges = Array.from({ length: 19 }, (_, i) => frame(`f${i}`, at + (i - 9) * 10, -300 - i, 900 - 20 * (i - 9), 1100));
+    expect(drawn([...step, ...edges])).toEqual(drawn(step));
+  });
+
+  it('goes over or under a title and not through it', () => {
+    // Out of the top of one and into the top of the other, along a row that the title is on.
+    const pair = [box('a', 0, 200), box('b', 900, 200)];
+    const top = { side: 'top' as const, offset: 0.5 };
+    const over = [edge('over', 'a', 'b', { sourceAnchor: top, targetAnchor: top })];
+    const level = drawn(pair, over)[1]!.y;
+    const cluster = frame('cluster', 350, level - 16, 300, 500, { text: 'Amazon MSK' });
+    const y = drawn([...pair, cluster], over)[1]!.y;
+    expect(y === level).toBe(false);
+    const title = boundaryMarks(cluster).title!;
+    expect(y < cluster.y + title.y - 5 || y > cluster.y + title.y + title.height + 5).toBe(true);
+    // One with its title nowhere on the way is only crossed.
+    const aside = { ...cluster, x: -900, width: 1800, text: 'Shop' };
+    expect(drawn([...pair, aside], over)[1]!.y).toBe(level);
+  });
+
+  it('comes down beside a title and not through it', () => {
+    // Over the top of what is between them, and down to the side of the second.
+    const pair = [box('a', 0, 400), box('wall', 400, 300, 160, 300), box('b', 900, 400)];
+    const over = [edge('over', 'a', 'b', { sourceAnchor: { side: 'top', offset: 0.5 }, targetAnchor: { side: 'left', offset: 0.5 } })];
+    const [, , down] = drawn(pair, over);
+    const cluster = frame('cluster', down!.x - 40, down!.y + 30, 600, 500, { text: 'Amazon MSK' });
+    const title = boundaryMarks(cluster).title!;
+    expect([cluster.x + title.x < down!.x, cluster.x + title.x + title.width > down!.x]).toEqual([true, true]);
+    const x = drawn([...pair, cluster], over)[2]!.x;
+    expect(x < cluster.x + title.x - 5 || x > cluster.x + title.x + title.width + 5).toBe(true);
+    expect(Math.abs(x - cluster.x)).toBeGreaterThan(5);
+  });
+
+  it('moves a request and its reply off it together', () => {
+    const asked = [edge('call', 'a', 'b', { sourceAnchor: right, targetAnchor: left, hasResponse: true })];
+    const nodes = [...step, frame('subnet', at, -200, 700, 900)];
+    const routes = connectorRoutes(asked[0]!, { nodes, edges: asked }, 'transient')!;
+    const [request, reply] = [stepPolyline(routes.request.d)[1]!.x, stepPolyline(routes.response!.d)[1]!.x];
+    for (const x of [request, reply]) expect(Math.abs(x - at)).toBeGreaterThanOrEqual(6);
+    expect(Math.abs(request - reply)).toBeGreaterThanOrEqual(6);
   });
 });

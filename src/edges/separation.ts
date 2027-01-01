@@ -15,6 +15,8 @@
  * - Lines drawn as one on purpose stay together: a trunk's members and connectors sharing a label.
  *   A request and its reply need distinct rails. Bent, straight and curved lines, and trunks, never
  *   move; another line may move clear of them.
+ * - A run drawn along the edge of a Boundary, or through its title, is moved off it (`leaveBoundaries`): a
+ *   Boundary is no obstacle, but a line on its edge can't be told from the edge.
  * - Runs in one corridor are ordered by which way each turns at its two ends, so lines that leave on
  *   the same side stay on that side and the shift adds no crossing it can avoid.
  * - Every shifted line is checked whole before it is kept: its neighbouring runs still turn the same
@@ -29,6 +31,7 @@
  */
 
 import type { DraftEdge, DraftNode } from '../document/types';
+import { BESIDE_LINE, boundaryLines, lineAlong, type BoundaryLines } from './boundaryLines';
 import { routingPlan } from './bundles';
 import { edgeRoutes, rawRouteInputs } from './edgeRoutes';
 import { labelLook } from './labelLook';
@@ -139,7 +142,8 @@ const meets = (a: Box, b: Box, pad = 0) => a.x - pad <= b.x + b.width && b.x - p
 /** The part of a shape a line lands on — `routing.ts`'s rule, for checking a moved line. */
 
 function compute(nodes: readonly DraftNode[], edges: readonly DraftEdge[], scope: PlanScope): SeparationPlan {
-  if (edges.length < 2 && !edges.some((e) => e.hasResponse)) return EMPTY;
+  const boundaries = boundaryLines(nodes);
+  if (edges.length < 2 && boundaries.level.length === 0 && !edges.some((e) => e.hasResponse)) return EMPTY;
   const byId = new Map(nodes.map((node) => [node.id, node]));
   const spines = routingPlan(nodes, edges, scope);
   const lines: Line[] = [];
@@ -270,6 +274,7 @@ function compute(nodes: readonly DraftNode[], edges: readonly DraftEdge[], scope
     keep(best);
   }
   skipped += partEnds(lines, together, keep, MAX_WORK - work);
+  leaveBoundaries(lines, boundaries, together, keep, MAX_WORK);
 
   // Through `planOf` even with no tracks: an arrow built here shares `compute`'s scope, and a plan
   // that only counted skipped corridors kept every one of their runs and lines alive with it.
@@ -339,8 +344,7 @@ function partEnds(lines: readonly Line[], together: (a: Line, b: Line) => boolea
       if (run && run.to - run.from >= MIN_OVERLAP) all.push(run);
     }
   }
-  const byEdge = new Map<DraftEdge, Line[]>();
-  for (const line of lines) if (line.edge.hasResponse) byEdge.set(line.edge, [...(byEdge.get(line.edge) ?? []), line]);
+  const byEdge = answered(lines);
   let left = 0;
   let work = 0;
   for (const horizontal of [true, false]) {
@@ -401,6 +405,59 @@ function partings(a: Run, endA: ReturnType<typeof endOf>, b: Run, endB: ReturnTy
     if (b.movable) aside(b, HEAD_ON.length + index, by);
   }
   return out;
+}
+
+/** The lines of each connector that has a reply: its request's and its reply's. */
+function answered(lines: readonly Line[]): ReadonlyMap<DraftEdge, readonly Line[]> {
+  const byEdge = new Map<DraftEdge, Line[]>();
+  for (const line of lines) if (line.edge.hasResponse) byEdge.set(line.edge, [...(byEdge.get(line.edge) ?? []), line]);
+  return byEdge;
+}
+
+/** How far off a Boundary's edge or title a run is put, the nearest first: past what is drawn beside it. */
+const OFF_BOUNDARY = [0, 1, 2, 3, 4, 5, 6].map((step) => BESIDE_LINE + step * SPACING);
+
+/**
+ * Inner runs drawn along the edge of a Boundary or through its title, each moved to the nearest place beside it
+ * that passes the checks every other move does. What fails them stays where it was: hard to see, and still right.
+ */
+function leaveBoundaries(lines: readonly Line[], boundaries: BoundaryLines, together: (a: Line, b: Line) => boolean, keep: (best: { proposal: ReadonlyMap<Run, number>; result: ReturnType<typeof check> }) => void, budget: number): void {
+  if (boundaries.level.length === 0) return;
+  const byEdge = answered(lines);
+  let work = 0;
+  /** Moves the inner run at `i` off what it is drawn along, where it is along anything and there is room. */
+  const settle = (line: Line, i: number, horizontal: boolean) => {
+    const run = runOf(line, i);
+    if (!run?.movable || run.horizontal !== horizontal) return;
+    const beside = horizontal ? boundaries.level : boundaries.upright;
+    const on = lineAlong(beside, run.coord, run.from, run.to);
+    if (!on) return;
+    const [low, high] = rangeOf(run);
+    let best: { proposal: Map<Run, number>; result: ReturnType<typeof check>; far: number } | undefined;
+    for (const by of OFF_BOUNDARY) {
+      for (const to of [on.coord - on.half - by, on.coord + on.half + by]) {
+        const delta = to < on.coord ? Math.floor((to - run.coord) * 2) / 2 : Math.ceil((to - run.coord) * 2) / 2;
+        if (delta < low || delta > high || lineAlong(beside, run.coord + delta, run.from, run.to, BESIDE_LINE)) continue;
+        const proposal = withReplies([[run, delta]], byEdge);
+        const result = check(proposal, lines, together);
+        work += result.work;
+        const far = Math.abs(delta);
+        if (result.ok && (!best || result.crossings < best.result.crossings || (result.crossings === best.result.crossings && far < best.far))) best = { proposal, result, far };
+      }
+      if (best) break;
+    }
+    if (best) keep(best);
+  };
+  // Level runs first: a title is level, and one that is moved off it may take the end of an upright run with it.
+  for (const line of lines) {
+    if (!line.movable) continue;
+    for (const horizontal of [true, false]) {
+      for (let i = 1; i < line.corners.length - 2; i += 1) {
+        if (work > budget) return;
+        settle(line, i, horizontal);
+      }
+    }
+  }
 }
 
 /** `moves`, with a reply's run going along with its request's (and the other way round), so the two

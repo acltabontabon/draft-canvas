@@ -178,6 +178,22 @@ export function outageNodeReading(state: View, id: string): Exclude<OutageState,
   return litJunctions(runtimeOf(state)!).has(id) ? 'lit' : 'dim';
 }
 
+/** What is worst comes first: how a collapsed Boundary's one reading is chosen from many (`outageOfMany`). */
+const WORST_FIRST = ['down', 'failing', 'degraded', 'holding', 'retrying', 'stale', 'quiet'] as const;
+
+/**
+ * How one shape reads that stands for several: a Boundary drawn collapsed. What they all come to when they agree.
+ * Where only some of them are hit it is `degraded`, by that word's own meaning: affected, but not wholly.
+ */
+export function outageOfMany(readings: readonly ReturnType<typeof outageNodeReading>[]): ReturnType<typeof outageNodeReading> {
+  const part = readings.filter((reading) => reading !== null && reading !== 'dim');
+  const said = part.filter((reading) => reading !== 'lit');
+  if (said.length === 0) return part.length > 0 ? 'lit' : (readings[0] ?? null);
+  if (part.every((reading) => reading === said[0])) return said[0]!;
+  if (said.some((reading) => reading === 'down' || reading === 'failing')) return 'degraded';
+  return WORST_FIRST.find((reading) => said.includes(reading)) ?? said[0]!;
+}
+
 /** Junctions some route crosses, once per reading — never a resource, but lit with their route. */
 const junctionsOnRoutes = new WeakMap<TrafficAnalysis, ReadonlySet<string>>();
 

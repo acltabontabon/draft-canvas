@@ -328,6 +328,53 @@
   color: var(--dc-text);
 }
 
+/* Collapses a boundary into a card, or opens it again (`FoldToggle.tsx`): at the end of its name. On a card
+   it always shows; on an open boundary only where someone is at it. Hidden, not only transparent, for the
+   reason a handle is (below). */
+.dc-fold-toggle {
+  position: absolute;
+  top: 6px;
+  right: 10px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dc-radius-xs);
+  background: var(--dc-canvas);
+  color: var(--dc-text-muted);
+  opacity: 0;
+  visibility: hidden;
+  cursor: pointer;
+  transition: opacity 90ms ease, visibility 90ms;
+}
+
+.dc-fold-toggle[data-at='beside'] {
+  right: 30px;
+}
+
+.dc-fold-toggle[data-at='under'] {
+  top: 36px;
+}
+
+.dc-node[data-collapsed] > .dc-fold-toggle {
+  background: none;
+}
+
+.dc-node:hover > .dc-fold-toggle,
+.dc-node[data-selected='true'] > .dc-fold-toggle,
+.dc-node[data-collapsed] > .dc-fold-toggle {
+  opacity: 1;
+  visibility: visible;
+}
+
+.dc-fold-toggle:hover {
+  background: var(--dc-surface-hover);
+  color: var(--dc-text);
+}
+
 /* -------------------------------------------------------------- handles -- */
 
 .dc-handle {
@@ -2544,6 +2591,12 @@
   max-width: min(400px, calc(100vw - 24px));
 }
 
+/* A cluster has the most to say of itself in one row: its kind, how many brokers, what fails together and
+   the product it is. At 400 they read "C…", "Grou…" and "Amaz…". A plain boundary stays as narrow as it is. */
+.dc-element-inspector[data-node-type='group'] {
+  max-width: min(520px, calc(100vw - 24px));
+}
+
 .dc-element-identity-row {
   min-width: 0;
   padding: 7px 8px;
@@ -2567,6 +2620,10 @@
   max-width: 110px;
   gap: 5px;
   color: var(--dc-text-muted);
+}
+
+.dc-element-inspector[data-node-type='group'] .dc-element-technology {
+  max-width: 132px;
 }
 
 /* A Service's instance count: − ×3 +, the count set in the tabular figures so the row never shifts. */
@@ -7638,6 +7695,138 @@
   text-wrap: pretty;
 }
 
+/* The boundaries round the shape. One quiet line, wrapped rather than cut: the inner names are the
+   ones it is opened for, and they come last. */
+.dc-element-within {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 5px;
+  max-width: 344px;
+  padding: 7px 14px 0;
+  color: var(--dc-text-faint);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+/* Where it stands and what it is classified as are two lines of one thing. */
+.dc-element-within + .dc-element-within {
+  margin-top: -5px;
+  padding-top: 0;
+}
+
+.dc-element-within > span {
+  display: inline-flex;
+  gap: 5px;
+  min-width: 0;
+}
+
+.dc-element-within button {
+  max-width: 160px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: none;
+  color: var(--dc-text-muted);
+  font: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dc-element-within button:hover,
+.dc-element-within button:focus-visible {
+  color: var(--dc-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* The topics an arrow could mean: Quick Connect's look, with a field over a list that scrolls by
+   itself so the field stays put. */
+.dc-destinations {
+  width: 268px;
+  overflow: hidden;
+}
+
+.dc-destinations-field {
+  flex: none;
+  height: 32px;
+  margin: 0 3px 5px;
+  padding: 0 9px;
+  border: 1px solid var(--dc-border);
+  border-radius: 7px;
+  background: var(--dc-surface);
+  color: var(--dc-text);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.dc-destinations-field::placeholder {
+  color: var(--dc-text-faint);
+}
+
+.dc-destinations-field:focus {
+  border-color: var(--dc-selection);
+  outline: none;
+}
+
+.dc-destinations-rows {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: 264px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+
+.dc-destinations-rows .dc-quick-connect-item {
+  flex: none;
+  min-height: 34px;
+  padding: 4px 9px;
+}
+
+.dc-destinations-rows .dc-quick-connect-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Making a topic is a different thing from choosing one. */
+.dc-destinations-rows [data-kind='new'] {
+  border-top: 1px solid var(--dc-border);
+  border-radius: 0 0 7px 7px;
+}
+
+.dc-destinations-rows [data-kind='new'] + [data-kind='new'] {
+  border-top: 0;
+}
+
+.dc-destinations-plus {
+  width: 34px;
+  flex: none;
+  color: var(--dc-text-muted);
+  font-size: 16px;
+  text-align: center;
+}
+
+.dc-destinations-hint {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  color: var(--dc-text-faint);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dc-destinations-current {
+  flex: none;
+  color: var(--dc-selection);
+}
+
 /* Typing into a node is a gesture too: the ghost yields for it. */
 .dc-canvas:has(.dc-node[data-editing='true']) .dc-ghost {
   visibility: hidden;
@@ -7755,6 +7944,14 @@
   /* Register marks stay square in every personality: they are printer's marks on the sheet, not
   something drawn on it — the same four the empty canvas uses. Only the weight softens. */
   opacity: 0.4;
+}
+
+/* What a shape is declared to be, while that is shown: over its corner, and nothing the pointer meets. */
+.dc-class-tag {
+  position: absolute;
+  z-index: 1;
+  overflow: visible;
+  pointer-events: none;
 }
 
 /* ------------------------------------------------------------ open points -- */
@@ -8074,6 +8271,12 @@
   flex: 1;
   min-width: 0;
   color: var(--dc-text-faint);
+  font-size: 11px;
+}
+
+/* On a collapsed boundary: which of the things inside it the point is about. */
+.dc-open-point-about {
+  color: var(--dc-text-muted);
   font-size: 11px;
 }
 

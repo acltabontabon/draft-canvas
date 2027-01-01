@@ -44,6 +44,8 @@ const PATHS = {
   // already Overview's (`overview`): that one is about the camera, this one about the window.
   fullscreen: 'M14 4h6v6 M20 4l-7 7 M10 20H4v-6 M4 20l7-7',
   fullscreenExit: 'M19 11h-6V5 M13 11l7-7 M5 13h6v6 M11 13l-7 7',
+  // A label on a string: what something is declared to be.
+  tag: 'M4 4h7l9 9-7 7-9-9z M8 8h.01',
   // A Text element's format bar.
   listBullet: 'M9.5 6H20 M9.5 12H20 M9.5 18H20 M4.5 6h.01 M4.5 12h.01 M4.5 18h.01',
   listNumber: 'M10 6h10 M10 12h10 M10 18h10 M4 4.5l1.5-1v5 M3.8 13.5c0-1.8 3-1.8 3 0 0 1-3 2-3 3.5h3',

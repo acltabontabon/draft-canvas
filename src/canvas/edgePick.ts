@@ -57,14 +57,14 @@ function insideRect(clientX: number, clientY: number, element: Element): boolean
  * hit ring, or a side's, where it reaches past the node's own body, and a boundary's empty interior (a selected
  * boundary used to be lifted above the connectors inside it, which made every one of them
  * unclickable; `projection.ts` no longer lifts one, but a boundary given a high enough z still sits
- * above them). Anything else of a node — its body, a resize grip, a boundary's title — is the node's.
+ * above them). Anything else of a node — its body, a resize grip, a boundary's title, a collapsed boundary — is the node's.
  */
 function seeThrough(element: Element, clientX: number, clientY: number): boolean {
   const node = element.closest('.react-flow__node');
   if (!node) return false;
   if (element.closest('.react-flow__handle, .dc-resize-line')) return !insideRect(clientX, clientY, node);
   const body = node.querySelector('.dc-node');
-  if (body?.getAttribute('data-type') !== 'group') return false;
+  if (body?.getAttribute('data-type') !== 'group' || body.hasAttribute('data-collapsed')) return false;
   if (element.closest('button, input, textarea, [contenteditable="true"], .react-flow__resize-control')) return false;
   return element === node || element === body || element instanceof SVGElement;
 }

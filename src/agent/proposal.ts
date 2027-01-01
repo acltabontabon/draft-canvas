@@ -11,7 +11,7 @@ import type { DepthPath } from '../depth/tree';
 import { roomsOf, samePath, viewOf, walkGraphs } from '../depth/tree';
 import { AgentError, Problems } from './errors';
 import { Reader } from './input';
-import type { Attachment, DraftDocument, DraftEdge, DraftFlow, DraftNode, OpenPoint, OpenPointReply } from '../document/types';
+import type { Attachment, Classifications, DraftDocument, DraftEdge, DraftFlow, DraftNode, OpenPoint, OpenPointReply } from '../document/types';
 import { GEOMETRY_FIELDS } from '../document/fieldClasses';
 import { OPEN_POINT_LABELS } from '../document/openPoints';
 import { applyUpdate, type PatchResult } from './patch';
@@ -234,12 +234,16 @@ export interface ElementDiffRow {
 function displayFields(value: Record<string, unknown>): Record<string, string | undefined> {
   return Object.fromEntries(Object.entries(value).filter(([key]) => !['id', 'inside', 'attachments', 'textOrigin', 'semanticsOrigin'].includes(key)).map(([key, field]) => [
     key === 'text' ? 'label' : key,
-    field === undefined ? undefined : key === 'evidence' && Array.isArray(field) ? field.map((source) => `${source.basis === 'observed' ? 'Observed' : 'Inferred'}: ${source.path}${source.line ? `:${source.line}` : ''}${source.symbol ? ` (${source.symbol})` : ''}${source.commit ? ` @${source.commit}` : ''}${source.explanation ? ` — ${source.explanation}` : ''}`).join('\n') : typeof field === 'string' ? field : JSON.stringify(field),
+    field === undefined ? undefined : key === 'classifications' ? classified(field as Classifications) : key === 'evidence' && Array.isArray(field) ? field.map((source) => `${source.basis === 'observed' ? 'Observed' : 'Inferred'}: ${source.path}${source.line ? `:${source.line}` : ''}${source.symbol ? ` (${source.symbol})` : ''}${source.commit ? ` @${source.commit}` : ''}${source.explanation ? ` — ${source.explanation}` : ''}`).join('\n') : typeof field === 'string' ? field : JSON.stringify(field),
   ]));
 }
 
+const classified = (said: Classifications) => Object.entries(said).map(([dimension, value]) => `${dimension}: ${value}`).join(' · ');
+
 function nodeFields(n: DraftNode): Record<string, string | undefined> {
-  return displayFields({ ...n });
+  // That a boundary is collapsed is for the reviewer; the size it opens back to is where things sit.
+  const { folded, ...rest } = n;
+  return displayFields({ ...rest, ...(folded ? { collapsed: true } : {}) });
 }
 
 function edgeFields(e: DraftEdge): Record<string, string | undefined> {
@@ -477,7 +481,8 @@ function diffAt(before: DraftDocument, after: DraftDocument, path: DepthPath, in
     const kind = node.type === 'group' ? 'group' : 'element';
     const was = beforeNodes.get(id);
     if (!was) {
-      rows.push({ kind, id, change: 'added', label: node.text ?? '' });
+      // What a new shape is drawn as is there to see; what it is declared to be is not, until someone asks.
+      rows.push({ kind, id, change: 'added', label: node.text ?? '', ...(node.classifications ? { fields: [{ field: 'classifications', after: classified(node.classifications) }] } : {}) });
       continue;
     }
     const fields = changedFields(nodeFields(was), nodeFields(node));

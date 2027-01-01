@@ -4,6 +4,7 @@ import { settled } from '../canvas/liveCamera';
 import { edgeRelationLabel } from '../document/connectorSemantics';
 import { displayNameFor } from '../document/factory';
 import { flowMemberNodeIds } from '../document/flow';
+import { drawnFor, drawnLookup } from '../document/folding';
 import { boundsOf, type Bounds } from '../document/operations';
 import type { DraftDocument, DraftEdge, DraftNode, DraftViewport } from '../document/types';
 import { pathKey, roomsOf, viewOf, type DepthPath } from '../depth/tree';
@@ -101,7 +102,8 @@ let flashTimer: ReturnType<typeof setTimeout> | null = null;
  */
 export function flash(ctx: CommandContext, id: string) {
   if (flashTimer) clearTimeout(flashTimer);
-  ctx.ui.setJumpFlashId(id);
+  // Inside a collapsed boundary, what lights is its card.
+  ctx.ui.setJumpFlashId(drawnFor(ctx.editor.document.nodes, id));
   flashTimer = setTimeout(() => {
     flashTimer = null;
     ctx.ui.setJumpFlashId(null);
@@ -114,8 +116,8 @@ export function flash(ctx: CommandContext, id: string) {
  * than its `fitView` — this is pure, so it's unit-testable.
  */
 export function focusNodes(ctx: CommandContext, nodeIds: string[]) {
-  const wanted = new Set(nodeIds);
-  focusBounds(ctx, boundsOf(ctx.editor.document.nodes.filter((node) => wanted.has(node.id))));
+  const drawn = drawnLookup(ctx.editor.document.nodes);
+  focusBounds(ctx, boundsOf([...new Set(nodeIds.flatMap((id) => drawn.get(id) ?? []))]));
 }
 
 /**
@@ -213,8 +215,8 @@ function thereThen(ctx: CommandContext, elsewhere: Elsewhere, row: Row, then: (f
   // than climb into a view to select nothing, or land in whatever now has that place.
   if (!room || !row.present(room)) return gone(start);
   const view = { width: start.camera.viewWidth, height: start.camera.viewHeight };
-  const wanted = new Set(room ? row.frame(room) : []);
-  const landing = room ? jumpCamera(boundsOf(room.nodes.filter((node) => wanted.has(node.id))), view) : null;
+  const shapes = drawnLookup(room.nodes);
+  const landing = jumpCamera(boundsOf(row.frame(room).flatMap((id) => shapes.get(id) ?? [])), view);
   void navigateToRoom(elsewhere.path, {
     landing: landing ?? undefined,
     focusId: row.focusId,

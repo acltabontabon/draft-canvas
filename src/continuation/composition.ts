@@ -1,5 +1,6 @@
 import { BOUNDARY_HEADER_BAND } from '../document/boundaryHeader';
 import { categoryOf } from '../document/connectorSemantics';
+import { drawnFor, drawnLookup, isFloor, shownNodes } from '../document/folding';
 import type { Bounds } from '../document/geometry';
 import { incidenceOf } from '../document/incidence';
 import { LIMITS } from '../document/limits';
@@ -61,6 +62,8 @@ function comparable(wanted: WorkClass, seen: WorkClass): boolean {
 
 interface Reading {
   neighbor: DraftNode;
+  /** The shape drawn for it: its own, or the card of the collapsed boundary it is in. */
+  drawn: DraftNode;
   /** Work arrives at the host from this neighbor. */
   arrives: boolean;
   /** Work leaves the host for this neighbor. */
@@ -74,6 +77,7 @@ interface Reading {
  */
 function readingsAt(doc: Pick<DraftDocument, 'nodes' | 'edges'>, host: DraftNode, wanted: WorkClass): Reading[] {
   const { byId, incident } = incidenceOf(doc);
+  const shapes = drawnLookup(doc.nodes);
   const readings = new Map<string, Reading>();
   for (const edge of incident(host.id)) {
     if (edge.source === edge.target) continue;
@@ -82,7 +86,7 @@ function readingsAt(doc: Pick<DraftDocument, 'nodes' | 'edges'>, host: DraftNode
     if (!neighbor || neighbor.type === 'group') continue;
     const read = classifyOf(edge, byId);
     if (!read || !comparable(wanted, read.class)) continue;
-    const reading = readings.get(neighborId) ?? { neighbor, arrives: false, leaves: false };
+    const reading = readings.get(neighborId) ?? { neighbor, drawn: shapes.get(neighborId) ?? neighbor, arrives: false, leaves: false };
     if (read.to === host.id) reading.arrives = true;
     else reading.leaves = true;
     readings.set(neighborId, reading);
@@ -135,9 +139,9 @@ export function flowDirectionAt(doc: Pick<DraftDocument, 'nodes' | 'edges'>, lin
   const work = proposedWork(link);
   if (!work) return undefined;
   let agreed: CompanionDirection | undefined;
-  for (const { neighbor, arrives, leaves } of readingsAt(doc, link.host, work.class)) {
+  for (const { drawn, arrives, leaves } of readingsAt(doc, link.host, work.class)) {
     if (arrives === leaves) continue;
-    const vote = arrives ? compassBetween(neighbor, link.host) : compassBetween(link.host, neighbor);
+    const vote = arrives ? compassBetween(drawn, link.host) : compassBetween(link.host, drawn);
     if (!vote) continue;
     if (agreed !== undefined && agreed !== vote) return undefined;
     agreed = vote;
@@ -271,6 +275,8 @@ export function siblingSlot(
   if (siblings.length < 2) return undefined;
   const parentId = siblings[0]!.parentId;
   if (siblings.some((n) => n.parentId !== parentId)) return undefined;
+  // Branches inside a collapsed boundary stand where nobody sees them: there is no row to go on with.
+  if (siblings.some((n) => drawnFor(doc.nodes, n.id) !== n.id)) return undefined;
 
   const selfLine = lineOffset({ ...link.node, id: NEW_ID, x: 0, y: 0, ...size } as DraftNode);
   const rhythm = rhythmOf('column', siblings, lineOffset, selfLine) ?? rhythmOf('row', siblings, lineOffset, selfLine);
@@ -298,8 +304,8 @@ function isPlainlyFree(doc: Pick<DraftDocument, 'nodes' | 'edges'>, slot: Bounds
     if (!parent || parent.type !== 'group' || !containsRect(parent, slot)) return false;
   }
   const padded = { x: slot.x - DROP_CLEARANCE, y: slot.y - DROP_CLEARANCE, width: slot.width + DROP_CLEARANCE * 2, height: slot.height + DROP_CLEARANCE * 2 };
-  for (const node of doc.nodes) {
-    if (node.type === 'group') {
+  for (const node of shownNodes(doc.nodes)) {
+    if (isFloor(node)) {
       if (rectsOverlap(slot, { x: node.x, y: node.y, width: node.width, height: BOUNDARY_HEADER_BAND })) return false;
       if (!enclosing.has(node.id) && rectsOverlap(slot, node)) return false;
     } else if (rectsOverlap(padded, node)) {

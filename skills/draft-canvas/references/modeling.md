@@ -41,9 +41,11 @@ A group is declared once and named by each member:
 ```
 
 `kind`: `system` (a C4 software system), `domain` (a bounded context), `network` (a VPC), `zone`,
-`public-subnet`/`private-subnet` (`subnet` when nobody says which), `cluster`, `deployment` (a
-region, a host), or `group`/`boundary` (purely visual). `parent` nests one group in another. Leave
-`color` out: networks, subnets and clusters have their own.
+`public-subnet`/`private-subnet` (`subnet` when nobody says which), `cluster`, `deployment` (a cloud
+account, a region, a host), or `group`/`boundary` (purely visual; a Kubernetes namespace is a `group`
+with its name, inside the cluster). `parent` nests one group in another. Leave `color` out: networks,
+subnets and clusters have their own. Draw only the levels the source names: a namespace does not need
+a region around it.
 
 **A managed broker is a cluster, and its topics are the elements in it.** The product goes on the
 cluster once, never on each topic. EKS or ECS is a cluster holding the services it runs.
@@ -63,6 +65,11 @@ cluster once, never on each topic. EKS or ECS is a cluster holding the services 
 
 Connect to the topic when the source names it. A relationship may end at a group neither end is in
 (`to: "msk"`, `to: "vpc"`), for what is known only to reach the cluster or enter the network.
+
+**A pooler and a change log are two ways to one database.** Services connect through a
+`database-proxy`, one shared by all that use it. A CDC connector reads the database itself: draw it
+database → connector (`cdc`) → topic, never through the pooler. Draw the Kafka Connect or MSK Connect
+it runs in as a `cluster` around it only when that runtime matters to the reader.
 
 In a view one level down, draw the people and external systems the containers talk to *again*, as
 their own elements with their own ids (`c.shopper`, `c.stripe`): a view only connects what is in it,
@@ -180,6 +187,19 @@ what someone proposes is `proposed: true`.
   what the drawing settles. `standsIn` is what takes the work; `unsettled` is neither recovered nor
   failed; a note with `lasts: true` is still true once service is back. Never tell someone a system
   "fails over" because a standby is drawn: say what the headline says, and what stays open.
+
+## Classifications
+
+`classifications` on an element or a group is what someone declares it to be, by name:
+`{"Security zone": "CDE", "Compliance scope": "In scope"}`. They cut across boundaries, so a security
+zone or a data sensitivity is a classification, not a group drawn across networks.
+
+- **Only what is declared.** The person says it, or a document they point you to does. Never work one
+  out from a name, a product, a network, a neighbour or the group an element is in, and never say
+  what one implies: NCDE is not out of scope. Leave out what nobody said and tell the person which
+  elements are not classified.
+- **Reuse the names the diagram has.** Read first; a second spelling is a second dimension.
+- They are seen when the person shows them. Do not repeat them in labels, colours or descriptions.
 
 ## Notes and code
 

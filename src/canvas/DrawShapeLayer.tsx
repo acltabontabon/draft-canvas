@@ -6,6 +6,7 @@ import type { Rect } from '../edges/routing';
 import { isEditableTarget } from '../lib/isEditableTarget';
 import { asksForMenu } from '../lib/platform';
 import type { Preset } from '../lib/presets';
+import { drawnNodes } from '../store/drawn';
 import { useEditorStore } from '../store/editorStore';
 import { presetInput } from '../store/presetInput';
 import { useUiStore } from '../store/uiStore';
@@ -100,7 +101,7 @@ export const DrawShapeLayer = memo(function DrawShapeLayer({ paneRef, onDraw }: 
       let { statics } = press;
       if (!statics) {
         if (Math.hypot(event.clientX - press.client.x, event.clientY - press.client.y) < DRAW_THRESHOLD_PX) return;
-        statics = neighboursOf(useEditorStore.getState().document.nodes, shape);
+        statics = neighboursOf(drawnNodes(useEditorStore.getState()), shape);
         press.statics = statics;
         pane.setPointerCapture(event.pointerId);
         const ui = useUiStore.getState();

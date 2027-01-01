@@ -1,3 +1,4 @@
+import { offerDestinations } from '../commands/destinations';
 import { playbackFlowOf } from '../document/sequenceFlow';
 import { CONNECTOR_STYLE, connectorStrokePath, styledConnectorPath } from '../render/connectorStyle';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -7,10 +8,10 @@ import { updateEdge, updateEdgeAttachment } from '../document/operations';
 import { reconnectProblem } from '../document/reconnect';
 import { TEXT_FIELD_LIMITS } from '../document/sanitize';
 import { anchorOnShape } from '../document/queueGeometry';
-import { visibleEdgesForPlayback } from '../presentation/visibleEdges';
 import { useInternalNode, useReactFlow, useReactFlowStoreApi, type EdgeProps } from '@xyflow/react';
 import { useShallow } from 'zustand/react/shallow';
 import { lentAccent } from '../document/boundaryKinds';
+import { behindOf, edgesBehind, isFloor } from '../document/folding';
 import type { DraftEdge, DraftNode, DraftPoint, EdgeRouting } from '../document/types';
 import { sequenceLayoutFor, sizingContext } from '../nodes/describe';
 import { columnNear, offsetOnLifeline, participantAt } from '../sequence/layout';
@@ -36,6 +37,7 @@ import {
   labelLaneOffset,
   laneIndex,
   responseAwayAt,
+  saidByTrunk,
   strokeSeed,
   type Rect,
   type RoutedEdge,
@@ -72,6 +74,7 @@ import { connectorCaptionText } from '../edges/captionText';
 import { sketchArrowPath } from '../render/roughness/roughArrow';
 import { accentOf } from '../render/theme/tokens';
 import { isEdgeFocused, lensFlow, useEditorStore, type EditorStore } from '../store/editorStore';
+import { drawnDocument, drawnEdge, drawnEdges, drawnNodes } from '../store/drawn';
 import { outageEdgeOf } from '../store/outage';
 import { selectEdge, selectNode } from '../store/selectors';
 import { useUiStore } from '../store/uiStore';
@@ -258,7 +261,9 @@ function attachmentRowTransform(anchor: 'start' | 'middle' | 'end', x: number, t
 const EVIDENCE_BACK = 40;
 
 export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeProps) {
-  const edge = useEditorStore((state) => selectEdge(state.document, id));
+  // As it is drawn: at a collapsed boundary it ends at the card, and says what it leads to in there.
+  const edge = useEditorStore((state) => drawnEdge(state, id));
+  const behind = edge && behindOf(edge);
   // A primitive (an accent, or undefined), not the node object — so this
   // connector only re-renders when its *source's* colour actually changes,
   // and automatically follows both a recoloured source and a reconnected one.
@@ -278,8 +283,9 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
     return source && target ? `${categoryOf(source)}>${categoryOf(target)}` : undefined;
   });
   const [sourceCategory, targetCategory] = (pairing?.split('>') ?? []) as [NodeCategory?, NodeCategory?];
+  // What a line at a card joins is inside it: the card itself is no pairing to have an opinion of.
   const relationshipStatus =
-    sourceCategory && targetCategory ? capabilityFor(sourceCategory, targetCategory)?.status : undefined;
+    !behind && sourceCategory && targetCategory ? capabilityFor(sourceCategory, targetCategory)?.status : undefined;
   const showSequence = useEditorStore((state) => state.document.settings.showSequence);
   // Playback, step badges and Focus are read as small per-edge primitives, not as the whole
   // `flows`/`flowPlayback`/`focus` objects: a step change then re-renders only the connectors whose
@@ -293,7 +299,7 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
   const playbackDimming = useEditorStore(dimming);
   // A flow that is built up as it is told: this connector is not in the picture yet, or has just
   // come into it (`presentation/buildUp.ts`). Derived from the flow and the step, never stored.
-  const toldBuildUp = useEditorStore((state) => edgeBuildUp(state, id));
+  const toldBuildUp = useEditorStore((state) => buildUpOfLine(state, id));
   // The step a walkthrough lands on in a new room mounts this connector already arriving. It is
   // kept out of the picture until the room has landed, and then comes in like any other
   // (`buildUpArrival.ts`): to everything below, one more connector that was unseen a moment ago.
@@ -344,14 +350,15 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
   );
   const focusDimmed = useEditorStore((state) => {
     if (!state.focus.active) return false;
-    const self = selectEdge(state.document, id);
-    return self ? !isEdgeFocused(state.focus, self) : false;
+    const self = drawnEdge(state, id);
+    // A line is in focus with any of the connectors it stands for.
+    return self ? !edgesBehind(self).some((each) => isEdgeFocused(state.focus, selectEdge(state.document, each) ?? self)) : false;
   });
   // The flow object comes straight out of `document.flows`, so its identity only changes when the
   // flow itself does — this subscription doesn't re-render every edge on unrelated store writes.
   const lensFlowValue = useEditorStore(lensFlow);
   // During an outage walk: a string out of the room's one memoized reading — see `store/outage.ts`.
-  const outageReading = useEditorStore((state) => outageEdgeOf(state, id));
+  const outageReading = useEditorStore((state) => outageOfLine(state, id));
   const mode = useEditorStore((state) => state.mode);
   // Whether the diagram is being drawn (`store/authoring.ts`): what every editing affordance here
   // asks. `mode` is asked only by what presenting itself changes.
@@ -378,7 +385,7 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
   // A primitive, not the `LaneAssignment` object — see `laneIndex`'s comment.
   // Only the edges whose own lane actually shifts re-render when a sibling
   // connector is added or removed between the same two nodes.
-  const laneOffset = useEditorStore((state) => laneIndex(visibleEdgesForPlayback(state.document, state.flowPlayback)).get(id)?.offset ?? 0);
+  const laneOffset = useEditorStore((state) => laneIndex(drawnEdges(state)).get(id)?.offset ?? 0);
   const recoveryAssociated = useUiStore((state) => state.hoveredRecoveryParentId !== null &&
     (state.hoveredRecoveryParentId === id || state.hoveredRecoveryParentId === edge?.compensationFor));
   // The shared fan-out/fan-in trunk this connector belongs to, if any. Safe to
@@ -387,15 +394,15 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
   // zustand's default equality skips the re-render. A node move invalidates
   // the plan, but every bundled connector's geometry has genuinely changed by
   // then anyway.
-  const spine = useEditorStore((state) => routingPlan(state.document.nodes, visibleEdgesForPlayback(state.document, state.flowPlayback)).spineFor(id));
+  const spine = useEditorStore((state) => routingPlan(drawnNodes(state), drawnEdges(state)).spineFor(id));
   // Whether this connector may still search for a clear line: a boolean, from a plan memoized on the
   // document's arrays (`searchAllowed`).
-  const searchable = useEditorStore((state) => searchAllowed(id, { nodes: state.document.nodes, edges: visibleEdgesForPlayback(state.document, state.flowPlayback) }, 'canvas'));
+  const searchable = useEditorStore((state) => searchAllowed(id, { nodes: drawnNodes(state), edges: drawnEdges(state) }, 'canvas'));
   // Where this connector's automatic ends sit among others on the same sides: an interned object
   // that keeps its identity while it doesn't change (`endpointPlan`).
-  const spread = useEditorStore((state) => endpointPlan(state.document.nodes, visibleEdgesForPlayback(state.document, state.flowPlayback)).spreadFor(id));
+  const spread = useEditorStore((state) => endpointPlan(drawnNodes(state), drawnEdges(state)).spreadFor(id));
   // This connector's runs moved onto their own tracks, clear of others' (`separationPlan`); interned.
-  const tracks = useEditorStore((state) => separationPlan(state.document.nodes, visibleEdgesForPlayback(state.document, state.flowPlayback)).tracksFor(id));
+  const tracks = useEditorStore((state) => separationPlan(drawnNodes(state), drawnEdges(state)).tracksFor(id));
   // The live pointer position while this edge's own endpoint is being dragged — local state, not the
   // shared store, so only this one edge re-renders per pointer-move frame. Exactly the same "stream to
   // the rendered element for smoothness, commit to the document only at the end" pattern node dragging
@@ -417,7 +424,7 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
   );
   const nearbyObstacles = useEditorStore(
     useShallow((state) =>
-      endpointMoving || !edge ? NO_OBSTACLES : obstaclesForEdge(state.document.nodes, edge.source, edge.target),
+      endpointMoving || !edge ? NO_OBSTACLES : obstaclesForEdge(drawnNodes(state), edge.source, edge.target),
     ),
   );
   const obstacles = useUiStore(useShallow((state) => withoutNodes(nearbyObstacles, state.movingNodeIds)));
@@ -429,7 +436,7 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
   // out of what is drawn, never out of the plan, so no route, lane or label moves as the picture
   // fills in (`seenCrossings`, which keeps the list's identity: the plan's own, or one per step).
   const planned = useEditorStore((state) =>
-    seenCrossings(crossingPlan(state.document.nodes, visibleEdgesForPlayback(state.document, state.flowPlayback)).crossingsFor(id), buildUpOf(state)),
+    seenCrossings(crossingPlan(drawnNodes(state), drawnEdges(state)).crossingsFor(id), buildUpOf(state)),
   );
   // A gesture makes three kinds of crossing unreliable, and all three are dropped for its duration
   // rather than recomputed per frame: this connector's own endpoint moving, the crossed
@@ -450,13 +457,13 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
   );
   // Connectors leaving together under one label draw it once, on the run they share — see
   // `edges/labelGroups.ts`. The group is identity-stable out of a memoized plan, like `spine`.
-  const labelGroup = useEditorStore((state) => labelGroupPlan(state.document.nodes, visibleEdgesForPlayback(state.document, state.flowPlayback)).groupFor(id));
+  const labelGroup = useEditorStore((state) => labelGroupPlan(drawnNodes(state), drawnEdges(state)).groupFor(id));
   // How far this connector's reply label moves to keep clear of a neighbour's
   // (`edges/replyLabels.ts`): identity-stable out of a memoized plan, and `undefined` for most.
-  const replyShift = useEditorStore((state) => replyLabelPlan(state.document.nodes, visibleEdgesForPlayback(state.document, state.flowPlayback)).shiftFor(id));
+  const replyShift = useEditorStore((state) => replyLabelPlan(drawnNodes(state), drawnEdges(state)).shiftFor(id));
   // Where its words go when another connector runs through the place its route gave them
   // (`edges/wordsPlan.ts`): identity-stable out of a memoized plan, and `undefined` for most.
-  const wordsSpot = useEditorStore((state) => wordsPlan(state.document.nodes, visibleEdgesForPlayback(state.document, state.flowPlayback)).spotFor(id));
+  const wordsSpot = useEditorStore((state) => wordsPlan(drawnNodes(state), drawnEdges(state)).spotFor(id));
   // A numbered step rides inside each connector's own label chip, so while a flow's steps show, a
   // group whose members carry them keeps separate labels.
   const groupStepped = useEditorStore((state) => {
@@ -501,6 +508,8 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
   // its label, its condition, its reply. One at a time, since there is one keyboard.
   const [typing, setTyping] = useState<ConnectorWordsField | null>(null);
   const editing = typing === 'label';
+  // The connector itself, while its words are being typed: at a collapsed boundary its line says more than they do.
+  const ownEdge = useEditorStore((state) => (typing ? selectEdge(state.document, id) : undefined));
   const stopTyping = useCallback((byKey = false) => {
     returnFocus.current = byKey;
     setTyping(null);
@@ -535,7 +544,7 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
   }, [drawingIn]);
   // Stable per plan: the plan interns nothing, but its slot objects live as long as it does, and it
   // is rebuilt only when the document's shapes or connectors change.
-  const portalSlots = useEditorStore((state) => (edge?.portal ? portalPlan(state.document.nodes, state.document.edges).slotsFor(id) : undefined));
+  const portalSlots = useEditorStore((state) => (edge?.portal ? portalPlan(drawnNodes(state), drawnEdges(state)).slotsFor(id) : undefined));
   // Just connected (or undone back, or added by someone else): drawn on once, source to target.
   // An undo or redo that changed this connector in place pulses it instead. See `useChangeFeedback.ts`.
   const arriving = useUiStore((state) => state.arrivingIds.has(id));
@@ -800,12 +809,13 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
   // label. An architecturally unusual pairing keeps its own caption on its own branch — that
   // warning is about this relationship, not its siblings. Mirrors `edges/describe.ts`.
   const captionIsUnusual = relationshipStatus === 'unusual' || relationshipStatus === 'questionable';
-  const captionCollapsed = Boolean(route.trunkLabel) && !captionIsUnusual;
+  const captionCollapsed = saidByTrunk(route, captionIsUnusual);
   const captionAt = captionCollapsed ? route.trunkLabel! : { x: labelX, y: labelY };
   // The relationship caption, laid out as the exporter lays it out (`layoutConnectorCaption`): one
   // line fitted to its line's room, the whole caption in its tooltip.
-  const captionText = !hasLabel ? (connectorCaptionText(edge, sourceCategory, targetCategory)?.text ?? null) : null;
-  const captionLayout = captionText ? fittedConnectorCaption(captionText, undefined, captionCollapsed ? route.trunkLabelRoom : route.labelRoom) : null;
+  const caption = !hasLabel ? connectorCaptionText(edge, sourceCategory, targetCategory) : null;
+  const captionText = caption?.text ?? null;
+  const captionLayout = caption ? fittedConnectorCaption(caption.text, undefined, captionCollapsed ? route.trunkLabelRoom : route.labelRoom, caption.short) : null;
   // Being a numbered step must never cost a connector its words — only the step badge physically
   // landing on them may, which is a question about two points and nothing else (`badgeCrowds`).
   // The glyphs below sit at the midpoint whatever the bundle does; only the caption follows the
@@ -898,7 +908,7 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
   const styledPath = portal ? portal.d : styledConnectorPath(line.d, edge, !transient);
   /** The ends that meet a boundary, whose dot shows under the line there (`DOT_REACH`). */
   const atBoundary =
-    sourceShape?.type === 'group' || targetShape?.type === 'group' ? { source: sourceShape?.type === 'group', target: targetShape?.type === 'group' } : null;
+    sourceShape && targetShape && (isFloor(sourceShape) || isFloor(targetShape)) ? { source: isFloor(sourceShape), target: isFloor(targetShape) } : null;
   // Bundle members each draw the whole shared trunk, so they must wobble it
   // identically or it frays into a rope — see `strokeSeed`.
   const seed = strokeSeed(edge.id, route.trunkLabel ? spine : undefined);
@@ -1379,7 +1389,7 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
             condition={conditionBox}
             marks={markRow?.box}
             reply={responseLabel && responseLayout && !portal ? replyBox(responseLabel, responseLayout) : undefined}
-            bends={soleSelection && !edge.portal}
+            bends={soleSelection && !edge.portal && !behind}
             source={sourceRect}
             target={targetRect}
             nearby={routeObstacles}
@@ -1460,7 +1470,8 @@ export const DraftEdgeView = memo(function DraftEdgeView({ id, selected }: EdgeP
               </span>
             )}
             {editing ? (
-              <WordsField edge={edge} field="label" placeholder={captionText ?? undefined} done={stopTyping} />
+              // What was typed on the connector, not what its line at a card adds to it.
+              <WordsField edge={ownEdge ?? edge} field="label" placeholder={captionText ?? undefined} done={stopTyping} />
             ) : (
               // The same lines the exporter draws (`layoutEdgeLabel`): wrapped at 220 units, two
               // lines at most, then an ellipsis — with the whole label in the tooltip.
@@ -1705,7 +1716,7 @@ function ConnectorOverlayPublisher({
 }) {
   const { optionsStore } = useReactFlowStoreApi();
   const store = connectorOverlayOf(optionsStore);
-  const document = useEditorStore((state) => state.document);
+  const document = useEditorStore(drawnDocument);
   // Every render of the selected connector offers its geometry; the store keeps it only when
   // something it says changed (`key`), so an unchanged connector re-places nothing.
   useLayoutEffect(() => {
@@ -1770,31 +1781,38 @@ function EdgeEditHandles({
 }) {
   const editable = useUiStore((state) => state.readOnly === null && state.flowTrace === null);
   if (!editable) return null;
+  // At a collapsed boundary the line is not the connector's own: that end is on something inside, and the
+  // bends are the open boundary's. Neither can be taken hold of until it is opened.
+  const behind = behindOf(edge);
   return (
     <>
-      <EdgeEndpointHandle
-        edgeId={edge.id}
-        endpoint="source"
-        x={ends.source.x}
-        y={ends.source.y}
-        side={ends.source.side}
-        room={edge.sourceAnchor?.participantId ? undefined : roomBeside(source, ends.source)}
-        pinned={edge.sourceAnchor !== undefined}
-        oppositeNodeId={edge.target}
-        onDrag={onDrag}
-      />
-      <EdgeEndpointHandle
-        edgeId={edge.id}
-        endpoint="target"
-        x={ends.target.x}
-        y={ends.target.y}
-        side={ends.target.side}
-        room={edge.targetAnchor?.participantId ? undefined : roomBeside(target, ends.target)}
-        pinned={edge.targetAnchor !== undefined}
-        oppositeNodeId={edge.source}
-        onDrag={onDrag}
-      />
-      {soleSelection && !reshaping && !edge.portal && (
+      {!behind?.source && (
+        <EdgeEndpointHandle
+          edgeId={edge.id}
+          endpoint="source"
+          x={ends.source.x}
+          y={ends.source.y}
+          side={ends.source.side}
+          room={edge.sourceAnchor?.participantId ? undefined : roomBeside(source, ends.source)}
+          pinned={edge.sourceAnchor !== undefined}
+          oppositeNodeId={edge.target}
+          onDrag={onDrag}
+        />
+      )}
+      {!behind?.target && (
+        <EdgeEndpointHandle
+          edgeId={edge.id}
+          endpoint="target"
+          x={ends.target.x}
+          y={ends.target.y}
+          side={ends.target.side}
+          room={edge.targetAnchor?.participantId ? undefined : roomBeside(target, ends.target)}
+          pinned={edge.targetAnchor !== undefined}
+          oppositeNodeId={edge.source}
+          onDrag={onDrag}
+        />
+      )}
+      {soleSelection && !reshaping && !edge.portal && !behind && (
         <EdgeBendHandles edgeId={edge.id} routing={edge.routing} route={route} waypoints={waypoints} onPreview={onBendPreview} />
       )}
     </>
@@ -1842,7 +1860,7 @@ export function EdgeEndpointHandle({
   const overlay = connectorOverlayOf(useReactFlowStoreApi().optionsStore);
   // Only a selected connector mounts these handles, so this whole-array subscription is paid by
   // at most two components — never by every connector on the canvas.
-  const nodes = useEditorStore((state) => state.document.nodes);
+  const nodes = useEditorStore(drawnNodes);
   const cancelled = useRef(false);
   const lastHover = useRef<string | null>(null);
   // A plain click always carries a pixel or two of pointer jitter between
@@ -2003,6 +2021,7 @@ export function EdgeEndpointHandle({
       const dropped = snappedAnchorForDrop(rectOf(node), point);
       const anchor = dropped && anchorOnShape(node.type, dropped);
       useEditorStore.getState().reconnectEdge(edgeId, endpoint, node.id, anchor?.side, anchor?.offset);
+      offerDestinations([edgeId], { x: event.clientX, y: event.clientY });
     },
     [edgeId, endDrag, endpoint, findDropNode, lifelineFor, screenToFlowPosition],
   );
@@ -2075,4 +2094,22 @@ function playingFlowOf(state: EditorStore) {
 function explainTierForEdge(state: EditorStore, id: string): ExplainTier {
   const flow = playingFlowOf(state);
   return flow ? edgeTierInPlayback(flow, id, state.flowPlayback) : 'hidden';
+}
+
+/** Whether this line is in a built-up picture yet: as soon as any connector it stands for is. */
+function buildUpOfLine(state: EditorStore, id: string): ReturnType<typeof edgeBuildUp> {
+  const own = edgeBuildUp(state, id);
+  if (own === null) return null;
+  const line = drawnEdge(state, id);
+  const all = line ? edgesBehind(line).map((each) => edgeBuildUp(state, each)) : [own];
+  return all.includes(null) ? null : all.includes('arriving') ? 'arriving' : 'unseen';
+}
+
+/** What an outage does to this line: the worst it does to any connector the line stands for. */
+function outageOfLine(state: EditorStore, id: string): ReturnType<typeof outageEdgeOf> {
+  const own = outageEdgeOf(state, id);
+  const line = own === null ? undefined : drawnEdge(state, id);
+  if (!line || edgesBehind(line).length === 1) return own;
+  const all = edgesBehind(line).map((each) => outageEdgeOf(state, each));
+  return (['cut', 'failing', 'stopped', 'recovery', 'rerouted', 'flow'] as const).find((reading) => all.includes(reading)) ?? 'none';
 }

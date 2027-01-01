@@ -235,7 +235,7 @@ describe('createNode — a Service\'s default label follows its subtype', () => 
 
   it('exposes exactly these Service kinds — Backend for Frontend is a labeled API Service, not its own kind', () => {
     expect(SERVICE_KINDS).toEqual([
-      'generic', 'api', 'worker', 'external', 'scheduler', 'gateway', 'load-balancer', 'proxy',
+      'generic', 'api', 'worker', 'external', 'scheduler', 'gateway', 'load-balancer', 'proxy', 'database-proxy',
       'firewall', 'function', 'server', 'web-app', 'mobile-app', 'internet',
     ]);
   });
@@ -521,7 +521,7 @@ describe('no-op edits and duplicate connectors', () => {
 
     const own = createNode({ type: 'group', x: -200, y: -200, width: 1200, height: 800 });
     const inside = addNodes(createDocument(), [own, { ...host, parentId: own.id }]);
-    const nearby = tryPlaceNear(inside, host, { width: 176, height: 68 }, undefined, { parent: inside.nodes[0] })!;
+    const nearby = tryPlaceNear(inside, host, { width: 176, height: 68 }, undefined, { within: [inside.nodes[0]!] })!;
     expect(nearby.x).toBeGreaterThan(host.x + host.width);
   });
 
@@ -547,12 +547,12 @@ describe('no-op edits and duplicate connectors', () => {
     const host = createNode({ type: 'service', x: 0, y: 0 });
     const doc = addNodes(createDocument(), [own, { ...host, parentId: own.id }]);
     const size = { width: 176, height: 68 };
-    const inside = tryPlaceNear(doc, host, size, undefined, { parent: own })!;
+    const inside = tryPlaceNear(doc, host, size, undefined, { within: [own] })!;
 
     // Cover every candidate that lands inside the boundary. The ones outside it are clear — and
     // still lose, because membership means something and dodging a line does not.
     const avoid = [{ x: own.x, y: own.y, width: own.width, height: own.height }];
-    const withAvoid = tryPlaceNear(doc, host, size, undefined, { parent: own, avoid })!;
+    const withAvoid = tryPlaceNear(doc, host, size, undefined, { within: [own], avoid })!;
     expect(withAvoid).toEqual(inside);
   });
 

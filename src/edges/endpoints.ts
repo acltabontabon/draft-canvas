@@ -27,6 +27,7 @@
  * change, memoized like `routingPlan`.
  */
 
+import { isFloor } from '../document/folding';
 import type { DraftEdge, DraftNode, Side } from '../document/types';
 import { routingPlan } from './bundles';
 import { labelLook } from './labelLook';
@@ -171,7 +172,7 @@ function place(
     if (edge.waypoints?.length || edge.sourceAnchor?.participantId || edge.targetAnchor?.participantId) continue;
     const source = byId.get(edge.source);
     const target = byId.get(edge.target);
-    if (!source || !target || source.type === 'group' || target.type === 'group') continue;
+    if (!source || !target || isFloor(source) || isFloor(target)) continue;
     const sourceRect = rectOf(source);
     const targetRect = rectOf(target);
     const resolved = resolveSides(sourceRect, targetRect, { source: edge.sourceAnchor, target: edge.targetAnchor });

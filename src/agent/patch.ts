@@ -14,6 +14,7 @@
  *   `n_…` ones included — are addressed as they are.
  */
 
+import { classIn, withClass } from '../document/classifications';
 import { copiesData, handsMessages } from '../document/standing';
 import { DELIVERY_GUARANTEES, REPLICATION_MODES } from '../document/types';
 import { callersOf, canStandIn, planStandIn, refused as standInRefused, standInChoices, type StandInRequest } from '../resilience/plan';
@@ -58,12 +59,14 @@ import {
 import { reinferIfEligible } from '../document/reinfer';
 import { technologyKindPatch } from '../document/technologyKind';
 import { freeOriginFor } from '../document/geometry';
+import { isFolded, shownNodes } from '../document/folding';
 import { fixedIds, keepHeld } from '../document/held';
 import { syncLinks } from '../document/sequenceLinks';
 import { messagesOf, sequenceOf } from '../document/sequenceModel';
 import { editMessageAttachments } from '../document/sequenceOps';
 import { fitSequenceNode, fitSequences } from '../nodes/sequenceFit';
 import { aliasesOf } from '../sequence/native/shared';
+import { addWhereDrawn, cardOver, drawnOf, layDrawn, putInCard, setCollapsed, settleCards } from './collapsed';
 import { keepUnwritten, linked, readSequenceSource, sequenceNode, unsupportedAdvice } from './sequences';
 import { sameValue } from '../collab/equal';
 import { classOfField } from '../document/fieldClasses';
@@ -80,7 +83,9 @@ import {
   boundaryDepths,
   extrasOf,
   readDeliveryAttempts,
-  readClusterCount, readLink, readReplicas,
+  readClusterCount,
+  readLink,
+  readReplicas,
   readLinks,
   readOwner,
   readStanding,
@@ -98,6 +103,7 @@ import {
   readRoom,
   NEW_ID,
   Reader,
+  readClassifications,
   type LayoutSpec,
   type Lightable,
   type RoomContext,
@@ -127,6 +133,7 @@ import { accentForKindChange } from '../document/boundaryKinds';
 import { GROUP_KINDS, groupKindOf, LINE_STYLE_NAMES, LINE_STYLES, NOTE_FORM_NAMES, NOTE_KIND_NAMES, resolveType, suggestTypes } from './vocabulary';
 import { applyRoutes, readPlace, readRoute, type PlaceSpec, type RouteSpec } from './placement';
 import { applyPlaces } from './placeExplicit';
+import { dimensionsOf, spelledAs, type ClassSpelling } from '../classifications/names';
 
 /** Every field `set` takes on anything: a name here is a real field, of this target or another. */
 const EVERY_SET_FIELD: ReadonlySet<string> = new Set(Object.values(SET_FIELDS).flat());
@@ -329,6 +336,8 @@ function applyUpdateWithin(file: DraftDocument, path: DepthPath, rawOps: unknown
   const gone = new Map<string, number>();
   // What each flow lost with something removed, said once every op has run: a later op may retell it.
   const shortened = new Map<string, string>();
+  // One spelling of each classification for the whole request: what the diagram has, then what it said first.
+  const spell = spelledAs(dimensionsOf(file));
   // The file the view is written back into: the original, until a `moveOutside` changes the view
   // around this one too.
   let base = file;
@@ -440,14 +449,24 @@ function applyUpdateWithin(file: DraftDocument, path: DepthPath, rawOps: unknown
         refuseOutOfScope(r, `${at}/scope`, outOfScope(scope, [...scopeOf(view, request.scope)], 'nodes'));
         if (!problems.empty) return;
       }
-      const arranged = arrangeView(view, request, ctx, problems, at);
-      if (!arranged) return;
-      const was = new Map([...view.nodes, ...view.edges].map((item) => [item.id, item]));
-      view = arranged.view;
+      // What is inside a collapsed boundary is not drawn, so there is nothing there to lay out.
+      const away = [...(request.scope?.group !== undefined ? [request.scope.group] : []), ...(request.scope?.nodes ?? [])].find((id) => cardOver(view!, id) !== undefined && (id !== cardOver(view!, id) || id === request!.scope?.group));
+      if (away !== undefined) {
+        const card = cardOver(view, away)!;
+        problems.add('LAYOUT_CONSTRAINED', `${at}/scope`, `"${card}" is collapsed, so what it holds is not drawn and keeps its place. Open it first with {op:"update", id:"${card}", set:{collapsed:false}}, or leave ${away === card ? 'it' : `"${away}"`} out`);
+        return;
+      }
+      const seen = drawnOf(view).graph;
+      const was = new Map([...seen.nodes, ...seen.edges].map((item) => [item.id, item]));
+      let arranged: ReturnType<typeof arrangeView>;
+      const laid = layDrawn(view, (drawn) => (arranged = arrangeView(drawn, request!, ctx, problems, at))?.view);
+      if (!arranged || !laid) return;
+      view = laid;
       advisories.push(...(arranged.advisories ?? []));
       for (const id of arranged.touched) touched.add(id);
       // What it looked at is not what it changed: a second arrange said "arranged: 14" and moved nothing.
-      counts.arranged = (counts.arranged ?? 0) + [...view.nodes, ...view.edges].filter((item) => {
+      const now = drawnOf(view).graph;
+      counts.arranged = (counts.arranged ?? 0) + [...now.nodes, ...now.edges].filter((item) => {
         const earlier = was.get(item.id);
         return earlier !== item && JSON.stringify(earlier) !== JSON.stringify(item);
       }).length;
@@ -466,7 +485,7 @@ function applyUpdateWithin(file: DraftDocument, path: DepthPath, rawOps: unknown
         flows: new Map(view.flows.map((f) => [f.id, f.variantOf])),
         groupDepths: boundaryDepths(view.nodes),
       };
-      const room = readRoom(r, op, at, { taken, depth: path.length, existing, junctionLabels });
+      const room = readRoom(r, op, at, { taken, depth: path.length, existing, junctionLabels, spell });
       const anchorable = new Set([...existing.elements, ...existing.groups, ...room.groups.map((g) => g.id), ...existing.relationships, ...room.nodes.map((n) => n.id), ...room.relationships.map((e) => e.id)]);
       const newPoints = readOpenPoints(r, op.openPoints, `${at}/openPoints`, taken, anchorable);
       // One flow per title: a second "Main flow" is almost always the first one asked for again.
@@ -485,7 +504,7 @@ function applyUpdateWithin(file: DraftDocument, path: DepthPath, rawOps: unknown
       const reads = layout.directionChosen || !view.edges.length ? layout.direction : readingDirectionOf(view);
       // No room is made under a captured selection: what would slide is outside it.
       const blockLayout: LayoutSpec = { ...layout, direction: reads, normalizePeerSizes: layout.normalizePeerSizes ?? true, ...(scope ? { makeRoom: false } : {}) };
-      view = addToView(view, room, blockLayout, ctx, touched, advisories, madeRoom);
+      view = addWhereDrawn(view, room, (at, part) => addToView(at, part, blockLayout, ctx, touched, advisories, madeRoom), ctx);
       // The per-request caps bound one batch; the document's own limits are file-wide, across every
       // room. Validation would otherwise drop what is over them on the next open, silently — so an
       // add that would pass one is refused here instead.
@@ -752,12 +771,17 @@ function applyUpdateWithin(file: DraftDocument, path: DepthPath, rawOps: unknown
     if (!problems.empty) return;
     const before = view;
     if (Object.keys(rest).length) {
-      const result = updateOne(r, view, id, { node, edge, flowIndex, attached }, rest, `${at}/set`, ctx, touched, advisories, layout.direction, scope);
+      const result = updateOne(r, view, id, { node, edge, flowIndex, attached }, rest, `${at}/set`, ctx, touched, advisories, layout.direction, spell, scope);
       if (!result) return;
       view = result.view;
     }
     if (place && node?.held) {
       problems.add('LAYOUT_CONSTRAINED', `${at}/set/place`, `"${id}" is position-locked by the person, so it stays where it is and as big as it is. Leave out its place. ${UNLOCK_ADVICE}`);
+      return;
+    }
+    const card = place && node ? cardOver(view, id) : undefined;
+    if (card !== undefined && card !== id) {
+      problems.add('LAYOUT_CONSTRAINED', `${at}/set/place`, `"${id}" is inside "${card}", which is collapsed, so it is not drawn and keeps its place. Open "${card}" first (set: {collapsed: false}), or leave out the place`);
       return;
     }
     if (place) {
@@ -872,6 +896,20 @@ function applyUpdateWithin(file: DraftDocument, path: DepthPath, rawOps: unknown
     for (const id of ids) touched.add(id);
     advisories.push(`${ids.slice(0, 6).map((id) => `"${id}"`).join(', ')}${ids.length > 6 ? ` and ${ids.length - 6} more` : ''} kept ${ids.length === 1 ? 'its' : 'their'} position and size: position-locked by the person, so nothing here moved or resized ${ids.length === 1 ? 'it' : 'them'}, and words given to ${ids.length === 1 ? 'it' : 'them'} may not fit as drawn. ${UNLOCK_ADVICE}`);
   }
+  // What is inside a collapsed boundary stands off its card as it did, and the card is as big as what it says.
+  const carded: { path: DepthPath; view: DraftDocument }[] = [];
+  walkGraphs(nextFile, (graph, graphPath) => {
+    const original = viewOf(file, graphPath);
+    if (original?.nodes === graph.nodes) return;
+    const settled = settleCards(original, graph, ctx);
+    const room = settled === graph ? undefined : viewOf(nextFile, graphPath);
+    if (room) carded.push({ path: graphPath, view: { ...room, nodes: settled.nodes as DraftNode[], edges: settled.edges as DraftEdge[] } });
+  });
+  if (carded.length > 0) {
+    carded.sort((a, b) => a.path.length - b.path.length);
+    for (const room of carded) nextFile = embed(nextFile, room.path, room.view);
+    view = viewOf(nextFile, path) ?? view;
+  }
   // Checked once every cascade has run, in every room: each op was checked on the ids it names, but
   // what it carries along (a connector re-inferred for a retyped shape, a linked junction renamed with
   // its group, a drawing of a part with the one that was edited, a sequence participant with its
@@ -982,10 +1020,11 @@ function outOfBoundary(view: DraftDocument, id: string, from: string): DraftDocu
   if (!node || node.held) return view;
   const holders = new Set(above(node.parentId));
   const left = above(from).filter((group) => !holders.has(group)).map((group) => byId.get(group)).filter((group) => group !== undefined);
-  const outer = left.at(-1);
-  if (!outer || !left.some((group) => rectsOverlap(node, group))) return view;
+  if (left.length === 0) return view;
   const mine = new Set([id, ...descendantsOf(view, id)]);
-  const obstacles = view.nodes.filter((n) => !mine.has(n.id) && !holders.has(n.id));
+  const obstacles = shownNodes(view.nodes).filter((n) => !mine.has(n.id) && !holders.has(n.id));
+  // Out of a collapsed one it was not drawn where it stood, and anything may stand there by now.
+  if (!(left.some(isFolded) ? obstacles : left).some((n) => rectsOverlap(node, n))) return view;
   const gap = LEFT_BOUNDARY_GAP;
   const clear = (at: { x: number; y: number }) => !obstacles.some((n) => rectsOverlap({ x: at.x - gap / 2, y: at.y - gap / 2, width: node.width + gap, height: node.height + gap }, n));
   // Beside a box is the nearest clear place along each way out, so only those are tried.
@@ -1020,13 +1059,18 @@ const CRITICAL: ReadonlySet<QualityIssue['kind']> = new Set(['invalid-geometry',
  * changes with it); a room that did not exist has nothing to compare with, so all of it is new. Shapes
  * moved into the room from elsewhere are not in the room as it was, so what they bring is new there.
  */
-function judgedAgainst(file: DraftDocument, graph: Graph, graphPath: DepthPath, focus: ReadonlySet<string> | undefined, explicit: ReadonlySet<string>, ctx: ReturnType<typeof measureContext>): QualityReport {
+function judgedAgainst(file: DraftDocument, room: Graph, graphPath: DepthPath, touched: ReadonlySet<string> | undefined, byHand: ReadonlySet<string>, ctx: ReturnType<typeof measureContext>): QualityReport {
+  // By the shapes and lines there are to see: a collapsed boundary is one, whatever stands in it.
+  const { graph, seen } = drawnOf(room);
+  const focus = touched && seen(touched);
+  const explicit = seen(byHand);
   const after = settleCosmetic(checkQuality(graph.nodes, asDrawn(graph.edges), ctx, focus, explicit));
   const crowding = denseCrossings(legibilityOf(graph.nodes, graph.edges), visibleEdges(graph.edges).length);
   const errors = crowding ? [...after.errors, crowding] : after.errors;
   if (!errors.length) return after;
-  const was = viewOf(file, graphPath) ?? roomOwnedBy(file, graphPath[graphPath.length - 1]);
-  if (!was) return { errors, warnings: after.warnings };
+  const earlier = viewOf(file, graphPath) ?? roomOwnedBy(file, graphPath[graphPath.length - 1]);
+  if (!earlier) return { errors, warnings: after.warnings };
+  const was = drawnOf<Graph>(earlier).graph;
   const existed = new Set([...was.nodes.map((n) => n.id), ...was.edges.map((e) => e.id)]);
   const wasFocus = focus && new Set([...focus].filter((id) => existed.has(id)));
   const before = settleCosmetic(checkQuality(was.nodes, asDrawn(was.edges), ctx, wasFocus, explicit)).errors;
@@ -1085,11 +1129,14 @@ function repairEditedCaptions(file: DraftDocument, nextFile: DraftDocument, touc
     for (const { path: at, edges } of rooms) {
       const room = viewOf(out, at);
       if (!room) continue;
-      const repair = repairCaptions(room, undefined, { edges, frozen: placedBefore, nudge: false, titles: boundaryHeaderRows(room.nodes, ctx) });
-      if (repair.view === room || structural(repair.view) > structural(room)) continue;
-      out = embed(out, at, { ...room, nodes: repair.view.nodes, edges: repair.view.edges });
-      moved += repair.captions.length;
-      reattached += repair.reattached.length;
+      const repaired = layDrawn(room, (drawn) => {
+        const repair = repairCaptions(drawn, undefined, { edges, frozen: placedBefore, nudge: false, titles: boundaryHeaderRows(drawn.nodes, ctx) });
+        if (repair.view === drawn || structural(repair.view) > structural(drawn)) return undefined;
+        moved += repair.captions.length;
+        reattached += repair.reattached.length;
+        return { ...drawn, nodes: repair.view.nodes, edges: repair.view.edges };
+      });
+      if (repaired) out = embed(out, at, repaired);
     }
     return { file: out, moved, reattached };
   }).value;
@@ -1363,6 +1410,7 @@ function updateOne(
   touched: Set<string>,
   advisories: string[],
   direction: LayoutSpec['direction'],
+  spell: ClassSpelling,
   scope?: Scope,
 ): { view: DraftDocument } | undefined {
   if (node?.type === 'sequence') {
@@ -1452,6 +1500,23 @@ function updateOne(
       const links = readLinks(r, set.links, `${at}/links`, node.type);
       if (links === null) patch.links = undefined;
       else if (links !== undefined) patch.links = links;
+    }
+    if (set.classifications !== undefined) {
+      const said = readClassifications(r, set.classifications, `${at}/classifications`, spell, node.type);
+      if (said === null) patch.classifications = undefined;
+      else if (said !== undefined) {
+        // Taken away first, so one may be put in the place of another on an element that holds all it can.
+        let next = node;
+        for (const [dimension, value] of [...said].sort(([, a], [, b]) => Number(a !== null) - Number(b !== null))) {
+          const now = withClass(next, dimension, value ?? undefined);
+          if (value !== null && classIn(now, dimension) !== value) {
+            r.problems.add('LIMIT_EXCEEDED', `${at}/classifications`, `"${id}" has ${LIMITS.maxClassifications} classifications already, as many as one element holds; take one away with null`);
+            break;
+          }
+          next = now;
+        }
+        patch.classifications = next.classifications;
+      }
     }
     if (clear('color')) patch.accent = undefined;
     else if (set.color !== undefined) {
@@ -1585,8 +1650,22 @@ function updateOne(
       if (moved) next = moved;
       else r.problems.add('LAYOUT_CONSTRAINED', `${at}/near`, `there is no free space beside "${besideHost.id}" for this note; nothing else is moved to make some`);
     }
-    if (card && typeof set.group === 'string' && set.group !== node.parentId) next = placeInGroup(next, id, set.group);
+    const inCard = typeof set.group === 'string' && set.group !== node.parentId ? putInCard(next, id, set.group, ctx) : undefined;
+    if (inCard) next = inCard;
+    else if (card && typeof set.group === 'string' && set.group !== node.parentId) next = placeInGroup(next, id, set.group);
     else if (patch.parentId !== undefined || set.group !== undefined) next = fitGroups(node.parentId && !card ? outOfBoundary(next, id, node.parentId) : next, id);
+    if (set.collapsed !== undefined) {
+      const now = next.nodes.find((n) => n.id === id) as DraftNode;
+      const collapsed = r.bool(set.collapsed, `${at}/collapsed`);
+      if (now.type !== 'group') r.problems.add('UNSUPPORTED', `${at}/collapsed`, 'collapsed belongs to a group: a boundary drawn as one shape that says what it holds');
+      else if (collapsed !== undefined) {
+        const drawn = setCollapsed(next, now, collapsed, ctx);
+        if ('code' in drawn) r.problems.add(drawn.code, `${at}/collapsed`, drawn.message);
+        // Opened where something stands now, what is past it moved along.
+        else next = touchedBy(next, drawn, touched);
+      }
+      if (!r.problems.empty) return undefined;
+    }
     if (!evidenceOnly) touched.add(id);
     return { view: next };
   }

@@ -1,6 +1,7 @@
 import {
   STYLE_KINDS,
   isOldApiCard,
+  olderKindOf,
   shapeKey,
   shapeKindOf,
   type DocumentStyle,
@@ -134,13 +135,15 @@ function handOf(hand: DocumentStyle['hand']): PersonalityProfile {
 
 function shapeOf(style: DocumentStyle, assets: Map<string, StyleAsset>, type: DraftNodeType, kind: string | undefined): ResolvedShape {
   const own: ShapeStyle = (kind === undefined ? undefined : style.shapes?.[shapeKey(type, kind)]) ?? {};
+  const olderKind = olderKindOf(type, kind);
+  const older: ShapeStyle = (olderKind === undefined ? undefined : style.shapes?.[shapeKey(type, olderKind)]) ?? {};
   const family: ShapeStyle = style.shapes?.[type] ?? {};
   const general = style.general ?? {};
-  const weight = WEIGHTS[own.weight ?? family.weight ?? general.weight ?? 'regular'];
-  const corners = own.corners ?? family.corners ?? general.corners ?? 'soft';
-  const shadow = own.shadow ?? family.shadow ?? general.shadow ?? true;
+  const weight = WEIGHTS[own.weight ?? older.weight ?? family.weight ?? general.weight ?? 'regular'];
+  const corners = own.corners ?? older.corners ?? family.corners ?? general.corners ?? 'soft';
+  const shadow = own.shadow ?? older.shadow ?? family.shadow ?? general.shadow ?? true;
   // A kind that says "built-in" keeps its drawing even when the whole type has one.
-  const source = own.art !== undefined || own.builtin ? own : family;
+  const source = [own, older].find((look) => look.art !== undefined || look.builtin) ?? family;
   const kept = source.art === undefined ? undefined : assets.get(source.art);
   const art = kept && !isOldApiCard(type, kind, kept) ? kept : undefined;
   if (weight === 1 && corners === 'soft' && shadow && !art) return PLAIN_SHAPE;

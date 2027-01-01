@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { Preset } from '../../lib/presets';
 import { namedKey } from '../../commands/chords';
 import { rank, rankLoose, type RankedEntry } from '../../commands/fuzzy';
-import { commandsFor, technologyCommand, warmCopyExports } from '../../commands/registry';
+import { commandsFor, TECHNOLOGY_COMMAND, technologyCommand, warmCopyExports } from '../../commands/registry';
 import { frequencyBonus, recentIds, recordUse } from '../../commands/history';
 import { JUMP_LIMITS, JUMP_RANK_PENALTY, jumpCommands } from '../../commands/search';
 import { junctionJumpCommands } from '../../commands/junctions';
@@ -18,6 +18,7 @@ import {
 } from '../../commands/types';
 import { useCommandContext } from '../../commands/useCommandContext';
 import { canHaveKey, chosenKeyFor, shownShortcut, useKeymap } from '../../commands/keymap';
+import { clusterProduct } from '../../document/boundaryKinds';
 import type { DraftNode } from '../../document/types';
 import { ariaShortcut } from '../../lib/platform';
 import type { FlowPlaybackController } from '../../presentation/useFlowPlayback';
@@ -89,7 +90,6 @@ const COMMANDS_BESIDE_PLACES = 7;
 const TECHNOLOGIES_SHOWN = 3;
 /** Shorter than this, only a technology with that very word in its name: "s3", "go", "c#". */
 const TECHNOLOGY_MIN_QUERY = 3;
-const TECHNOLOGY_PREFIX = 'add-technology:';
 
 /**
  * A hint this short is context (a count, a kind, the shape's name) and reads beside the title. A
@@ -241,20 +241,25 @@ function CommandPaletteBody({ createAt, createAtPointer, playback, onPresent }: 
   // A technology named in the query, as the shape it is: offered only where shapes can be made at
   // all, which the catalogue itself says (a view-only diagram or a presentation lists no Add Service).
   const canCreate = commands?.some((command) => command.id === 'add-service') ?? false;
-  const technologies = useMemo<Command[]>(
+  const technologies = useMemo<Preset[]>(
     () =>
       canCreate
         ? technologyShapes(query, { guess: false })
             .filter((preset) => query.trim().length >= TECHNOLOGY_MIN_QUERY || hasWord(preset.label, query))
             .slice(0, TECHNOLOGIES_SHOWN)
-            .map(technologyCommand)
         : [],
     [canCreate, query],
   );
 
   const rows = useMemo<Row[]>(() => {
     // What a picker lists is mostly the diagram's own names.
-    if (stage) return found(query, stage.options, undefined, () => true).map((row) => ({ ...row, key: `stage:${row.entry.id}` }));
+    if (stage) {
+      const typed = searching ? (stage.typed?.(query.trim()) ?? []).map((entry) => ({ entry, score: 0, indices: [] })) : [];
+      const options = searching ? stage.options : stage.options.filter((entry) => !entry.whenTyped);
+      // Something new can be typed here, so only what the words are really in is offered beside it.
+      const listed = stage.typed ? rank(query, options, undefined, () => true) : found(query, options, undefined, () => true);
+      return [...listed, ...typed].map((row) => ({ ...row, key: `stage:${row.entry.id}` }));
+    }
     if (!commands) return [];
     if (!searching) {
       if (suggestions && !browsing) {
@@ -293,12 +298,17 @@ function CommandPaletteBody({ createAt, createAtPointer, playback, onPresent }: 
     const made = (sections.get(COMMANDS) ?? []).slice(0, room);
     // Technologies fill what room the commands leave, in the order their own table gives them: after
     // the commands the query means, and before those that are only a guess at what it meant.
+    // One that is a cluster, by its own name, is what was meant before any shape that has the name among
+    // its words: "kubernetes" is a cluster, and an Ingress was the first answer to it.
     const titles = new Set(commands.map((command) => command.title));
+    const ownName = technologies[0]?.type === 'group' && technologies[0].technology === clusterProduct(query)?.name;
+    const before = made[0]?.guess ? 0 : ownName ? made.findIndex((row) => row.via !== undefined && groupOf(row.entry) === 'create') : -1;
     const named = technologies
+      .map(technologyCommand)
       .filter((entry) => !titles.has(entry.title))
-      .slice(0, made[0]?.guess ? room : room - made.length)
-      .map((entry) => ({ entry, score: 0, indices: [] }));
-    const listedHere = made[0]?.guess ? [...named, ...made].slice(0, room) : [...made, ...named];
+      .slice(0, before < 0 ? room - made.length : room)
+      .map((entry) => ({ entry, score: made[0]?.guess ? 0 : (made[before]?.score ?? 0), indices: [] }));
+    const listedHere = before < 0 ? [...made, ...named] : [...made.slice(0, before), ...named, ...made.slice(before)].slice(0, room);
     if (listedHere.length > 0) sections.set(COMMANDS, listedHere);
     // The heading whose best row is the best match leads, so grouping never buries it: the first
     // row of the list is always the top-ranked one. Equal bests keep the usual order.
@@ -374,7 +384,7 @@ function CommandPaletteBody({ createAt, createAtPointer, playback, onPresent }: 
       let entry = picked;
       if ((!stageRef.current || stageRef.current.commands) && !isPlace(picked)) {
         const applicable = commandsFor(ctx);
-        const sameId = picked.id.startsWith(TECHNOLOGY_PREFIX) ? 'add-service' : picked.id;
+        const sameId = picked.id.startsWith(TECHNOLOGY_COMMAND) ? 'add-service' : picked.id;
         const live = applicable.find((command) => command.id === sameId);
         if (!live) {
           ctx.ui.notify('That no longer applies here.');
@@ -404,7 +414,7 @@ function CommandPaletteBody({ createAt, createAtPointer, playback, onPresent }: 
       }
       // Only a real command earns a place in history — a jump target is a place, not an action, and
       // a technology is a word from this one search, with no command to list under Recent next time.
-      if (!root.startsWith('jump-') && !root.startsWith('elsewhere-') && !root.startsWith(TECHNOLOGY_PREFIX)) recordUse(root);
+      if (!root.startsWith('jump-') && !root.startsWith('elsewhere-') && !root.startsWith(TECHNOLOGY_COMMAND)) recordUse(root);
     },
     [buildContext, returnFocusTo, setOpen],
   );
@@ -536,7 +546,7 @@ function CommandPaletteBody({ createAt, createAtPointer, playback, onPresent }: 
   }, [recordingId, activeRow]);
 
   const placeholder = stage
-    ? 'Filter…'
+    ? (stage.placeholder ?? 'Filter…')
     : mode === 'present'
       ? 'Next step, previous step, exit…'
       : 'Search commands, or jump to a name…';

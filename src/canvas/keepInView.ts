@@ -2,6 +2,7 @@ import { useReactFlow } from '@xyflow/react';
 import { useEffect } from 'react';
 import { CAMERA_MS } from '../camera/moves';
 import { inside, leastSlide, onScreen, usableArea } from '../camera/view';
+import { drawnLookup } from '../document/folding';
 import type { Bounds } from '../document/geometry';
 import type { DraftViewport } from '../document/types';
 import { motionMs } from '../lib/motion';
@@ -70,7 +71,8 @@ export function useNamedInView(): void {
         const { document, selection } = useEditorStore.getState();
         // A suggestion can be more than one shape: the one it leaves in hand is where drawing goes on.
         const id = named ?? added.find((entry) => selection.nodes.includes(entry)) ?? added[added.length - 1];
-        const node = document.nodes.find((entry) => entry.id === id);
+        // Inside a collapsed boundary, what can be seen of it is the card.
+        const node = id === undefined ? undefined : drawnLookup(document.nodes).get(id);
         if (node) slideIntoView(node, setViewport);
       }),
     [setViewport],

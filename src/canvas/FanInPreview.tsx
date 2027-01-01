@@ -1,5 +1,6 @@
 import { memo } from 'react';
 import { useConnectionStore, type ConnectionStore } from '@xyflow/react';
+import { drawnNodes } from '../store/drawn';
 import { useEditorStore } from '../store/editorStore';
 import { nodeIndex } from '../store/selectors';
 import { useUiStore } from '../store/uiStore';
@@ -35,7 +36,7 @@ export const FanInPreview = memo(function FanInPreview() {
 function FanInLines({ sources }: { sources: readonly string[] }) {
   const x = useConnectionStore(selectConnectionEndX);
   const y = useConnectionStore(selectConnectionEndY);
-  const nodes = useEditorStore((state) => state.document.nodes);
+  const nodes = useEditorStore(drawnNodes);
   const theme = useThemeValue();
   if (x === null || y === null) return null;
   const byId = nodeIndex(nodes);

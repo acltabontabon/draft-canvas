@@ -27,6 +27,7 @@
 import { isArchitecture } from '../document/architectureShapes';
 import { BOUNDARY_PAD, boundaryHeaderRoom, fitGroups } from '../document/boundaryFit';
 import { createEdge, createNode } from '../document/factory';
+import { drawnFor, isFloor, isFolded, shownNodes } from '../document/folding';
 import { isHeld } from '../document/held';
 import { createId } from '../document/ids';
 import { LIMITS } from '../document/limits';
@@ -122,6 +123,25 @@ function ancestorsOf(node: Pick<DraftNode, 'parentId'>, byId: ReadonlyMap<string
     chain.push(parent);
   }
   return chain;
+}
+
+/**
+ * The Boundary in the domain `there` that answers to the one these shapes are in at home: where a store is in
+ * its zone's data subnet, the other zone's data subnet. The only one of its kind, or the only one of its kind and
+ * name; `undefined` where they are in none of their own, and where which one it is would be a guess.
+ */
+function answeringBoundary(doc: DraftDocument, sources: readonly DraftNode[], home: DraftNode, there: DraftNode, byId: ReadonlyMap<string, DraftNode>): { own: DraftNode; into: DraftNode } | undefined {
+  const own = byId.get(sources[0]!.parentId ?? '');
+  if (!own || own.id === home.id || sources.some((source) => source.parentId !== own.id)) return undefined;
+  const alike = doc.nodes.filter(
+    (node) => isFloor(node) && drawnFor(doc.nodes, node.id) === node.id && node.boundaryPreset === own.boundaryPreset && ancestorsOf(node, byId).some((parent) => parent.id === there.id),
+  );
+  const name = (node: DraftNode) => node.text?.trim().toLowerCase();
+  const named = alike.filter((node) => name(node) === name(own));
+  // A plain Boundary's kind says nothing, so only its name can.
+  const said = own.boundaryPreset !== undefined && own.boundaryPreset !== 'boundary' && own.boundaryPreset !== 'group';
+  const into = named.length === 1 ? named[0] : said && alike.length === 1 ? alike[0] : undefined;
+  return into && { own, into };
 }
 
 /** A placement the drawing offers, as a person is shown it. */
@@ -226,7 +246,7 @@ function domainBeside(doc: DraftDocument, from: Box & { parentId?: string }, sib
   const frame: Box = { x: right + gap, y: from.y, width: from.width, height: from.height };
   const byId = new Map(doc.nodes.map((entry) => [entry.id, entry]));
   const around = new Set(ancestorsOf(from, byId).map((parent) => parent.id));
-  const blocked = (box: Box) => doc.nodes.some((node) => node.id !== from.parentId && !around.has(node.id) && overlap(box, node, 8));
+  const blocked = (box: Box) => shownNodes(doc.nodes).some((node) => node.id !== from.parentId && !around.has(node.id) && overlap(box, node, 8));
   const below: Box = { x: from.x, y: Math.max(...[from, ...siblings].map((node) => node.y + node.height)) + gap, width: from.width, height: from.height };
   const place = !blocked(frame) ? frame : !blocked(below) ? below : undefined;
   if (!place) return undefined;
@@ -316,15 +336,15 @@ export function planStandIn(doc: DraftDocument, request: StandInRequest): StandI
   let parentOf: (source: DraftNode) => string | undefined = (source) => source.parentId;
 
   /** Everything already drawn that a new shape must keep clear of. */
-  const solid = doc.nodes.filter((node) => node.type !== 'group');
+  const solid = shownNodes(doc.nodes).filter((node) => !isFloor(node));
   /** Whether the block, moved by `by`, lands clear of every shape and inside or outside each Boundary whole. */
   const fits = (by: { dx: number; dy: number }, into: DraftNode | undefined, document: DraftDocument = doc): boolean => {
     const boxes = sources.map((source) => ({ x: source.x + by.dx, y: source.y + by.dy, width: source.width, height: source.height }));
     if (boxes.some((box) => solid.some((node) => overlap(box, node, CLEAR)))) return false;
     const mine = new Set<string>(into ? [into.id, ...ancestorsOf(into, new Map(document.nodes.map((node) => [node.id, node]))).map((node) => node.id)] : []);
     // A Boundary it is not going into must not be entered, or straddled: that would say it is a member.
-    for (const group of document.nodes) {
-      if (group.type !== 'group' || mine.has(group.id)) continue;
+    for (const group of shownNodes(document.nodes)) {
+      if (!isFloor(group) || mine.has(group.id)) continue;
       if (boxes.some((box) => overlap(box, group))) return false;
     }
     if (!into) return true;
@@ -337,7 +357,7 @@ export function planStandIn(doc: DraftDocument, request: StandInRequest): StandI
     if (isHeld(into)) return false;
     const members = new Set<string>();
     for (const node of document.nodes) if (ancestorsOf(node, new Map(document.nodes.map((entry) => [entry.id, entry]))).some((parent) => parent.id === into.id)) members.add(node.id);
-    return !document.nodes.some((node) => node.id !== into.id && !members.has(node.id) && !mine.has(node.id) && overlap(grown, node) && !overlap(into, node));
+    return !shownNodes(document.nodes).some((node) => node.id !== into.id && !members.has(node.id) && !mine.has(node.id) && overlap(grown, node) && !overlap(into, node));
   };
 
   if (request.where.kind === 'at') {
@@ -345,20 +365,31 @@ export function planStandIn(doc: DraftDocument, request: StandInRequest): StandI
     const boxes = sources.map((source) => ({ x: source.x + delta!.dx, y: source.y + delta!.dy, width: source.width, height: source.height }));
     // Inside the smallest Boundary that holds all of it, as a shape put down by hand is.
     const holder = doc.nodes
-      .filter((node) => node.type === 'group' && boxes.every((box) => within(box, node)))
+      .filter((node) => isFloor(node) && drawnFor(doc.nodes, node.id) === node.id && boxes.every((box) => within(box, node)))
       .sort((a, b) => a.width * a.height - b.width * b.height)[0];
     parentOf = () => holder?.id;
   } else if (request.where.kind === 'domain') {
     const target = byId.get(request.where.id);
     if (!target || target.type !== 'group') return { refused: 'not-a-domain', why: 'The place named is not a Boundary of this view.' };
-    // The same place in the other domain as it has in its own: the two read as a pair.
-    const first = home ? { dx: target.x - home.x, dy: target.y - home.y } : { dx: target.x + BOUNDARY_PAD - block.x, dy: target.y + boundaryHeaderRoom(target) - block.y };
+    if (isFolded(target) || drawnFor(doc.nodes, target.id) !== target.id) return { refused: 'no-room', why: 'That Boundary is collapsed. Expand it to put one in it.' };
     const step = block.height + 28;
-    const tries = [0, 1, 2, 3, 4].map((n) => ({ dx: first.dx, dy: first.dy + n * step }));
-    delta = tries.find((by) => fits(by, target));
-    mirrored = home !== undefined && delta === tries[0];
+    const corner = (of: DraftNode) => ({ dx: of.x + BOUNDARY_PAD - block.x, dy: of.y + boundaryHeaderRoom(of) - block.y });
+    const answering = home && answeringBoundary(doc, sources, home, target, byId);
+    let into = target;
+    for (const place of [...(answering ? [answering] : []), { own: home, into: target }]) {
+      // The same place in the other domain as it has in its own: the two read as a pair. An answering Boundary
+      // with less in it than its own is not stretched to show the same gaps.
+      const same = place.own && { dx: place.into.x - place.own.x, dy: place.into.y - place.own.y };
+      const alike = same && (place.into === target || within({ ...block, x: block.x + same.dx, y: block.y + same.dy }, place.into)) ? same : undefined;
+      const from = place.into === target ? (alike ?? corner(target)) : corner(place.into);
+      const tries = [...(alike ? [alike] : []), ...[0, 1, 2, 3, 4].map((n) => ({ dx: from.dx, dy: from.dy + n * step }))];
+      delta = tries.find((by) => fits(by, place.into));
+      mirrored = alike !== undefined && delta === alike;
+      into = place.into;
+      if (delta) break;
+    }
     if (!delta) return isHeld(target) ? { refused: 'locked', why: 'That Boundary is locked in place and has no room for it.' } : { refused: 'no-room', why: 'There is no clear place for it there without moving something.' };
-    parentOf = () => target.id;
+    parentOf = () => into.id;
   } else if (request.where.kind === 'new-domain') {
     const word = home?.failureDomain ?? 'zone';
     const taken = new Set(doc.nodes.filter((node) => node.type === 'group').map((node) => (node.text ?? '').trim().toLowerCase()));
@@ -370,7 +401,7 @@ export function planStandIn(doc: DraftDocument, request: StandInRequest): StandI
       const pad = BOUNDARY_PAD;
       const header = boundaryHeaderRoom({ boundaryPreset: 'deployment' });
       const around: Box = { x: block.x - pad, y: block.y - header, width: block.width + pad * 2, height: block.height + header + pad };
-      if (doc.nodes.some((node) => !sources.includes(node) && node.type !== 'group' && overlap(around, node))) return { refused: 'no-room', why: 'There is no room to draw a zone round it without taking in something else.' };
+      if (solid.some((node) => !sources.includes(node) && overlap(around, node))) return { refused: 'no-room', why: 'There is no room to draw a zone round it without taking in something else.' };
       const parentId = sources.every((source) => source.parentId === sources[0]!.parentId) ? sources[0]!.parentId : undefined;
       const first = nextName(undefined, taken, failureDomainLabel(word));
       taken.add(first.toLowerCase());

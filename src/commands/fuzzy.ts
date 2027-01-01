@@ -182,7 +182,10 @@ function matchFrom(q: string, t: string, text: string, from: number, held = fals
   return { score, indices };
 }
 
-export interface RankedEntry<T extends CommandOption> {
+/** What ranking reads of an entry: a list that is not commands (the topics of a cluster) is searched the same way. */
+export type Rankable = Pick<CommandOption, 'title' | 'keywords' | 'handicap'>;
+
+export interface RankedEntry<T extends Rankable> {
   entry: T;
   score: number;
   /** Highlight positions in `entry.title` — empty when the hit came from a keyword. */
@@ -198,6 +201,18 @@ export interface RankedEntry<T extends CommandOption> {
 
 /** A keyword hit is a good hit, but a title hit should win a tie. */
 const KEYWORD_PENALTY = 2;
+
+/**
+ * A name typed to its end, over a longer one that only begins with it: "internet" is Internet, and stays
+ * so however often Internet Gateway is added. More than the largest frequency nudge (`history.ts`).
+ */
+const WHOLE_NAME_BONUS = 3;
+
+/** Whether `query` is all of a title, with or without the "Add" every shape's begins with. */
+function isWholeName(query: string, title: string): boolean {
+  const [q, t] = [foldQuery(query), fold(title)];
+  return t === q || t === `add ${q}`;
+}
 
 /** Fewer letters than this together inside a word say nothing: "go" is in Category and in Hexagonal. */
 const TELLING_RUN = 3;
@@ -219,10 +234,11 @@ function isScattered(text: string, indices: number[], named = false): boolean {
   return inside && (runs > 1 || (!named && indices.length < TELLING_RUN));
 }
 
-function scoreEntry<T extends CommandOption>(query: string, entry: T, named: boolean): RankedEntry<T> | null {
+function scoreEntry<T extends Rankable>(query: string, entry: T, named: boolean): RankedEntry<T> | null {
   const title = fuzzyMatch(query, entry.title);
   const scattered = title !== null && isScattered(entry.title, title.indices, named);
-  let best: RankedEntry<T> | null = title ? { entry, score: title.score, indices: title.indices, ...(scattered ? { guess: true as const } : {}) } : null;
+  const whole = title !== null && isWholeName(query, entry.title) ? WHOLE_NAME_BONUS : 0;
+  let best: RankedEntry<T> | null = title ? { entry, score: title.score + whole, indices: title.indices, ...(scattered ? { guess: true as const } : {}) } : null;
   for (const keyword of entry.keywords ?? []) {
     const match = fuzzyMatch(query, keyword);
     // Letters scattered through a title are at least shown, marked, where they stand. A keyword is only
@@ -244,7 +260,7 @@ function scoreEntry<T extends CommandOption>(query: string, entry: T, named: boo
  * through it is a guess, and a real match is never joined by one: "dns" is DNS, and not also Event
  * Schema for its d, n and s. `named` says which entries go by a name a person gave.
  */
-export function rank<T extends CommandOption>(
+export function rank<T extends Rankable>(
   query: string,
   entries: T[],
   bonus: (entry: T) => number = () => 0,

@@ -60,7 +60,7 @@ function semanticClass(semantic: EdgeSemantic, source: NodeCategory, target: Nod
 
   switch (semantic) {
     case 'routes':
-      // A firewall in front of a database or a broker passes on what somebody else asked of it.
+      // A firewall or a proxy in front of a database or a broker passes on what somebody else asked of it.
       if (targetIsStore) return { from: 'source', to: 'target', class: 'data' };
       if (targetIsMessaging) return { from: 'source', to: 'target', class: 'publish' };
       return { from: 'source', to: 'target', class: isCompute(target) ? 'request' : 'unknown' };
@@ -93,6 +93,8 @@ function semanticClass(semantic: EdgeSemantic, source: NodeCategory, target: Nod
       if (sourceIsStore && targetIsStore) return { from: 'source', to: 'target', class: 'background' };
       if (sourceIsStore) return { from: 'target', to: 'source', class: 'data' };
       if (targetIsStore) return { from: 'source', to: 'target', class: 'data' };
+      // Read from or written to through what stands in front of it: the service waits on the proxy.
+      if (target === 'databaseProxy') return { from: 'source', to: 'target', class: 'request' };
       return { from: 'source', to: 'target', class: 'unknown' };
     case 'ingests':
       if (sourceIsMessaging && targetIsStore) return { from: 'source', to: 'target', class: 'data' };

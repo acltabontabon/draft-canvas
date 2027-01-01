@@ -28,6 +28,7 @@ TYPES = {
     'gateway',
     'load-balancer',
     'proxy',
+    'database-proxy',
     'firewall',
     'web-app',
     'mobile-app',
@@ -82,6 +83,9 @@ ALIASES = {
     'reverse-proxy',
     'forward-proxy',
     'cdn',
+    'connection-pooler',
+    'pooler',
+    'db-proxy',
     'waf',
     'sidecar',
     'ingress',
@@ -175,6 +179,13 @@ ALIASES = {
     'bff',
     'auth',
     'nginx',
+    'pgbouncer',
+    'proxysql',
+    'rds-proxy',
+    'debezium',
+    'cdc-connector',
+    'source-connector',
+    'sink-connector',
     'etl',
     'batch',
     'faas',
@@ -341,7 +352,7 @@ REQUEST_FIELDS = {
     'fallbackType',
 }
 ROOM_FIELDS = {'level', 'nodes', 'relationships', 'groups', 'flows', 'notes', 'sequences'}
-GROUP_FIELDS = {'id', 'label', 'kind', 'technology', 'replicas', 'failureDomain', 'parent', 'color'}
+GROUP_FIELDS = {'id', 'label', 'kind', 'technology', 'replicas', 'failureDomain', 'classifications', 'parent', 'color'}
 ELEMENT_FIELDS = {
     'id',
     'type',
@@ -359,6 +370,7 @@ ELEMENT_FIELDS = {
     'proposed',
     'owner',
     'links',
+    'classifications',
     'standsAs',
     'standsWith',
     'succession',
@@ -410,6 +422,8 @@ MAX = {
     'caption': 120,
     'groupLabel': 80,
     'title': 200,
+    'classification': 40,
+    'classifications': 8,
 }
 # viewElements and boundaryMembers are the app's own advisory thresholds (CROWDED_VIEW and
 # CROWDED_BOUNDARY in src/agent/advice.ts); tests/agent-skill.test.ts keeps them equal.
@@ -696,6 +710,7 @@ def check_view(view: View, r: Report, repo: str | None, request: dict, is_top: b
             r.warn(f'{p} element {nid}', 'an inside view of an external system — you rarely know its insides; check this is yours')
         check_attachments(n, f'{p} element {nid}', r)
         check_evidence(n, f'{p} element {nid}', r, repo)
+        check_classifications(n, f'{p} element {nid}', r)
     if missing_desc:
         r.warn(p, f'no description on {fmt(missing_desc)} — a one-sentence responsibility is drawn under the name')
     if missing_tech:
@@ -728,6 +743,7 @@ def check_view(view: View, r: Report, repo: str | None, request: dict, is_top: b
             r.error(f'{p} group {gid}', f'label longer than {MAX["groupLabel"]}')
         if g.get('kind') is not None and not is_in(g['kind'], GROUP_KINDS):
             r.error(f'{p} group {gid}', f'kind "{g["kind"]}" is not one of {sorted(GROUP_KINDS)}')
+        check_classifications(g, f'{p} group {gid}', r)
         if g.get('replicas') is not None and g.get('kind') != 'cluster':
             r.error(f'{p} group {gid}', 'replicas belongs to a "cluster": its brokers or nodes')
         if g.get('color') is not None and not is_in(g['color'], COLORS):
@@ -1083,6 +1099,20 @@ def check_attachments(item: dict, where: str, r: Report):
             r.error(where, 'a code attachment needs code')
         elif a['kind'] == 'note' and not a.get('text'):
             r.error(where, 'a note attachment needs text')
+
+
+def check_classifications(item: dict, where: str, r: Report):
+    said = item.get('classifications')
+    if said is None:
+        return
+    if not isinstance(said, dict) or not all(isinstance(value, str) and value.strip() for value in said.values()):
+        r.error(where, 'classifications: an object of names, each with its value: {"Security zone": "CDE"}')
+        return
+    if len(said) > MAX['classifications']:
+        r.error(where, f'classifications: at most {MAX["classifications"]} on one element')
+    for name, value in said.items():
+        if max(text_len(name), text_len(value)) > MAX['classification']:
+            r.error(where, f'classification "{name}": at most {MAX["classification"]} characters for a name and for its value')
 
 
 def check_evidence(item: dict, where: str, r: Report, repo: str | None):

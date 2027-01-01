@@ -1,15 +1,8 @@
 import { familyKindOf } from '../document/dataStoreGeometry';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { useToolbarHeight } from './useToolbarHeight';
-import { useUiStore } from '../store/uiStore';
+import { useMenuPlacement } from './useMenuPlacement';
 import { minSizeFor } from '../document/factory';
-import {
-  anchorsForRect,
-  placementTransform,
-  resolvePlacement,
-  type PlacementPoint,
-} from './popoverPlacement';
-import { rightClearance } from './canvasFrame';
+import type { DraftNode } from '../document/types';
 import type { QuickConnectItem } from './quickConnectItems';
 import { ShapePreview } from './ShapePreview';
 
@@ -33,19 +26,6 @@ export interface QuickConnectMenuProps {
   note?: string;
 }
 
-/** No conversion needed: `screenPosition` is already screen space, unlike the flow-space anchors
- *  the other popovers place from — `popoverPlacement.ts`'s math only cares that some space maps
- *  to screen space, so a no-op conversion is all a screen-fixed anchor needs. */
-const identity = (point: PlacementPoint) => point;
-
-/** Same basis as `ElementInspectorPopover`'s `TOP_CLEARANCE`/`EdgeInspectorPopover`'s
- *  `TOOLBAR_CLEARANCE` (`--dc-bar-height: 46px` + margin), kept as its own independent constant
- *  for the same reason those two are — this file can never regress theirs and vice versa. */
-const TOP_CLEARANCE = 56;
-const BOTTOM_CLEARANCE = 44;
-const LEFT_CLEARANCE = 12;
-const GAP = 6;
-
 /**
  * The tiny type picker offered whenever Draft Canvas needs the user to choose a type rather than
  * guess one: a connection dragged onto empty canvas, a double-click on empty canvas with no
@@ -58,10 +38,7 @@ const GAP = 6;
  * the ghost with it — through every row, suggested or not. A choice, still, never a guess; the
  * suggestion just goes first.
  *
- * Clamped to the viewport the same way the flow-anchored popovers are (`popoverPlacement.ts`),
- * just with an identity flow-to-screen conversion since this anchor is screen-fixed to begin
- * with. No placement-stability state is needed here, unlike those — `screenPosition` never moves
- * during this menu's lifetime, so there's nothing to flip against.
+ * Clamped to the viewport the same way the flow-anchored popovers are (`useMenuPlacement`).
  */
 export function QuickConnectMenu({
   screenPosition,
@@ -73,7 +50,6 @@ export function QuickConnectMenu({
   note,
 }: QuickConnectMenuProps) {
   const panel = useRef<HTMLDivElement>(null);
-  const flowPanelOpen = useUiStore((state) => state.flowPanelOpen);
   const [highlighted, setHighlighted] = useState(0);
   // Read by the key listener through refs, so moving the highlight doesn't tear down and re-add the
   // window listeners (and restart the deferred outside-click one) on every arrow press.
@@ -97,16 +73,6 @@ export function QuickConnectMenu({
       if (unclaimed && returnFocusTo?.isConnected) returnFocusTo.focus({ preventScroll: true });
     };
   }, [returnFocusTo]);
-
-  const [measuredSize, setMeasuredSize] = useState({ width: 0, height: 0 });
-  // oxlint-disable-next-line react-hooks/exhaustive-deps
-  useLayoutEffect(() => {
-    const rect = panel.current?.getBoundingClientRect();
-    if (!rect) return;
-    if (rect.width > 0 && rect.height > 0 && (rect.width !== measuredSize.width || rect.height !== measuredSize.height)) {
-      setMeasuredSize({ width: rect.width, height: rect.height });
-    }
-  });
 
   // The highlighted row is what the canvas previews; report it whenever it (or the row set) changes.
   const current = items[Math.min(highlighted, items.length - 1)];
@@ -178,25 +144,7 @@ export function QuickConnectMenu({
     };
   }, [onDismiss, onSelect]);
 
-  // The toolbar wraps to two rows on a narrow window, and isn't there at all while presenting — so
-  // its real height, with `TOP_CLEARANCE` only until it's been measured (same as the inspectors).
-  const measuredToolbarHeight = useToolbarHeight(true);
-  const toolbarClearance = measuredToolbarHeight !== undefined ? measuredToolbarHeight + 10 : TOP_CLEARANCE;
-  const clearances = {
-    gap: GAP,
-    top: toolbarClearance,
-    bottom: BOTTOM_CLEARANCE,
-    left: LEFT_CLEARANCE,
-    right: rightClearance(flowPanelOpen, LEFT_CLEARANCE),
-  };
-  const anchors = anchorsForRect(anchorRect ?? { x: screenPosition.x, y: screenPosition.y, width: 0, height: 0 });
-  const placement = resolvePlacement('below', anchors, identity, measuredSize, clearances);
-  const transform = placementTransform(placement, anchors, measuredSize, clearances, identity, identity);
-
-  // The list can be taller than a short or magnified window. Capped to the room between the toolbar
-  // and the bottom clearance it scrolls instead, as `ContextMenu` does; a resize closes the menu, so
-  // nothing can invalidate this.
-  const maxHeight = Math.max(0, window.innerHeight - toolbarClearance - BOTTOM_CLEARANCE);
+  const { transform, maxHeight } = useMenuPlacement(panel, anchorRect ?? { x: screenPosition.x, y: screenPosition.y, width: 0, height: 0 });
 
   // The keyboard can move the highlight onto a row scrolled out of view — a row that would then be
   // previewed on the canvas and taken by Enter without its name ever being seen.
@@ -252,7 +200,7 @@ export function QuickConnectMenu({
 }
 
 /** Fixed-pixel details need a real node's logical size; CSS alone scales the result to an icon. */
-function QuickConnectShape({ node }: { node: QuickConnectItem['node'] }) {
+export function QuickConnectShape({ node }: { node: Pick<DraftNode, 'type'> & Partial<DraftNode> }) {
   const size = minSizeFor(node.type, familyKindOf(node));
   return <ShapePreview node={node} width={size.width} height={size.height} />;
 }

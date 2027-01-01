@@ -35,6 +35,23 @@ describe('the marker rail', () => {
     expect(boundary.attachments!.x).toBe(420 - RAIL_SIZE);
   });
 
+  it('puts a tag at the left of the row, and in one of its own above words it has no room beside', () => {
+    const top = -(RAIL_SIZE + RAIL_LIFT);
+    const over = top - RAIL_SIZE - RAIL_GAP;
+    // The middle of a shape's top edge is where a connector from above arrives, with its caption beside it.
+    const middle = 176 / 2 - RAIL_GAP * 2;
+    expect(markerRail(node, { tag: { width: 40, after: 0 } }).tag).toEqual({ x: 0, y: top });
+    expect(markerRail(node, { tag: { width: 120, after: 0 } }).tag).toEqual({ x: middle - 120, y: top });
+    expect(markerRail(node, { tag: { width: 20, after: 40 } }).tag).toEqual({ x: 40 + RAIL_GAP * 2, y: top });
+    expect(markerRail(node, { tag: { width: 40, after: 60 } }).tag).toEqual({ x: 0, y: over });
+    // Never on the marks at the other end, however narrow the shape, and none of them moves for it.
+    const crowded = markerRail({ type: 'service', width: 70 }, { technology: true, attachments: 2, openPoints: true, tag: { width: 60, after: 0 } });
+    expect(crowded.tag!.x + 60).toBeLessThan(crowded.openPoint!.x);
+    expect({ ...crowded, tag: undefined }).toEqual({ ...markerRail({ type: 'service', width: 70 }, { technology: true, attachments: 2, openPoints: true }), tag: undefined });
+    // A boundary is wide, and no connector comes down on its middle more than anywhere else.
+    expect(markerRail({ type: 'group', width: 300 }, { tag: { width: 200, after: 60 } }).tag).toEqual({ x: 60 + RAIL_GAP * 2, y: top });
+  });
+
   it('grows an attachment tab by its count and never for a single attachment', () => {
     expect(attachmentTabWidth(1)).toBe(RAIL_SIZE);
     expect(attachmentTabWidth(2)).toBeGreaterThan(RAIL_SIZE);

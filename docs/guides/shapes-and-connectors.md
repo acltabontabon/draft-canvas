@@ -13,7 +13,7 @@ on the canvas. Select a shape to change its kind in its toolbar.
 
 | Shape | Key | Kinds |
 | --- | --- | --- |
-| Service | `S` | Generic, API, Worker, External, Scheduler, Gateway, Load Balancer, Proxy, Firewall, Function, Server, Web App, Mobile App, Internet |
+| Service | `S` | Generic, API, Worker, External, Scheduler, Gateway, Load Balancer, Proxy, Database Proxy, Firewall, Function, Server, Web App, Mobile App, Internet |
 | Data Store | `D` | Generic, SQL, NoSQL, Cache, File System, Object Storage, Search Index, Table |
 | Queue | `Q` | Queue, Topic, Stream |
 | Actor | `A` | Human, System, Device, Group, Third Party, AI Agent |
@@ -41,6 +41,8 @@ Which kind to use:
 - A **Web App** or a **Mobile App** is what people use, in a browser or on a phone.
 - A **Function** is code that runs for each request or event, and a **Server** is a machine.
 - A **Firewall** lets some traffic through and stops the rest, in front of a service or a store.
+- A **Database Proxy** stands between services and their database: a connection pooler, or one that
+  picks which database answers. See [Databases](#databases-poolers-and-change-data-capture).
 - Use **External** for a service you don't own. For a sidecar, put the service and a Proxy in a
   Boundary (`pod` gives you one).
 
@@ -98,6 +100,21 @@ and to [agents](../reference/agent-integration.md); never on the canvas or in an
   where one would run through them, they move along their own line or to its other side.
 - A caption too long for its line is cut short: hover it to read all of it.
 
+### To a topic in a cluster
+
+Let an arrow go on a topic you can see and it ends there. Let it go on the
+[cluster](#clusters) around the topics and it ends at the cluster, and a short list opens beside it:
+the whole cluster, each topic in it, and **New topic**. Type to find one among many, or to name a new
+one; `↑` `↓` and `Enter` choose, and the topic you are on is outlined on the canvas. `Esc`, or going
+on with your drawing, leaves the arrow at the cluster, which is right when the topic is not known.
+
+**Topic** in the connector's panel opens the same list later, as do **Choose topic…** and **Change
+topic…** in `⌘K`. From a service, **Publish to…** and **Consume from…** list the topics and queues of the
+view; each choice adds a connector and keeps the ones already there. RabbitMQ and Amazon MQ list
+queues.
+
+### Suggestions
+
 A moment after you select a shape, a faint next shape may be suggested beside it. `Tab` accepts it
 and `]` offers others. The suggestion follows what you already drew:
 
@@ -111,6 +128,35 @@ and `]` offers others. The suggestion follows what you already drew:
   one Queue that nothing processes, the suggestion is **Worker for** that Queue instead.
 - Where your drawing says nothing clear, suggestions go to the right or below. If one has changed
   by the time you accept it, it shows again as it is now, ready for `Tab`.
+
+## Databases: poolers and change data capture
+
+**A connection pooler** keeps a few connections to a database open and shares them among many
+callers. Type `connection pooler`, `pgbouncer`, `rds proxy` or `proxysql` in **Shapes** or `⌘K`, or
+add one to what is drawn:
+
+- On a SQL Data Store, **Add connection pooler** puts one in front. What connected to the database now
+  connects through it.
+- On a connector from a service to a database, **Insert connection pooler** puts one between the two.
+  The connector keeps its words, notes and place in flows. Where the database already has one, the
+  connector offers **Connect through PgBouncer** instead, so several services share it.
+
+The connectors say what happens: a service **connects through** the pooler, and the pooler **pools
+connections to** the database. ProxySQL, MaxScale and others that choose a database for each query
+**forward queries to** it. Both can be changed, like any relationship.
+
+**Change data capture** reads a database's own log of changes, not its tables. **Add CDC connector**
+on a database draws one, reading the change log; **Publish to topic** draws where the changes go. A
+Worker built with Debezium or AWS DMS reads the log too, and so does one you name a CDC connector.
+Kafka Connect alone says nothing about how it reads. A CDC connector stays connected to the database
+itself when you add a pooler: poolers and change logs do not mix.
+
+**Add source connector** and **Add sink connector** draw the other two ends of a pipeline: what
+brings data into a topic, and what writes it out to another store. These connectors are programs
+that Kafka Connect runs, not the arrows of the diagram.
+
+Where they run is optional. **Put in connector runtime** draws a Kafka Connect boundary round one, or
+puts it in the one already drawn; `msk connect` in **Shapes** gives a managed one.
 
 ## Sync, async and the reply
 
@@ -249,26 +295,76 @@ Its toolbar sets a colour and a kind, and each kind is drawn its own way:
 | Network, Availability zone | A VPC or VNet; a zone inside it |
 | Subnet, Public subnet, Private subnet | Part of a network, and whether the internet reaches it |
 | Cluster | Machines working as one, and what they hold or run |
-| Deployment | A region, an account, a host |
+| Deployment | A region, a cloud account, a host |
 
 Networks, public and private subnets and clusters start in a colour of their own, so a nested
 network reads at a glance. Pick another and it stays.
 
 There are three quick ways to a kind:
 
-- Type its name in **Shapes** or `⌘K`: `vpc`, `private subnet`, `availability zone`, `eks`.
+- Type its name in **Shapes** or `⌘K`: `vpc`, `private subnet`, `availability zone`, `account`,
+  `namespace`, `eks`.
 - Select shapes, press `⌘K` and type **Group as**.
 - Name a boundary "Shop VPC" or "msk": the kind is offered under the name. `Tab` takes it, `Enter`
   keeps the name alone.
+
+What goes in and out of a network has names too: `internet gateway`, `nat gateway`, `vpn gateway`,
+`ingress` and `egress` each give a Gateway.
+
+### Boundaries inside boundaries
+
+A selected boundary offers what usually goes in it: a subnet or a zone in a network, a namespace in a
+Kubernetes cluster, a topic in a messaging cluster, a connector in a connector runtime. Each is an
+offer, and any shape can go in any boundary.
+
+- **Put in boundary…** (right-click or `⌘K`) lists every boundary of the view with where it is; type
+  to find one. Its last rows draw a new one round the selection. Shapes, connectors and flows stay as
+  they are.
+- **Take out of …** moves the selection to stand beside the boundary it was in.
+- **Fit to contents** takes out empty space. Nothing inside moves.
+- The panel of a selected shape names the boundaries around it, outermost first. Click one to select
+  it, or run **Select …** from `⌘K` for the one around it.
+
+What you add goes where it belongs, and you can move it afterwards:
+
+- By name, with a boundary selected, it goes in that boundary.
+- Beside a shape, such as a connection pooler or the next service, it stays in the boundary that shape is
+  in. A topic's consumer goes outside the cluster.
+- People, the Internet and outside systems go beside the boundary.
+
+A boundary grows to hold what you put in it and never shrinks by itself. The one around it grows with it,
+so their edges stay apart. A [locked](layout.md#lock-position) boundary keeps its size.
 
 ### Clusters
 
 Type `msk` in **Shapes** and place it. An Amazon MSK cluster arrives with its first topic, ready to
 name. **Add topic**, in the cluster's toolbar and on right-click, puts in the next. Its product and
 its number of brokers are set in the same toolbar. RabbitMQ and Amazon MQ hold queues; Amazon EKS,
-ECS, Google Kubernetes Engine and Azure Kubernetes Service wait for the services you add.
+ECS, Google Kubernetes Engine and Azure Kubernetes Service wait for the services you add. Kafka
+Connect and Amazon MSK Connect hold the connectors they run.
 
-A topic takes its product from its cluster, so there is nothing to set on each one.
+A topic takes its product from its cluster, so there is nothing to set on each one. Brokers are a
+number, not shapes: a topic belongs to the cluster, never to one of its brokers.
+
+### Collapse a boundary
+
+Point at a boundary and press the arrow at the end of its name, or run **Collapse**. It is drawn as
+one shape with its name, its product and what it holds, such as "4 topics". **Expand**, or the same
+arrow, opens it to the size and the layout it had. Each is one undo step, saved with the diagram.
+
+![A payments view with its Amazon MSK cluster collapsed: one card saying Amazon MSK, three brokers and four topics, with each connector still naming the topic it is about.](../media/guides/boundary-collapsed.png)
+
+Collapsing changes only what is drawn:
+
+- A connector to something inside ends at the card and says which: "publishes to orders.placed".
+  Connectors that would lie on one another are drawn as one line, "publishes to 2 topics": select it
+  to see each and choose between them.
+- Flows, outages, checks, search and agents read everything inside as before. A flow step about a
+  topic lights the card, and searching for the topic leads to it.
+- You can move it, connect to it and put more in it with **Put in boundary…**. Expand it to edit what
+  it holds.
+
+To draw a part's own inside as another level, use [Look inside](depth.md) instead.
 
 ### Arrows to a boundary
 
@@ -287,6 +383,42 @@ An arrow to any other kind says nothing until you do. To make a new shape inside
 instead, hold `⌥` (`Alt`) as you let go. In the boundary the arrow starts in, empty space always
 offers a new shape.
 
+## Classifications
+
+A classification says what a shape is in words of your own, whatever boundary it stands in: a
+security zone, a compliance scope, the sensitivity of its data, how critical it is. It is optional,
+and a diagram without any looks as it always did.
+
+1. Select one or more shapes or boundaries and run **Classify…** from right-click or `⌘K`.
+2. Pick a value the diagram already uses, or type a name and a value: `Security zone: CDE`. Type the
+   name alone to choose among its values.
+
+A shape can have several, one value for each name. **Not classified** takes one off. The first one you
+give shows the legend; **Show classifications** and **Hide classifications** in `⌘K`, or `Esc`, turn
+it on and off.
+
+![The same view with its security zones shown: shapes tagged CDE or NCDE, the collapsed cluster saying it holds both, and a legend counting each, what is not classified, and the connectors between the two.](../media/guides/classifications.png)
+
+While it is shown, each shape carries its value as a small tag, and the legend counts them:
+
+- Click a value to light what has it and dim the rest. Click **Not classified** for what has none.
+- **Between CDE and NCDE** lights only the connectors that run from one to the other. Connectors with
+  an end nobody classified are counted apart, not guessed.
+- With several names in use, the legend's menu picks which is shown. `⋯` renames or removes one
+  everywhere; renaming a value to one that exists joins the two.
+
+Draft Canvas only repeats what you declared:
+
+- Nothing is worked out from a name, a network or a neighbour, and no value implies another. NCDE does
+  not mean out of scope.
+- A boundary's classification is its own. To give it to what is inside, run **Classify what is
+  inside…** on the boundary and choose between the shapes that have none and all of them; it says how
+  many would change.
+
+An exported picture shows classifications, with a key, while they are shown on the canvas. The legend
+stays up while you present, in the top left corner, and a reader can turn it on in a shared diagram.
+Whether it is shown is not saved with the diagram; the classifications are.
+
 ## Replicas, standbys and peers
 
 A diagram can say that two parts stand in for one another, which holds the work, and what is lost
@@ -300,11 +432,12 @@ Select a shape and choose one of three, from the shape's panel, right-click or `
 | **Add standby** (services, data stores, queues) | One that waits | They stand in one set; the first holds the work and the standby is next in line |
 | **Add peer** (services, data stores, queues) | Another that does the same work | They stand in one set and both hold the work |
 
-A preview shows where it would go before anything changes. Choose a place (beside it, in a
-Boundary that is already drawn, or **Another zone**, which draws one for it), and what you know:
-whether a write waits for the copy, and **Path from** a caller, which draws the way that caller
-would reach it. Nothing is assumed for you. `Enter` adds it as one undo step; `Esc` cancels. With
-several shapes selected, they are added as one block.
+A preview shows where it would go before anything changes. Choose a place: beside it, in a
+Boundary that is already drawn, or **Another zone**, which draws one for it. In a zone it goes in the
+subnet that matches its own, where there is one. Then say what you know: whether a write waits for the
+copy, and **Path from** a caller, which draws the way that caller would reach it. Nothing is assumed
+for you. `Enter` adds it as one undo step; `Esc` cancels. With several shapes selected, they are added
+as one block.
 
 What it draws, you can also set by hand, in a shape's **Details** → **Role and recovery**:
 

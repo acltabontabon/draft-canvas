@@ -147,6 +147,32 @@ describe('where it goes', () => {
     for (const before of doc.nodes) expect(node(made.document, before.id)).toMatchObject({ x: before.x, y: before.y });
   });
 
+  it('puts it in the Boundary there that answers to its own, and not loose beside it', () => {
+    const subnet = (id: string, x: number, parentId: string, extra: Partial<DraftNode> = {}) =>
+      shape(id, 'group', x, 60, { text: 'Data subnet', width: 260, height: 260, boundaryPreset: 'private-subnet', parentId, ...extra });
+    const base = zoned();
+    const put = (into: DraftNode[], home = subnet('sa', 30, 'za')) => {
+      const doc = { ...base, nodes: [...base.nodes.map((entry) => (entry.id === 'db' ? { ...entry, parentId: 'sa' } : entry)), home, ...into] };
+      const made = plan(doc, { of: ['db'], as: 'replica', where: { kind: 'domain', id: 'zb' } });
+      const copy = node(made.document, made.nodes[0]!);
+      const parent = node(made.document, copy.parentId!);
+      expect(copy.x).toBeGreaterThanOrEqual(parent.x);
+      expect(copy.x + copy.width).toBeLessThanOrEqual(parent.x + parent.width);
+      return { copy, parent };
+    };
+    // At the place it has in its own.
+    const { copy, parent } = put([subnet('sb', 530, 'zb')]);
+    expect(parent.id).toBe('sb');
+    expect([copy.x - parent.x, copy.y - parent.y]).toEqual([80 - 30, 190 - 60]);
+    // The only one of its kind will do, whatever it is called; of two, the one with its name.
+    expect(put([subnet('sb', 530, 'zb', { text: 'Subnet B' })]).parent.id).toBe('sb');
+    expect(put([subnet('sb', 530, 'zb', { width: 195 }), subnet('sc', 730, 'zb', { text: 'Apps', width: 170 })]).parent.id).toBe('sb');
+    // Where it would be a guess, in the zone as before.
+    const two = [subnet('sb', 530, 'zb', { text: 'One', width: 60, height: 60 }), subnet('sc', 620, 'zb', { text: 'Two', width: 60, height: 60 })];
+    expect(put(two).parent.id).toBe('zb');
+    expect(put([subnet('sb', 530, 'zb', { text: 'Batch', width: 60, height: 60, boundaryPreset: 'boundary' })], subnet('sa', 30, 'za', { boundaryPreset: 'boundary' })).parent.id).toBe('zb');
+  });
+
   it('makes a new zone beside the last, the same size, with the next neutral name', () => {
     const doc = zoned();
     const made = plan(doc, { of: ['db'], as: 'standby', where: { kind: 'new-domain' } });

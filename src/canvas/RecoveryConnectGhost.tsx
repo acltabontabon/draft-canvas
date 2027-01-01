@@ -1,6 +1,7 @@
 import { memo, useEffect, useState } from 'react';
 import { useReactFlow } from '@xyflow/react';
 import { capabilityFor, categoryOf } from '../document/connectorSemantics';
+import { drawnNodes } from '../store/drawn';
 import { useEditorStore } from '../store/editorStore';
 import { useUiStore, type UiStore } from '../store/uiStore';
 
@@ -18,7 +19,7 @@ export const RecoveryConnectGhost = memo(function RecoveryConnectGhost() {
 });
 
 function RecoveryConnectArrow({ gesture }: { gesture: NonNullable<UiStore['recoveryConnect']> }) {
-  const nodes = useEditorStore((state) => state.document.nodes);
+  const nodes = useEditorStore(drawnNodes);
   const { screenToFlowPosition } = useReactFlow();
   const [pointer, setPointer] = useState<Point | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);

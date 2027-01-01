@@ -3,6 +3,7 @@ import { useReactFlow } from '@xyflow/react';
 import { CAMERA_MS } from '../camera/moves';
 import { motionMs } from '../lib/motion';
 import { pathKey, viewOf } from '../depth/tree';
+import { asSeen, isFloor } from '../document/folding';
 import type { DraftEdge, DraftNode } from '../document/types';
 import { flattenedRoute } from '../edges/routing';
 import { drawnRoutes } from '../edges/wordsPlan';
@@ -238,7 +239,7 @@ type PreviewOrigin = 'live' | 'proposal' | 'tidy' | 'living';
 type Trails = 'all' | 'picked';
 
 function PreviewBody({
-  preview,
+  preview: given,
   source,
   label,
   sheet = false,
@@ -269,8 +270,9 @@ function PreviewBody({
   // An agent's live change is told apart from the view it read, not the one on screen: the person
   // keeps editing meanwhile, and what they add is no part of the agent's change — diffed against the
   // screen it showed as something the agent removes. A proposal is worked out on the view on screen.
-  const nodes = preview.base?.nodes ?? liveNodes;
-  const edges = preview.base?.edges ?? liveEdges;
+  // Both as they would be drawn: a change inside a collapsed boundary shows on its card.
+  const preview = useMemo(() => asSeen(given), [given]);
+  const { nodes, edges } = useMemo(() => asSeen({ nodes: given.base?.nodes ?? liveNodes, edges: given.base?.edges ?? liveEdges }), [given, liveNodes, liveEdges]);
 
   const diff = useMemo(() => agentGhostDiff({ nodes, edges }, { nodes: preview.nodes, edges: preview.edges }), [nodes, edges, preview]);
   const changedGroups = useMemo(() => [...diff.addedGroups, ...diff.modifiedGroups], [diff]);
@@ -293,7 +295,7 @@ function PreviewBody({
       const routes = drawnRoutes(edge, preview, 'transient', after.byId);
       return routes ? [flattenedRoute(routes.request.d)] : [];
     });
-    return previewTagAt(corner, getMeasurer().width(label, PREVIEW_TAG_FONT), lines, preview.nodes.filter((node) => node.type !== 'group'));
+    return previewTagAt(corner, getMeasurer().width(label, PREVIEW_TAG_FONT), lines, preview.nodes.filter((node) => !isFloor(node)));
   }, [tagAt, changedNodes, changedGroups, removedShapes, changedEdges, preview, after, label]);
   const moved = useMemo(() => movedShapes({ nodes, edges }, { nodes: preview.nodes, edges: preview.edges }), [nodes, edges, preview]);
   const base = useMemo(() => ({ nodes, edges }), [nodes, edges]);
@@ -427,8 +429,8 @@ function TracingSheet({
     for (const id of marked ?? []) if (!ink.has(id)) ink.set(id, 'changed');
     return (id: string): Ink => ink.get(id) ?? 'plain';
   }, [diff, base, marked]);
-  const groups = preview.nodes.filter((n) => n.type === 'group');
-  const shapes = preview.nodes.filter((n) => n.type !== 'group');
+  const groups = preview.nodes.filter(isFloor);
+  const shapes = preview.nodes.filter((n) => !isFloor(n));
   const removed = [...diff.removedNodes, ...diff.removedGroups];
 
   return (

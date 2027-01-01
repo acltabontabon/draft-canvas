@@ -31,6 +31,8 @@ const NAMES: Record<string, string> = {
   durability: 'Keeps',
   recovery: 'Recovery objective',
   failureDomain: 'Fails together as',
+  classifications: 'Classified',
+  collapsed: 'Collapsed',
   replicationMode: 'Copies',
   delivery: 'Delivery',
 };
@@ -47,7 +49,7 @@ export function reviewRows(diff: readonly ElementDiffRow[], nameOf: (id: string)
   const rows: ElementDiffRow[] = [];
   for (const row of diff) {
     if (row.change !== 'modified' || !row.fields) {
-      rows.push(row);
+      rows.push(row.fields ? { ...row, fields: row.fields.map((field) => readable(field, nameOf)) } : row);
       continue;
     }
     const geometry = row.fields.some((f) => PLACE.has(f.field) || ROUTE.has(f.field));

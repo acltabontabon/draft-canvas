@@ -1,5 +1,8 @@
 import * as fc from 'fast-check';
+import { proxiesFor } from '../../src/document/databaseProxy';
+import { clusterEnd, resourcesIn } from '../../src/document/destinations';
 import { createDocument } from '../../src/document/factory';
+import { isFolded } from '../../src/document/folding';
 import type { DraftDocument, DraftNodeType } from '../../src/document/types';
 import { roomsOf } from '../../src/depth/tree';
 import { __resetClipboardSync, __resetInteraction, fileOf, useEditorStore } from '../../src/store/editorStore';
@@ -59,6 +62,17 @@ export type Op =
   | { t: 'seqRemoveParticipant'; n: number; p: number }
   | { t: 'seqMoveShapeIn'; n: number; shape: number }
   | { t: 'seqLink'; n: number; p: number; shape: number }
+  | { t: 'cluster'; x: number; y: number }
+  | { t: 'addInside'; n: number; type: 'service' | 'queue' | 'group' }
+  | { t: 'putIn'; n: number }
+  | { t: 'takeOut' }
+  | { t: 'fit' }
+  | { t: 'collapse'; n: number; collapsed: boolean }
+  | { t: 'land'; e: number; n: number }
+  | { t: 'pooler'; way: 'database' | 'line' | 'through'; n: number }
+  | { t: 'classify'; n: number; dimension: string; value: string | null }
+  | { t: 'renameClass'; dimension: string; value: string | null; name: string }
+  | { t: 'removeClass'; dimension: string; value: string | null }
   | { t: 'rename'; title: string }
   | { t: 'tick'; ms: number }
   | { t: 'undo' }
@@ -66,6 +80,8 @@ export type Op =
 
 const coordinate = fc.integer({ min: -400, max: 1600 });
 const pick = fc.nat({ max: 40 });
+const dimension = fc.constantFrom('Security zone', 'Compliance scope');
+const declared = fc.constantFrom('CDE', 'NCDE', 'In scope', null);
 const nodeType = fc.constantFrom<DraftNodeType>('service', 'service', 'database', 'queue', 'group', 'group', 'note', 'ellipse', 'component', 'actor', 'text', 'code');
 
 export const op: fc.Arbitrary<Op> = fc.oneof(
@@ -123,6 +139,17 @@ export const op: fc.Arbitrary<Op> = fc.oneof(
       end: fc.constantFrom('end' as const, 'end' as const, 'abandon' as const),
     }),
   },
+  { weight: 2, arbitrary: fc.record({ t: fc.constant('cluster' as const), x: coordinate, y: coordinate }) },
+  { weight: 3, arbitrary: fc.record({ t: fc.constant('addInside' as const), n: pick, type: fc.constantFrom('service' as const, 'queue' as const, 'queue' as const, 'group' as const) }) },
+  { weight: 3, arbitrary: fc.record({ t: fc.constant('putIn' as const), n: pick }) },
+  { weight: 1, arbitrary: fc.constant<Op>({ t: 'takeOut' }) },
+  { weight: 1, arbitrary: fc.constant<Op>({ t: 'fit' }) },
+  { weight: 5, arbitrary: fc.record({ t: fc.constant('collapse' as const), n: pick, collapsed: fc.constantFrom(true, true, false) }) },
+  { weight: 3, arbitrary: fc.record({ t: fc.constant('land' as const), e: pick, n: pick }) },
+  { weight: 2, arbitrary: fc.record({ t: fc.constant('pooler' as const), way: fc.constantFrom('database' as const, 'line' as const, 'through' as const), n: pick }) },
+  { weight: 2, arbitrary: fc.record({ t: fc.constant('classify' as const), n: pick, dimension, value: declared }) },
+  { weight: 1, arbitrary: fc.record({ t: fc.constant('renameClass' as const), dimension, value: declared, name: fc.constantFrom('CDE', 'Trusted', 'Scope') }) },
+  { weight: 1, arbitrary: fc.record({ t: fc.constant('removeClass' as const), dimension, value: declared }) },
   { weight: 2, arbitrary: fc.constant<Op>({ t: 'heal' }) },
   { weight: 2, arbitrary: fc.record({ t: fc.constant('camera' as const), x: coordinate, y: coordinate }) },
   { weight: 2, arbitrary: fc.record({ t: fc.constant('level' as const), level: fc.constantFrom('context' as const, 'container' as const, 'component' as const, 'none' as const, null) }) },
@@ -132,6 +159,30 @@ export const op: fc.Arbitrary<Op> = fc.oneof(
   { weight: 6, arbitrary: fc.constant<Op>({ t: 'undo' }) },
   { weight: 4, arbitrary: fc.constant<Op>({ t: 'redo' }) },
 );
+
+/**
+ * A session kept to what Boundaries go through: things put into them and taken out, the topics connectors are
+ * led to, collapsing and opening in the middle of all of it, and what is declared of them. It starts from a
+ * cluster with topics and a frame with services in it, since two connectors into one card are what makes a
+ * collapsed drawing hard, and shapes strewn at random are seldom in anything.
+ */
+const SCENE: Op[] = [
+  { t: 'cluster', x: 600, y: 0 },
+  ...[0, 1, 2].map((): Op => ({ t: 'addInside', n: 0, type: 'queue' })),
+  { t: 'add', type: 'service', x: 0, y: 0 },
+  { t: 'add', type: 'service', x: 0, y: 260 },
+  { t: 'add', type: 'database', x: 0, y: 520 },
+  { t: 'add', type: 'group', x: 600, y: 700 },
+  ...[0, 1].map((): Op => ({ t: 'addInside', n: 1, type: 'service' })),
+];
+const IN_BOUNDARIES = new Set<Op['t']>(['add', 'connect', 'select', 'delete', 'heal', 'cut', 'copy', 'paste', 'duplicate', 'group', 'ungroup', 'move', 'drag', 'nudge', 'resize', 'hold', 'enter', 'exit', 'drawAgain', 'point', 'flow', 'step', 'reconnect', 'splice', 'worker', 'cluster', 'addInside', 'putIn', 'takeOut', 'fit', 'collapse', 'land', 'pooler', 'classify', 'renameClass', 'removeClass', 'text', 'tick', 'undo', 'redo']);
+const OF_BOUNDARIES = new Set<Op['t']>(['collapse', 'putIn', 'takeOut', 'fit', 'land', 'pooler', 'classify']);
+export const boundariesSession: fc.Arbitrary<Op[]> = fc
+  .tuple(
+    fc.array(op.filter((step) => step.t === 'connect'), { minLength: 6, maxLength: 14, size: 'max' }),
+    fc.array(fc.oneof({ weight: 3, arbitrary: op.filter((step) => IN_BOUNDARIES.has(step.t)) }, { weight: 2, arbitrary: op.filter((step) => OF_BOUNDARIES.has(step.t)) }), { minLength: 30, maxLength: 110, size: 'max' }),
+  )
+  .map(([connectors, rest]) => [...SCENE, ...connectors, ...rest]);
 
 /** The time the session reads: `tick` moves it, so coalescing sees edits made apart. */
 export const clock = { now: 1_800_000_000_000 };
@@ -375,6 +426,65 @@ export function run(step: Op): void {
       if (edge) state.addCompensation(edge.id);
       return;
     }
+    case 'cluster':
+      state.addNode({ type: 'group', text: 'Event cluster', boundaryPreset: 'cluster', technology: 'Apache Kafka', x: step.x, y: step.y });
+      return;
+    case 'addInside': {
+      const boundary = at(nodes.filter((node) => node.type === 'group'), step.n);
+      // What goes in a messaging cluster is a topic.
+      if (boundary) state.addInside(boundary.id, { type: boundary.technology ? 'queue' : step.type }, 'Add inside');
+      return;
+    }
+    case 'putIn': {
+      const boundary = at(nodes.filter((node) => node.type === 'group'), step.n);
+      if (boundary) state.putInBoundary(state.selection.nodes, boundary.id);
+      return;
+    }
+    case 'takeOut':
+      state.takeOutOfBoundary(state.selection.nodes);
+      return;
+    case 'fit':
+      state.fitBoundaries(state.selection.nodes);
+      return;
+    case 'collapse': {
+      const boundary = at(nodes.filter((node) => node.type === 'group' && isFolded(node) !== step.collapsed), step.n);
+      if (boundary) state.collapseBoundaries([boundary.id], step.collapsed);
+      return;
+    }
+    case 'land': {
+      const found = at(edges.flatMap((edge) => {
+        const end = clusterEnd(state.document, edge);
+        return end ? [{ ...end, edge }] : [];
+      }), step.e);
+      if (!found) return;
+      const to = at([undefined, found.cluster, ...resourcesIn(state.document, found.cluster.id)], step.n);
+      state.landEnds([found.edge.id], found.end, to ? { id: to.id } : { inside: found.cluster.id, text: 'Payments' });
+      return;
+    }
+    case 'pooler': {
+      const database = at(nodes.filter((node) => node.type === 'database'), step.n);
+      const edge = at(edges, step.n);
+      if (step.way === 'database' && database) state.addPooler(database.id);
+      else if (step.way === 'line' && edge) state.insertPoolerOnEdge(edge.id);
+      else if (step.way === 'through') {
+        const shared = edges.flatMap((candidate) => proxiesFor(state.document, candidate).map(({ proxy }) => ({ edge: candidate, proxy })));
+        const chosen = at(shared, step.n);
+        if (chosen) state.connectThroughProxy(chosen.edge.id, chosen.proxy.id);
+      }
+      return;
+    }
+    case 'classify': {
+      const node = at(nodes, step.n);
+      const about = state.selection.nodes.length > 0 ? state.selection.nodes : node ? [node.id] : [];
+      state.classify(about, step.dimension, step.value);
+      return;
+    }
+    case 'renameClass':
+      state.renameClassification(step.dimension, step.value, step.name);
+      return;
+    case 'removeClass':
+      state.removeClassification(step.dimension, step.value);
+      return;
     case 'rename':
       return state.rename(step.title);
     case 'tick':

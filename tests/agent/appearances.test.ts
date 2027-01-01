@@ -182,6 +182,20 @@ describe('update_diagram on a part drawn in more than one view', () => {
     for (const id of ['orders', 'orders-shop', 'orders-billing']) expect(shapeIn(result.file, id)).toMatchObject({ serviceKind: 'api', replicas: 3 });
   });
 
+  it('carries a classification to every drawing, and takes it off every one', () => {
+    const file = storeDrawnThrice();
+    const drawings = ['orders', 'orders-shop', 'orders-billing'];
+    const declare = (from: typeof file, value: string | null) =>
+      applyUpdate(from, ['shop'], [{ op: 'update', id: 'orders-shop', set: { classifications: { 'Security zone': value } } }], undefined);
+
+    const declared = declare(file, 'CDE');
+    for (const id of drawings) expect(shapeIn(declared.file, id).classifications).toEqual({ 'Security zone': 'CDE' });
+    expect(declared.advisories.join(' ')).toContain('2 other drawings changed with it');
+    expect(diffForReview(file, declared.file, ['shop']).map((row) => [row.id, row.fields?.map((field) => field.field)])).toEqual(drawings.map((id) => [id, ['classifications']]));
+
+    for (const id of drawings) expect(shapeIn(declare(declared.file, null).file, id).classifications).toBeUndefined();
+  });
+
   it('changes nothing in a diagram where every part is drawn once', () => {
     const file = plainStore();
     const result = applyUpdate(file, [], [{ op: 'update', id: 'web', set: { label: 'Storefront' } }], undefined);

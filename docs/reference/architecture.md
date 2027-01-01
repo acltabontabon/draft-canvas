@@ -289,6 +289,19 @@ freshly built catalogue before it runs.
   listed apart. One planner (`resilience/plan.ts`) composes a replica, a standby or a peer for the
   editor's gesture and the agent's `standIn` op alike.
 - **View levels** change how rooms are shown, not the tree.
+- **A collapsed Boundary** is the same graph drawn with less of it. `document/folding.ts` is the one
+  place that says what is drawn instead: the card, the connectors that lead inside drawn to it, and
+  those that would lie on one another as one line under the id of a real one. Whatever asks where
+  something *is* (routing, picking, snapping, a marquee, an export) reads that drawing
+  (`store/drawn.ts`); whatever asks what the diagram *says* (flows, outages, checks, agents, search)
+  reads the document, and shows what it finds at the card. While nothing is collapsed both are the
+  same object, so an ordinary diagram pays nothing.
+- **Classifications** are a map on the element, by name, with no table beside it: a copy, a merge or a
+  collaborator's edit cannot leave one dangling. `classifications/` lists the names in use, works out
+  what each connector runs between, and draws the tag that canvas and export share. It counts and
+  never concludes. Which one is shown is view state (`uiStore.classView`), like a highlight.
+- **A topic in a cluster** is chosen after the connector is drawn, never before: a drop lands on the
+  cluster, and `canvas/DestinationMenu.tsx` offers to say more (`commands/destinations.ts`).
 
 ## The architecture model, checks and the CLI
 

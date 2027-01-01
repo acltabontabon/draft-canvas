@@ -12,6 +12,7 @@
  * and hands back identity-stable results, letting zustand skip the re-render for every connector
  * whose crossings didn't change.
  */
+import { isFloor } from '../document/folding';
 import type { DraftEdge, DraftNode } from '../document/types';
 import { dashForEdge } from './kindStyle';
 import { sameRouteGeometry, type PlanScope } from './sameGeometry';
@@ -306,7 +307,7 @@ function linesOf(
  *  inside a box is invisible — but an arc just inside one would show as an unexplained bump along
  *  its edge. Boundaries are excluded: they are translucent and paint *behind* connectors. */
 function blockingRects(nodes: readonly DraftNode[]): Rect[] {
-  return nodes.filter((node) => node.type !== 'group').map(rectOf);
+  return nodes.filter((node) => !isFloor(node)).map(rectOf);
 }
 
 interface SegmentRef {

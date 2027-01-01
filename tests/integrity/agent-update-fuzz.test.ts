@@ -4,8 +4,8 @@ import { applyUpdate } from '../../src/agent/patch';
 import { AgentError } from '../../src/agent/errors';
 import { roomsOf } from '../../src/depth/tree';
 import { fileOf, useEditorStore } from '../../src/store/editorStore';
-import { clock, op, reset, run } from './fuzz-ops';
-import { brokenInvariants, reloadDifferences } from './support';
+import { boundariesSession, clock, op, reset, run } from './fuzz-ops';
+import { brokenDrawing, brokenInvariants, reloadDifferences } from './support';
 
 /**
  * An agent's update, made of random operations over a randomly drawn file, is either refused whole
@@ -20,15 +20,17 @@ const agentOp = fc.oneof(
   fc.record({ t: fc.constant('remove' as const), ids: fc.array(pick, { minLength: 1, maxLength: 3 }), cascade: fc.boolean() }),
   fc.record({ t: fc.constant('moveInside' as const), owner: pick, ids: fc.array(pick, { minLength: 1, maxLength: 3 }) }),
   fc.record({ t: fc.constant('moveOutside' as const), ids: fc.array(pick, { minLength: 1, maxLength: 3 }) }),
+  fc.record({ t: fc.constant('collapse' as const), n: pick, collapsed: fc.boolean() }),
+  fc.record({ t: fc.constant('classify' as const), n: pick, value: fc.constantFrom('CDE', 'NCDE', null) }),
 );
 
-const session = fc.tuple(
-  fc.array(op.filter((step) => step.t === 'add'), { minLength: 4, maxLength: 9, size: 'max' }),
-  fc.array(op.filter((step) => step.t === 'connect'), { minLength: 3, maxLength: 8, size: 'max' }),
-  fc.array(op.filter((step) => step.t !== 'undo' && step.t !== 'redo'), { minLength: 10, maxLength: 60, size: 'max' }),
-  fc.array(agentOp, { minLength: 1, maxLength: 4 }),
-  pick,
-);
+const drawn = fc
+  .tuple(
+    fc.array(op.filter((step) => step.t === 'add'), { minLength: 4, maxLength: 9, size: 'max' }),
+    fc.array(op.filter((step) => step.t === 'connect'), { minLength: 3, maxLength: 8, size: 'max' }),
+    fc.array(op.filter((step) => step.t !== 'undo' && step.t !== 'redo'), { minLength: 10, maxLength: 60, size: 'max' }),
+  )
+  .map(([shapes, connectors, rest]) => [...shapes, ...connectors, ...rest]);
 
 function at<T>(list: readonly T[], index: number): T | undefined {
   return list.length === 0 ? undefined : list[index % list.length];
@@ -43,12 +45,15 @@ describe('an agent update over any file', () => {
     vi.restoreAllMocks();
   });
 
-  it('is refused whole or leaves a sound file', () => {
+  it.each([
+    ['any drawing', drawn],
+    ['boundaries opened and collapsed', boundariesSession],
+  ])('is refused whole or leaves a sound file, over %s', async (_name, drawings) => {
     let applied = 0;
-    fc.assert(
-      fc.property(session, ([shapes, connectors, rest, agentOps, roomPick]) => {
+    await fc.assert(
+      fc.property(drawings, fc.array(agentOp, { minLength: 1, maxLength: 4 }), pick, (steps, agentOps, roomPick) => {
         reset();
-        for (const step of [...shapes, ...connectors, ...rest]) {
+        for (const step of steps) {
           clock.now += 1;
           run(step);
         }
@@ -85,6 +90,10 @@ describe('an agent update over any file', () => {
               return { op: 'moveInside', owner: at(nodes, step.owner)?.id ?? 'missing', ids: [...new Set(step.ids.map((index) => at(nodes, index)?.id ?? 'missing'))] };
             case 'moveOutside':
               return { op: 'moveOutside', ids: [...new Set(step.ids.map((index) => at(nodes, index)?.id ?? 'missing'))] };
+            case 'collapse':
+              return { op: 'update', id: at(groups, step.n)?.id ?? 'missing', set: { collapsed: step.collapsed } };
+            case 'classify':
+              return { op: 'update', id: at(nodes, step.n)?.id ?? 'missing', set: { classifications: { 'Security zone': step.value } } };
           }
         });
         let next;
@@ -97,6 +106,7 @@ describe('an agent update over any file', () => {
         }
         applied += 1;
         expect(brokenInvariants(next), JSON.stringify(ops)).toEqual([]);
+        expect(brokenDrawing(next), JSON.stringify(ops)).toEqual([]);
         expect(reloadDifferences(next), JSON.stringify(ops)).toEqual([]);
       }),
       { seed: Number(process.env.FUZZ_SEED ?? 20261209), numRuns: Number(process.env.FUZZ_RUNS ?? 300) },

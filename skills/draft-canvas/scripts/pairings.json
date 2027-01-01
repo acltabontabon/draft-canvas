@@ -8,6 +8,7 @@
   "gateway": "gateway",
   "load-balancer": "loadBalancer",
   "proxy": "proxy",
+  "database-proxy": "databaseProxy",
   "firewall": "firewall",
   "web-app": "webApp",
   "mobile-app": "mobileApp",
@@ -60,6 +61,9 @@
   "reverse-proxy": "proxy",
   "forward-proxy": "proxy",
   "cdn": "proxy",
+  "connection-pooler": "databaseProxy",
+  "pooler": "databaseProxy",
+  "db-proxy": "databaseProxy",
   "waf": "firewall",
   "sidecar": "proxy",
   "ingress": "gateway",
@@ -153,6 +157,13 @@
   "bff": "service",
   "auth": "service",
   "nginx": "proxy",
+  "pgbouncer": "databaseProxy",
+  "proxysql": "databaseProxy",
+  "rds-proxy": "databaseProxy",
+  "debezium": "worker",
+  "cdc-connector": "worker",
+  "source-connector": "worker",
+  "sink-connector": "worker",
   "etl": "worker",
   "batch": "worker",
   "faas": "function",
@@ -188,6 +199,7 @@
   "gateway",
   "load-balancer",
   "proxy",
+  "database-proxy",
   "firewall",
   "web-app",
   "mobile-app",
@@ -212,6 +224,9 @@
   "reverse-proxy",
   "forward-proxy",
   "cdn",
+  "connection-pooler",
+  "pooler",
+  "db-proxy",
   "waf",
   "sidecar",
   "ingress",
@@ -248,6 +263,13 @@
   "bff",
   "auth",
   "nginx",
+  "pgbouncer",
+  "proxysql",
+  "rds-proxy",
+  "debezium",
+  "cdc-connector",
+  "source-connector",
+  "sink-connector",
   "etl",
   "batch",
   "faas"
@@ -284,6 +306,12 @@
    "writes",
    "reads",
    "uses"
+  ],
+  "actor>databaseProxy": [
+   "calls",
+   "http",
+   "command",
+   "query"
   ],
   "actor>device": [
    "uses"
@@ -413,6 +441,12 @@
    "readsWrites",
    "writes"
   ],
+  "agent>databaseProxy": [
+   "calls",
+   "http",
+   "command",
+   "query"
+  ],
   "agent>device": [
    "uses"
   ],
@@ -512,6 +546,10 @@
    "reads",
    "dependsOn"
   ],
+  "artifact>databaseProxy": [
+   "reads",
+   "dependsOn"
+  ],
   "artifact>external": [
    "reads",
    "dependsOn"
@@ -559,6 +597,9 @@
   "cache>component": [
    "reads"
   ],
+  "cache>databaseProxy": [
+   "reads"
+  ],
   "cache>external": [
    "reads"
   ],
@@ -593,6 +634,10 @@
    "reads"
   ],
   "certificate>component": [
+   "reads",
+   "dependsOn"
+  ],
+  "certificate>databaseProxy": [
    "reads",
    "dependsOn"
   ],
@@ -686,6 +731,14 @@
    "readsWrites",
    "writes",
    "reads",
+   "query",
+   "dependsOn"
+  ],
+  "component>databaseProxy": [
+   "calls",
+   "readsWrites",
+   "reads",
+   "writes",
    "query",
    "dependsOn"
   ],
@@ -882,6 +935,10 @@
    "reads",
    "dependsOn"
   ],
+  "config>databaseProxy": [
+   "reads",
+   "dependsOn"
+  ],
   "config>external": [
    "reads",
    "dependsOn"
@@ -938,6 +995,11 @@
    "syncs",
    "transforms"
   ],
+  "database>databaseProxy": [
+   "reads",
+   "query",
+   "cdc"
+  ],
   "database>external": [
    "reads",
    "query",
@@ -993,7 +1055,212 @@
    "query",
    "cdc"
   ],
+  "databaseProxy>actor": [
+   "notifies",
+   "event"
+  ],
+  "databaseProxy>agent": [
+   "triggers",
+   "notifies",
+   "calls"
+  ],
+  "databaseProxy>artifact": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
+  "databaseProxy>cache": [
+   "routes",
+   "query",
+   "reads",
+   "writes",
+   "dependsOn"
+  ],
+  "databaseProxy>certificate": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
+  "databaseProxy>component": [
+   "routes",
+   "calls",
+   "dependsOn"
+  ],
+  "databaseProxy>config": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
+  "databaseProxy>database": [
+   "routes",
+   "query",
+   "reads",
+   "writes",
+   "readsWrites",
+   "dependsOn"
+  ],
+  "databaseProxy>databaseProxy": [
+   "calls",
+   "readsWrites",
+   "reads",
+   "writes",
+   "query",
+   "dependsOn"
+  ],
+  "databaseProxy>deadLetter": [
+   "publishes",
+   "deadLetters"
+  ],
+  "databaseProxy>device": [
+   "notifies",
+   "event"
+  ],
+  "databaseProxy>external": [
+   "calls",
+   "http",
+   "grpc",
+   "command",
+   "event",
+   "compensates",
+   "dependsOn"
+  ],
+  "databaseProxy>fileSystem": [
+   "dependsOn",
+   "reads",
+   "writes",
+   "watches"
+  ],
+  "databaseProxy>firewall": [
+   "routes",
+   "calls",
+   "dependsOn"
+  ],
+  "databaseProxy>function": [
+   "routes",
+   "calls",
+   "dependsOn"
+  ],
+  "databaseProxy>gateway": [
+   "routes",
+   "calls",
+   "dependsOn"
+  ],
+  "databaseProxy>loadBalancer": [
+   "routes",
+   "calls",
+   "dependsOn"
+  ],
+  "databaseProxy>mobileApp": [
+   "notifies",
+   "event",
+   "calls"
+  ],
+  "databaseProxy>model": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
+  "databaseProxy>objectStorage": [
+   "dependsOn",
+   "reads",
+   "writes"
+  ],
+  "databaseProxy>package": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
+  "databaseProxy>policy": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
+  "databaseProxy>port": [
+   "calls",
+   "implements",
+   "dependsOn"
+  ],
+  "databaseProxy>proxy": [
+   "routes",
+   "calls",
+   "dependsOn"
+  ],
+  "databaseProxy>queue": [
+   "command",
+   "publishes",
+   "consumes",
+   "event",
+   "dependsOn"
+  ],
+  "databaseProxy>scheduler": [
+   "routes",
+   "calls",
+   "dependsOn"
+  ],
+  "databaseProxy>schema": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
+  "databaseProxy>searchIndex": [
+   "dependsOn",
+   "searches",
+   "indexes"
+  ],
+  "databaseProxy>secret": [
+   "reads",
+   "writes",
+   "watches",
+   "uses",
+   "dependsOn"
+  ],
+  "databaseProxy>service": [
+   "routes",
+   "calls",
+   "dependsOn"
+  ],
+  "databaseProxy>stream": [
+   "publishes",
+   "consumes",
+   "event",
+   "dependsOn"
+  ],
+  "databaseProxy>topic": [
+   "publishes",
+   "event",
+   "dependsOn"
+  ],
+  "databaseProxy>webApp": [
+   "routes",
+   "calls",
+   "dependsOn"
+  ],
+  "databaseProxy>worker": [
+   "routes",
+   "calls",
+   "dependsOn"
+  ],
   "deadLetter>component": [
+   "consumes",
+   "deliversTo",
+   "command",
+   "event"
+  ],
+  "deadLetter>databaseProxy": [
    "consumes",
    "deliversTo",
    "command",
@@ -1101,6 +1368,12 @@
    "writes",
    "reads",
    "uses"
+  ],
+  "device>databaseProxy": [
+   "calls",
+   "http",
+   "command",
+   "query"
   ],
   "device>deadLetter": [
    "publishes",
@@ -1262,6 +1535,14 @@
    "readsWrites",
    "writes",
    "reads",
+   "query",
+   "dependsOn"
+  ],
+  "external>databaseProxy": [
+   "calls",
+   "readsWrites",
+   "reads",
+   "writes",
    "query",
    "dependsOn"
   ],
@@ -1456,6 +1737,9 @@
   "fileSystem>component": [
    "reads"
   ],
+  "fileSystem>databaseProxy": [
+   "reads"
+  ],
   "fileSystem>external": [
    "reads"
   ],
@@ -1530,6 +1814,14 @@
   ],
   "firewall>database": [
    "routes",
+   "dependsOn"
+  ],
+  "firewall>databaseProxy": [
+   "calls",
+   "readsWrites",
+   "reads",
+   "writes",
+   "query",
    "dependsOn"
   ],
   "firewall>deadLetter": [
@@ -1714,6 +2006,14 @@
    "readsWrites",
    "writes",
    "reads",
+   "query",
+   "dependsOn"
+  ],
+  "function>databaseProxy": [
+   "calls",
+   "readsWrites",
+   "reads",
+   "writes",
    "query",
    "dependsOn"
   ],
@@ -1952,6 +2252,14 @@
    "reads",
    "query"
   ],
+  "gateway>databaseProxy": [
+   "calls",
+   "readsWrites",
+   "reads",
+   "writes",
+   "query",
+   "dependsOn"
+  ],
   "gateway>deadLetter": [
    "publishes",
    "deadLetters"
@@ -2139,6 +2447,14 @@
    "writes",
    "reads",
    "query"
+  ],
+  "loadBalancer>databaseProxy": [
+   "calls",
+   "readsWrites",
+   "reads",
+   "writes",
+   "query",
+   "dependsOn"
   ],
   "loadBalancer>deadLetter": [
    "publishes",
@@ -2335,6 +2651,14 @@
    "query",
    "dependsOn"
   ],
+  "mobileApp>databaseProxy": [
+   "calls",
+   "readsWrites",
+   "reads",
+   "writes",
+   "query",
+   "dependsOn"
+  ],
   "mobileApp>deadLetter": [
    "publishes",
    "deadLetters"
@@ -2527,6 +2851,10 @@
    "reads",
    "dependsOn"
   ],
+  "model>databaseProxy": [
+   "reads",
+   "dependsOn"
+  ],
   "model>external": [
    "reads",
    "dependsOn"
@@ -2577,6 +2905,9 @@
   "objectStorage>database": [
    "transforms",
    "ingests"
+  ],
+  "objectStorage>databaseProxy": [
+   "reads"
   ],
   "objectStorage>deadLetter": [
    "publishes",
@@ -2633,6 +2964,10 @@
    "reads",
    "dependsOn"
   ],
+  "package>databaseProxy": [
+   "reads",
+   "dependsOn"
+  ],
   "package>external": [
    "reads",
    "dependsOn"
@@ -2678,6 +3013,10 @@
    "dependsOn"
   ],
   "policy>component": [
+   "reads",
+   "dependsOn"
+  ],
+  "policy>databaseProxy": [
    "reads",
    "dependsOn"
   ],
@@ -2730,6 +3069,9 @@
   ],
   "port>database": [
    "dependsOn"
+  ],
+  "port>databaseProxy": [
+   "implementedBy"
   ],
   "port>external": [
    "implementedBy"
@@ -2806,10 +3148,19 @@
    "dependsOn"
   ],
   "proxy>database": [
-   "dependsOn",
-   "writes",
+   "routes",
    "reads",
-   "query"
+   "writes",
+   "query",
+   "dependsOn"
+  ],
+  "proxy>databaseProxy": [
+   "calls",
+   "readsWrites",
+   "reads",
+   "writes",
+   "query",
+   "dependsOn"
   ],
   "proxy>deadLetter": [
    "publishes",
@@ -2955,6 +3306,12 @@
    "command",
    "event"
   ],
+  "queue>databaseProxy": [
+   "consumes",
+   "deliversTo",
+   "command",
+   "event"
+  ],
   "queue>deadLetter": [
    "deadLetters"
   ],
@@ -3078,6 +3435,14 @@
    "readsWrites",
    "writes",
    "reads",
+   "query",
+   "dependsOn"
+  ],
+  "scheduler>databaseProxy": [
+   "calls",
+   "readsWrites",
+   "reads",
+   "writes",
    "query",
    "dependsOn"
   ],
@@ -3228,6 +3593,10 @@
    "reads",
    "dependsOn"
   ],
+  "schema>databaseProxy": [
+   "reads",
+   "dependsOn"
+  ],
   "schema>external": [
    "reads",
    "dependsOn"
@@ -3273,6 +3642,10 @@
    "dependsOn"
   ],
   "secret>component": [
+   "reads",
+   "dependsOn"
+  ],
+  "secret>databaseProxy": [
    "reads",
    "dependsOn"
   ],
@@ -3371,6 +3744,14 @@
    "readsWrites",
    "writes",
    "reads",
+   "query",
+   "dependsOn"
+  ],
+  "service>databaseProxy": [
+   "calls",
+   "readsWrites",
+   "reads",
+   "writes",
    "query",
    "dependsOn"
   ],
@@ -3569,6 +3950,10 @@
   "stream>database": [
    "ingests"
   ],
+  "stream>databaseProxy": [
+   "consumes",
+   "event"
+  ],
   "stream>deadLetter": [
    "dependsOn"
   ],
@@ -3629,6 +4014,9 @@
   ],
   "topic>database": [
    "ingests"
+  ],
+  "topic>databaseProxy": [
+   "deliversTo"
   ],
   "topic>deadLetter": [
    "dependsOn"
@@ -3725,6 +4113,14 @@
    "readsWrites",
    "writes",
    "reads",
+   "query",
+   "dependsOn"
+  ],
+  "webApp>databaseProxy": [
+   "calls",
+   "readsWrites",
+   "reads",
+   "writes",
    "query",
    "dependsOn"
   ],
@@ -3967,6 +4363,14 @@
    "readsWrites",
    "writes",
    "reads",
+   "query",
+   "dependsOn"
+  ],
+  "worker>databaseProxy": [
+   "calls",
+   "readsWrites",
+   "reads",
+   "writes",
    "query",
    "dependsOn"
   ],

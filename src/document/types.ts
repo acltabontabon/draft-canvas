@@ -16,7 +16,7 @@ export type NodeKept = 'kind' | 'name' | 'presence' | 'technology';
 export type EdgeKept = 'meaning' | 'presence';
 
 /** Bump when the on-disk shape changes, and add a migration in `migrate.ts`. */
-export const CURRENT_VERSION = 44;
+export const CURRENT_VERSION = 45;
 
 export type DraftFormat = typeof DRAFT_FORMAT;
 
@@ -147,6 +147,9 @@ export const SERVICE_KINDS = [
   'gateway',
   'load-balancer',
   'proxy',
+  /** Stands between services and their database, and holds fewer connections to it than it is given:
+   *  a connection pooler, or anything else a database is reached through. */
+  'database-proxy',
   /** Stands in the path and lets some of what arrives through. A web application firewall too. */
   'firewall',
   /** Runs once for each thing that sets it off, with no server of its own to point at. */
@@ -604,6 +607,14 @@ export interface DraftNode {
    * or layout.
    */
   failureDomain?: string;
+  /**
+   * `group` nodes only. This Boundary is drawn collapsed: a card with its name and what it holds, and
+   * this is the size it opens back to. `width` and `height` are then the card's own, so what is routed,
+   * dragged, aligned or exported meets the card like any other shape. How the diagram is drawn, never
+   * what it says: everything inside keeps its place (carried along when the card moves), its connectors,
+   * its steps and its meaning (`document/folding.ts`). Absent means open.
+   */
+  folded?: { width: number; height: number };
   /** Supporting detail collapsed into this node. Any node type may host one. */
   attachments?: Attachment[];
   evidence?: SourceEvidence[];
@@ -753,7 +764,16 @@ export interface DraftNode {
    * person asks. Shared by every drawing of one thing.
    */
   links?: NodeLink[];
+  /**
+   * Architecture shapes and Boundaries. What the person declares the element to be, by dimension
+   * ("Security zone": "CDE"): `document/classifications.ts`. Never inferred, never read from what it is
+   * inside, and without meaning to the app. Shared by every drawing of one thing.
+   */
+  classifications?: Classifications;
 }
+
+/** One value for each dimension an element is classified in, both by name — see `DraftNode.classifications`. */
+export type Classifications = Readonly<Record<string, string>>;
 
 /** One web address on a shape — see `DraftNode.links`. */
 export interface NodeLink {

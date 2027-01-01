@@ -50,6 +50,7 @@ const SERVICE_KINDS: readonly [RegExp, string][] = [
   [/\b(worker|consumer)$/i, 'worker'],
   [/\b(scheduler|cron( job)?)$/i, 'scheduler'],
   [/\bload balancer$/i, 'load-balancer'],
+  [/\b(database proxy|db proxy|rds proxy|(connection )?pooler|connection pool|pgbouncer|proxysql)$/i, 'database-proxy'],
   [/\b(proxy|cdn)$/i, 'proxy'],
   [/\b(firewall|waf)$/i, 'firewall'],
   [/\b(lambda|function)$/i, 'function'],

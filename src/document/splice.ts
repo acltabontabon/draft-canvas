@@ -8,6 +8,7 @@
  */
 
 import { linkedCompensations, retargetCompensations } from './compensation';
+import { capabilityFor, categoryOf } from './connectorSemantics';
 import { withoutJoin } from './evidence';
 import { createEdge } from './factory';
 import { mergeEdgesInFlows, spliceEdgeInFlows } from './flow';
@@ -108,6 +109,18 @@ function withClaims(doc: DraftDocument, legs: readonly string[], said: Pick<Draf
 }
 
 /**
+ * What somebody chose a connector to mean, kept on the leg into a database proxy. A proxy passes on
+ * what it is given: a service that reads from the database still reads from it, through the pooler.
+ * Any other step does something of its own with what arrives, and the legs say what.
+ */
+function chosen(doc: DraftDocument, from: DraftEdge, nodeId: string): Partial<DraftEdge> {
+  if (from.semantic === undefined || from.semanticsOrigin !== 'explicit') return {};
+  const [source, step] = [from.source, nodeId].map((id) => doc.nodes.find((node) => node.id === id)!);
+  if (categoryOf(step!) !== 'databaseProxy' || !capabilityFor(categoryOf(source!), 'databaseProxy')?.relations.includes(from.semantic)) return {};
+  return { semantic: from.semantic, semanticsOrigin: 'explicit' };
+}
+
+/**
  * `edge` with one end moved to another shape, as a connector of its own: a leg of what it was, with
  * everything that was said about it. Not where its line ran, or where on the shape it left it was
  * pinned, nor that a person joined its two references, which was said of the ends it had.
@@ -126,7 +139,8 @@ export function legOf(edge: DraftEdge, ends: { source?: string; target?: string 
  * runs, its attachments, details and evidence; both are proposed if it was; the ends that did not
  * move stay where they were pinned, or on the lifeline they were on; flows that told `A → B`
  * now tell both legs; an open point about the connector, and what undoes it, move onto the first leg.
- * Each leg's meaning is inferred from what it now joins, through Junctions too. Returns the document unchanged when the splice isn't possible
+ * Each leg's meaning is inferred from what it now joins, through Junctions too, but for one somebody
+ * chose that a database proxy passes on (`chosen`). Returns the document unchanged when the splice isn't possible
  * (`canSpliceInto`), and the ids of both legs otherwise.
  */
 export function spliceNodeIntoEdge(
@@ -138,7 +152,7 @@ export function spliceNodeIntoEdge(
   if (!canSpliceInto(doc, edgeId, nodeId)) return { doc, legs: null };
   const edge = doc.edges.find((e) => e.id === edgeId)!;
   const proposed = edge.proposed ? { proposed: true as const } : {};
-  const into: DraftEdge = { ...createEdge({ source: edge.source, target: nodeId, directed: edge.directed, routing: edge.routing }), ...carried(edge), ...proposed, ...(edge.sourceAnchor ? { sourceAnchor: edge.sourceAnchor } : {}), ...(bends[0].length ? { waypoints: bends[0] } : {}) };
+  const into: DraftEdge = { ...createEdge({ source: edge.source, target: nodeId, directed: edge.directed, routing: edge.routing }), ...chosen(doc, edge, nodeId), ...carried(edge), ...proposed, ...(edge.sourceAnchor ? { sourceAnchor: edge.sourceAnchor } : {}), ...(bends[0].length ? { waypoints: bends[0] } : {}) };
   const out: DraftEdge = { ...createEdge({ source: nodeId, target: edge.target, directed: edge.directed, routing: edge.routing }), ...proposed, ...(edge.targetAnchor ? { targetAnchor: edge.targetAnchor } : {}), ...(bends[1].length ? { waypoints: bends[1] } : {}) };
   // Replacements are added and spliced into flow steps *before* the original goes, so a flow keeps
   // its beat instead of `removeElements` pruning it.

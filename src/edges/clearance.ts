@@ -1,3 +1,4 @@
+import { asSeen } from '../document/folding';
 import type { Bounds } from '../document/geometry';
 import { categoryOf } from '../document/connectorSemantics';
 import { effectiveConnectorText } from '../document/edgeSemantics';
@@ -171,11 +172,13 @@ function labelBox(
  * at all.
  */
 export function connectorClearance(
-  doc: Pick<DraftDocument, 'nodes' | 'edges'>,
+  given: Pick<DraftDocument, 'nodes' | 'edges'>,
   region: Bounds,
   options: ClearanceOptions = {},
 ): Bounds[] {
-  if (doc.edges.length === 0) return [];
+  if (given.edges.length === 0) return [];
+  // The lines as they are drawn: none of those inside a collapsed boundary, the rest from its card.
+  const doc = asSeen(given);
   const limit = options.limit ?? DEFAULT_LIMIT;
   const regionRight = region.x + region.width;
   const regionBottom = region.y + region.height;

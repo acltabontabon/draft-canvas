@@ -11,6 +11,9 @@ import { frames, nestedScene, pullFromHandle } from './nested';
  * - every shape React Flow holds has its handles measured, so each one can start a connector;
  * - and, every few steps, a handle on a shape picked at random really does start one.
  *
+ * One more run also collapses boundaries and opens them again as it goes. What is inside a collapsed one must
+ * be off the canvas and out of the selection, and its card must answer as any shape does.
+ *
  * A failure prints its seed and the steps taken, in order: `FUZZ_SEED=<n>` runs it again (several,
  * comma-separated, for a sweep), `FUZZ_STEPS` lengthens a run for a soak, and `FUZZ_LOG=1` prints
  * the steps of a run that passed. `FUZZ_EXTRA=<shapes>` and `FUZZ_THROTTLE=<rate>` make the diagram
@@ -18,6 +21,10 @@ import { frames, nestedScene, pullFromHandle } from './nested';
  */
 
 const SEEDS = process.env.FUZZ_SEED ? process.env.FUZZ_SEED.split(',').map(Number) : [11, 23, 47];
+const RUNS = [
+  ...SEEDS.map((seed) => ({ seed, collapsing: false })),
+  ...(process.env.FUZZ_SEED ? SEEDS : [11]).map((seed) => ({ seed, collapsing: true })),
+];
 const STEPS = Number(process.env.FUZZ_STEPS ?? 70);
 const DEPTH = Number(process.env.FUZZ_DEPTH ?? 5);
 /** More shapes and connectors under the same boundaries, for a run on a diagram of some size. */
@@ -46,7 +53,7 @@ interface DocNode { id: string; type: string; parentId?: string; x: number; y: n
 interface DocEdge { id: string; source: string; target: string }
 
 interface Seen {
-  nodes: { id: string; type: string; parentId?: string; x: number; y: number; width: number; height: number; onTop: boolean }[];
+  nodes: { id: string; type: string; collapsed: boolean; parentId?: string; x: number; y: number; width: number; height: number; onTop: boolean }[];
   edges: number;
   problems: string[];
 }
@@ -54,9 +61,10 @@ interface Seen {
 /** The document, where each shape is on screen, and everything that should never be true. */
 async function look(page: Page): Promise<Seen> {
   return page.evaluate(async () => {
-    const [{ useEditorStore }, { useUiStore }] = await Promise.all([
+    const [{ useEditorStore }, { useUiStore }, { drawnNodes }] = await Promise.all([
       import('/src/store/editorStore.ts'),
       import('/src/store/uiStore.ts'),
+      import('/src/store/drawn.ts'),
     ]);
     const problems: string[] = [];
     const editor = useEditorStore.getState() as { document: { nodes: DocNode[]; edges: DocEdge[] }; selection: { nodes: string[] } };
@@ -83,6 +91,14 @@ async function look(page: Page): Promise<Seen> {
       if (!byId.has(edge.target)) problems.push(`connector ${edge.id} ends at ${edge.target}, which is gone`);
     }
     for (const id of editor.selection.nodes) if (!byId.has(id)) problems.push(`selection holds ${id}, which is gone`);
+    // What is inside a collapsed boundary is in the document and nowhere else.
+    const shown = drawnNodes(useEditorStore.getState()) as (DocNode & { folded?: unknown })[];
+    const onCanvas = new Set(shown.map((node) => node.id));
+    for (const node of doc.nodes) {
+      if (onCanvas.has(node.id)) continue;
+      if (document.querySelector(`.react-flow__node[data-id="${node.id}"]`)) problems.push(`${node.id} is inside a collapsed boundary, and still drawn`);
+      if (editor.selection.nodes.includes(node.id)) problems.push(`selection holds ${node.id}, which is inside a collapsed boundary`);
+    }
 
     const ui = useUiStore.getState();
     if (ui.interactionActive) problems.push('interactionActive is still set');
@@ -108,7 +124,7 @@ async function look(page: Page): Promise<Seen> {
     if (!stores) problems.push('React Flow store not found');
     else {
       const lookup = stores.nodesStore!.getState().nodeLookup as Map<string, { internals: { handleBounds?: { source?: { id: string }[] | null } } }>;
-      for (const node of doc.nodes) {
+      for (const node of shown) {
         const held = lookup.get(node.id);
         if (!held) { problems.push(`${node.id} is not on the canvas`); continue; }
         const measured = held.internals.handleBounds?.source?.length ?? 0;
@@ -118,15 +134,17 @@ async function look(page: Page): Promise<Seen> {
       if ((stores.connectionStore!.getState().connection as { inProgress: boolean }).inProgress) problems.push('a connection is still in progress');
     }
 
-    const nodes = doc.nodes.map((node) => {
+    const nodes = shown.map((node) => {
       const el = document.querySelector(`.react-flow__node[data-id="${node.id}"]`);
       const r = el?.getBoundingClientRect() ?? new DOMRect();
-      // A boundary is taken by its title row; a shape by its middle.
-      const px = node.type === 'group' ? r.left + Math.min(70, r.width / 2) : r.left + r.width / 2;
-      const py = node.type === 'group' ? r.top + 9 : r.top + r.height / 2;
+      const collapsed = node.folded !== undefined;
+      // A boundary is taken by its title row; a shape, and a boundary drawn as one, by its middle.
+      const open = node.type === 'group' && !collapsed;
+      const px = open ? r.left + Math.min(70, r.width / 2) : r.left + r.width / 2;
+      const py = open ? r.top + 9 : r.top + r.height / 2;
       const top = document.elementFromPoint(px, py);
       return {
-        id: node.id, type: node.type, parentId: node.parentId,
+        id: node.id, type: node.type, collapsed, parentId: node.parentId,
         x: r.left, y: r.top, width: r.width, height: r.height,
         onTop: Boolean(top && el && el.contains(top)),
       };
@@ -135,15 +153,18 @@ async function look(page: Page): Promise<Seen> {
   });
 }
 
+/** A boundary with its inside on the canvas: anything else is one shape. */
+const isOpenBoundary = (node: Seen['nodes'][number]) => node.type === 'group' && !node.collapsed;
+
 /** Where a node is taken hold of: a boundary by its title row, a shape by its middle. */
 function grip(node: Seen['nodes'][number]) {
-  return node.type === 'group'
+  return isOpenBoundary(node)
     ? { x: node.x + Math.min(70, node.width / 2), y: node.y + 9 }
     : { x: node.x + node.width / 2, y: node.y + node.height / 2 };
 }
 
-for (const seed of SEEDS) {
-  test(`random editing over nested boundaries leaves nothing broken (seed ${seed})`, async ({ page, browserName }) => {
+for (const { seed, collapsing } of RUNS) {
+  test(`random editing over nested boundaries${collapsing ? ', collapsed and opened,' : ''} leaves nothing broken (seed ${seed})`, async ({ page, browserName }) => {
     test.setTimeout((120_000 + STEPS * 4_000) * Math.max(1, THROTTLE));
     const rand = mulberry32(seed);
     const pick = <T,>(items: readonly T[]): T => items[Math.floor(rand() * items.length)]!;
@@ -215,11 +236,36 @@ for (const seed of SEEDS) {
       if (thrown.length > 0) fail(`Threw: ${thrown.join('\n')}`);
       if (seen.problems.length > 0) fail(`Left broken: ${seen.problems.join('; ')}`);
       const reachable = seen.nodes.filter((node) => node.onTop && inPane(grip(node)));
-      const shapes = reachable.filter((node) => node.type !== 'group');
+      const shapes = reachable.filter((node) => !isOpenBoundary(node));
       const boundaries = reachable.filter((node) => node.type === 'group');
+      // Drawn first and only in the run that uses it, so the others take the steps they always took.
+      const fold = collapsing && boundaries.length >= 1 && rand() < 0.22;
       const roll = rand();
 
-      if (roll < 0.16 && shapes.length >= 2) {
+      if (fold) {
+        const node = pick(boundaries);
+        const at = grip(node);
+        // The button is there while the pointer is over the boundary.
+        await page.mouse.move(at.x, at.y);
+        await frames(page, 1);
+        const button = await page.evaluate((id) => {
+          const el = document.querySelector(`.react-flow__node[data-id="${id}"] .dc-fold-toggle`);
+          const r = el?.getBoundingClientRect();
+          const middle = r && { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+          return middle && el!.contains(document.elementFromPoint(middle.x, middle.y)) ? middle : null;
+        }, node.id);
+        const verb = node.collapsed ? 'Expand' : 'Collapse';
+        steps.push(`${verb.toLowerCase()} ${node.id}${button ? '' : ' from its menu'}`);
+        if (button) await page.mouse.click(button.x, button.y);
+        else {
+          // The end of a wide one's title is off the screen: the menu has it wherever the boundary is taken.
+          await page.mouse.click(at.x, at.y, { button: 'right' });
+          await frames(page, 2);
+          // None for a boundary with nothing left in it.
+          const item = page.locator('.dc-context-menu').getByRole('menuitem', { name: verb, exact: true });
+          if ((await item.count()) === 1) await item.click();
+        }
+      } else if (roll < 0.16 && shapes.length >= 2) {
         // Draw a connector, and insist the handle answers.
         const from = pick(shapes);
         const to = pick(shapes.filter((node) => node.id !== from.id));
@@ -351,7 +397,7 @@ for (const seed of SEEDS) {
     if (last.problems.length > 0) fail(`Left broken: ${last.problems.join('; ')}`);
     if (process.env.FUZZ_LOG) say(`seed ${seed}: ${last.nodes.length} shapes, ${last.edges} connectors\n  ${steps.join('\n  ')}`);
     // And at the end every shape that can be reached still starts a connector.
-    for (const node of last.nodes.filter((candidate) => candidate.type !== 'group' && candidate.onTop && inPane(grip(candidate))).slice(0, 8)) {
+    for (const node of last.nodes.filter((candidate) => !isOpenBoundary(candidate) && candidate.onTop && inPane(grip(candidate))).slice(0, 8)) {
       steps.push(`final pull from ${node.id}`);
       const pulled = await pullFromHandle(page, node.id);
       await page.keyboard.press('Escape');

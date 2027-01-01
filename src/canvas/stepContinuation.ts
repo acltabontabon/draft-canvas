@@ -37,7 +37,7 @@ export function stepContinuation(
 ): boolean | AskInstead {
   const ui = useUiStore.getState();
   // The Pencil hides the ghost: a key that acts on a suggestion nobody can see would add an invisible shape.
-  if (!ui.continuationsEnabled || ui.quickConnect || ui.contextMenu || ui.openAttachmentDetail || ui.interactionActive || ui.pencil) return false;
+  if (!ui.continuationsEnabled || ui.quickConnect || ui.destinationMenu || ui.contextMenu || ui.openAttachmentDetail || ui.interactionActive || ui.pencil) return false;
   if (lensFlow(editor) || editor.outage.active) return false;
   const { nodes, edges } = editor.selection;
   if (nodes.length !== 1 || edges.length > 0) return false;

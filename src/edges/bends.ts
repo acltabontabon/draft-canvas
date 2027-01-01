@@ -1,3 +1,4 @@
+import { isFloor } from '../document/folding';
 import type { DraftDocument, DraftEdge, DraftNode, DraftPoint } from '../document/types';
 import { connectorRoutes } from './connectorRoutes';
 import { flattenPath, runsThroughEnds } from './routing';
@@ -32,7 +33,7 @@ function detourOf(edge: DraftEdge, room: Room): number {
 function serve(edge: DraftEdge, room: Room, detour: number): boolean {
   const line = drawn(edge, room);
   if (!line) return false;
-  const over = (node: DraftNode) => node.type !== 'group' && node.id !== edge.source && node.id !== edge.target && runsThroughEnds(line.path, node, node);
+  const over = (node: DraftNode) => !isFloor(node) && node.id !== edge.source && node.id !== edge.target && runsThroughEnds(line.path, node, node);
   return !room.nodes.some(over) && detourOf(edge, room) <= detour;
 }
 

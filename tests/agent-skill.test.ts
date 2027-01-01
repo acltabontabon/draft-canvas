@@ -6,6 +6,7 @@ import { CROWDED_BOUNDARY, CROWDED_VIEW } from '../src/agent/advice';
 import { CONTRACT_VERSION } from '../src/agent/capabilities';
 import { CREATE_FIELDS, ROOM_FIELDS } from '../src/agent/fields';
 import { ELEMENT_TYPE_ALIASES, ELEMENT_TYPE_NAMES, GROUP_KINDS, NOTE_FORM_NAMES, resolveType } from '../src/agent/vocabulary';
+import { LIMITS } from '../src/document/limits';
 import { ACCENTS, CODE_LANGUAGES, CONNECTOR_KINDS, EDGE_SEMANTICS } from '../src/document/types';
 import { productNamedIn } from '../src/nodes/technology';
 import { skillPairingsJson } from '../scripts/agent-schemas';
@@ -191,6 +192,11 @@ describe('the agent skill', () => {
   it('warns at the app’s own crowding thresholds', () => {
     expect(checker).toContain(`'viewElements': ${CROWDED_VIEW}`);
     expect(checker).toContain(`'boundaryMembers': ${CROWDED_BOUNDARY}`);
+  });
+
+  it('holds a classification to the lengths the app does', () => {
+    expect(checker).toContain(`'classification': ${LIMITS.maxClassificationLength}`);
+    expect(checker).toContain(`'classifications': ${LIMITS.maxClassifications}`);
   });
 
   it('says which tool contract it was written for, and it is this one', () => {

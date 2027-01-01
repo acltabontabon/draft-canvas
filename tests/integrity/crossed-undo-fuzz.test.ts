@@ -5,8 +5,8 @@ import { createNode } from '../../src/document/factory';
 import { addNodes, removeElements, updateNode } from '../../src/document/operations';
 import type { DraftDocument } from '../../src/document/types';
 import { fileOf, useEditorStore } from '../../src/store/editorStore';
-import { clock, op, reset, run, type Op } from './fuzz-ops';
-import { brokenInvariants, reloadDifferences } from './support';
+import { boundariesSession, clock, op, reset, run, type Op } from './fuzz-ops';
+import { brokenDrawing, brokenInvariants, reloadDifferences } from './support';
 
 /**
  * Somebody else's edits landing between a person's own, and the person then undoing and redoing
@@ -57,13 +57,19 @@ function editedElsewhere(file: DraftDocument, step: Remote): DraftDocument {
 }
 
 const mixed: fc.Arbitrary<Op | Remote> = fc.oneof({ weight: 12, arbitrary: op as fc.Arbitrary<Op | Remote> }, { weight: 1, arbitrary: remote }, { weight: 2, arbitrary: fc.constant<Op>({ t: 'undo' }) }, { weight: 1, arbitrary: fc.constant<Op>({ t: 'redo' }) });
-const session = fc
+const session: fc.Arbitrary<(Op | Remote)[]> = fc
   .tuple(
     fc.array(op.filter((step) => step.t === 'add'), { minLength: 4, maxLength: 9, size: 'max' }),
     fc.array(op.filter((step) => step.t === 'connect'), { minLength: 3, maxLength: 8, size: 'max' }),
     fc.array(mixed, { minLength: 30, maxLength: 110, size: 'max' }),
   )
   .map(([shapes, connectors, rest]) => [...shapes, ...connectors, ...rest]);
+
+/** What Boundaries go through, with somebody else emptying, moving and naming what is inside a collapsed one. */
+const between: fc.Arbitrary<Op | Remote> = fc.oneof({ weight: 3, arbitrary: remote as fc.Arbitrary<Op | Remote> }, { weight: 2, arbitrary: fc.constant<Op>({ t: 'undo' }) }, { weight: 1, arbitrary: fc.constant<Op>({ t: 'redo' }) });
+const inBoundaries: fc.Arbitrary<(Op | Remote)[]> = fc
+  .tuple(boundariesSession, fc.array(fc.tuple(fc.integer({ min: 16, max: 120 }), between), { minLength: 6, maxLength: 24, size: 'max' }))
+  .map(([steps, edits]) => edits.reduce<(Op | Remote)[]>((all, [at, edit]) => [...all.slice(0, at), edit, ...all.slice(at)], steps));
 
 describe('undo through somebody else’s edits', () => {
   beforeEach(() => {
@@ -74,13 +80,17 @@ describe('undo through somebody else’s edits', () => {
     vi.restoreAllMocks();
   });
 
-  it('keeps the file whole and reloadable, whatever is taken back', () => {
-    fc.assert(
-      fc.property(session, (steps) => {
+  it.each([
+    ['any actions', session],
+    ['boundaries opened and collapsed', inBoundaries],
+  ])('keeps the file whole and reloadable, whatever is taken back through %s', async (_name, sessions) => {
+    await fc.assert(
+      fc.property(sessions, (steps) => {
         reset();
         const check = (where: string) => {
           const file = fileOf(useEditorStore.getState());
           expect(brokenInvariants(file), `invariants ${where}`).toEqual([]);
+          expect(brokenDrawing(file), `drawing ${where}`).toEqual([]);
           expect(reloadDifferences(file), `reload ${where}`).toEqual([]);
         };
         for (const [index, step] of steps.entries()) {

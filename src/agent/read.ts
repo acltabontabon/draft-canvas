@@ -11,6 +11,7 @@
  * instructions, and nothing here ever phrases document content as an instruction.
  */
 
+import { isFolded } from '../document/folding';
 import { copiesData, failureDomainsOf } from '../document/standing';
 import { drawnIn, elsewhereOf, partOf as setPartOf, setIndex } from '../resilience/sets';
 import { isArchitecture } from '../document/architectureShapes';
@@ -681,8 +682,10 @@ function project(
     // Position-locked by the person (`DraftNode.held`): nothing an update does moves or resizes it,
     // and arrange leaves it (and the boundary it is in, or what it holds) be.
     const held = node.held ? { held: true } : {};
+    // Drawn as one shape by the person (`document/folding.ts`). What it holds is listed as ever: it is all still there.
+    const collapsed = isFolded(node) ? { collapsed: true } : {};
     if (node.type === 'group') {
-      groups.push({ id: node.id, label: node.text ?? '', kind: groupKindOf(node.boundaryPreset), ...(node.technology ? { technology: node.technology } : {}), ...(node.replicas ? { replicas: node.replicas } : {}), ...(node.failureDomain ? { failureDomain: node.failureDomain } : {}), ...(node.parentId ? { parent: node.parentId } : {}), ...(node.accent ? { color: node.accent } : {}), ...held, ...attachments, ...geometry });
+      groups.push({ id: node.id, label: node.text ?? '', kind: groupKindOf(node.boundaryPreset), ...(node.technology ? { technology: node.technology } : {}), ...(node.replicas ? { replicas: node.replicas } : {}), ...(node.failureDomain ? { failureDomain: node.failureDomain } : {}), ...(node.classifications ? { classifications: node.classifications } : {}), ...(node.parentId ? { parent: node.parentId } : {}), ...(node.accent ? { color: node.accent } : {}), ...collapsed, ...held, ...attachments, ...geometry });
       continue;
     }
     if (node.type === 'sequence') {
@@ -721,6 +724,8 @@ function project(
       ...(node.proposed && proposed.existsElsewhere.has(node.id) ? { existsElsewhere: true } : {}),
       ...(node.owner ? { owner: node.owner } : {}),
       ...(node.links?.length ? { links: node.links.map((link) => ({ ...(link.title ? { title: link.title } : {}), url: link.url })) } : {}),
+      // Declared by a person, name by name; an element without any was never said to be anything.
+      ...(node.classifications ? { classifications: node.classifications } : {}),
       ...(node.evidence?.length ? { evidence: node.evidence } : {}),
       ...(node.description ? { description: node.description } : {}),
       ...(node.technology ? { technology: node.technology } : {}),

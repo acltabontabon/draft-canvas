@@ -1,6 +1,7 @@
 import type { NodeCategory } from '../document/connectorSemantics';
 import { capabilityFor } from '../document/connectorSemantics';
 import { relationshipCaptionLabel } from '../document/edgeSemantics';
+import { behindOf } from '../document/folding';
 import type { DraftEdge } from '../document/types';
 import { compensationActionCaption } from './compensationMarker';
 
@@ -9,13 +10,17 @@ import { compensationActionCaption } from './compensationMarker';
  * worded once for the canvas, the exporter and routing. Routing needs it too: where a caption lands
  * is decided with its size in view, so it clears the shapes, bends and arrowhead around it.
  *
- * `unusual` marks an architecturally unusual pairing, which the caption flags with a leading `▲`.
+ * `unusual` marks an architecturally unusual pairing, which the caption flags with a leading `▲`. A line
+ * drawn to a collapsed Boundary says what it leads to in there (`folding.ts`), and is judged where it leads;
+ * `short` is what it says where that does not fit.
  */
 export function connectorCaptionText(
-  edge: Pick<DraftEdge, 'semantic' | 'hasResponse' | 'deliveryAttempts' | 'replicationMode' | 'compensationFor' | 'compensationName'>,
+  edge: Pick<DraftEdge, 'id' | 'semantic' | 'hasResponse' | 'deliveryAttempts' | 'replicationMode' | 'compensationFor' | 'compensationName'>,
   source: NodeCategory | undefined,
   target: NodeCategory | undefined,
-): { text: string; unusual: boolean } | null {
+): { text: string; unusual: boolean; short?: string } | null {
+  const behind = behindOf(edge as DraftEdge);
+  if (behind?.says) return { text: behind.says, unusual: false, ...(behind.short ? { short: behind.short } : {}) };
   if (!edge.semantic) return null;
   const status = source && target ? capabilityFor(source, target)?.status : undefined;
   const unusual = status === 'unusual' || status === 'questionable';

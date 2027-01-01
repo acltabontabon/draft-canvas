@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useMemo } from 'react';
 import { useReactFlow, useViewport } from '@xyflow/react';
 import { ROOT_ROOM } from '../collab/changes';
 import { viewOf } from '../depth/tree';
+import { displayNameFor } from '../document/factory';
+import { asSeen, edgesBehind, foldedAway } from '../document/folding';
 import { proposedIn } from '../document/proposed';
 import type { DraftDocument, DraftNode } from '../document/types';
 import type { ElementChange } from '../evolution/diff';
@@ -36,6 +38,8 @@ interface Placed {
   box: { x: number; y: number; width: number; height: number };
   was?: { x: number; y: number; width: number; height: number };
   label: string;
+  /** What changed inside it, for a collapsed boundary: choosing one of these goes to the card. */
+  inside?: string[];
 }
 
 const GLYPH: Record<Mark, string> = { added: '+', removed: '−', changed: '•', moved: '↦' };
@@ -53,8 +57,15 @@ function placements(changes: ElementChange[], shown: DraftDocument, other: Draft
   const here = new Map(shown.nodes.map((node) => [node.id, node]));
   const there = new Map(other.nodes.map((node) => [node.id, node]));
   const out: Placed[] = [];
+  // What changed inside a collapsed boundary is marked on its card, once.
+  const cards = new Map<string, string[]>();
   for (const change of changes) {
     if (change.kind !== 'node' || change.room !== room) continue;
+    const card = foldedAway(shown.nodes).get(change.id) ?? foldedAway(other.nodes).get(change.id);
+    if (card && here.has(card)) {
+      cards.set(card, [...(cards.get(card) ?? []), change.id]);
+      continue;
+    }
     const appears = side === 'after' ? change.change === 'added' : change.change === 'removed';
     const vanishes = side === 'after' ? change.change === 'removed' : change.change === 'added';
     const node = here.get(change.id);
@@ -73,6 +84,11 @@ function placements(changes: ElementChange[], shown: DraftDocument, other: Draft
         label: change.label,
       });
     }
+  }
+  for (const [card, inside] of cards) {
+    const own = out.find((placed) => placed.key === card);
+    if (own) own.inside = inside;
+    else out.push({ key: card, mark: 'changed', box: nodeBox(here.get(card)!), label: displayNameFor(here.get(card)!), inside });
   }
   return out;
 }
@@ -109,6 +125,8 @@ export function CompareOverlay() {
       // A connector only on the other side is not in this picture; its ghost is.
       edgeMarks.set(change.id, change.change === 'modified' ? 'changed' : change.change);
     }
+    // A line several connectors share at a collapsed boundary is marked for any of them.
+    for (const line of asSeen(shown).edges) if (!edgeMarks.has(line.id) && edgesBehind(line).some((id) => edgeMarks.has(id))) edgeMarks.set(line.id, 'changed');
     return { marks, ghost, edgeMarks, nodeMarks: new Map(marks.map((mark) => [mark.key, mark.mark])) };
   }, [compare, lens, themeName, preset]);
 
@@ -139,7 +157,7 @@ export function CompareOverlay() {
   useEffect(() => {
     if (!focused || !scene) return;
     const id = focused.split(':')[1];
-    const mark = scene.marks.find((candidate) => candidate.key === id);
+    const mark = scene.marks.find((candidate) => candidate.key === id || (id !== undefined && candidate.inside?.includes(id)));
     if (!mark) return;
     const box = mark.was
       ? {
@@ -165,7 +183,7 @@ export function CompareOverlay() {
             <div
               className="dc-compare-mark"
               data-mark={mark.mark}
-              data-focused={focused === `node:${mark.key}` ? 'true' : undefined}
+              data-focused={focused === `node:${mark.key}` || mark.inside?.some((id) => focused === `node:${id}`) ? 'true' : undefined}
               style={{ left: mark.box.x - 6, top: mark.box.y - 6, width: mark.box.width + 12, height: mark.box.height + 12 }}
             >
               <span className="dc-compare-glyph">{GLYPH[mark.mark]}</span>

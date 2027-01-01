@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { useReactFlow, useViewportStore } from '@xyflow/react';
+import { drawnNodes } from '../../../store/drawn';
 import { flowFitViewNodes, hasSomethingToFit, useEditorStore } from '../../../store/editorStore';
 import { useUiStore } from '../../../store/uiStore';
 import { inkPaintBounds } from '../../../document/ink';
@@ -43,7 +44,7 @@ const zoomOfSlider = (value: number) => (value > LOG_MAX - LOG_STEP ? CANVAS_ZOO
  */
 export function ZoomControl() {
   const percent = useViewportStore((state) => Math.round(state.transform[2] * 100));
-  const nodes = useEditorStore((state) => state.document.nodes);
+  const nodes = useEditorStore(drawnNodes);
   const ink = useEditorStore((state) => state.document.ink);
   const grown = useUiStore((state) => state.grownBox);
   // One look over the shapes for each move of the camera, ended by the first that is in the view, and

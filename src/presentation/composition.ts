@@ -13,6 +13,7 @@
  */
 import { boundsOf, type Bounds } from '../document/geometry';
 import { lensNodeTier } from '../document/flow';
+import { drawnLookup, isFloor, shownNodes } from '../document/folding';
 import type { DraftEdge, DraftFlow, DraftNode, SeqMessage } from '../document/types';
 import { segmentBoxes } from '../lib/math';
 import { sequenceLayoutFor, sizingContext } from '../nodes/describe';
@@ -127,7 +128,7 @@ export function stepComposition(
   // A step of a sequence is framed on its message and the two heads it runs between — the part of
   // the sequence the step is about — rather than on a sequence that may be several screens tall.
   const part = step.part ? sequenceStepBounds(nodesById.get(step.part.nodeId), step.part.message) : null;
-  const boxes: Bounds[] = part ? [part] : step.extraNodes.map(rectOf);
+  const boxes: Bounds[] = part ? [part] : step.extraNodes.map((node) => rectOf(nodesById.get(node.id) ?? node));
   const sources: string[] = [];
   const targets: string[] = [];
   const crossed: DraftNode[] = [];
@@ -186,12 +187,12 @@ export function flowOverviewBounds(
   edges: readonly DraftEdge[],
   flow: DraftFlow,
 ): Bounds | null {
-  const nodesById = new Map(nodes.map((node) => [node.id, node]));
+  const nodesById = drawnLookup(nodes);
   const boxes: Bounds[] = [];
-  for (const node of nodes) {
-    if (lensNodeTier(flow, edges, node.id) !== 'member') continue;
-    boxes.push(rectOf(node));
-    for (const boundary of ancestorsOf(nodesById, node.id)) {
+  for (const { id } of nodes) {
+    if (lensNodeTier(flow, edges, id) !== 'member') continue;
+    boxes.push(rectOf(nodesById.get(id)!));
+    for (const boundary of ancestorsOf(nodesById, id)) {
       if (boundary.type === 'group') boxes.push(rectOf(boundary));
     }
   }
@@ -207,7 +208,7 @@ export function flowOverviewBounds(
  * nothing yet picked out of it.
  */
 export function roomContentBounds(nodes: readonly DraftNode[], drawn?: Iterable<Bounds>): Bounds | null {
-  const boxes: Bounds[] = nodes.map(rectOf);
+  const boxes: Bounds[] = shownNodes(nodes).map(rectOf);
   if (boxes.length === 0) return null;
   // Only alongside shapes: a route or a label measured in a room with nothing in it is a leftover
   // of the room before, and framing it would open on empty canvas.
@@ -242,7 +243,7 @@ export function toldOf(
     if (!node || seen.has(node.id)) return;
     seen.add(node.id);
     told.shapes.push(
-      node.type === 'group' ? { x: node.x, y: node.y, width: Math.min(node.width, BOUNDARY_HEADER_WIDTH), height: Math.min(node.height, BOUNDARY_HEADER_HEIGHT) } : rectOf(node),
+      isFloor(node) ? { x: node.x, y: node.y, width: Math.min(node.width, BOUNDARY_HEADER_WIDTH), height: Math.min(node.height, BOUNDARY_HEADER_HEIGHT) } : rectOf(node),
     );
   };
   for (const edge of step.edges) {
@@ -260,7 +261,7 @@ export function toldOf(
       told.shapes.push(...outlineOf(crossed));
     }
   }
-  for (const node of step.extraNodes) add(node);
+  for (const node of step.extraNodes) add(nodesById.get(node.id) ?? node);
   return told;
 }
 

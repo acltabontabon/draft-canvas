@@ -40,15 +40,30 @@ export function defaultResponseFor(edge: Pick<DraftEdge, 'semantic' | 'label'>):
  */
 export function relationshipCaptionLabel(semantic: EdgeSemantic, options: CaptionOptions = {}): string {
   const { hasResponse, deliveryAttempts, replicationMode, source, target } = options;
-  if (hasResponse && semantic === 'calls') return 'requests';
+  const said = relationLabel(semantic, source, target);
+  // Only the plain word: a pair with words of its own ("connects through" a pooler) keeps them.
+  if (hasResponse && semantic === 'calls' && said === SEMANTIC_DEFAULTS.calls.label) return 'requests';
   // A protocol-neutral count beats the generic label the moment one is set — "after 3 attempts"
   // says what's actually being modeled without claiming a specific retry mechanism. See
   // `DraftEdge.deliveryAttempts`'s own doc comment for why it isn't called `retryAttempts`.
   if (semantic === 'deadLetters' && deliveryAttempts) return `after ${deliveryAttempts} attempts`;
   // Said only where someone said it, and only of a relation that copies data: "replicates to ·
   // async". A copy with no mode reads as it always did, which is the drawing not saying.
-  if (replicationMode && COPYING.has(semantic)) return `${relationLabel(semantic, source, target)} · ${replicationMode}`;
-  return relationLabel(semantic, source, target);
+  if (replicationMode && COPYING.has(semantic)) return `${said} · ${replicationMode}`;
+  return said;
+}
+
+/** A caption said of several: "orders.placed and payments.captured deliver to". */
+export function severally(caption: string): string {
+  const [verbs, ...rest] = caption.split(' · ');
+  // "reads / writes" is two verbs; what follows the first word of each ("delivers to") stays as it is, and
+  // so does a caption that is said of either ("read by").
+  const said = verbs!.split(' / ').map((verb) => verb.replace(/^\S+/, (word) => {
+    if (/[^aeiou]ies$/.test(word)) return `${word.slice(0, -3)}y`;
+    if (/(?:ss|sh|ch|x|o)es$/.test(word) && word !== 'caches') return word.slice(0, -2);
+    return /[^s]s$/.test(word) ? word.slice(0, -1) : word;
+  }));
+  return [said.join(' / '), ...rest].join(' · ');
 }
 
 /**
@@ -180,7 +195,31 @@ export function passiveApplies(semantic: EdgeSemantic, source?: NodeCategory, ta
 const ROUTING_VERBS: Partial<Record<NodeCategory, string>> = {
   loadBalancer: 'distributes to',
   proxy: 'forwards to',
+  databaseProxy: 'forwards to',
   firewall: 'filters traffic to',
+};
+
+/**
+ * What a proxy does for the database behind it. A request is not what it is handed: a pooler is given
+ * connections and holds fewer of them open, and a proxy that only passes on is given queries. Said of
+ * a store alone; a Proxy in front of a service forwards to it as ever.
+ */
+const PROXIED_STORE_CAPTIONS: Partial<Record<NodeCategory, { stores: ReadonlySet<NodeCategory>; says: Partial<Record<EdgeSemantic, string>> }>> = {
+  databaseProxy: { stores: STORE_CATEGORIES, says: { routes: 'pools connections to', query: 'forwards queries to' } },
+  proxy: { stores: new Set(['database']), says: { routes: 'forwards queries to' } },
+};
+
+/**
+ * What a service does at a Database Proxy, which it reaches the database *through*: "calls PgBouncer"
+ * names the one shape in the path the service has nothing to ask of. Always active: a Database Proxy
+ * holds no data for a passive to be about.
+ */
+const THROUGH_A_PROXY: Partial<Record<EdgeSemantic, string>> = {
+  calls: 'connects through',
+  reads: 'reads through',
+  writes: 'writes through',
+  readsWrites: 'reads / writes through',
+  query: 'queries through',
 };
 
 /**
@@ -243,7 +282,10 @@ const ARTIFACT_CAPTIONS: Partial<Record<NodeCategory, Partial<Record<EdgeSemanti
 
 /** The plain caption for a semantic in the arrow's own direction — no response/attempts wording. */
 export function relationLabel(semantic: EdgeSemantic, source?: NodeCategory, target?: NodeCategory): string {
-  // What a router does with a request is the one thing that tells the four apart.
+  const proxied = source !== undefined && target !== undefined ? PROXIED_STORE_CAPTIONS[source] : undefined;
+  if (proxied?.stores.has(target!) && proxied.says[semantic]) return proxied.says[semantic]!;
+  if (target === 'databaseProxy' && THROUGH_A_PROXY[semantic]) return THROUGH_A_PROXY[semantic]!;
+  // What a router does with a request is the one thing that tells them apart.
   if (semantic === 'routes' && source !== undefined && ROUTING_VERBS[source]) return ROUTING_VERBS[source];
   const toArtifact = target !== undefined ? ARTIFACT_CAPTIONS[target]?.[semantic] : undefined;
   if (toArtifact) return toArtifact.active;

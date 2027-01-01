@@ -19,6 +19,8 @@
  * routing.
  */
 import { isGlyphShape } from './dataStoreGeometry';
+import { isFloor } from './folding';
+import type { DraftNode } from './types';
 
 /** Every mark in the rail is this tall; the technology mark and a lone tab are this wide too. */
 export const RAIL_SIZE = 16;
@@ -46,6 +48,8 @@ export interface RailContents {
   proposed?: boolean;
   /** The drawing wears words at the left of the row (`nodes/describe.ts`): how much room they have. */
   words?: boolean;
+  /** The width of the tag it wears while a classification is shown, and of the words already at the left. */
+  tag?: { width: number; after: number };
 }
 
 export interface MarkerRail {
@@ -56,6 +60,8 @@ export interface MarkerRail {
   proposed?: { x: number; y: number };
   /** Where the row's words start, and the width left for them before the first mark. */
   words?: { x: number; y: number; width: number };
+  /** Where a classification's tag goes: at the left of the row, or in a row of its own above one with no room. */
+  tag?: { x: number; y: number };
 }
 
 /** A boundary's open-point tab sits inside its corner; see `openPoints/marker.ts`. */
@@ -67,6 +73,8 @@ export interface RailShape {
   width: number;
   serviceKind?: string;
   componentKind?: string;
+  /** A collapsed boundary is marked as a shape is, above its corner: its button for opening it is in the corner. */
+  folded?: DraftNode['folded'];
 }
 
 /**
@@ -103,12 +111,23 @@ export function markerRail(node: RailShape, contents: RailContents): MarkerRail 
   }
   if (contents.openPoints) {
     rail.openPoint =
-      node.type === 'group'
+      isFloor(node)
         ? { x: node.width - RAIL_SIZE - BOUNDARY_TAB_INSET, y: BOUNDARY_TAB_INSET }
         : { x: take(RAIL_SIZE), y };
   }
   // The marks read from the corner inward; the word reads from the left edge, where it is read first.
   if (contents.proposed) rail.proposed = { x: 0, y };
   if (contents.words) rail.words = { x: 0, y, width: Math.max(0, right) };
+  if (contents.tag) {
+    // It comes and goes with a view, so it takes the room that is left and moves nothing for itself. It
+    // keeps to the left half, a long one reaching out past the shape's side: a connector from above comes
+    // down on the middle with its caption, and a tag there is written over by both. A boundary's own top
+    // edge is long enough for either.
+    const { width, after } = contents.tag;
+    const most = node.type === 'group' ? right : Math.min(right, node.width / 2 - RAIL_GAP * 2);
+    const beside = after + RAIL_GAP * 2;
+    if (after > 0 && beside + width <= most) rail.tag = { x: beside, y };
+    else rail.tag = { x: Math.min(0, most - width), y: after > 0 ? y - RAIL_SIZE - RAIL_GAP : y };
+  }
   return rail;
 }

@@ -1,8 +1,25 @@
 import { bandOf, bandPoint } from '../document/queueGeometry';
-import type { DraftDocument, DraftNode, DraftPoint } from '../document/types';
+import type { DraftDocument, DraftEdge, DraftNode, DraftPoint } from '../document/types';
 import { bendsRound } from './bends';
 import { connectorRoutes } from './connectorRoutes';
 import { flattenPath } from './routing';
+
+/** Halfway along a connector as it is drawn: where a step goes on one somebody bent by hand. */
+export function middleOfLine(doc: DraftDocument, edge: DraftEdge): DraftPoint | undefined {
+  const path = connectorRoutes(edge, doc, 'transient')?.request.d;
+  if (!path) return undefined;
+  const points = flattenPath(path);
+  const lengths = points.slice(1).map((point, index) => Math.hypot(point.x - points[index]!.x, point.y - points[index]!.y));
+  let left = lengths.reduce((sum, length) => sum + length, 0) / 2;
+  for (const [index, length] of lengths.entries()) {
+    if (left <= length && length > 0) {
+      const [a, b] = [points[index]!, points[index + 1]!];
+      return { x: a.x + ((b.x - a.x) * left) / length, y: a.y + ((b.y - a.y) * left) / length };
+    }
+    left -= length;
+  }
+  return points[0];
+}
 
 /**
  * Where a shape let go over a connector stands once it is in the middle of it: moved across the line,

@@ -1,6 +1,7 @@
 import { ACTOR_CATEGORIES, baseCategory } from '../document/connectorSemantics';
 import type { EdgeSemantic } from '../document/types';
 import { waitingQueue } from './composition';
+import { readsChangeLog } from '../document/technologyKind';
 import { DELIVERY_SEMANTICS, defineChain, defineFanOut, hasInboundEvidence, hasInboundWrite, hasOutboundSemantic, isExplicit } from './families';
 import type { ContinuationRule, FragmentNodeSpec, Neighborhood } from './types';
 
@@ -184,7 +185,8 @@ const GATEWAY_ROUTE: ContinuationRule = {
   // Said of a Load Balancer, a Proxy and a Firewall too, so it doesn't call any of them a gateway.
   reason: "This doesn’t pass anything on yet.",
   silentAt: NOT_IN_AN_OVERVIEW,
-  when: (nb, trigger) => baseCategory(nb.category) === 'gateway' && (isExplicit(trigger) || (nb.in.length > 0 && nb.out.length === 0)),
+  when: (nb, trigger) =>
+    baseCategory(nb.category) === 'gateway' && nb.category !== 'databaseProxy' && (isExplicit(trigger) || (nb.in.length > 0 && nb.out.length === 0)),
   fragment: () => ({
     nodes: [{ key: 'service', type: 'service', serviceKind: 'api' }],
     edges: [{ from: 'anchor', to: 'service' }],
@@ -192,6 +194,49 @@ const GATEWAY_ROUTE: ContinuationRule = {
   repeatable: isExplicit,
   // A gateway's routes fan out to many services.
   branches: true,
+};
+
+/**
+ * The one router with a store behind it by definition: a pooler that services connect through and that
+ * reaches no database is as unfinished as a gateway with nothing behind it. Asked again, it is the
+ * replica the same proxy sends reads to.
+ */
+const DATABASE_PROXY_STORE = defineFanOut(
+  ['databaseProxy'],
+  (nb) => hasInboundEvidence(nb) && nb.out.length === 0,
+  [
+    {
+      id: 'database-proxy-store',
+      tier: 'primary',
+      label: 'Data Store',
+      reason: "This proxy doesn’t reach a database yet.",
+      node: conventionalStore,
+      basis: conventionBasis,
+    },
+  ],
+  { branches: true, silentAt: NOT_IN_AN_OVERVIEW },
+);
+
+/**
+ * What a change-data-capture connector does with the changes it reads: put them on a stream, which
+ * keeps them in order for whoever comes later. Unprompted, because a log being tailed into a shape
+ * that passes nothing on is a line that ends in the middle. Told by the `cdc` arrow into it, or, when
+ * asked, by the shape itself (`readsChangeLog`): no other Worker is taken for one.
+ */
+const CHANGE_LOG_STREAM: ContinuationRule = {
+  id: 'change-log-stream',
+  tier: 'primary',
+  label: 'Stream',
+  reason: "The changes it reads don’t go anywhere yet.",
+  silentAt: NOT_IN_AN_OVERVIEW,
+  when: (nb, trigger) =>
+    (nb.category === 'worker' || nb.category === 'service') &&
+    nb.out.length === 0 &&
+    (nb.in.some(({ edge }) => edge.semantic === 'cdc') || (isExplicit(trigger) && readsChangeLog(nb.node))),
+  fragment: () => ({
+    nodes: [{ key: 'stream', type: 'queue', queueKind: 'stream' }],
+    edges: [{ from: 'anchor', to: 'stream' }],
+  }),
 };
 
 /**
@@ -668,6 +713,8 @@ export const RULES: readonly ContinuationRule[] = [
   QUEUE_DEAD_LETTER,
   STREAM_CONSUMER_DEAD_LETTER,
   GATEWAY_ROUTE,
+  ...DATABASE_PROXY_STORE,
+  CHANGE_LOG_STREAM,
   ...SCHEDULER_TRIGGER,
   ...OBJECT_STORAGE_FAN_OUT,
   ...PORT_IMPLEMENTATION,

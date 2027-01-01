@@ -9,6 +9,7 @@
  */
 import type { Insets, View } from '../camera/view';
 import type { Bounds } from '../document/geometry';
+import { drawnLookup } from '../document/folding';
 import type { DraftEdge, DraftFlow, DraftNode, DraftViewport } from '../document/types';
 import { flowOverviewBounds, roomContentBounds, stepComposition, toldOf, type Told } from './composition';
 import { composeStep, establishingBox, fitFrame, frameEstablishing, frameOverview, frameStep } from './framing';
@@ -51,7 +52,7 @@ export function captionFootprint(step: FlowPlaybackStep): View | undefined {
  */
 export function stepLanding(step: FlowPlaybackStep, room: Room, flow: DraftFlow, view: View, insets: Insets): Landing | null {
   if (view.width <= 0 || view.height <= 0) return null;
-  const nodesById = new Map(room.nodes.map((node) => [node.id, node]));
+  const nodesById = drawnLookup(room.nodes);
   const composed = stepComposition(step, nodesById);
   if (step.frame) {
     return { camera: fitFrame(step.frame, view, insets, captionFootprint(step)), focus: composed?.bounds ?? null, ...AT_REST };

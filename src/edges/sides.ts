@@ -9,16 +9,16 @@
  *
  * It is a repair, not a restyle:
  *
- * - Only a line with something wrong is looked at: it crosses another connector, it is drawn through
- *   a shape, or it had to be searched for (`pathfinder.ts`). A line that is already clean is never
- *   touched, so a tidy diagram draws exactly as it did.
+ * - Only a line with something wrong is looked at: it crosses another connector, it meets one head-on,
+ *   it is drawn through a shape, or it had to be searched for (`pathfinder.ts`). A line that is already
+ *   clean is never touched, so a tidy diagram draws exactly as it did.
  * - Only automatic ends move, and only to another side. A pin keeps its side and point (the pin
  *   contract in `routing.ts`); hand-placed bends, trunks, parallel pairs, shared labels, and straight
  *   and curved lines stay as they are, and are only ever routed around.
  * - Every other pair of sides is drawn the quick way and kept only when it is clear of every shape.
  *   The best one replaces the line when it is better by `MARGIN` on one scale: length, plus
  *   `BEND_COST` a bend, `CROSS_COST` for each connector it crosses and `SHARED_COST` for each it
- *   would be drawn on top of.
+ *   would be drawn on top of or would meet head-on.
  * - Lines are settled in id order, each against the others as they now stand, for `PASSES` rounds.
  *   Each change lowers the diagram's total on that scale, so the rounds converge and the same diagram
  *   always settles the same way.
@@ -32,6 +32,7 @@
  */
 
 import { sameBand } from '../document/queueGeometry';
+import { isFloor } from '../document/folding';
 import type { DraftEdge, DraftNode, EdgeAnchor, Side } from '../document/types';
 import { routingPlan } from './bundles';
 import { labelLook } from './labelLook';
@@ -57,6 +58,9 @@ const SHARED_COST = 300;
 /** Closer than this, two parallel runs read as one line; past `SHARED_RUN` of it they are one (`separation.ts`). */
 const SAME_LINE = 6;
 const SHARED_RUN = 30;
+/** Two shapes closer than this leave no room between them for one line to turn towards each: in a wider
+ *  gap `separation.ts` turns both off before they meet, and neither needs another side for it. */
+const NARROW_GAP = 72;
 /** A line through a shape is never preferred to one that is clear. */
 const BLOCKED_COST = 100_000;
 /** How much better another pair of sides must be before a line leaves the one it has. */
@@ -99,9 +103,10 @@ interface Line {
 
 /** What a line meets of the others, and what that was read from: the same while that is the same. */
 interface Met {
-  /** How many places it crosses them in, and how many of them it runs along. */
+  /** How many places it crosses them in, how many of them it runs along, and how many it meets head-on. */
   crossings: number;
   shared: number;
+  headOn: number;
   /** The grid's cells it runs through, and what each held (`stampAt`). */
   cells: readonly number[];
   stamps: readonly number[];
@@ -168,7 +173,7 @@ export function chooseEdgeSides(
   for (const edge of ordered) {
     const source = byId.get(edge.source);
     const target = byId.get(edge.target);
-    if (!source || !target || source === target || source.type === 'group' || target.type === 'group') continue;
+    if (!source || !target || source === target || isFloor(source) || isFloor(target)) continue;
     const spine = spines.spineFor(edge.id);
     const memo = memoFor(edge, rectOf(source), rectOf(target), obstaclesForEdge(nodes, edge.source, edge.target, scope), lanes.get(edge.id)?.offset ?? 0, spine, spreadFor(edge.id));
     // A blocked line is searched for while the plan has budget, as the router will draw it — spent
@@ -194,10 +199,10 @@ export function chooseEdgeSides(
       if (!free[i]) continue;
       const line = lines[i]!;
       const memo = memoOf[i]!;
-      const { crossings, shared } = metBy(line, lines, grid, pass);
+      const met = metBy(line, lines, grid, pass);
       // Nothing wrong with it: left exactly as drawn.
-      if (!line.blocked && !line.searched && crossings === 0) continue;
-      const current = line.cost + crossings * CROSS_COST + shared * SHARED_COST + (line.blocked ? BLOCKED_COST : 0);
+      if (!line.blocked && !line.searched && met.crossings === 0 && met.headOn === 0) continue;
+      const current = line.cost + costOf(met) + (line.blocked ? BLOCKED_COST : 0);
       let best: Line | null = null;
       let bestScore = current - MARGIN;
       // A pinned end has its one side; an automatic end may take any. One turned away from the other
@@ -212,8 +217,7 @@ export function chooseEdgeSides(
           const candidate = trial(memo, line.edge, sourceSide, targetSide);
           // A candidate is only ever a clear, quick line: never one that needs a search of its own.
           if (!candidate || candidate.cost >= bestScore) continue;
-          const met = metBy(candidate, lines, grid, pass);
-          const score = candidate.cost + met.shared * SHARED_COST + met.crossings * CROSS_COST;
+          const score = candidate.cost + costOf(metBy(candidate, lines, grid, pass));
           if (score < bestScore) {
             best = candidate;
             bestScore = score;
@@ -576,6 +580,8 @@ function nearby(grid: LineGrid, line: Line, lines: readonly Line[], cells: Set<n
   return found;
 }
 
+const costOf = ({ crossings, shared, headOn }: Met): number => crossings * CROSS_COST + (shared + headOn) * SHARED_COST;
+
 /** What `line` meets of the others as they stand now, in round `pass`. */
 function metBy(line: Line, lines: readonly Line[], grid: LineGrid, pass: number): Met {
   const kept = (line.met ??= []);
@@ -584,7 +590,7 @@ function metBy(line: Line, lines: readonly Line[], grid: LineGrid, pass: number)
   const read = new Set<number>();
   const near = nearby(grid, line, lines, read);
   const cells = [...read];
-  return (kept[pass] = { crossings: crossingsOf(line, lines, near), shared: sharedRunsOf(line, lines, near), cells, stamps: cells.map((key) => stampAt(grid, key)) });
+  return (kept[pass] = { crossings: crossingsOf(line, lines, near), shared: sharedRunsOf(line, lines, near), headOn: headOnWith(line, lines, near), cells, stamps: cells.map((key) => stampAt(grid, key)) });
 }
 
 /** How many places `line` crosses the other connectors' lines — of `near`, the ones it could. */
@@ -664,6 +670,38 @@ function sharedRunsOf(candidate: Line, lines: readonly Line[], near: readonly nu
     if (shared > SHARED_RUN) count += 1;
   }
   return count;
+}
+
+/**
+ * How many other lines `line` meets head-on in a gap too narrow to part them: each ends at a shape of its
+ * own, the two shapes face each other, and the last stretches run over one another between them. However
+ * short that is, it reads as one arrow between those two shapes, which nobody drew. Topics stacked in a
+ * cluster are that close, and one line came up to the upper one just where another went down to the lower.
+ */
+function headOnWith(line: Line, lines: readonly Line[], near: readonly number[]): number {
+  let count = 0;
+  for (const index of near) {
+    const other = lines[index]!;
+    if (other.edge === line.edge) continue;
+    if (ENDS.some((mine) => sameEnd(line, mine, other) === null && ENDS.some((its) => sameEnd(other, its, line) === null && faceToFace(lastStretch(line, mine), lastStretch(other, its))))) count += 1;
+  }
+  return count;
+}
+
+const ENDS = ['source', 'target'] as const;
+
+/** A line's stretch at one end, from its shape outwards. */
+const lastStretch = ({ points }: Line, end: 'source' | 'target'): [Point, Point] =>
+  end === 'source' ? [points[0]!, points[1]!] : [points[points.length - 1]!, points[points.length - 2]!];
+
+/** Whether two stretches lead towards each other's start along one line, across a narrow gap, and pass. */
+function faceToFace([a, b]: [Point, Point], [c, d]: [Point, Point]): boolean {
+  const run = (along: 'x' | 'y', across: 'x' | 'y') => {
+    if (Math.abs(a[across] - b[across]) >= 1 || Math.abs(c[across] - d[across]) >= 1 || Math.abs(a[across] - c[across]) >= SAME_LINE) return false;
+    const way = Math.sign(c[along] - a[along]);
+    return Math.abs(c[along] - a[along]) < NARROW_GAP && (b[along] - a[along]) * way > 0 && (c[along] - d[along]) * way > 0 && (b[along] - d[along]) * way > 0;
+  };
+  return run('y', 'x') || run('x', 'y');
 }
 
 /** Which end of `other` leaves the same side of the same shape as `line`'s `role` end, if either does. */

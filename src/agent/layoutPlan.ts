@@ -15,6 +15,7 @@
  * comes out, exactly as it would without them.
  */
 
+import { drawnForLayout, laidOut } from '../document/collapse';
 import type { DraftDocument } from '../document/types';
 import { visibleEdges } from '../document/compensation';
 import { withRouteMemo } from '../edges/edgeRoutes';
@@ -189,7 +190,15 @@ export function reuseOf(base: DraftDocument, view: DraftDocument): DraftDocument
  * straight.
  */
 export function planArrange(doc: DraftDocument, ask: { selection?: readonly string[]; preset?: ArrangePreset } = {}): ArrangePlanResult {
-  return withRouteMemo(() => arrangeWithin(doc, ask));
+  const drawn = drawnForLayout(doc, doc.flows.find((flow) => flow.id === ask.preset?.primaryFlow));
+  const result = withRouteMemo(() => arrangeWithin(drawn, ask));
+  if (result.kind !== 'plan' || drawn === doc) return result;
+  const options: ArrangePlan['options'] = {};
+  for (const direction of ['right', 'down'] as const) {
+    const view = result.plan.options[direction];
+    if (view) options[direction] = laidOut(doc, drawn, view);
+  }
+  return { ...result, plan: { ...result.plan, options } };
 }
 
 function arrangeWithin(doc: DraftDocument, ask: { selection?: readonly string[]; preset?: ArrangePreset }): ArrangePlanResult {
@@ -299,7 +308,9 @@ const timedOutOf = (bounded: { timedOut: boolean }) => (bounded.timedOut ? { tim
  * applies none of it.
  */
 export function planTidy(doc: DraftDocument, scope?: readonly string[]): TidyPlanResult {
-  return withRouteMemo(() => tidyWithin(doc, scope));
+  const drawn = drawnForLayout(doc);
+  const result = withRouteMemo(() => tidyWithin(drawn, scope));
+  return result.kind === 'plan' && drawn !== doc ? { ...result, plan: { ...result.plan, view: laidOut(doc, drawn, result.plan.view) } } : result;
 }
 
 function tidyWithin(doc: DraftDocument, scope: readonly string[] | undefined): TidyPlanResult {

@@ -19,8 +19,10 @@ import {
   type OnSelectionChangeParams,
   type XYPosition,
 } from '@xyflow/react';
+import { offerDestinations } from '../commands/destinations';
 import { defaultTextFor } from '../document/factory';
-import { linkedCompensations, visibleEdges } from '../document/compensation';
+import { linkedCompensations } from '../document/compensation';
+import { edgesBehind, isFloor, shownNodes } from '../document/folding';
 import { openFitViewport } from '../document/geometry';
 import { boundsOf, freeDescendants, hasAttachmentRoom } from '../document/operations';
 import { canSpliceInto, canSpliceType } from '../document/splice';
@@ -38,10 +40,10 @@ import { BuildUpStyles } from './BuildUpStyles';
 import { OpeningWatch } from './OpeningWatch';
 import { StoryStyles } from './StoryStyles';
 import { FramePreview } from './FramePreview';
-import { visibleEdgesForPlayback } from '../presentation/visibleEdges';
 import { buildUpOf, pickable } from '../presentation/buildUp';
 import { lensFlow, sayPositionLocked, useEditorStore } from '../store/editorStore';
 import { PresentationPointer } from './presentation/PresentationPointer';
+import { drawnDocument, drawnEdge, drawnEdges, drawnNodes } from '../store/drawn';
 import { edgeIndex, nodeIndex, selectSequenceMessage, sequenceNodes } from '../store/selectors';
 import { placeInHand, placingRefused } from '../commands/appearances';
 import { placeComposing } from '../commands/standIn';
@@ -215,15 +217,28 @@ function leanToward(from: XYPosition, to: XYPosition | null, zoom: number): XYPo
 /** Shapes that join a fan-in when selected alongside the one a connection is dragged from. */
 const FAN_IN_TYPES: ReadonlySet<DraftNode['type']> = new Set(['service', 'database', 'queue', 'actor', 'component', 'ellipse']);
 
-/** A connection dropped on a handle: from every fan-in source when the drag carries them, else
+/** A connection dropped on a shape: from every fan-in source when the drag carries them, else
  *  just the one it started from. */
-function connectFrom(source: string, target: string): void {
+function connectFrom(source: string, target: string, fanIn = useUiStore.getState().fanInSources): Drawn | null {
   // Brought back to the shape it started from, the drag was thought better of. With several selected
   // the others were joined to it all the same.
-  if (source === target) return;
-  const fanIn = useUiStore.getState().fanInSources;
-  if (fanIn) useEditorStore.getState().connectMany([source, ...fanIn], target);
-  else useEditorStore.getState().connect(source, target);
+  if (source === target) return null;
+  const editor = useEditorStore.getState();
+  const made = fanIn ? editor.connectMany([source, ...fanIn], target) : [editor.connect(source, target)];
+  const edges = made.flatMap((edge) => (edge ? [edge.id] : []));
+  if (edges.length > 0) return { edges, made: true };
+  // Refused, the two being joined already: the arrow that is there is the one this was about.
+  const there = editor.document.edges.find((edge) => edge.source === source && edge.target === target);
+  return there ? { edges: [there.id], made: false } : null;
+}
+
+/** Whether a tool in hand puts its shape down where this was clicked: the floor of a boundary, or a sequence. */
+const takesAClick = (node: DraftNode | undefined): boolean => node !== undefined && (node.type === 'sequence' || isFloor(node));
+
+/** The connectors a drag was about, and whether it is the drag that made them. */
+interface Drawn {
+  edges: string[];
+  made: boolean;
 }
 
 /** Whether a point on screen is on the canvas itself, and not on a control over it or off the window. */
@@ -461,7 +476,8 @@ function presenterMovedCamera(event: Event | null): void {
 
 const CanvasBody = memo(function CanvasBody({ onCreateAt, onDrawShape, onQuickConnectMenu, onEmptyCanvasMenu, onFollowJunction }: CanvasProps) {
   const document = useEditorStore((state) => state.document);
-  const displayEdges = useEditorStore((state) => visibleEdgesForPlayback(state.document, state.flowPlayback));
+  // The lines there are to see: a folded recovery is out, and a collapsed boundary's are drawn to its card.
+  const displayEdges = useEditorStore(drawnEdges);
   const selection = useEditorStore((state) => state.selection);
   const mode = useEditorStore((state) => state.mode);
   // Whether the presentation is singling something out. A scene (a step that lights nothing), a
@@ -543,7 +559,7 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onDrawShape, onQuickCo
     // It has taken the landing asked for, too: its effect runs before this one.
     const move = useUiStore.getState().depthTransition;
     if (duration > 0 && move && (move.direction === 'out' || move.nodeId === path[path.length - 1])) return;
-    const landing = pane ? landingCamera(state.document.nodes, pane, takeArrival(path), path.length > 0) : null;
+    const landing = pane ? landingCamera(drawnNodes(state), pane, takeArrival(path), path.length > 0) : null;
     // An empty room starts where a new canvas does. Never a `fitView`: React Flow holds one with
     // nothing to measure and springs it on the first shape drawn in here (or, backing out first,
     // on the room left behind — overriding the camera it had just restored).
@@ -571,7 +587,7 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onDrawShape, onQuickCo
   // The two fields the effect below reads of the document — it depends on those, not on the whole
   // document, which is a new object on every keystroke.
   const documentId = document.metadata.id;
-  const documentNodes = document.nodes;
+  const documentNodes = shownNodes(document.nodes);
   const inRoom = path.length > 0;
   // Refines where an *opened* diagram starts, in a `useLayoutEffect` so it lands before the first
   // paint rather than after a visible frame at the saved (or default) camera — see `arriveWith` in
@@ -658,7 +674,7 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onDrawShape, onQuickCo
       interactive &&
       useUiStore.getState().armed &&
       // …and on a sequence, where a shape tool adds a participant (`EditorScreen`'s `createAt`).
-      ['group', 'sequence'].includes(nodeIndex(useEditorStore.getState().document.nodes).get(node.id)?.type ?? '')
+      takesAClick(nodeIndex(useEditorStore.getState().document.nodes).get(node.id))
     ) {
       // A tool armed and clicked inside a boundary places there, as on empty canvas; the boundary
       // covering the pane swallowed the click and the tool stayed armed with nothing placed.
@@ -1024,7 +1040,7 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onDrawShape, onQuickCo
       );
       if (dimChange && resizingNodeId.current !== dimChange.id) {
         resizingNodeId.current = dimChange.id;
-        const { nodes } = useEditorStore.getState().document;
+        const nodes = drawnNodes(useEditorStore.getState());
         const resizing = nodeIndex(nodes).get(dimChange.id);
         resizeStaticRects.current = resizing ? neighboursOf(nodes, resizing) : [];
       }
@@ -1126,13 +1142,13 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onDrawShape, onQuickCo
           let centerHitId: string | null = null;
           if (isAttachableType(draggedDoc.type)) {
             if (attachExclude.current?.id !== draggedDoc.id) attachExclude.current = { id: draggedDoc.id, ids: new Set([draggedDoc.id]) };
-            ({ overlapId, centerHitId } = evaluateAttachCandidates(probeRect, draggedDoc.type, state.document, attachExclude.current.ids));
+            ({ overlapId, centerHitId } = evaluateAttachCandidates(probeRect, draggedDoc.type, drawnDocument(state), attachExclude.current.ids));
           }
 
           // The message under the cursor is more specific than its sequence frame. Outside its
           // hit area, the usual shape/connector drop behavior still applies.
           const host = collapsible && movedFar && !centerHitId && !overlapId
-            ? sequenceNodes(state.document.nodes).reduce<DraftNode | undefined>((top, node) => {
+            ? sequenceNodes(drawnNodes(state)).reduce<DraftNode | undefined>((top, node) => {
               if (!pointInBox(aim, node)) return top;
               return !top || node.z >= top.z ? node : top;
             }, undefined)
@@ -1196,12 +1212,14 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onDrawShape, onQuickCo
             ) {
               lastEdgeProbe.current = { screen: screenPoint, flow: flowPoint };
               const edgeId = findEdgeDropCandidate(screenPoint.x, screenPoint.y, draggedDoc.id, flowPoint);
-              const edge = edgeId ? edgeIndex(state.document.edges).get(edgeId) : undefined;
+              const edge = edgeId ? drawnEdge(state, edgeId) : undefined;
               // The card's own connectors never arm: attaching removes the card, and them with it.
               const canAttach =
                 edge !== undefined &&
                 edge.source !== draggedDoc.id &&
                 edge.target !== draggedDoc.id &&
+                // A line that stands for several connectors has no one of them for a note to be about.
+                edgesBehind(edge).length === 1 &&
                 hasAttachmentRoom(edge, 'edge');
               useUiStore.getState().setAttachArmedEdgeTarget(canAttach ? edge.id : null);
               // A connector has no rect to hold a release margin against, so the corridor itself
@@ -1212,7 +1230,7 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onDrawShape, onQuickCo
               // own label point, the same one `DraftEdgeView` hangs its chip row from, so the
               // lean and the landing dot always agree. Capped hard: this is a hint that the drop
               // has a destination, not a real magnet that would fight the pointer.
-              nudge.current = canAttach && edge ? leanToward(flowPoint, landingPointFor(state.document, edge, getInternalNode), getZoom()) : { x: 0, y: 0 };
+              nudge.current = canAttach && edge ? leanToward(flowPoint, landingPointFor(drawnDocument(state), edge, getInternalNode), getZoom()) : { x: 0, y: 0 };
             }
             capsuleInside = useUiStore.getState().attachArmedEdgeTarget !== null;
           } else if (useUiStore.getState().spliceDrag) {
@@ -1429,12 +1447,11 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onDrawShape, onQuickCo
       if (sameSelection(baseline, { nodes: nodeIds, edges: reportedEdgeIds })) return;
       // See `resolveSelectedEdgeIds`'s own doc comment (`projection.ts`) for why this can't
       // just trust React Flow's reported `selectedEdgeList` unconditionally.
-      const edgeIds = resolveSelectedEdgeIds(
-        nodeIds,
-        baseline.nodes,
-        reportedEdgeIds,
-        visibleEdges(useEditorStore.getState().document.edges),
-      );
+      const lines = drawnEdges(useEditorStore.getState());
+      const resolved = resolveSelectedEdgeIds(nodeIds, baseline.nodes, reportedEdgeIds, lines);
+      // Between shapes picked together, every connector a line stands for; a line clicked by itself is
+      // the one it is drawn under.
+      const edgeIds = nodeIds.length > 1 ? resolved.flatMap((id) => edgesBehind(edgeIndex(lines).get(id)!)) : resolved;
       // The connectors between the shapes picked are worked out from the file, which knows
       // nothing of the telling: one not in the picture yet is left out of those too.
       const next = pickable(buildUpOf(useEditorStore.getState()), { nodes: nodeIds, edges: edgeIds });
@@ -1573,7 +1590,8 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onDrawShape, onQuickCo
       const byId = nodeIndex(state.document.nodes);
       for (const node of dragged) {
         const doc = byId.get(node.id);
-        if (doc?.type !== 'group') continue;
+        // What is inside a collapsed one is not on the canvas to be carried: it goes with the move (`keepFolded`).
+        if (!doc || !isFloor(doc)) continue;
         // Less what is position-locked, and whatever sits inside a locked boundary: those stay
         // where they are while the frame around them moves (`carryDescendants` keeps the same rule
         // for a nudge), and `settleMove` re-homes them once it has.
@@ -1601,21 +1619,21 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onDrawShape, onQuickCo
             !state.document.edges.some((edge) => edge.source === lone.id || edge.target === lone.id),
         );
 
-      const resting = state.document.nodes.filter((node) => !moving.has(node.id));
+      const resting = drawnNodes(state).filter((node) => !moving.has(node.id));
       const links: DragLink[] = [];
       // The connectors Straighten would straighten (`edges/straighten.ts`): drawn ones (a folded
       // compensation has no line to pull on) between two ordinary shapes, never a boundary's frame.
-      for (const edge of visibleEdges(state.document.edges)) {
+      for (const edge of drawnEdges(state)) {
         const sourceMoves = moving.has(edge.source);
         if (sourceMoves === moving.has(edge.target) || edge.source === edge.target) continue;
         const movingNode = byId.get(sourceMoves ? edge.source : edge.target);
         const fixedNode = byId.get(sourceMoves ? edge.target : edge.source);
-        if (!movingNode || !fixedNode || movingNode.type === 'group' || fixedNode.type === 'group') continue;
+        if (!movingNode || !fixedNode || isFloor(movingNode) || isFloor(fixedNode)) continue;
         links.push({ edge, moving: movingNode, fixed: rectOf(fixedNode), movingIsSource: sourceMoves });
       }
       dragSnap.current = {
         statics: resting.map((node) => ({ x: node.x, y: node.y, width: node.width, height: node.height })),
-        spacing: resting.filter((node) => node.type !== 'group').map((node) => ({ x: node.x, y: node.y, width: node.width, height: node.height })),
+        spacing: resting.filter((node) => !isFloor(node)).map((node) => ({ x: node.x, y: node.y, width: node.width, height: node.height })),
         links,
         origin: new Map([...moving].flatMap((id) => {
           const node = byId.get(id);
@@ -1859,14 +1877,14 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onDrawShape, onQuickCo
       };
       // The boundary the line would end at if it were let go here. Asked on each move, over the few
       // boundaries there are and never the shapes, and written only when the answer changes.
-      const { document: shown } = useEditorStore.getState();
-      const source = from ? nodeIndex(shown.nodes).get(from) : undefined;
-      const boundaries = shown.nodes.filter((node) => node.type === 'group');
+      const shown = drawnNodes(useEditorStore.getState());
+      const source = from ? nodeIndex(shown).get(from) : undefined;
+      const boundaries = shown.filter(isFloor);
       const onMove = (event: PointerEvent) => {
         const marks = connectMarks.current;
         if (!marks) return;
         const over = marks.over?.classList.contains('react-flow__node') && !boundaries.some((node) => node.id === marks.over?.getAttribute('data-id'));
-        const into = over || event.altKey ? undefined : boundaryForArrow(boundaries, screenToFlowPosition({ x: event.clientX, y: event.clientY }), source, shown.nodes);
+        const into = over || event.altKey ? undefined : boundaryForArrow(boundaries, screenToFlowPosition({ x: event.clientX, y: event.clientY }), source, shown);
         if (into?.id === (marks.edge?.getAttribute('data-id') ?? undefined)) return;
         marks.edge?.removeAttribute('data-connect-into');
         marks.edge = into ? canvas.querySelector(`.react-flow__node[data-id=${JSON.stringify(into.id)}]`) : null;
@@ -2001,13 +2019,15 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onDrawShape, onQuickCo
     [screenToFlowPosition],
   );
 
+  /** What a drop on a handle drew, for `onConnectEnd`, which is told where it was let go. */
+  const drawnOnHandle = useRef<Drawn | null>(null);
   const onConnect = useCallback(
     (connection: Connection) => {
       if (connectCancelled.current) return;
       if (!connection.source || !connection.target) return;
       // Handles start the gesture, but a new connector follows its shapes by default. Pinning is
       // explicit through "Pin ends here" after the line is drawn.
-      connectFrom(connection.source, connection.target);
+      drawnOnHandle.current = connectFrom(connection.source, connection.target);
     },
     [],
   );
@@ -2035,14 +2055,14 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onDrawShape, onQuickCo
       // what makes "drag onto that box" work the way people expect.
       // Then a boundary: an arrow to a network or a cluster ends at it. Held down, ⌥ asks for a
       // shape to be made there instead, as bare canvas and the arrow's own boundary always do.
+      const shown = drawnNodes(state);
       const droppedOn =
-        shapeAt(state.document.nodes, position, state.selection.nodes) ??
-        (point.altKey ? undefined : boundaryForArrow(state.document.nodes, position, nodeIndex(state.document.nodes).get(source)));
+        shapeAt(shown, position, state.selection.nodes) ??
+        (point.altKey ? undefined : boundaryForArrow(shown, position, nodeIndex(shown).get(source)));
 
       if (droppedOn) {
-        if (droppedOn.id === source) return;
-        if (fanIn) state.connectMany([source, ...fanIn], droppedOn.id);
-        else state.connect(source, droppedOn.id);
+        const drawn = connectFrom(source, droppedOn.id, fanIn);
+        if (drawn) offerDestinations(drawn.edges, { x: point.clientX, y: point.clientY }, drawn.made);
         return;
       }
 
@@ -2089,7 +2109,10 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onDrawShape, onQuickCo
         // One arrow, and the tool that drew it is put down.
         setArrow(null);
       }
+      const onHandle = drawnOnHandle.current;
+      drawnOnHandle.current = null;
       if (!connectionState.isValid) landConnector(source, { clientX: point.clientX, clientY: point.clientY, altKey: event.altKey }, fanIn);
+      else if (onHandle) offerDestinations(onHandle.edges, { x: point.clientX, y: point.clientY }, onHandle.made);
     },
     [landConnector, screenToFlowPosition],
   );
@@ -2675,6 +2698,7 @@ const CanvasBody = memo(function CanvasBody({ onCreateAt, onDrawShape, onQuickCo
     if (!PRESS_EVENTS.has(event.type)) presenterMovedCamera(event);
     const ui = useUiStore.getState();
     if (ui.contextMenu) ui.setContextMenu(null);
+    if (ui.destinationMenu) ui.setDestinationMenu(null);
     if (ui.quickConnect) {
       ui.setQuickConnect(null);
       if (ui.continuation?.trigger === 'drop') ui.setContinuation(null);

@@ -223,9 +223,12 @@ describe('which edits keep a plan', () => {
     expect(sameNodeGeometryAround(before, moved(before, 'a', 5, 5), edges)).toBe(false);
   });
 
-  it('keeps it for a boundary nothing is joined to, which no plan reads', () => {
-    const before = withStray(300, 200, 'group');
-    expect(sameNodeGeometryAround(before, moved(before, 'stray', 330, 220), edges)).toBe(true);
+  it('keeps it for a boundary nothing is joined to while its edges are nowhere near a connector', () => {
+    const round = [...joined, createNode({ id: 'stray', type: 'group', x: -900, y: -900, width: 3000, height: 3000 })];
+    expect(sameNodeGeometryAround(round, moved(round, 'stray', -920, -900), edges)).toBe(true);
+    // A line is drawn beside a boundary's edge and not on it, so an edge that comes near one counts.
+    expect(sameNodeGeometryAround(round, moved(round, 'stray', 300, -900), edges)).toBe(false);
+    expect(sameNodeGeometryAround(moved(round, 'stray', 300, -900), round, edges)).toBe(false);
   });
 
   it('does not keep it for a shape added, removed or changed in kind', () => {
@@ -371,6 +374,22 @@ function reword(nodes: readonly DraftNode[], random: () => number): DraftNode[] 
   return nodes.map((each, index) => (index === at ? next : each));
 }
 
+/** One edit to a boundary alone, what is in it staying put: a side of it moved a little, all of it moved,
+ *  its name, or its kind, which can give it a second edge. */
+function reframe(nodes: readonly DraftNode[], random: () => number): DraftNode[] {
+  const pool = nodes.map((node, index) => [node, index] as const).filter(([node]) => node.type === 'group');
+  const [node, at] = pool[Math.floor(random() * pool.length)]!;
+  const by = Math.round((random() - 0.5) * 160);
+  const what = random();
+  const next: DraftNode =
+    what < 0.35 ? { ...node, width: Math.max(80, node.width + by) }
+    : what < 0.6 ? { ...node, height: Math.max(80, node.height + by) }
+    : what < 0.75 ? { ...node, x: node.x + by, y: node.y + Math.round((random() - 0.5) * 160) }
+    : what < 0.87 ? { ...node, text: node.text && node.text.length > 20 ? 'Data' : 'Everything that belongs to the storefront' }
+    : { ...node, boundaryPreset: node.boundaryPreset === 'cluster' ? 'network' : 'cluster' };
+  return nodes.map((each, index) => (index === at ? next : each));
+}
+
 describe('every plan the canvas hands a connector equals one built from nothing', () => {
   const files = startersUnder(STARTERS);
 
@@ -404,6 +423,12 @@ describe('every plan the canvas hands a connector equals one built from nothing'
   it.each(files.map((file) => [file.split('/').pop()!, file] as const))('over kind and word edits of %s', (_name, file) => {
     const document = load(file);
     chain(grownGlyphs(document.nodes, rng(31)), document.edges, 31, 10, reword);
+  });
+
+  // Lines are drawn beside a boundary's edge and not on it, so one that moved on its own is read too.
+  it.each(files.map((file) => [file.split('/').pop()!, file] as const).filter(([, file]) => load(file).nodes.some((node) => node.type === 'group')))('over boundary edits of %s', (_name, file) => {
+    const document = load(file);
+    chain(document.nodes, document.edges, 17, 8, reframe);
   });
 
   // Line jumps were worked out on the lines a connector had before a move elsewhere spread its ends or

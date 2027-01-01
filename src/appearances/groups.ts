@@ -25,6 +25,7 @@
  * Pure, and free of React, the store and the DOM: it reads the file and returns a file.
  */
 import { isArchitecture } from '../document/architectureShapes';
+import { sameClassifications } from '../document/classifications';
 import { convertedNode, isConvertibleType } from '../document/convert';
 import { boxForKind, createNode } from '../document/factory';
 import { familyKindOf } from '../document/dataStoreGeometry';
@@ -36,6 +37,7 @@ import { reinferIfEligible } from '../document/reinfer';
 import { syncLinks } from '../document/sequenceLinks';
 import { sameLinks } from '../document/partContext';
 import type { ComponentKind, DraftDocument, DraftNode, NodeLink, ServiceKind } from '../document/types';
+import type { Classifications } from '../document/types';
 import { canCreateInside, embed, hasInside, ownerAt, pathKey, roomsOf, totals, viewOf, type DepthPath } from '../depth/tree';
 
 /** The prefix of a group id that is not a shape's own — `s_…`, beside `n_…` for the shapes themselves. */
@@ -87,6 +89,9 @@ export const SHARED_FIELDS = [
   // so a view that disagreed would be saying another team runs the same part.
   'owner',
   'links',
+  // What the thing is declared to be. A service in one security zone here and another there is one
+  // declaration nobody can read; a view that shows it differently would be saying it moved.
+  'classifications',
   // How the thing stands among others like it. A part is in one set, with one role and one place
   // in line, however many times it is drawn: two views that disagreed would put one database in
   // two sets, and a walk in each would read a different system.
@@ -99,11 +104,12 @@ export const SHARED_FIELDS = [
 ] as const satisfies readonly (keyof DraftNode)[];
 
 /**
- * Whether two drawings say the same in one shared field. Every field is a plain value but `links`,
- * a list compared by what it says: two loads of one file give two lists that are the same links.
+ * Whether two drawings say the same in one shared field. Every field is a plain value but `links` and
+ * `classifications`, compared by what they say: two loads of one file give two lists that are the same links.
  */
 export function sameShared(field: SharedField, a: DraftNode[SharedField], b: DraftNode[SharedField]): boolean {
   if (a === b) return true;
+  if (field === 'classifications') return sameClassifications(a as Classifications | undefined, b as Classifications | undefined);
   return field === 'links' ? sameLinks(a as NodeLink[] | undefined, b as NodeLink[] | undefined) : false;
 }
 

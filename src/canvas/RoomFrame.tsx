@@ -2,6 +2,7 @@ import { memo, useMemo } from 'react';
 import { ownerAt } from '../depth/tree';
 import { displayNameFor } from '../document/factory';
 import { boundsOf } from '../document/operations';
+import { drawnNodes } from '../store/drawn';
 import { fileOf, useEditorStore } from '../store/editorStore';
 import { sheetOf } from './roomSheet';
 
@@ -26,7 +27,7 @@ import { sheetOf } from './roomSheet';
 
 export const RoomFrame = memo(function RoomFrame() {
   const path = useEditorStore((state) => state.path);
-  const nodes = useEditorStore((state) => state.document.nodes);
+  const nodes = useEditorStore(drawnNodes);
   // Only where there is a room to frame: the top level is the canvas, and an empty room has its
   // own invitation on screen already.
   const inside = path.length > 0 && nodes.length > 0;

@@ -11,7 +11,7 @@ import { JUMP_MS } from '../camera/moves';
 import { motionMs } from '../lib/motion';
 
 export interface UseCommandContextParams {
-  createAt: (preset: Preset, position: { x: number; y: number }, autoEdit?: boolean) => DraftNode | null;
+  createAt: CommandContext['createAt'];
   createAtPointer: (preset: Preset) => DraftNode | null;
   playback: FlowPlaybackController;
   onPresent: (flowId?: string, sequenceNodeId?: string) => void;

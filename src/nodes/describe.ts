@@ -22,6 +22,7 @@ import { artShapes, drawnBounds, isWords } from '../render/style/art';
 import { artSlotOf, shapeKindOf } from '../document/style';
 import { BOUNDARY_HEADER_HEIGHT } from '../document/boundaryHeader';
 import { clusterCount } from '../document/boundaryKinds';
+import { isFolded, type FoldedCard } from '../document/folding';
 import { ADAPTER_BODY_INSET, ADAPTER_CUP, ADAPTER_PLUG, ARTIFACT_GLYPH_WIDTH, BALANCER_RING, FUNCTION_CUT, PARCEL_DEPTH_X, PARCEL_DEPTH_Y, DS_GLYPH_HEIGHT, DS_GLYPH_TOP, MODULE_GLYPH_WIDTH, PHONE_GLYPH_WIDTH, PORT_BALL, PORT_GLYPH_WIDTH, PROXY_GAP, PROXY_PLATE, SCHEDULER_GLYPH_WIDTH, SERVER_GLYPH_WIDTH, dataStoreGlyphTop, dataStoreScale, hasKindWord, isGlyphComponentKind, isGlyphServiceKind, isGlyphShape, setWordsMeasure } from '../document/dataStoreGeometry';
 import { ACTOR_FIGURE_HEIGHT, ACTOR_FIGURE_REACH, ACTOR_FIGURE_TOP, setActorStanding } from '../document/actorGeometry';
 import { queueTubeOf, tubeCapOf } from '../document/queueGeometry';
@@ -31,6 +32,7 @@ import { bowControlPoint, roughEllipsePath, roughRectOvershootPath, roughRectPat
 import { jitter } from '../render/roughness/seed';
 import { accentOf, boundaryLine, LIGHT, type AccentPalette, type Theme } from '../render/theme/tokens';
 import { FONTS, LINE_HEIGHTS, TEXT_SIZES, type FontSpec } from '../render/text/fonts';
+import { DEFAULTS, LIMITS } from '../document/limits';
 import { baselineOf, fitLabel, layoutRichText, layoutText, type RichBox, type RichRun, type TextLayout } from '../render/text/layout';
 import type { CalloutKind } from '../render/text/markdown';
 import { getMeasurer, type TextMeasurer } from '../render/text/measure';
@@ -185,6 +187,7 @@ const SERVICE_KIND_LABELS: Partial<Record<ServiceKind, string>> = {
   gateway: 'GATEWAY',
   'load-balancer': 'LOAD BALANCER',
   proxy: 'PROXY',
+  'database-proxy': 'DATABASE PROXY',
   internet: 'INTERNET',
   'web-app': 'WEB APP',
   'mobile-app': 'MOBILE APP',
@@ -609,6 +612,15 @@ function railWords(node: DraftNode, ctx: DescribeContext, proposed: boolean, tec
   // One titled group, as the technology mark is: a mark on the drawing, not part of its outline,
   // and said in words to whoever cannot make out a dot from a ring.
   return [{ t: 'group', title: standingTitle(node.standsAs, place, node.successionOrder), children: shapes }];
+}
+
+/** How far the words above a drawing's top-left corner reach along the row: 0 for one that has none. */
+export function cornerWordsWidth(node: DraftNode, ctx: DescribeContext): number {
+  if (node.type === 'group' ? !node.failureDomain : !node.proposed && !node.standsAs && !node.succession) return 0;
+  const mark = nodeTechnologyIcon(node, ctx.technologyIcons) && technologyMarkBounds(node, ctx.technologyIcons);
+  const reach = (shapes: readonly Shape[]): number =>
+    Math.max(0, ...shapes.map((shape) => (shape.t === 'text' ? shape.x + shape.layout.width : shape.t === 'ellipse' ? shape.cx + shape.rx : shape.t === 'group' ? reach(shape.children) : 0)));
+  return reach(railWords(node, ctx, node.proposed === true && isArchitecture(node), Boolean(mark)));
 }
 
 /**
@@ -1177,6 +1189,7 @@ const SERVICE_GLYPHS: Partial<Record<ServiceKind, (box: GlyphBox, palette: Accen
   gateway: gatewayGlyph,
   'load-balancer': loadBalancerGlyph,
   proxy: proxyGlyph,
+  'database-proxy': databaseProxyGlyph,
   internet: internetGlyph,
   'web-app': webAppGlyph,
   'mobile-app': mobileAppGlyph,
@@ -1304,6 +1317,39 @@ function proxyGlyph(box: GlyphBox, palette: AccentPalette, hand: Hand): Shape[] 
     { t: 'ellipse', cx: x + w - 3, cy: mid, rx: 2.4, ry: 2.4, fill: palette.chip },
     hand.rect('plate-in', { x: left, y: y + 0.75, w: plate.w, h: plate.h, r: 3.5 }),
     hand.rect('plate-out', { x: right, y: y + 0.75, w: plate.w, h: plate.h, r: 3.5 }),
+  ];
+}
+
+/** How far in from the glyph's left edge a Database Proxy's body starts: the length of its three ways in. */
+const POOL_LEAD = 15;
+
+/**
+ * Database Proxy: three connections come in and one goes out, joined inside the body. That is what a
+ * pooler does and what nothing else in the path does: a Load Balancer's lines part, a Proxy's never
+ * meet, and a Gateway's go to three different things.
+ *
+ * The three ends stand on the glyph's three left connection points, so a service's connector runs on
+ * into one of them at any size. The body fills the rest of the glyph to its right edge, so a line to
+ * a primary and another to its replica both leave from it. Heavier where they are one: the same
+ * connection, carrying all of them.
+ */
+function databaseProxyGlyph(box: GlyphBox, palette: AccentPalette, hand: Hand): Shape[] {
+  const { x, y, w, h } = box;
+  const mid = y + h / 2;
+  const body = { x: x + POOL_LEAD, w: w - POOL_LEAD - 0.75 };
+  const rows = [y + h / 4, mid, y + (h * 3) / 4];
+  const joined = body.x + body.w * 0.62;
+  const line: Stroke = { color: palette.chip, width: 1.4, linecap: 'round' };
+  return [
+    hand.rect('body', { x: body.x, y: y + 0.75, w: body.w, h: h - 1.5, r: 7 }),
+    {
+      t: 'path',
+      d: rows.map((cy) => (cy === mid ? `M${x + 3},${mid} L${joined},${mid}` : `M${x + 3},${cy} L${body.x + 4},${cy} C${body.x + 14},${cy} ${joined - 11},${mid} ${joined},${mid}`)).join(' '),
+      fill: 'none',
+      stroke: line,
+    },
+    { t: 'path', d: `M${joined},${mid} L${body.x + body.w - 5},${mid}`, fill: 'none', stroke: { ...line, width: 3 } },
+    ...rows.map((cy): Shape => ({ t: 'ellipse', cx: x + 3, cy, rx: 2.4, ry: 2.4, fill: palette.chip })),
   ];
 }
 
@@ -3759,6 +3805,7 @@ function group(box: DraftNode, ctx: DescribeContext): Shape[] {
   const boost = profile.boundaryBoost;
   const radius = boundaryRadius(node, ctx);
   const rect = { x: 1, y: 1, w: node.width - 2, h: node.height - 2, r: radius };
+  const collapsed = isFolded(node);
   const stroke: Stroke = {
     color: boundaryLine(ctx.theme, node.accent),
     width: style.width,
@@ -3770,6 +3817,8 @@ function group(box: DraftNode, ctx: DescribeContext): Shape[] {
   // `opacity: 0.35` for the sake of a barely-there fill — which faded the outline, and with it
   // the user's chosen colour, to a third of its strength. The fill stays faint; the line doesn't.
   const shapes: Shape[] = [
+    // A collapsed one is a shape like any other: nothing shows through it.
+    ...(collapsed ? [outlineShape(node.id, ctx, rect, { fill: ctx.theme.surface }, boost)] : []),
     outlineShape(node.id, ctx, rect, {
       fill: node.accent && node.accent !== 'neutral' ? palette.fill : ctx.theme.surface,
       opacity: (node.accent && node.accent !== 'neutral' ? 0.55 : 0.3) * (style.wash ?? 1),
@@ -3807,6 +3856,7 @@ function group(box: DraftNode, ctx: DescribeContext): Shape[] {
   }
 
   shapes.push(...boundaryHeader(node, ctx, style, palette));
+  if (collapsed) shapes.push(...cardWords(node, ctx, style));
   if (node.failureDomain) shapes.push(...failureScopeCorners(node, ctx, rect, stroke.color));
   return shapes;
 }
@@ -3914,6 +3964,38 @@ export function naturalBoundaryWidth(node: DraftNode, ctx: DescribeContext): num
   return Math.ceil(boundaryTitleX(node) + title.width + rightInset);
 }
 
+/** The row under the header of a collapsed boundary: its height, and where its words' middle is. Closer to
+ *  the title where no rule parts the two. */
+const cardRow = (style: BoundaryStyle) => (style.header === 'plain' ? { height: 25, middle: 7 } : { height: 31, middle: 15.5 });
+
+const cardText = (words: string, maxWidth: number, ctx: DescribeContext) =>
+  layoutText(words, { font: FONTS.nodeTechnology, maxWidth, lineHeight: FONTS.nodeTechnology.size * LINE_HEIGHTS.label, maxLines: 1, measurer: ctx.measurer });
+
+/** What a collapsed boundary holds, under its name (`document/folding.ts`'s `cardOf` says it). */
+function cardWords(node: FoldedCard, ctx: DescribeContext, style: BoundaryStyle): Shape[] {
+  if (!node.holds) return [];
+  const x = boundaryTitleX(node);
+  const layout = cardText(node.holds, Math.max(16, node.width - x - BOUNDARY_INSET_X), ctx);
+  const middle = 1 + BOUNDARY_HEADER_HEIGHT + cardRow(style).middle;
+  return [{ t: 'text', x, y: middle + (CAP_HEIGHT * FONTS.nodeTechnology.size) / 2 - baselineOf(layout, 0), layout, font: FONTS.nodeTechnology, fill: ctx.theme.textMuted, align: 'start' }];
+}
+
+/** Room at the end of a card's header for the button that opens it, which is the canvas's alone. */
+const CARD_BUTTON = 22;
+
+/** How big a collapsed boundary is: its whole header, and what it holds under it. */
+export function foldedCardSize(node: DraftNode, holds: string, ctx: DescribeContext): { width: number; height: number } {
+  const style = BOUNDARY_STYLES[node.boundaryPreset ?? 'boundary'];
+  const behind = style.behind ? CLUSTER_BEHIND : 0;
+  const header = boundaryHeaderTextBox({ ...node, width: LIMITS.maxNodeSize }, ctx);
+  const title = header ? header.x + header.width : boundaryTitleX(node);
+  const words = boundaryTitleX(node) + cardText(holds, Number.POSITIVE_INFINITY, ctx).width;
+  return {
+    width: Math.ceil(Math.max(DEFAULTS.nodeWidth, title + CARD_BUTTON + BOUNDARY_INSET_X, words + BOUNDARY_INSET_X) + behind),
+    height: Math.ceil(1 + BOUNDARY_HEADER_HEIGHT + cardRow(style).height + 1 + behind),
+  };
+}
+
 /** The words in a boundary's header row (its title and kind caption), relative to its box — what a
  *  connector's caption must keep off. `undefined` when the header shows no text. */
 export function boundaryHeaderTextBox(node: DraftNode, ctx: DescribeContext): { x: number; y: number; width: number; height: number } | undefined {
@@ -3930,6 +4012,23 @@ export function boundaryHeaderTextBox(node: DraftNode, ctx: DescribeContext): { 
     bottom = Math.max(bottom, shape.y + shape.layout.height);
   }
   return right > left ? { x: left, y: top, width: right - left, height: bottom - top } : undefined;
+}
+
+/**
+ * What of a boundary's drawing a connector is kept off beside its box (`edges/boundaryLines.ts`), relative
+ * to it: how far in from the right and bottom its front edge stands, the rule under its header, and its title
+ * with the plate before it.
+ */
+export function boundaryMarks(node: DraftNode): { behind: number; rule?: number; title?: { x: number; y: number; width: number; height: number } } {
+  const style = BOUNDARY_STYLES[node.boundaryPreset ?? 'boundary'];
+  const words = boundaryHeaderTextBox(node, sizingContext());
+  const plate = 1 + BOUNDARY_PLATE_GAP;
+  const hasPlate = boundaryTitleX(node) > plate + BOUNDARY_PLATE;
+  return {
+    behind: style.behind ? CLUSTER_BEHIND : 0,
+    ...(style.header === 'band' ? { rule: 1 + BOUNDARY_HEADER_HEIGHT } : {}),
+    title: words && hasPlate ? { x: plate, y: plate, width: words.x + words.width - plate, height: BOUNDARY_PLATE } : words,
+  };
 }
 
 /** A boundary's corner in its style: its outline and whatever its header cuts from that corner share it. */

@@ -12,10 +12,12 @@ signals that point to each one.
 | What people use on a phone or tablet | `mobile-app` | `SwiftUI` · `React Native` · `Flutter` |
 | An HTTP/gRPC/GraphQL backend whose job is serving an API | `api` | `Spring Boot 3` · `FastAPI` · `Go` |
 | A process that consumes a queue/stream or runs background jobs | `worker` | `Celery` · `Sidekiq` · `Node.js` |
+| A change data capture, source or sink connector (a `connector.class`, a Debezium server) | `worker`, named as the connector it is; in a `cluster` group when its Kafka Connect or MSK Connect runtime is drawn | `Debezium` |
 | Cron, scheduled tasks, `@Scheduled`, Celery beat, CronJob | `scheduler` | `Kubernetes` |
 | Ingress, API gateway, BFF router: authenticates and routes by path | `gateway` | `Kong` · `AWS API Gateway` |
 | Something that spreads requests across instances of one service | `load-balancer` | `HAProxy` · `AWS ALB` |
 | A reverse or forward proxy, CDN, service-mesh sidecar | `proxy` | `NGINX` · `Envoy` · `Cloudflare` |
+| A connection pooler or database proxy, between services and their database (`pgbouncer`, `proxysql`, an `aws_db_proxy`) | `database-proxy` | `PgBouncer` · `Amazon RDS Proxy` · `ProxySQL` |
 | A firewall or WAF: rules on which traffic may pass | `firewall` | `AWS WAF` · `Azure Firewall` |
 | A serverless function: Lambda, Cloud Functions, an edge function | `function` | `AWS Lambda` |
 | A machine or VM, when the machine is the point (what runs on it is a `service`) | `server` | `Amazon EC2` |
@@ -77,6 +79,8 @@ right most of the time. Set it when the code says something more specific:
 | Evicts cache entries | service → cache | `invalidates` | |
 | Searches / indexes | service → search-index | `searches` · `indexes` | |
 | Moves data between stores (ETL, replication, CDC) | store → store | `ingests` · `replicates` · `cdc` · `transforms` | |
+| A connector reads a database's change log | store → worker | `cdc` | |
+| Opens its connections at a pooler, which holds the few to the database | service → database-proxy → store | leave it out | |
 | Dead-letters messages its consumer keeps rejecting (SQS redrive, RabbitMQ DLX, Service Bus) | queue → dead-letter-queue | `deadLetters` (+ `deliveryAttempts`) | |
 | Parks a record it can't process (stream consumers only) | worker → dead-letter-queue | `deadLetters` (+ `deliveryAttempts`) | |
 | A scheduler starts a job | scheduler → worker/service | `triggers` | |

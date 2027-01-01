@@ -8,10 +8,10 @@ import { measureDrawn, type DrawnBoxes } from '../canvas/drawnBoxes';
 import { headingTo, settle as settleCamera, settled } from '../canvas/liveCamera';
 import { betweenRooms, cross } from '../commands/presentation';
 import { flowIsPlayable } from '../document/flow';
+import { drawnLookup, shownNodes } from '../document/folding';
 import type { Bounds } from '../document/geometry';
 import type { DraftEdge, DraftFlow, DraftNode, DraftViewport } from '../document/types';
 import { clamp } from '../lib/math';
-import { nodeIndex } from '../store/selectors';
 import { useEditorStore } from '../store/editorStore';
 import { useUiStore } from '../store/uiStore';
 import { flowOverviewBounds, roomContentBounds, stepComposition, toldOf } from './composition';
@@ -224,7 +224,7 @@ export function useFlowPlayback({ reader = false }: { reader?: boolean } = {}): 
   const composeFor = useCallback(
     (target: FlowPlaybackStep, nodes: readonly DraftNode[]) => {
       const drawn = drawnFor(target);
-      return stepComposition(target, nodeIndex(nodes as DraftNode[]), drawn?.routes, drawn?.labels);
+      return stepComposition(target, drawnLookup(nodes), drawn?.routes, drawn?.labels);
     },
     [drawnFor],
   );
@@ -232,7 +232,7 @@ export function useFlowPlayback({ reader = false }: { reader?: boolean } = {}): 
   const toldFor = useCallback(
     (target: FlowPlaybackStep, nodes: readonly DraftNode[]) => {
       const drawn = drawnFor(target);
-      return toldOf(target, nodeIndex(nodes as DraftNode[]), drawn?.paths, drawn?.labels);
+      return toldOf(target, drawnLookup(nodes), drawn?.paths, drawn?.labels);
     },
     [drawnFor],
   );
@@ -573,7 +573,7 @@ export function useFlowPlayback({ reader = false }: { reader?: boolean } = {}): 
       const editor = useEditorStore.getState();
       const { active, flowId, outer } = editor.flowPlayback;
       if (!active || flowId !== null || !outer?.length) return;
-      const room = landingCamera(editor.document.nodes, { width: viewWidth, height: viewHeight }, null, editor.path.length > 0);
+      const room = landingCamera(shownNodes(editor.document.nodes), { width: viewWidth, height: viewHeight }, null, editor.path.length > 0);
       if (!room) return;
       intended.current = null;
       // Back to the whole of something, as a flow's own overview is.

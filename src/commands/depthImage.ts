@@ -7,7 +7,7 @@ import { deviceHand } from '../theme/deviceHand';
 import { deviceStyle } from '../store/styleStore';
 import type { RoomShown } from '../presentation/shown';
 
-export type RoomImageOptions = Pick<ExportOptions, 'theme' | 'preset' | 'deviceStyle' | 'selectedFlowId' | 'proposedEdges'> & {
+export type RoomImageOptions = Pick<ExportOptions, 'theme' | 'preset' | 'deviceStyle' | 'selectedFlowId' | 'proposedEdges' | 'classes'> & {
   /** The room as the audience is seeing it (`presentation/shown.ts`): the strength each part is
    *  drawn at, and a key standing for all of it. Without one the room is drawn plainly. */
   shown?: Pick<RoomShown, 'key' | 'node' | 'edge'>;
@@ -54,6 +54,7 @@ export async function createRoomImage(
     options.theme ?? theme, options.preset ?? preset, options.selectedFlowId, options.shown?.key,
     // Whether a connector is drawn as proposed can depend on another room (`proposedIn(file)`).
     options.proposedEdges ? room.edges.filter((edge) => options.proposedEdges!.has(edge.id)).map((edge) => edge.id) : null,
+    options.classes ?? null,
     // A style is the same object until it changes, so its key stands for all of it.
     resolveStyle(room.style ?? mine, options.preset ?? preset).key,
   ]);

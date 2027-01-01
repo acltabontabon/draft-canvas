@@ -36,6 +36,7 @@ const NAMES: Record<NodeCategory, string> = {
   artifact: 'Artifact',
   loadBalancer: 'Load Balancer',
   proxy: 'Proxy',
+  databaseProxy: 'Database Proxy',
   firewall: 'Firewall',
   internet: 'Internet',
   webApp: 'Web App',

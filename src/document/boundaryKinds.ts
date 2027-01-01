@@ -53,8 +53,13 @@ export interface ClusterProduct {
   aliases: readonly string[];
   /** What it carries, where that is one thing: a Kafka cluster holds streams, a RabbitMQ one queues. */
   holds?: 'stream' | 'queue';
+  /**
+   * It runs the connectors of a data pipeline. Those are Workers with names of their own, so the
+   * cluster is somewhere to run and carries nothing itself: an arrow ends at the connector in it.
+   */
+  runs?: 'connectors';
   /** What its members are called, where there is a number of them to state. */
-  members?: 'broker' | 'node';
+  members?: 'broker' | 'node' | 'worker';
   /** The product whose logo it wears, when its own is not in the catalogue. */
   logo?: string;
 }
@@ -66,6 +71,8 @@ export const CLUSTER_PRODUCTS: readonly ClusterProduct[] = [
   { name: 'Redpanda', aliases: [], holds: 'stream', members: 'broker' },
   { name: 'RabbitMQ', aliases: ['rabbit mq'], holds: 'queue', members: 'broker' },
   { name: 'Amazon MQ', aliases: ['aws mq'], holds: 'queue', members: 'broker' },
+  { name: 'Kafka Connect', aliases: ['apache kafka connect', 'confluent connect'], runs: 'connectors', members: 'worker', logo: 'Apache Kafka' },
+  { name: 'Amazon MSK Connect', aliases: ['msk connect', 'aws msk connect'], runs: 'connectors', members: 'worker', logo: 'Apache Kafka' },
   { name: 'Kubernetes', aliases: ['k8s'], members: 'node' },
   { name: 'Amazon EKS', aliases: ['eks', 'aws eks', 'elastic kubernetes service'], members: 'node', logo: 'Kubernetes' },
   { name: 'Google Kubernetes Engine', aliases: ['gke', 'google gke'], members: 'node', logo: 'Kubernetes' },
@@ -84,6 +91,12 @@ export function clusterProduct(technology: string | undefined): ClusterProduct |
 
 type ClusterLike = Pick<DraftNode, 'type' | 'boundaryPreset' | 'technology' | 'replicas'>;
 
+/** Whether a cluster is one divided into namespaces: a Kubernetes one, by whichever name it runs. */
+export function hasNamespaces(node: ClusterLike): boolean {
+  const product = isCluster(node) ? clusterProduct(node.technology) : undefined;
+  return product !== undefined && (product.name === 'Kubernetes' || product.logo === 'Kubernetes');
+}
+
 export const isCluster = (node: Pick<DraftNode, 'type' | 'boundaryPreset'>): boolean => node.type === 'group' && node.boundaryPreset === 'cluster';
 
 /** What a cluster carries, read from its product. A cluster of an unknown product says nothing. */
@@ -91,8 +104,20 @@ export function clusterHolds(node: ClusterLike): 'stream' | 'queue' | undefined 
   return isCluster(node) ? clusterProduct(node.technology)?.holds : undefined;
 }
 
+/** A runtime by the only thing it was said to be: its name. */
+const RUNTIME_NAME = /\b(connector|connect) runtime\b|\b(kafka|msk) connect\b/i;
+
+/**
+ * Whether a cluster is where connectors run, for what to offer inside it: by its product, or by its
+ * name while it names none. Nothing else is read from that name (`technologyRead` says why).
+ */
+export function runsConnectors(node: ClusterLike & Pick<DraftNode, 'text'>): boolean {
+  if (!isCluster(node)) return false;
+  return node.technology ? clusterProduct(node.technology)?.runs === 'connectors' : RUNTIME_NAME.test(node.text ?? '');
+}
+
 /** What a cluster's members are called, or `undefined` where nobody is asked how many there are. */
-export function clusterMembers(node: ClusterLike): 'broker' | 'node' | undefined {
+export function clusterMembers(node: ClusterLike): 'broker' | 'node' | 'worker' | undefined {
   if (!isCluster(node)) return undefined;
   const product = clusterProduct(node.technology);
   return product ? product.members : 'node';
@@ -112,11 +137,27 @@ export function clusterCount(node: ClusterLike): string | undefined {
  */
 export function technologyRead(node: DraftNode, byId: ReadonlyMap<string, DraftNode>): string | undefined {
   if (node.technology || node.type !== 'queue') return node.technology;
+  const cluster = clusterRound(node, byId);
+  return cluster && clusterHolds(cluster) ? cluster.technology : undefined;
+}
+
+/** The innermost cluster a shape stands in. */
+function clusterRound(node: DraftNode, byId: ReadonlyMap<string, DraftNode>): DraftNode | undefined {
   const seen = new Set<string>();
   for (let at = node.parentId; at && !seen.has(at); at = byId.get(at)?.parentId) {
     seen.add(at);
     const boundary = byId.get(at);
-    if (boundary && isCluster(boundary)) return clusterHolds(boundary) ? boundary.technology : undefined;
+    if (boundary && isCluster(boundary)) return boundary;
   }
   return undefined;
+}
+
+/**
+ * What a Queue is called when several are counted. A log in a messaging cluster is a topic to everyone who
+ * runs one, and "Add topic" is what the app says there; on its own it is a stream.
+ */
+export function queueWord(node: DraftNode, byId: ReadonlyMap<string, DraftNode>): 'queue' | 'topic' | 'stream' {
+  if (node.queueKind !== 'stream') return node.queueKind ?? 'queue';
+  const cluster = clusterRound(node, byId);
+  return cluster && (!cluster.technology || clusterHolds(cluster) === 'stream') ? 'topic' : 'stream';
 }

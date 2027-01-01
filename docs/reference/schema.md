@@ -11,7 +11,7 @@ the same shape.
 | Field | Contents |
 | --- | --- |
 | `format` | Always `"draft-canvas"` |
-| `version` | Format version, currently **44** (`CURRENT_VERSION`) |
+| `version` | Format version, currently **45** (`CURRENT_VERSION`) |
 | `metadata` | `id`, `title`, `createdAt`, `updatedAt`, optional `projectId`, optional `origin` (`starter`, `sha256`: the gallery starter it began as) |
 | `nodes`, `edges`, `flows`, `viewport` | The top-level graph |
 | `ink` | Optional handwritten strokes (`DraftInk`). Absent when there are none |
@@ -141,6 +141,20 @@ the same shape.
   Kafka cluster are Queues inside it, with no technology of their own. The five kinds from `zone` to
   `cluster`, these two fields on a Boundary, and the connector meanings `enters` and `leaves` came
   with v44.
+- A Boundary may carry `folded` (`{ width, height }`): it is drawn collapsed, and this is the size it
+  opens to. `width` and `height` are then the card's own, so whatever reads a box meets the card.
+  Everything inside keeps its place, its connectors and its steps, and is read as before: only what
+  is drawn changes (`src/document/folding.ts`). A size that cannot be read is dropped, which leaves
+  the Boundary open at the card's size and nothing hidden. It came with v45.
+- An architecture shape or a Boundary may carry `classifications`: what a person declares it to be, as
+  an object of names and values (`{ "Security zone": "CDE" }`), at most 8, each name and value one line
+  of at most 40 characters. The keys are written in alphabetical order. A diagram has no list of them:
+  which names and values there are is read from the elements (`src/classifications/names.ts`), so
+  nothing can point at one that is gone. Two spellings that differ only in case are one name. They are
+  shared by every drawing of one part, never inferred, and mean nothing to any analysis. Whether they
+  are shown is not in the file. They came with v45.
+- The Service kind `database-proxy` came with v45. A diagram that drew PgBouncer as a `proxy` keeps
+  that kind.
 - A Boundary may carry `failureDomain`: what fails together inside it (`zone`, `region`,
   `datacenter`, `site`, `rack`, `host`, `cluster`, or the person's own word, at most 24 characters).
   It is apart from `boundaryPreset`, which is only how the Boundary looks, and a Boundary without it
@@ -228,6 +242,7 @@ From `LIMITS` in `src/document/limits.ts`:
 | `maxLabelLength` (a step's caption) / `maxStepNoteLength` | 500 / 2,000 |
 | `maxOpenPoints` / `maxOpenPointTargets` | 200 / 40 |
 | `maxSources` / `maxSourceNameLength` | 24 / 80 |
+| `maxClassifications` / `maxClassificationLength` | 8 per element / 40 |
 | `maxWaypointsPerEdge` | 32 |
 | `maxSequenceParticipants` / `maxSequenceItems` | 40 / 600 |
 | `maxSequenceDepth` / `maxSequenceOperands` / `maxSequenceGroups` | 8 / 12 / 20 |

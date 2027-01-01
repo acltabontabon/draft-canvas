@@ -372,6 +372,8 @@ describe('contextMenuCommandsFor — an edge', () => {
     expect(types).toEqual([
       'header',
       'edit-text',
+      // Between a service and a database, what often stands there.
+      'insert-pooler',
       'sep',
       'edge-reverse',
       'edge-async',
@@ -444,6 +446,7 @@ describe('contextMenuCommandsFor — a boundary', () => {
       'bring-to-front',
       'send-to-back',
       'lock-position',
+      'put-in-boundary',
       'sep',
       'spotlight',
       'sep',

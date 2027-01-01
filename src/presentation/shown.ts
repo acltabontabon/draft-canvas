@@ -13,6 +13,7 @@
  * Pure. Nothing here is stored or exported: an export of a diagram never passes these.
  */
 import { edgeTierInPlayback, nodeTierInPlayback } from '../document/flow';
+import { tierDrawn } from '../document/folding';
 import { playbackFlowOf } from '../document/sequenceFlow';
 import type { DraftDocument, DraftEdge, DraftNode } from '../document/types';
 import type { FlowPlaybackState } from '../store/editorStore';
@@ -63,7 +64,7 @@ export function roomShown(state: Told): RoomShown {
     key: `told:${flowPlayback.flowId ?? ''}:${flowPlayback.step}:${unseen}`,
     node: (node) => {
       if (context?.containing.has(node.id)) return undefined;
-      const tier = nodeTierInPlayback(flow, document.edges, node.id, flowPlayback);
+      const tier = tierDrawn(document.nodes, node.id, (id) => nodeTierInPlayback(flow, document.edges, id, flowPlayback));
       if (tier === 'active') return undefined;
       if (tier === 'shown') return SHOWN_TIERS.node.shown;
       return context?.crossed.has(node.id) ? SHOWN_TIERS.node.crossed : SHOWN_TIERS.node.hidden;

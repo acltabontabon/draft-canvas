@@ -1,10 +1,13 @@
 import { playbackFlowOf } from '../document/sequenceFlow';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import { flushSync } from 'react-dom';
+import { useShallow } from 'zustand/react/shallow';
 import { NodeResizer, useReactFlowStoreApi, useUpdateNodeInternals, type NodeProps, type OnResizeStart } from '@xyflow/react';
 import { namedKey } from '../commands/chords';
 import { builtInKeyStands } from '../commands/keymap';
 import { displayNameFor, maxSizeFor } from '../document/factory';
+import { canCollapse } from '../document/collapse';
+import { foldedInside, isFolded, openPointsDrawn, tierDrawn } from '../document/folding';
 import { lensNodeTier, nodeTierInPlayback, type ExplainTier } from '../document/flow';
 import { REVEAL_MOST_MS } from '../camera/moves';
 import { boundaryOffer, type BoundaryOffer } from '../lib/boundaryOffer';
@@ -13,6 +16,7 @@ import { motionMs, prefersReducedMotion } from '../lib/motion';
 import { nodeBuildUp, nodeRevealWait, type RevealWait } from '../presentation/buildUp';
 import { stepContextOf } from '../presentation/stepContext';
 import { arrivalFor, waitForArrival } from '../presentation/stepSignal';
+import { ClassTag } from './ClassTag';
 import { useHeldForLanding } from './buildUpArrival';
 import { selectionFlipped } from './bulkSelection';
 import { normalizeNoteText } from '../document/noteText';
@@ -33,7 +37,11 @@ import {
   naturalNoteHeight,
   naturalTextHeight,
   noteLayout,
-  textPaddingOf, describeSequenceFrame, sequenceLayoutFor } from '../nodes/describe';
+  textPaddingOf,
+  describeSequenceFrame,
+  sequenceLayoutFor,
+  boundaryHeaderTextBox,
+} from '../nodes/describe';
 import { SequenceOverlay } from './sequence/SequenceOverlay';
 import { SequenceStepLayer } from './sequence/SequenceStepLayer';
 import { activeTextEditor, handleMarkdownKey } from './textEditor';
@@ -51,10 +59,10 @@ import { beginResize, cancelResize, endResize, resizeInHand } from './resizeGest
 import { minResizeSizeFor } from './resizeSnap';
 import { FONTS, LINE_HEIGHTS, cssFont } from '../render/text/fonts';
 import type { Shape } from '../render/displayList';
+import { tagShown } from '../store/classView';
 import { isNodeFocused, lensFlow, useEditorStore, type EditorStore } from '../store/editorStore';
 import { holdWords, letGoOfWords } from '../store/wordsInHand';
 import { accentOf, type Theme } from '../render/theme/tokens';
-import { selectNode } from '../store/selectors';
 import { junctionPeerCount } from '../store/junctions';
 import { drawingPeerCount } from '../store/appearances';
 import { focusedSet } from '../store/standing';
@@ -68,7 +76,9 @@ import { useThemeValue } from '../theme/useTheme';
 import { SvgSurface } from './SvgSurface';
 import { layerBehind } from './insideMark';
 import { emphasisColorOf, emphasisOf } from './emphasis';
-import { outageNodeReading } from '../store/outage';
+import { anyDrawn, drawnNode, ofDrawn } from '../store/drawn';
+import { outageNodeReading, outageOfMany } from '../store/outage';
+import { FOLD_ROOM, FoldToggle } from './FoldToggle';
 import { OpenPointMarker } from './OpenPointMarker';
 import { unresolvedOpenPointsFor } from '../document/openPoints';
 import { attachmentTabWidth, markerRail, RAIL_SIZE } from '../document/markerRail';
@@ -96,7 +106,9 @@ import { presentationScope, toggledReveal } from '../presentation/presentationAt
 const EMPHASIS_BLEED = 12;
 
 export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, height }: NodeProps) {
-  const node = useEditorStore((state) => selectNode(state.document, id));
+  // As it is drawn: a collapsed boundary with the words for what it holds.
+  const node = useEditorStore((state) => drawnNode(state, id));
+  const folded = isFolded(node);
   const mode = useEditorStore((state) => state.mode);
   // Whether the diagram is being drawn (`store/authoring.ts`): two booleans, so a shape re-renders
   // only when the answer changes. `mode` is asked only by what presenting itself changes.
@@ -105,11 +117,11 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
   // change, and only the nodes whose tier actually flips re-render.
   const explainTier = useEditorStore((state) => explainTierFor(state, id));
   // A flow built up as it is told: not in the picture yet, or just come into it (`presentation/buildUp.ts`).
-  const toldBuildUp = useEditorStore((state) => nodeBuildUp(state, id));
+  const toldBuildUp = useEditorStore((state) => buildUpOfDrawn(state, id));
   // A shape an arriving connector points at appears as the line reaches it, not ahead of it. Only
   // on the way in (unseen, then arriving), and let go of once the reveal is over, so nothing the
   // step does afterwards is held back by it.
-  const revealWait = useEditorStore((state) => nodeRevealWait(state, id));
+  const revealWait = useEditorStore((state) => ofDrawn(state, id, (each) => nodeRevealWait(state, each)));
   // The step a walkthrough lands on in a new room mounts this shape already arriving. One that
   // waits for a line is kept out of the picture until the room has landed and then comes in as
   // below (`buildUpArrival.ts`); one that waits for nothing is simply there with the room.
@@ -139,18 +151,18 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
   });
   // How the step's signal lands here (`presentation/interaction.ts`): a string, and `null` for
   // every shape nothing is on its way to.
-  const arrival = useEditorStore((state) => arrivalFor(state, id));
+  const arrival = useEditorStore((state) => ofDrawn(state, id, (each) => arrivalFor(state, each)));
   // Where the connector on its way here waits for another of the step to land first, the answer
   // waits with it: a number, 0 for nearly every shape.
-  const arrivalWait = useEditorStore((state) => waitForArrival(state, id));
+  const arrivalWait = useEditorStore((state) => ofDrawn(state, id, (each) => waitForArrival(state, each) || null) ?? 0);
   // A step landed on in another room is told when the room is there (see `DraftEdgeView`): the
   // arrival is keyed again as the room lands, so it answers the signal that then sets off.
   // `false` for every shape nothing is on its way to, so a room change re-renders only those.
   const heldForLanding = useUiStore((state) => emphasisKey !== null && emphasisKey !== 'source' && state.presentation.crossing);
   // During an outage walk: what the outage does to this shape — a string out of the room's one
   // memoized reading (`store/outage.ts`), so only the shapes whose state changes re-render.
-  const outageReading = useEditorStore((state) => outageNodeReading(state, id));
-  const focused = useEditorStore((state) => isNodeFocused(state.focus, id));
+  const outageReading = useEditorStore((state) => outageOfDrawn(state, id));
+  const focused = useEditorStore((state) => anyDrawn(state, id, (each) => isNodeFocused(state.focus, each)));
   const lensMember = useEditorStore((state) => lensMemberFor(state, id));
   const theme = useThemeValue();
   const lensAccent = useEditorStore((state) => lensAccentFor(state, theme, id));
@@ -184,7 +196,7 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
   const editRequested = useUiStore((state) => state.editRequestId === id);
   // Identity-stable out of a per-document index (`unresolvedIndex`), so this costs every node one
   // map lookup per store update and re-renders only the nodes whose own points changed.
-  const openPoints = useEditorStore((state) => unresolvedOpenPointsFor(state.document.openPoints, { kind: 'node', id }));
+  const openPoints = useEditorStore((state) => unresolvedOpenPointsFor(openPointsDrawn(state.document), { kind: 'node', id }));
   // A linked Junction (`DraftNode.link`): how many other places its group is drawn in, and whether
   // its group is the one being pointed out. Two lookups each, and constant for every other shape
   // (`store/junctions.ts`). Canvas chrome only: an export draws the Junction and its label.
@@ -194,6 +206,11 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
   // comparison for a shape that is its own thing, two lookups for one that is not
   // (`store/appearances.ts`). Canvas chrome only, like the ring: no export draws the mark.
   const samePeers = useEditorStore((state) => drawingPeerCount(state, node?.same));
+  // An open boundary with something in it: one lookup, and none for any other shape.
+  const foldable = useEditorStore((state) => node?.type === 'group' && canCollapse(state.document, node));
+  // What it is declared to be, while that is shown: nothing is read of any shape until then.
+  const classView = useUiStore((state) => state.classView);
+  const classTag = useEditorStore(useShallow((state) => (classView && node ? tagShown(state, classView, node) : undefined)));
   // Beside the one selected member of its set: one lookup, and none for a shape in no set.
   const standsWithSelected = useEditorStore((state) => (node?.standsWith ? focusedSet(state) === node.standsWith : false));
 
@@ -514,6 +531,12 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
   // Position-locked (`DraftNode.held`), where the diagram can be edited: the only place it shows.
   const held = node?.held === true && !readOnly;
 
+  // A name that runs to the end of the header is read whole: the button to collapse it stands under the header then.
+  const nameEnd = useMemo(() => {
+    const words = foldable && liveNode ? boundaryHeaderTextBox(liveNode, describeContext(theme, diagramStyle)) : undefined;
+    return words ? words.x + words.width : 0;
+  }, [foldable, liveNode, theme, diagramStyle]);
+
   // The same geometry the display list above was drawn from (it is kept by the sequence's identity),
   // so every target sits exactly on what it is for.
   const sequenceLayout = useMemo(
@@ -529,16 +552,16 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
   // every document edit the user makes next into more of the same "in progress" gesture, with no
   // history entry created for any of them, until an unrelated resize happened to close it.
   useEffect(() => {
-    // A position lock takes the handles away the same way (`node.held`, below).
+    // A position lock takes the handles away the same way (`node.held`, below), and so does collapsing.
     // Nobody chose the size it had then, so the shape goes back to the one it has.
-    if ((readOnly || held) && resizing) {
+    if ((readOnly || held || folded) && resizing) {
       cancelResize();
       endResize();
       useEditorStore.getState().endInteraction();
       useUiStore.getState().setInteractionActive(false);
       setResizing(false);
     }
-  }, [readOnly, held, resizing]);
+  }, [readOnly, held, folded, resizing]);
   // Same bracket, closed from the other direction: the node itself unmounting mid-resize (deleted
   // by a key press, or by undo in another path) also skips `onResizeEnd`.
   useEffect(() => {
@@ -636,8 +659,9 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
   const insideCount = node.inside?.nodes.length ?? 0;
   // One row for every mark the shape carries above its corner, so none lands on another.
   const rail = markerRail(
-    // Its kind decides whether its technology mark stands in the rail or by its glyph.
-    { type: node.type, width: effectiveWidth, serviceKind: node.serviceKind, componentKind: node.componentKind },
+    // Its kind decides whether its technology mark stands in the rail or by its glyph, and a collapsed
+    // boundary is marked above its corner, which holds the button that opens it.
+    { type: node.type, width: effectiveWidth, serviceKind: node.serviceKind, componentKind: node.componentKind, folded: node.folded },
     {
       technology: Boolean(liveNode && nodeTechnologyIcon(liveNode)),
       attachments: attachmentCount,
@@ -654,11 +678,12 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
       // so without this a screen reader reaches an unnamed box. `group`, not `img`: the attachment
       // chip and the text field inside stay reachable.
       role="group"
-      aria-label={nodeReading(node)}
+      aria-label={classTag ? `${nodeReading(node)}, ${classTag.text}` : nodeReading(node)}
       // Not in a built-up picture yet, so not in the tree either: the stylesheet hides it once its
       // fade has run (`canvas.css`, "build-up"), and this says so from the first moment.
       aria-hidden={buildUp === 'unseen' ? true : undefined}
       data-type={node.type}
+      data-collapsed={folded ? 'true' : undefined}
       data-selected={selected ? 'true' : undefined}
       data-explain-active={explainTier === 'active' ? 'true' : undefined}
       data-explain-shown={explainTier === 'shown' ? 'true' : undefined}
@@ -742,8 +767,9 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
           <span className="dc-same-mark" aria-hidden="true" />
         </>
       )}
-      {/* A position-locked shape has no handles to pull: its size is part of what the lock keeps. */}
-      {!readOnly && !held && (
+      {/* A position-locked shape has no handles to pull: its size is part of what the lock keeps. Nor has a
+          collapsed boundary, which is as big as its words. */}
+      {!readOnly && !held && !folded && (
         <NodeResizer
           isVisible={Boolean(selected) && !sequenceEditing}
           minWidth={min.width}
@@ -762,6 +788,16 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
         <div className="dc-resize-indicator">
           {effectiveWidth} × {effectiveHeight}
         </div>
+      )}
+
+      {(folded || foldable) && !readOnly && !held && !editing && (
+        <FoldToggle
+          id={node.id}
+          name={displayNameFor(node)}
+          folded={folded}
+          selected={Boolean(selected)}
+          at={folded ? 'end' : nameEnd > node.width - FOLD_ROOM ? 'under' : openPoints.length > 0 ? 'beside' : 'end'}
+        />
       )}
 
       {isCode && (
@@ -814,6 +850,17 @@ export const DraftNodeView = memo(function DraftNodeView({ id, selected, width, 
             {layer}
           </SvgSurface>
         </span>
+      )}
+
+      {classTag && !capsule && (
+        <ClassTag
+          tag={classTag}
+          node={node}
+          width={effectiveWidth}
+          technology={Boolean(liveNode && nodeTechnologyIcon(liveNode))}
+          attachments={attachmentCount}
+          openPoints={openPoints.length > 0}
+        />
       )}
 
       {attachmentCount > 0 && (
@@ -1239,15 +1286,15 @@ function explainTierFor(state: EditorStore, id: string): ExplainTier {
   if (stepContextOf(state)?.containing.has(id)) return 'active';
   if (!state.flowPlayback.active || !state.flowPlayback.flowId) return 'hidden';
   const flow = playbackFlowOf(state.document, state.flowPlayback.flowId, state.flowPlayback.sequenceNodeId, state.flowPlayback.walk);
-  return nodeTierInPlayback(flow, state.document.edges, id, state.flowPlayback);
+  return tierDrawn(state.document.nodes, id, (each) => nodeTierInPlayback(flow, state.document.edges, each, state.flowPlayback));
 }
 
 /** What this node is to the step being explained — see `stepContextOf`. */
 function explainRoleFor(state: EditorStore, id: string): 'source' | 'target' | 'both' | 'crossed' | null {
   const context = stepContextOf(state);
   if (!context) return null;
-  const source = context.sources.has(id);
-  const target = context.targets.has(id);
+  const source = anyDrawn(state, id, (each) => context.sources.has(each));
+  const target = anyDrawn(state, id, (each) => context.targets.has(each));
   if (source && target) return 'both';
   if (target) return 'target';
   if (source) return 'source';
@@ -1258,7 +1305,7 @@ function explainRoleFor(state: EditorStore, id: string): 'source' | 'target' | '
  *  suppressed whenever Presentation or Focus already own the dimming. */
 function lensMemberFor(state: EditorStore, id: string): boolean {
   const flow = lensFlow(state);
-  return flow ? lensNodeTier(flow, state.document.edges, id) === 'member' : false;
+  return flow ? anyDrawn(state, id, (each) => lensNodeTier(flow, state.document.edges, each) === 'member') : false;
 }
 
 /** A member node's ring colour while lensed, if its flow has one set — mirrors the accent tint
@@ -1266,8 +1313,22 @@ function lensMemberFor(state: EditorStore, id: string): boolean {
  *  neutral border token in CSS) when the flow has no accent, or the node isn't a member. */
 function lensAccentFor(state: EditorStore, theme: Theme, id: string): string | undefined {
   const flow = lensFlow(state);
-  if (!flow?.accent) return undefined;
-  const isMember = lensNodeTier(flow, state.document.edges, id) === 'member';
-  return isMember ? accentOf(theme, flow.accent).chip : undefined;
+  return flow?.accent && lensMemberFor(state, id) ? accentOf(theme, flow.accent).chip : undefined;
+}
+
+/** How far a built-up telling has brought this shape in: a collapsed boundary is there as soon as anything in it is. */
+function buildUpOfDrawn(state: EditorStore, id: string): ReturnType<typeof nodeBuildUp> {
+  const own = nodeBuildUp(state, id);
+  const inside = own === null ? undefined : foldedInside(state.document.nodes).get(id);
+  if (!inside) return own;
+  const all = [own, ...inside.map((each) => nodeBuildUp(state, each))];
+  return all.includes(null) ? null : all.includes('arriving') ? 'arriving' : 'unseen';
+}
+
+/** What an outage does to this shape, or to what is inside it while it is a collapsed boundary. */
+function outageOfDrawn(state: EditorStore, id: string): ReturnType<typeof outageNodeReading> {
+  const own = outageNodeReading(state, id);
+  const inside = own === null ? undefined : foldedInside(state.document.nodes).get(id);
+  return inside ? outageOfMany([own, ...inside.map((each) => outageNodeReading(state, each))]) : own;
 }
 

@@ -132,6 +132,14 @@ describe('rank — the roadmap abbreviations', () => {
     expect(lengths).toEqual([...lengths].sort((a, b) => a - b));
   });
 
+  it('takes a name typed to its end over a longer one that begins with it, however often that one is used', () => {
+    const entries = [entry('Add Internet Gateway'), entry('Add Internet')];
+    const used = (candidate: CommandOption) => (candidate.title === 'Add Internet Gateway' ? 2.5 : 0);
+    for (const query of ['internet', 'add internet', ' Internet ']) expect(rank(query, entries, used)[0]!.entry.title, query).toBe('Add Internet');
+    // Not typed out yet, it may still be either.
+    expect(rank('intern', entries, used)[0]!.entry.title).toBe('Add Internet Gateway');
+  });
+
   it('applies a caller-supplied bonus without reordering a clearly better text match', () => {
     const rows = rank('spot', CATALOG, (candidate) => (candidate.title === 'Add Note' ? 1 : 0));
     expect(rows[0]!.entry.title).toBe('Spotlight selection');

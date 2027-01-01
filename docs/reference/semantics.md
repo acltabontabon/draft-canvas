@@ -19,6 +19,7 @@ keyed by:
 | `service` | Service shape, `serviceKind` of `generic`, `api` or `server` |
 | `external` / `worker` / `scheduler` / `gateway` | Service with that `serviceKind` |
 | `loadBalancer` / `proxy` / `firewall` | Service with `serviceKind` `load-balancer`, `proxy` or `firewall` |
+| `databaseProxy` | Service with `serviceKind: 'database-proxy'` (PgBouncer, Amazon RDS Proxy, ProxySQL) |
 | `webApp` / `mobileApp` / `function` | Service with `serviceKind` `web-app`, `mobile-app` or `function` |
 | `internet` | Service with `serviceKind: 'internet'`: no rows and no fold, so a line at it says only what someone writes on it |
 | `component` | Component shape, `componentKind` of `generic`, `module` or `adapter` |
@@ -37,7 +38,7 @@ keyed by:
 
 A pairing without its own row borrows one (`capabilityFor`):
 
-- `loadBalancer`, `proxy` and `firewall` read as `gateway`; `webApp`, `mobileApp` and `function` as
+- `loadBalancer`, `proxy`, `databaseProxy` and `firewall` read as `gateway`; `webApp`, `mobileApp` and `function` as
   `service`; and `config`, `secret`, `certificate`, `package`, `schema`, `policy` and `model` as
   `artifact` (`baseCategory`). Only their captions differ, and the few rows below that name them.
 - `external`, `worker`, `scheduler`, `gateway` and `component` fold to `service`; `agent` and
@@ -122,6 +123,10 @@ is sparse on purpose: a pairing with no entry (Queue → Queue, Actor → Databa
 | Gateway → Search Index | dependsOn, searches, indexes | *(none)* | unusual |
 | Proxy → Object Storage | reads, dependsOn | reads | a CDN's origin; captioned "serves from". A Gateway or Load Balancer here keeps the nudge |
 | Proxy → File System | reads, dependsOn | reads | a web server's files; captioned "serves from" |
+| Proxy → Database | routes, reads, writes, query, dependsOn | routes | an ordinary proxy drawn as one; captioned "forwards queries to". A Gateway or Load Balancer here keeps the nudge |
+| Service → Database Proxy | calls, readsWrites, reads, writes, query, dependsOn | calls | captioned "connects through"; a chosen `reads` says "reads through" |
+| Database Proxy → Database | routes, query, reads, writes, readsWrites, dependsOn | routes | captioned "pools connections to"; `query` for a product that picks a database per query |
+| Database Proxy → Cache | routes, query, reads, writes, dependsOn | routes |  |
 | Firewall → Database | routes, dependsOn | routes | captioned "filters traffic to", in front of a store as of a service |
 | Firewall → Cache | routes, dependsOn | routes |  |
 | Firewall → File System | routes, dependsOn | routes |  |
@@ -145,8 +150,11 @@ is sparse on purpose: a pairing with no entry (Queue → Queue, Actor → Databa
 - Relations offered are suggestions; the inspector keeps a connector's current value selectable.
 - **Insert Worker** splices a Service between the Queue and Topic and re-infers both connectors.
 - "Dashed" rows set `defaultAsync`.
-- A technology can refine a default: a database drawn into a change-data-capture tool infers `cdc`
-  instead of `reads`.
+- What a shape is can refine a default (`refinementBetween`). A database drawn into a
+  change-data-capture tool, or into a shape whose name says CDC, change data capture or Debezium,
+  infers `cdc` instead of `reads`. Kafka Connect alone does not: it runs connectors that query tables
+  as readily as ones that read a log. ProxySQL, MaxScale, MySQL Router, vtgate and the Cloud SQL Auth
+  Proxy infer `query` ("forwards queries to") where any other database proxy pools connections.
 - Reconnecting, reversing, or changing a node's kind or technology re-infers only inferred
   relationships, and drops only a dash that inference added. Explicit choices are kept.
 
@@ -247,6 +255,8 @@ this view."
 | `queue-dead-letter` | secondary | Dead-Letter Queue | This queue has a consumer but no dead-letter path. |
 | `stream-consumer-dead-letter` | secondary | Dead-Letter Queue | This consumer reads a stream but has nowhere to park a record it cannot process. |
 | `gateway-route` | primary | API | This doesn’t pass anything on yet. |
+| `database-proxy-store` | primary | Data Store | This proxy doesn’t reach a database yet. |
+| `change-log-stream` | primary | Stream | The changes it reads don’t go anywhere yet. |
 | `scheduler-trigger-worker` | primary | Worker | This scheduler doesn’t trigger anything yet. |
 | `scheduler-trigger-service` | secondary | Service | Or a service, for work that is more than a job. |
 | `object-storage-fan-out-queue` | primary | Queue | Uploads here have nowhere to notify yet. |

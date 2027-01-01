@@ -4,6 +4,8 @@ import { createNode } from '../document/factory';
 import { clearSpotNear } from '../document/operations';
 import type { DraftNode } from '../document/types';
 import { seatOnLine } from '../edges/seat';
+import { isFloor } from '../document/folding';
+import { drawnNodes } from '../store/drawn';
 import { useEditorStore } from '../store/editorStore';
 import { presetInput } from '../store/presetInput';
 import { useUiStore } from '../store/uiStore';
@@ -72,9 +74,10 @@ export const CarriedShape = memo(function CarriedShape({
     if (!carried || !pane || pointerId === null) return;
     const { document } = useEditorStore.getState();
     const shape = createNode({ ...presetInput(carried, latest.current.theme), x: 0, y: 0, id: 'being-carried' });
-    const statics = document.nodes.map(({ x, y, width, height }) => ({ x, y, width, height }));
+    const shown = drawnNodes({ document });
+    const statics = shown.map(({ x, y, width, height }) => ({ x, y, width, height }));
     // A Boundary's own box holds the shapes it would space.
-    const spacing = document.nodes.filter((node) => node.type !== 'group');
+    const spacing = shown.filter((node) => !isFloor(node));
 
     const landingAt = (at: Spot): Landing => {
       const { connectorAt, getZoom, screenToFlowPosition } = latest.current;
@@ -87,7 +90,7 @@ export const CarriedShape = memo(function CarriedShape({
         return { centre: { x: seat.x + size.width / 2, y: seat.y + size.height / 2 }, guides: NO_GUIDES, into };
       }
       // A sequence takes it in where the pointer is.
-      if (shapeAt(document.nodes, point)?.type === 'sequence') return { centre: point, guides: NO_GUIDES, into: null };
+      if (shapeAt(shown, point)?.type === 'sequence') return { centre: point, guides: NO_GUIDES, into: null };
       const snap = snapBypassed() ? null : computeSnap(free, statics, snapReach(getZoom()).threshold, { spacing });
       const wanted = { ...free, x: free.x + (snap?.dx ?? 0), y: free.y + (snap?.dy ?? 0) };
       const spot = COVERS.has(shape.type) ? wanted : clearSpotNear(document, wanted);

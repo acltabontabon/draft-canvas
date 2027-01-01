@@ -30,6 +30,9 @@ no blank diagram to start; opening, importing and the example stay.
 - **Read a shape.** Tap or click a shape or a connector for its name, technology, description and
   links, what it reaches and what reaches it, and the flows it is in. **Look inside** opens the
   level drawn inside a shape; a linked Junction offers **Go to where it continues**.
+- **See classifications.** A diagram that has [classifications](shapes-and-connectors.md#classifications)
+  offers them in the bar: each shape is tagged and a legend counts them, lights one or shows what
+  runs between two.
 - **Go between levels.** **Contents** lists every level of the diagram and its shapes. Back and
   Forward retrace where you have been, as in the editor.
 - **Follow a flow.** A diagram with flows offers its walkthrough at the foot of the viewer.

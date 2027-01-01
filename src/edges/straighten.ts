@@ -1,5 +1,6 @@
 import { visibleEdges } from '../document/compensation';
 import { moveNodes } from '../document/operations';
+import { isFloor } from '../document/folding';
 import type { DraftDocument, DraftEdge, DraftNode } from '../document/types';
 import { connectorRoutes } from './connectorRoutes';
 import { NEAR_LEVEL, rectOf } from './routing';
@@ -81,7 +82,7 @@ export function straightenPositions(
   const edges = visibleEdges(graph.edges).filter((edge) => {
     const source = byId.get(edge.source);
     const target = byId.get(edge.target);
-    return source && target && edge.source !== edge.target && source.type !== 'group' && target.type !== 'group' && !edge.waypoints?.length;
+    return source && target && edge.source !== edge.target && !isFloor(source) && !isFloor(target) && !edge.waypoints?.length;
   });
   const degree = new Map<string, number>();
   for (const edge of edges) {
@@ -141,7 +142,7 @@ export function straightenPositions(
           if (group.has(other.id)) continue;
           const box = live(other.id);
           // A boundary the shape sits in is its frame, not something it bumps into.
-          if (other.type === 'group' && inside(node, box)) continue;
+          if (isFloor(other) && inside(node, box)) continue;
           if (overlapArea(moved, box) > overlapArea(node, box) + 0.01) return false;
         }
       }

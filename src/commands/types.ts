@@ -74,7 +74,7 @@ export interface CommandContext {
   /** `EditorScreen`'s own node factory, so a palette-created code card gets the same sample
    *  sizing. `autoEdit` (default `true`) opens the new node ready to name — every way of making a
    *  shape does, so pass `false` only where a command has its own reason not to. */
-  createAt: (preset: Preset, position: { x: number; y: number }, autoEdit?: boolean) => DraftNode | null;
+  createAt: (preset: Preset, position: { x: number; y: number }, autoEdit?: boolean, home?: { parentId?: string }) => DraftNode | null;
   /** Under the pointer, or in the middle of the view — same placement the single-key shortcuts use. */
   createAtPointer: (preset: Preset) => DraftNode | null;
   /** `EditorScreen`'s one way into a presentation, so the palette starts one exactly as the
@@ -97,6 +97,13 @@ export interface CommandStage {
    * chosen, and a picker it opens is that command's.
    */
   commands?: boolean;
+  /**
+   * Rows for what is typed, under the ones it finds: a name nothing has yet. Asked on every keystroke, so
+   * it is quick, and it leaves out what is already listed.
+   */
+  typed?: (query: string) => CommandOption[];
+  /** What the field says while it is empty, where "Filter…" would hide that something new can be typed. */
+  placeholder?: string;
 }
 
 export interface CommandOption {
@@ -114,6 +121,8 @@ export interface CommandOption {
    * command or starter that query has always meant.
    */
   handicap?: number;
+  /** Listed only in answer to what is typed: a row that would repeat what an unfiltered list already shows. */
+  whenTyped?: true;
   /**
    * The shape this row is about, as the toolbar draws it (a `ToolGlyph` id: `service`, `database`,
    * `boundary`): what a creation command makes, or the shape a jump goes to. Presentation only;

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { groupSelected, GROUP_KINDS } from '../src/commands/grouping';
-import { accentForKindChange, clusterCount, defaultBoundaryAccent, technologyRead } from '../src/document/boundaryKinds';
+import { accentForKindChange, clusterCount, defaultBoundaryAccent, runsConnectors, technologyRead } from '../src/document/boundaryKinds';
 import { growToHold } from '../src/document/boundaryFit';
 import { categoryOf, inferRelationship } from '../src/document/connectorSemantics';
 import { createDocument, createNode } from '../src/document/factory';
@@ -141,6 +141,29 @@ describe('an arrow and a boundary', () => {
   });
 });
 
+describe('where connectors run', () => {
+  it('is a place that counts its workers, never a broker, whichever product or none runs it', () => {
+    for (const runtime of [boundary('cluster', { technology: 'Kafka Connect', replicas: 3 }), boundary('cluster', { technology: 'Amazon MSK Connect', replicas: 3 })]) {
+      expect(clusterCount(runtime)).toBe('3 workers');
+      expect(categoryOf(runtime)).toBe('place');
+      expect(runsConnectors(runtime)).toBe(true);
+    }
+    expect(runsConnectors(boundary('cluster', { text: 'Connector Runtime' }))).toBe(true);
+    expect(runsConnectors(boundary('cluster', { text: 'MSK Connect' }))).toBe(true);
+    expect(runsConnectors(boundary('cluster', { text: 'Payments Kafka Connect' }))).toBe(true);
+    expect(runsConnectors(boundary('cluster', { technology: 'Amazon MSK' }))).toBe(false);
+    expect(runsConnectors(boundary('cluster', { text: 'Workers' }))).toBe(false);
+  });
+
+  it('says nothing about what is in it: a service there is no change log reader for being there', () => {
+    const runtime = store().addNode({ type: 'group', boundaryPreset: 'cluster', technology: 'Kafka Connect', x: 0, y: 0, width: 400, height: 300 });
+    const plain = store().addNode({ type: 'service', serviceKind: 'worker', text: 'Reports', x: 60, y: 80, parentId: runtime.id });
+    const orders = store().addNode({ type: 'database', databaseKind: 'sql', technology: 'PostgreSQL', text: 'Orders', x: 700, y: 80 });
+    expect(store().connect(plain.id, orders.id)?.semantic).not.toBe('cdc');
+    expect(store().connect(orders.id, plain.id)?.semantic).not.toBe('cdc');
+  });
+});
+
 describe('making and filling one', () => {
   it('adds topics under one another, growing the cluster, each one step', () => {
     const made = store().addNode({ type: 'group', x: 0, y: 0, width: 212, height: 180, boundaryPreset: 'cluster', technology: 'Amazon MSK' });
@@ -178,6 +201,39 @@ describe('making and filling one', () => {
     store().undo();
     expect(width()).toBe(400);
     expect(nodes().find((n) => n.id === a.id)!.x).toBe(210);
+  });
+
+  it('keeps the edges of one made inside another off that one\'s, and off its title', () => {
+    const box = (id: string) => nodes().find((n) => n.id === id)!;
+    const a = store().addNode({ type: 'service', x: 0, y: 0, text: 'A' });
+    const wrap = (id: string, kind: string) => {
+      store().setSelection({ nodes: [id], edges: [] });
+      groupSelected(GROUP_KINDS.find((entry) => entry.id === kind));
+      return store().selection.nodes[0]!;
+    };
+    const subnet = wrap(a.id, 'private-subnet');
+    const vpc = wrap(subnet, 'vpc');
+    const outside = { ...box(vpc) };
+    // Both were drawn snug round the one service, so a third between them has nowhere to stand.
+    const runtime = wrap(a.id, 'runtime');
+    expect([box(a.id).parentId, box(runtime).parentId, box(subnet).parentId]).toEqual([runtime, subnet, vpc]);
+    for (const [outer, inner] of [[box(vpc), box(subnet)], [box(subnet), box(runtime)]] as const) {
+      expect(inner.x - outer.x).toBeGreaterThanOrEqual(12);
+      expect(inner.y - outer.y).toBeGreaterThanOrEqual(32);
+      expect(outer.x + outer.width - inner.x - inner.width).toBeGreaterThanOrEqual(12);
+      expect(outer.y + outer.height - inner.y - inner.height).toBeGreaterThanOrEqual(12);
+    }
+    expect(box(a.id)).toMatchObject({ x: a.x, y: a.y });
+    store().undo();
+    expect(box(vpc)).toMatchObject({ x: outside.x, y: outside.y, width: outside.width, height: outside.height });
+  });
+
+  it('leaves one with room to spare as it was', () => {
+    const vpc = store().addNode({ type: 'group', x: 0, y: 0, width: 900, height: 600, boundaryPreset: 'network' });
+    const a = store().addNode({ type: 'service', x: 300, y: 200, text: 'A' });
+    store().setSelection({ nodes: [a.id], edges: [] });
+    groupSelected();
+    expect(nodes().find((n) => n.id === vpc.id)).toMatchObject({ x: 0, y: 0, width: 900, height: 600 });
   });
 
   it('never grows a locked one, nor over a shape that is not in it', () => {

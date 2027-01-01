@@ -2,6 +2,7 @@ import type { Edge, Node } from '@xyflow/react';
 import { handleIdForAnchor } from '../edges/routing';
 import type { DraftDocument, DraftEdge, DraftNode } from '../document/types';
 import { visibleEdges } from '../document/compensation';
+import { drawnEdges, isFloor, shownNodes } from '../document/folding';
 import { containsRect } from '../document/operations';
 import { connectorReading, nodeLookupOf } from '../nodes/readings';
 import { BULK } from './bulkSelection';
@@ -35,7 +36,8 @@ const SELECTED_LIFT = 1000;
  * that much lower, and rises among the boundaries only as `boundaryLift` says.
  */
 function zIndexOf(node: DraftNode, selected: boolean, lift: BoundaryLift): number {
-  if (node.type !== 'group') return node.z;
+  // A collapsed one is a shape: it has nothing in front of it to stay behind.
+  if (!isFloor(node)) return node.z;
   return node.z + BOUNDARY_Z + (lift.ids.has(node.id) ? lift.by : 0) - (selected ? SELECTED_LIFT : 0);
 }
 
@@ -60,9 +62,9 @@ const NO_LIFT: BoundaryLift = { ids: new Set(), by: 0 };
  */
 function boundaryLift(nodes: readonly DraftNode[], selectedNodes: ReadonlySet<string>): BoundaryLift {
   if (selectedNodes.size === 0 || selectedNodes.size >= BULK) return NO_LIFT;
-  const selected = nodes.filter((node) => node.type === 'group' && selectedNodes.has(node.id));
+  const selected = nodes.filter((node) => isFloor(node) && selectedNodes.has(node.id));
   if (selected.length === 0) return NO_LIFT;
-  const boundaries = nodes.filter((node) => node.type === 'group');
+  const boundaries = nodes.filter(isFloor);
   const parents = new Map(boundaries.map((node) => [node.id, node.parentId]));
   const isIn = (node: DraftNode, outer: DraftNode): boolean => {
     for (let at = node.parentId, steps = 0; at !== undefined && steps < boundaries.length; at = parents.get(at), steps += 1) if (at === outer.id) return true;
@@ -111,7 +113,7 @@ function edgeZIndexOf(edge: DraftEdge, selected: boolean, lookup: ReturnType<typ
   let over = -Infinity;
   for (const [id, anchor] of [[edge.source, edge.sourceAnchor], [edge.target, edge.targetAnchor]] as const) {
     const node = lookup(id);
-    if (!node || node.type === 'group') continue;
+    if (!node || isFloor(node)) continue;
     if (anchor?.participantId) over = Math.max(over, node.z + (selectedNodes.has(id) ? SELECTED_LIFT : 0) + 1);
     else z = Math.min(z, node.z);
   }
@@ -146,10 +148,12 @@ export function projectNodes(
   options: ProjectionOptions,
 ): DraftRfNode[] {
   const before = new Map(previous.map((node) => [node.id, node]));
-  const lift = boundaryLift(document.nodes, options.selectedNodes);
-  let changed = previous.length !== document.nodes.length;
+  // What is inside a collapsed boundary is not on the canvas at all.
+  const shown = shownNodes(document.nodes);
+  const lift = boundaryLift(shown, options.selectedNodes);
+  let changed = previous.length !== shown.length;
 
-  const projected = document.nodes.map((node) => {
+  const projected = shown.map((node) => {
     const selected = options.selectedNodes.has(node.id);
     const zIndex = zIndexOf(node, selected, lift);
     const existing = before.get(node.id);
@@ -213,7 +217,7 @@ export function projectEdges(
   document: DraftDocument,
   previous: readonly DraftRfEdge[],
   options: ProjectionOptions,
-  displayEdges: readonly DraftEdge[] = visibleEdges(document.edges),
+  displayEdges: readonly DraftEdge[] = drawnEdges(document.nodes, visibleEdges(document.edges)),
 ): DraftRfEdge[] {
   const before = new Map(previous.map((edge) => [edge.id, edge]));
   let changed = previous.length !== displayEdges.length;

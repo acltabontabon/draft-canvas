@@ -6,6 +6,7 @@
  */
 
 import { viewOf, type DepthPath } from '../depth/tree';
+import { asSeen } from '../document/folding';
 import type { DraftDocument } from '../document/types';
 import { compose, type Composed } from './compile';
 import { applyUpdate, type PatchResult } from './patch';
@@ -110,14 +111,17 @@ export function runJob(job: Job, deadline: number, report: Report = silent): Job
     const issues = result.quality.errors;
     // An arrange added to this request lays out this view only: one for a problem elsewhere is no help.
     const here = issues.filter((issue) => !issue.view);
-    const legibility = view && result.file !== job.file ? legibilityOf(view.nodes, view.edges) : undefined;
+    // Measured on what there is to see: a collapsed boundary is one shape, whatever it holds.
+    const drawn = view && asSeen(view);
+    const legibility = drawn && result.file !== job.file ? legibilityOf(drawn.nodes, drawn.edges) : undefined;
     // Where the edit left what it added, against the view as it was: a new shape set down far from
     // its own, or on the wrong side of it, is readable and so was never an error, and never said.
-    const before = legibility ? viewOf(job.file, job.path) : undefined;
+    const earlier = legibility ? viewOf(job.file, job.path) : undefined;
+    const before = earlier && asSeen(earlier);
     const reads = before ? readingDirectionOf(before) : undefined;
     const wasEdges = new Set(before?.edges.map((edge) => edge.id));
-    const strained = view && before && reads && legibility
-      ? changeWarnings(updateMetrics(before, view, reads), disturbedBy(legibilityOf(before.nodes, before.edges), legibility, wasEdges), view, reads)
+    const strained = drawn && before && reads && legibility
+      ? changeWarnings(updateMetrics(before, drawn, reads), disturbedBy(legibilityOf(before.nodes, before.edges), legibility, wasEdges), drawn, reads)
       : [];
     // An arrange for what does not fit, or failing that for what fits badly: the same op either way.
     // Not for what an arrange can't change: a locked shape keeps its size and a locked boundary what it
@@ -126,10 +130,10 @@ export function runJob(job: Job, deadline: number, report: Report = silent): Job
     const locked = (issue: QualityIssue) => (issue.kind === 'clipped-text' ? fixed.has(issue.ids[0]!) : issue.kind === 'outside-group' && fixed.has(issue.ids[1]!));
     const arrangeable = here.filter((issue) => issue.kind !== 'dense-crossings' && !locked(issue));
     const suggestedOp = view && here.length ? (arrangeable.length ? smallestArrange(view, arrangeable) : undefined) : view && strained.length && !issues.length ? smallestArrange(view, strained) : undefined;
-    const proportion = view && legibility ? proportionFindings(view, measureContext()) : undefined;
+    const proportion = drawn && legibility ? proportionFindings(drawn, measureContext()) : undefined;
     // Advised only about what the edit touched, and about a small overview only when the edit is what
     // made it small: the view as it was is measured for that one question.
-    const was = proportion?.some((finding) => finding.kind === 'sparse') ? viewOf(job.file, job.path) : undefined;
+    const was = proportion?.some((finding) => finding.kind === 'sparse') ? before : undefined;
     const wasSparse = Boolean(was && proportionFindings(was, measureContext()).some((finding) => finding.kind === 'sparse'));
     const edgeOf = new Map((view?.edges ?? []).map((edge) => [edge.id, edge]));
     const mine = (id: string) => {
@@ -141,7 +145,8 @@ export function runJob(job: Job, deadline: number, report: Report = silent): Job
       if (issues.length || pastDeadline()) return false;
       try {
         const tried = viewOf(applyUpdate(result.file, job.path, [op], undefined).file, job.path);
-        const after = tried && legibilityOf(tried.nodes, tried.edges);
+        const seen = tried && asSeen(tried);
+        const after = seen && legibilityOf(seen.nodes, seen.edges);
         return Boolean(after && legibility && after.crossings + after.detours.length + after.unresolved.length < legibility.crossings + legibility.detours.length + legibility.unresolved.length);
       } catch {
         return false;

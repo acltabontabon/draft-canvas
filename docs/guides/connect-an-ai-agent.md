@@ -91,6 +91,8 @@ Follow-ups change the same diagram:
 - "Refresh this diagram from the changed code; keep my notes and arrangement."
 - "What happens if Payments goes down?" The agent reads the same [outage](outage.md#with-your-agent)
   the canvas shows.
+- "Classify the card services as CDE and in scope." It writes what you say and nothing it worked out:
+  see [Classifications](shapes-and-connectors.md#classifications).
 - "What changed in this diagram since Monday?" The agent reads the diagram's
   [history](history.md#agents-and-history), but never restores or merges.
 

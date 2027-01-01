@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createDocument, createNode, defaultSizeFor } from '../src/document/factory';
 import type { DraftNode } from '../src/document/types';
-import { addNodes, anchorOffsetY, containsRect, NEW_NEIGHBOUR_GAP, placeNewShape, rectsOverlap } from '../src/document/operations';
+import { NEW_NEIGHBOUR_GAP, placeNewShape } from '../src/document/companion';
+import { addNodes, anchorOffsetY, containsRect, rectsOverlap } from '../src/document/operations';
 
 /**
  * Where "Add <shape>" puts a shape when no gesture says where: a key over the canvas, the palette,

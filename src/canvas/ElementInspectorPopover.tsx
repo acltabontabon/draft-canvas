@@ -1,3 +1,4 @@
+import { useShallow } from 'zustand/react/shallow';
 import { SourceEvidenceDetails } from './SourceEvidenceDetails';
 import { LinkHost } from './LinkHost';
 import { useFocusStays } from '../ui/common/useFocusStays';
@@ -5,6 +6,14 @@ import { TechnologyInput } from './TechnologyInput';
 import { useTechnologyIcon } from './useTechnologyIcon';
 import { GENERIC_TECHNOLOGY_ICON, markTechnology } from '../nodes/technology';
 import { clusterMembers, isCluster } from '../document/boundaryKinds';
+import { classifyStage } from '../commands/classify';
+import { consumes, hasDestinations } from '../commands/destinations';
+import { changesRead, proxiesOf } from '../document/databaseProxy';
+import { insideOffers } from '../commands/insideBoundary';
+import { boundariesRound } from '../document/belonging';
+import { displayNameFor } from '../document/factory';
+import { isFolded } from '../document/folding';
+import { pipelineEnd } from '../document/technologyKind';
 import { Fragment, memo, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { LIMITS } from '../document/limits';
 import { updateNode } from '../document/operations';
@@ -170,6 +179,18 @@ const QUICK_ACTION_HINTS: Record<string, string> = {
   'add-inside-topic': 'Add a topic to this cluster, which grows to hold it',
   'add-inside-queue': 'Add a queue to this cluster, which grows to hold it',
   'add-inside-service': 'Add a service that runs on this cluster, which grows to hold it',
+  'add-inside-private-subnet': 'Add a subnet with no route from the internet, in this one, which grows to hold it',
+  'add-inside-public-subnet': 'Add a subnet the internet can route to, in this one, which grows to hold it',
+  'add-inside-zone': 'Add a zone: what stands in it fails together',
+  'add-inside-network': 'Add a network in this region, which grows to hold it',
+  'add-inside-namespace': 'Add a named part of this cluster, which grows to hold it',
+  'add-inside-source': 'Add a connector that brings data in, running here',
+  'add-inside-sink': 'Add a connector that takes data out, running here',
+  'add-pooler': 'Put a connection pooler in front of this database. What calls it now will connect through it',
+  'add-cdc-connector': 'Add a connector that reads this database’s change log',
+  'publish-to-topic': 'Join this connector to the topic its changes go to',
+  'consume-from-topic': 'Join this connector to the topic it takes messages from',
+  'boundary-expand': 'Open it again, as it was',
   ungroup: 'Dissolve this boundary, keeping its contents',
   'junction-follow': 'Go where this junction continues',
   'junction-add-counterpart': 'Add a linked junction: click where this one continues',
@@ -192,6 +213,7 @@ const SHARED_FIELD_WORDS: Partial<Record<SharedField, string>> = {
   replicas: 'instances',
   owner: 'who looks after it',
   links: 'links',
+  classifications: 'classifications',
   standsAs: 'role',
   standsWith: 'what it stands with',
   succession: 'what happens when one is lost',
@@ -701,6 +723,9 @@ function ElementInspectorBody({
           ) : editingText ? (
             <TextFormatBar theme={theme} />
           ) : (
+          <>
+          <Within nodeId={displayNode.id} />
+          <Classified node={displayNode} buildCommandContext={buildCommandContext} />
           <ElementInspectorRow
             node={displayNode}
             hasDlqEdge={hasDlqEdge}
@@ -710,10 +735,61 @@ function ElementInspectorBody({
             getMenuAvoidRect={getMenuAvoidRect}
             buildCommandContext={buildCommandContext}
           />
+          </>
           )}
         </div>
       </div>,
     target,
+  );
+}
+
+/**
+ * The Boundaries round the shape, outermost first, each one press away: with five inside each other
+ * the edges stand a few pixels apart, and the outer ones are the hardest thing on the canvas to
+ * click. Nothing for a shape that stands in none.
+ */
+function Within({ nodeId }: { nodeId: string }) {
+  // Flat, so a Boundary dragged or resized with this open is still the same list.
+  const round = useEditorStore(useShallow((state) => boundariesRound(nodeIndex(state.document.nodes), nodeId).flatMap((boundary) => [boundary.id, displayNameFor(boundary).split('\n')[0]!])));
+  if (round.length === 0) return null;
+  const names = round.flatMap((id, index) => (index % 2 === 0 ? [{ id, name: round[index + 1]! }] : []));
+  return (
+    <nav className="dc-element-within" aria-label="Boundaries around it">
+      {names.map(({ id, name }, index) => (
+        // The mark goes with the name after it, so a path that wraps never ends a line on one.
+        <span key={id}>
+          <span aria-hidden="true">{index === 0 ? 'In' : '›'}</span>
+          <button type="button" title={`Select ${name}`} onClick={() => useEditorStore.getState().setSelection({ nodes: [id], edges: [] })}>
+            {name}
+          </button>
+        </span>
+      ))}
+    </nav>
+  );
+}
+
+/**
+ * What the shape is declared to be, each a press away from being something else. Only once it is something:
+ * a shape nobody classified says nothing about it, here as on the canvas.
+ */
+function Classified({ node, buildCommandContext }: { node: DraftNode; buildCommandContext: () => CommandContext }) {
+  const declared = Object.entries(node.classifications ?? {});
+  if (declared.length === 0) return null;
+  const change = () => {
+    const ctx = buildCommandContext();
+    ctx.ui.openCommandPaletteOn(classifyStage(ctx, [node.id]));
+  };
+  return (
+    <div className="dc-element-within" role="group" aria-label="Classifications">
+      {declared.map(([dimension, value], index) => (
+        <span key={dimension}>
+          <span aria-hidden="true">{index === 0 ? 'Classified' : '·'}</span>
+          <button type="button" title={`${dimension}: ${value}. Change…`} aria-label={`${dimension}: ${value}. Change`} onClick={change}>
+            {value}
+          </button>
+        </span>
+      ))}
+    </div>
   );
 }
 
@@ -987,6 +1063,16 @@ const ElementInspectorRow = memo(function ElementInspectorRow({
   // "Look inside" on a part drawn again leads to the drawing that holds its detail, which follows
   // how many drawings there are. Constant for a shape that is its own thing.
   const samePeers = useEditorStore((state) => drawingPeerCount(state, node.same));
+  // What already stands round a shape, as one short word: its tiles are what is not there yet.
+  const around = useEditorStore((state) =>
+    node.type === 'database'
+      ? `${proxiesOf(state.document, node.id).length > 0 ? 'proxied' : ''} ${changesRead(state.document, node.id) ? 'read' : ''}`
+      : node.type === 'group'
+        ? isFolded(node) ? 'collapsed' : insideOffers(state.document, node)
+        : node.type === 'service' && pipelineEnd(node)
+          ? `${hasDestinations(state.document) ? 'topics' : ''} ${consumes(state.document, node.id) ? 'consumes' : ''}`
+          : '',
+  );
   // What there is to explore about a part. Asked for a part alone: any other shape reads nothing.
   const explore = useExplore(C4_TYPES.has(node.type) ? node.id : null);
   // Details opened from the line's "references" shows them, open, rather than waiting on a second click.
@@ -997,7 +1083,7 @@ const ElementInspectorRow = memo(function ElementInspectorRow({
   const primaryCommands = useMemo(
     () => primaryCommandsFor(buildCommandContext(), node),
     // oxlint-disable-next-line react-hooks/exhaustive-deps
-    [node.id, node.type, node.text, node.queueKind, node.serviceKind, node.databaseKind, node.actorKind, node.componentKind, node.artifactKind, node.boundaryPreset, node.technology, node.deliveryRole, hasDlqEdge, node.inside, node.link, linkPeers, node.same, samePeers],
+    [node.id, node.type, node.text, node.queueKind, node.serviceKind, node.databaseKind, node.actorKind, node.componentKind, node.artifactKind, node.boundaryPreset, node.technology, node.deliveryRole, hasDlqEdge, around, node.inside, node.link, linkPeers, node.same, samePeers],
   );
   // "Look inside" as the explore line offers it: the very command the button above runs.
   const lookInside = primaryCommands.find((command) => command.id === 'look-inside');
@@ -1399,7 +1485,7 @@ const ElementInspectorRow = memo(function ElementInspectorRow({
 
 /** How many instances a Service runs — "×3" on the canvas. One step either way per click; one
  *  instance is the floor and draws no stack. Typing "×3" after the name does the same. */
-function ReplicaStepper({ nodeId, replicas, members }: { nodeId: string; replicas: number; members?: 'broker' | 'node' }) {
+function ReplicaStepper({ nodeId, replicas, members }: { nodeId: string; replicas: number; members?: ReturnType<typeof clusterMembers> }) {
   const what = members ? `${members}s` : 'instances';
   const title = what.charAt(0).toUpperCase() + what.slice(1);
   const set = (count: number) =>

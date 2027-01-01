@@ -1,4 +1,5 @@
 import { createDocument } from '../document/factory';
+import { shownNodes } from '../document/folding';
 import { boundsOf, freeOriginFor, openingViewportFor } from '../document/geometry';
 import { pasteDocument } from '../document/operations';
 import type { DraftDocument } from '../document/types';
@@ -11,7 +12,7 @@ import type { GalleryEntry } from './catalog';
  */
 export function canvasFromFile(file: DraftDocument, title: string): DraftDocument {
   const base = createDocument(title);
-  const bounds = boundsOf(file.nodes);
+  const bounds = boundsOf(shownNodes(file.nodes));
   if (!bounds) return base;
   const size = { width: bounds.width, height: bounds.height };
   const origin = freeOriginFor(base, size);

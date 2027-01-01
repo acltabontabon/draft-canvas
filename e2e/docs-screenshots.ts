@@ -58,6 +58,7 @@ process.env.STARTERS_SNAPSHOT ??= 'current';
  *   npx tsx e2e/docs-screenshots.ts --review-only     (a change from a connected source, reviewed on the canvas)
  *   npx tsx e2e/docs-screenshots.ts --connector-only  (a connector's panel beside its connector)
  *   npx tsx e2e/docs-screenshots.ts --shapes-only     (`shapes-and-connectors.md`: the kinds of Service and Artifact, and a system drawn with them)
+ *   npx tsx e2e/docs-screenshots.ts --boundaries-only (`shapes-and-connectors.md`: a collapsed cluster, and the same view by its security zones)
  *
  * The guides' own set is what you get with no arguments, unchanged.
  */
@@ -1462,6 +1463,61 @@ async function shapesScreenshots(page: Page) {
   await exported(page, 'shapes-by-name');
 }
 
+/** A payments view with its messaging cluster collapsed, then with its security zones shown (`shapes-and-connectors.md`). */
+async function boundariesScreenshots(page: Page) {
+  const zone = (value: string) => ({ classifications: { 'Security zone': value } });
+  const service = (id: string, text: string, x: number, y: number, extra: Record<string, unknown> = {}) =>
+    storePart(id, 'service', text, x, y, { width: 176, height: 68, serviceKind: 'generic', parentId: 'vpc', ...extra });
+  const pictured = (id: string, type: string, text: string, x: number, y: number, extra: Record<string, unknown>) =>
+    storePart(id, type, text, x, y, { width: 120, height: 114, parentId: 'vpc', ...extra });
+  const topic = (text: string, x: number, y: number, value: string) =>
+    storePart(text, 'queue', text, x, y, { width: 140, height: 92, queueKind: 'stream', parentId: 'msk', ...zone(value) });
+  await openDocument(page, {
+    format: 'draft-canvas',
+    version: 45,
+    metadata: { id: 'docs-boundaries', title: 'Harbor payments', createdAt: 1, updatedAt: 1 },
+    nodes: [
+      storePart('vpc', 'group', 'Harbor VPC', 0, 0, { width: 1180, height: 470, z: -2, boundaryPreset: 'network', accent: 'teal' }),
+      pictured('vault', 'database', 'Card Vault', 50, 76, { databaseKind: 'sql', technology: 'PostgreSQL', ...zone('CDE') }),
+      service('payments', 'Payments API', 290, 87, { technology: 'Spring Boot', ...zone('CDE') }),
+      service('checkout', 'Checkout API', 290, 303, { technology: 'Spring Boot', ...zone('NCDE') }),
+      storePart('msk', 'group', 'Amazon MSK', 640, 76, { width: 372, height: 290, z: -1, boundaryPreset: 'cluster', technology: 'Amazon MSK', replicas: 3, accent: 'violet', parentId: 'vpc' }),
+      topic('payment.authorized', 670, 124, 'CDE'),
+      topic('payment.captured', 842, 124, 'CDE'),
+      topic('order.placed', 670, 244, 'NCDE'),
+      topic('ledger.changes', 842, 244, 'CDE'),
+      pictured('settlement', 'service', 'Settlement', 1030, 60, { serviceKind: 'worker', ...zone('CDE') }),
+      pictured('notifications', 'service', 'Notifications', 1030, 190, { serviceKind: 'worker', ...zone('NCDE') }),
+      pictured('search', 'service', 'Search Indexer', 1030, 320, { serviceKind: 'worker' }),
+    ],
+    edges: [
+      storeLine('payments-vault', 'payments', 'vault', 'readsWrites'),
+      storeLine('checkout-payments', 'checkout', 'payments', 'calls'),
+      storeLine('payments-authorized', 'payments', 'payment.authorized', 'publishes'),
+      storeLine('payments-captured', 'payments', 'payment.captured', 'publishes'),
+      storeLine('checkout-placed', 'checkout', 'order.placed', 'publishes'),
+      storeLine('captured-settlement', 'payment.captured', 'settlement', 'delivers'),
+      storeLine('placed-notifications', 'order.placed', 'notifications', 'delivers'),
+      storeLine('changes-search', 'ledger.changes', 'search', 'delivers'),
+    ],
+    viewport: { x: 0, y: 0, zoom: 1 },
+    settings: {},
+  }, 'harbor-payments.draftcanvas');
+
+  await page.locator('.react-flow__node', { has: page.locator('[data-type="group"]', { hasText: 'Amazon MSK' }) }).hover();
+  await page.getByRole('button', { name: 'Collapse Amazon MSK' }).click();
+  await expect(page.getByRole('button', { name: 'Expand Amazon MSK' })).toBeVisible();
+  await page.keyboard.press('Shift+Digit1');
+  await cameraAtRest(page);
+  await exported(page, 'boundary-collapsed');
+
+  // Empty canvas: nothing selected, pointed at or in focus, so the picture is of the diagram and its legend.
+  await page.mouse.click(600, 90);
+  await palette(page, 'Show classifications');
+  await expect(page.getByRole('region', { name: 'Classifications' })).toBeVisible();
+  await shot(page, 'classifications');
+}
+
 /**
  * The Checks list on its own (`checking-a-diagram.md`): an online store whose drawing has three
  * things to say, and nothing proposed in it.
@@ -1807,6 +1863,11 @@ async function main() {
 
     if (process.argv.includes('--shapes-only')) {
       await shapesScreenshots(page);
+      return;
+    }
+
+    if (process.argv.includes('--boundaries-only')) {
+      await boundariesScreenshots(page);
       return;
     }
 

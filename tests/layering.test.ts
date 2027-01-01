@@ -231,6 +231,9 @@ describe('the dependency rules are kept', () => {
     // following the flow already drawn (`continuation/composition.ts`) must not work it out a second way.
     ['continuation', (to: string) => within('document', 'render', 'edges')(to) || to === 'src/traffic/classify.ts'],
     ['openPoints', within('document', 'depth', 'render')],
+    // What a file is declared to be: read from its rooms, each thing once, and drawn for the canvas
+    // and an export alike.
+    ['classifications', within('document', 'depth', 'appearances', 'render')],
     // Canvas Evolution's domain runs in the history worker: the model, the room tree, the canonical
     // serializer, and only the pure comparison helpers of collaboration — never collab's sessions,
     // transport or sanitizer, and never `lib/` wholesale.

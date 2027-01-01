@@ -1007,6 +1007,12 @@ const MIGRATIONS: Record<number, Migration> = {
   // moves so an older build refuses the file rather than reading a cluster as a plain Boundary, dropping
   // its product, and saving it so.
   43: (document) => document,
+  // Optional `folded` on Boundaries (drawn collapsed, with the size it opens to), optional
+  // `classifications` on shapes and Boundaries, and the `database-proxy` Service kind. A diagram
+  // without them means what it always did. The version moves so an older build refuses the file rather
+  // than drawing a collapsed Boundary as a small one with everything in it spilling out, dropping what
+  // was declared, and saving it so.
+  44: (document) => document,
 };
 
 /**

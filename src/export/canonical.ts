@@ -79,6 +79,7 @@ const NODE_KEYS = [
   'artifactKind',
   'boundaryPreset',
   'failureDomain',
+  'folded',
   'attachments',
   'evidence',
   'deliveryRole',
@@ -99,6 +100,7 @@ const NODE_KEYS = [
   'kept',
   'owner',
   'links',
+  'classifications',
   'standsAs',
   'standsWith',
   'succession',
@@ -270,7 +272,7 @@ const sequence = orderedIfObject(SEQUENCE_KEYS, {
 
 // `node` and `inside` refer to each other: a room holds nodes, and a node may hold a room.
 function node(value: unknown): unknown {
-  return orderedIfObject(NODE_KEYS, { attachments, evidence: deepSorted, inside, sequence, links: list(orderedIfObject(NODE_LINK_KEYS)) })(value);
+  return orderedIfObject(NODE_KEYS, { attachments, evidence: deepSorted, inside, sequence, links: list(orderedIfObject(NODE_LINK_KEYS)), classifications: deepSorted })(value);
 }
 function inside(value: unknown): unknown {
   return orderedIfObject(INSIDE_KEYS, { nodes: list(node), edges, flows, ink, viewport })(value);

@@ -99,6 +99,12 @@ const linkSchema: Schema = { type: 'string', minLength: 1, maxLength: AGENT_LIMI
 const proposedSchema: Schema = { type: 'boolean' };
 /** Who looks after an element, in a few words. Explained once, in field notes. */
 const ownerSchema: Schema = { type: 'string', maxLength: LIMITS.maxOwnerLength };
+/** What an element or a group is declared to be, name by name. Explained once, in field notes. */
+const classifications: Schema = {
+  type: 'object',
+  additionalProperties: { type: ['string', 'null'], maxLength: LIMITS.maxClassificationLength },
+  description: '{"Security zone":"CDE"}: only what the person declares, never inferred.',
+};
 /** Web addresses about an element (http/https), never fetched. Explained once, in field notes. */
 const linksSchema: Schema = {
   type: 'array',
@@ -140,6 +146,7 @@ const element = (depth: number): Schema => ({
     proposed: proposedSchema,
     owner: ownerSchema,
     links: linksSchema,
+    classifications: ref('classifications'),
     standsAs: standsAsSchema,
     standsWith: standsWithSchema,
     succession: successionSchema,
@@ -207,6 +214,7 @@ const group: Schema = {
     technology: text(AGENT_LIMITS.technologyLength, 'On a "cluster": the product, once, e.g. "Amazon MSK". Its topics carry none.'),
     replicas: { ...replicasSchema, description: 'On a "cluster": its brokers or nodes, when stated.' },
     failureDomain: failureDomainSchema,
+    classifications: ref('classifications'),
     parent: { type: 'string', description: 'Id of the group it nests in.' },
     color: ref('accent'),
   },
@@ -430,6 +438,7 @@ const roomDefs: Record<string, Schema> = {
   note,
   sequence,
   labelStyle,
+  classifications,
   element0: element(0),
   ...Object.fromEntries(Array.from({ length: AGENT_LIMITS.insideDepth }, (_, i) => [`element${i + 1}`, undescribed(element(i + 1))])),
 };
@@ -482,9 +491,10 @@ const setProperties: Record<string, Schema> = {
   style: nullable(ref('labelStyle')),
   about: { anyOf: [{ type: 'string' }, { type: 'array', minItems: 1, maxItems: 40, items: { type: 'string' } }] },
   near: { type: 'string' }, place: ref('place'), route: nullable(ref('route')), context: nullable(text(500)), resolved: { type: 'boolean' }, resolution: nullable(text(500)), evidence: nullable(ref('evidence')),
-  proposed: nullable(proposedSchema), owner: nullable(ownerSchema),
+  proposed: nullable(proposedSchema), owner: nullable(ownerSchema), classifications: nullable(ref('classifications')),
   standsAs: nullable(standsAsSchema), standsWith: nullable(standsWithSchema), succession: nullable(successionSchema), successionOrder: nullable(successionOrderSchema),
   durability: nullable(durabilitySchema), recovery: nullable(recoverySchema), failureDomain: nullable(failureDomainSchema),
+  collapsed: { type: 'boolean', description: 'Group only: drawn as one shape. What it holds is unchanged.' },
   replicationMode: nullable(replicationModeSchema), delivery: nullable(deliverySchema),
   reply: { ...text(LIMITS.maxOpenPointReplyLength), description: 'Open point only: adds a reply after the others.' },
 };

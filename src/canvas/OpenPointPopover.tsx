@@ -2,11 +2,13 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Keyboar
 import { createPortal } from 'react-dom';
 import { useInternalNode, useNodesStore } from '@xyflow/react';
 import { displayNameFor } from '../document/factory';
+import { openPointsDrawn, targetDrawn } from '../document/folding';
 import { OPEN_POINT_HINTS, OPEN_POINT_LABELS, normalizeOpenPointText, openPointsFor } from '../document/openPoints';
 import { OPEN_POINT_KINDS, type DraftDocument, type OpenPoint, type OpenPointKind, type OpenPointTarget } from '../document/types';
 import { isImeKeyEvent, overlayAboveCanvasIsOpen } from '../lib/isEditableTarget';
 import { count } from '../lib/plural';
 import { MARKER_SIZE } from '../openPoints/marker';
+import { drawnDocument, lineOf } from '../store/drawn';
 import { useEditorStore } from '../store/editorStore';
 import { edgeIndex, nodeIndex, selectEdge, selectNode } from '../store/selectors';
 import { useUiStore, type OpenPointPopoverState } from '../store/uiStore';
@@ -29,6 +31,7 @@ import { useOverlayPosition } from './useOverlayPosition';
 import { usePopoverKeyboard } from './usePopoverKeyboard';
 import { useLastPresent, usePopoverPresence } from './usePopoverPresence';
 import { useToolbarHeight } from './useToolbarHeight';
+import { listOf } from '../traffic/outage';
 
 /** Must match `dc-popover-in`/`-out` in `canvas.css`. */
 const POPOVER_EXIT_MS = 120;
@@ -63,12 +66,12 @@ export function OpenPointPopover() {
       ? selectNode(state.document, popover.anchor.id) !== undefined
       : selectEdge(state.document, popover.anchor.id) !== undefined;
   });
+  const line = useEditorStore((state) => (popover?.anchor.kind === 'edge' ? lineOf(state, popover.anchor.id) : undefined));
   const measured = useNodesStore((state) => {
     if (!popover) return false;
     if (popover.anchor.kind === 'node') return state.nodeLookup.has(popover.anchor.id);
-    // A connector's position comes from its endpoints, which must both be measured.
-    const edge = selectEdge(useEditorStore.getState().document, popover.anchor.id);
-    return edge ? state.nodeLookup.has(edge.source) && state.nodeLookup.has(edge.target) : false;
+    // A connector's position comes from the shapes its line is drawn between, which must both be measured.
+    return line ? state.nodeLookup.has(line.source) && state.nodeLookup.has(line.target) : false;
   });
   const setOpenPointPopover = useUiStore((state) => state.setOpenPointPopover);
 
@@ -95,15 +98,19 @@ function OpenPointPopoverBody({ state, closing, listening }: { state: OpenPointP
   // or the viewer, whose changes the store refuses. Offer none to make.
   const readOnly = !useAuthoring();
   const document = useEditorStore((state) => state.document);
-  const points = openPointsFor(document, anchor);
+  // A collapsed boundary wears the marks of what is inside it, and opens all of them.
+  const points = openPointsFor({ openPoints: openPointsDrawn(document) as OpenPoint[] }, anchor);
   const unresolved = points.filter((point) => !point.resolved);
   const resolved = points.filter((point) => point.resolved);
 
   const node = anchor.kind === 'node' ? nodeIndex(document.nodes).get(anchor.id) : undefined;
   const edge = anchor.kind === 'edge' ? edgeIndex(document.edges).get(anchor.id) : undefined;
+  // Where its line is drawn, which ends at the card of a collapsed boundary.
+  const drawn = useEditorStore(drawnDocument);
+  const line = useEditorStore((state) => (anchor.kind === 'edge' ? lineOf(state, anchor.id) : undefined));
   const nodeInternal = useInternalNode(node?.id ?? '');
-  const sourceInternal = useInternalNode(edge?.source ?? '');
-  const targetInternal = useInternalNode(edge?.target ?? '');
+  const sourceInternal = useInternalNode(line?.source ?? '');
+  const targetInternal = useInternalNode(line?.target ?? '');
 
   const subject = node
     ? displayNameFor(node)
@@ -168,13 +175,13 @@ function OpenPointPopoverBody({ state, closing, listening }: { state: OpenPointP
 
   const rect: PlacementRect | null = (() => {
     if (node && nodeInternal) return rectOfInternal(nodeInternal);
-    if (edge && sourceInternal && targetInternal) {
-      const kinds = new Map(document.nodes.map((n) => [n.id, n]));
-      const source = rectOfInternal(sourceInternal, kinds.get(edge.source));
-      const target = rectOfInternal(targetInternal, kinds.get(edge.target));
+    if (line && sourceInternal && targetInternal) {
+      const kinds = nodeIndex(drawn.nodes);
+      const source = rectOfInternal(sourceInternal, kinds.get(line.source));
+      const target = rectOfInternal(targetInternal, kinds.get(line.target));
       if (!source || !target) return null;
       // Beside the marker, which sits at the connector's own label point (shared label or not).
-      const point = edgeLabelPoint(document, edge, source, target, { interactionActive, moving: movingNodeIds, own: true });
+      const point = edgeLabelPoint(drawn, line, source, target, { interactionActive, moving: movingNodeIds, own: true });
       return { x: point.x - MARKER_SIZE, y: point.y - MARKER_SIZE, width: MARKER_SIZE * 2, height: MARKER_SIZE * 2 };
     }
     return null;
@@ -255,6 +262,7 @@ function OpenPointPopoverBody({ state, closing, listening }: { state: OpenPointP
               <OpenPointRow
                 key={point.id}
                 point={point}
+                about={heldSubjects(document, point, anchor)}
                 anchor={anchor}
                 readOnly={readOnly}
                 autoFocus={focusContextOf === point.id}
@@ -288,6 +296,7 @@ function OpenPointPopoverBody({ state, closing, listening }: { state: OpenPointP
                   <ResolvedRow
                     key={point.id}
                     point={point}
+                    about={heldSubjects(document, point, anchor)}
                     readOnly={readOnly}
                     editing={resolutionEditing === point.id}
                     onEdit={() => setResolutionEditing(point.id)}
@@ -308,6 +317,24 @@ function OpenPointPopoverBody({ state, closing, listening }: { state: OpenPointP
 function nameOf(document: Pick<DraftDocument, 'nodes'>, id: string): string {
   const node = nodeIndex(document.nodes).get(id);
   return node ? displayNameFor(node) : '?';
+}
+
+/**
+ * On a collapsed boundary, which of the things it holds `point` is about, by name. The card wears the marks of
+ * all of them, so without this three questions about three topics would read as three about the cluster.
+ */
+function heldSubjects(document: DraftDocument, point: OpenPoint, anchor: OpenPointTarget): string {
+  const asked = document.openPoints.find((entry) => entry.id === point.id);
+  if (!asked || asked === point) return '';
+  const edges = edgeIndex(document.edges);
+  const held = asked.targets.filter((target) => {
+    const at = targetDrawn(document.nodes, target, target.kind === 'edge' ? edges.get(target.id) : undefined);
+    return at !== target && at.kind === anchor.kind && at.id === anchor.id;
+  });
+  return listOf(held.map(({ kind, id }) => {
+    const edge = kind === 'edge' ? edges.get(id) : undefined;
+    return edge ? `${nameOf(document, edge.source)} → ${nameOf(document, edge.target)}` : nameOf(document, id);
+  }));
 }
 
 /** The three kinds, as one choice. Picking one is the whole action: the point exists on click. */
@@ -415,6 +442,7 @@ function ContextField({
 
 function OpenPointRow({
   point,
+  about,
   anchor,
   readOnly,
   autoFocus,
@@ -422,6 +450,8 @@ function OpenPointRow({
   onClose,
 }: {
   point: OpenPoint;
+  /** On a collapsed boundary: the names of what is inside it that this is about. */
+  about: string;
   anchor: OpenPointTarget;
   readOnly: boolean;
   autoFocus: boolean;
@@ -432,6 +462,7 @@ function OpenPointRow({
   const sharedLine = others > 0 ? `Also about ${count(others, 'other element')}` : null;
   return (
     <li className="dc-open-point-row" data-kind={point.kind}>
+      {about && <span className="dc-open-point-about">About {about}</span>}
       {readOnly ? (
         <>
           <span className="dc-open-point-kind-chip">
@@ -457,15 +488,20 @@ function OpenPointRow({
             {sharedLine ? (
               <span className="dc-open-point-shared">
                 {sharedLine}
-                {' · '}
-                <button
-                  type="button"
-                  className="dc-open-point-link"
-                  title="Keep the point on the other elements, not this one"
-                  onClick={() => useEditorStore.getState().removeOpenPointTarget(point.id, anchor)}
-                >
-                  Not this one
-                </button>
+                {/* The card is not what it is about, so there is no "this one" to take off it. */}
+                {!about && (
+                  <>
+                    {' · '}
+                    <button
+                      type="button"
+                      className="dc-open-point-link"
+                      title="Keep the point on the other elements, not this one"
+                      onClick={() => useEditorStore.getState().removeOpenPointTarget(point.id, anchor)}
+                    >
+                      Not this one
+                    </button>
+                  </>
+                )}
               </span>
             ) : (
               <span className="dc-open-point-spacer" />
@@ -490,6 +526,7 @@ function OpenPointRow({
 
 function ResolvedRow({
   point,
+  about,
   readOnly,
   editing,
   onEdit,
@@ -497,6 +534,7 @@ function ResolvedRow({
   onClose,
 }: {
   point: OpenPoint;
+  about: string;
   readOnly: boolean;
   editing: boolean;
   onEdit: () => void;
@@ -505,6 +543,7 @@ function ResolvedRow({
 }) {
   return (
     <li className="dc-open-point-row" data-kind={point.kind} data-resolved="true">
+      {about && <span className="dc-open-point-about">About {about}</span>}
       <span className="dc-open-point-kind-chip" data-resolved="true">
         <Icon name="check" size={11} />
         {OPEN_POINT_LABELS[point.kind]} · resolved

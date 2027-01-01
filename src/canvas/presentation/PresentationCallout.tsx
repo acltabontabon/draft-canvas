@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, type AnimationEvent, type CSSProperties } from 'react';
 import { LinkHost } from '../LinkHost';
+import { drawnFor, isFloor } from '../../document/folding';
 import { linkLabel, webAddress } from '../../document/partContext';
 import { openLink } from '../../host/openLink';
 import { createPortal } from 'react-dom';
@@ -15,6 +16,7 @@ import {
   type CalloutPlacementName,
 } from '../../presentation/calloutPlacement';
 import type { PresentationSubject } from '../../presentation/presentationAttachments';
+import { drawnDocument } from '../../store/drawn';
 import { useEditorStore } from '../../store/editorStore';
 import { useUiStore } from '../../store/uiStore';
 import { edgeIndex, nodeIndex } from '../../store/selectors';
@@ -105,9 +107,15 @@ export function PresentationCallout({
   const panelRef = useRef<HTMLDivElement>(null);
   const { optionsStore, viewportStore, nodesStore } = useReactFlowStoreApi();
   const theme = useThemeValue();
-  const document = useEditorStore((state) => state.document);
+  // As it is drawn: something told of what is inside a collapsed boundary hangs from its card.
+  const document = useEditorStore(drawnDocument);
   const edge = subject.hostKind === 'edge' ? edgeIndex(document.edges).get(subject.hostId) : undefined;
-  const hostNode = subject.hostKind === 'node' ? nodeIndex(document.nodes).get(subject.hostId) : undefined;
+  const hostId = useEditorStore((state) => {
+    if (subject.hostKind === 'node') return drawnFor(state.document.nodes, subject.hostId);
+    const within = edgeIndex(state.document.edges).get(subject.hostId);
+    return within ? drawnFor(state.document.nodes, within.source) : '';
+  });
+  const hostNode = edge ? undefined : nodeIndex(document.nodes).get(hostId);
   const source = useInternalNode(edge?.source ?? '');
   const target = useInternalNode(edge?.target ?? '');
   const hostInternal = useInternalNode(hostNode?.id ?? '');
@@ -162,12 +170,12 @@ export function PresentationCallout({
     if (!root) return;
     const [tx, ty, zoom] = transform;
     const rootRect = root.getBoundingClientRect();
-    const types = new Map(document.nodes.map((node) => [node.id, node.type]));
+    const floors = new Set(document.nodes.filter(isFloor).map((node) => node.id));
     const nodes: Box[] = [];
     for (const internal of nodeLookup.values()) {
       // Boundaries are skipped: a callout inside a group is still "beside" what it annotates. So
       // are the ones the anchor already keeps the callout off outright.
-      if (types.get(internal.id) === 'group' || anchor?.exclude.includes(internal.id)) continue;
+      if (floors.has(internal.id) || anchor?.exclude.includes(internal.id)) continue;
       const rect = rectOfInternal(internal);
       if (rect) nodes.push(rect);
     }

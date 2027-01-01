@@ -2,6 +2,7 @@ import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type Ke
 import { Panel, useReactFlow } from '@xyflow/react';
 import { applyOutageFix, goToElsewhere, keepAsOpenPoint, keptAsOpenPoint, outageFixLabel } from '../commands/outage';
 import { displayNameFor } from '../document/factory';
+import { drawnLookup, foldedInside, isFloor, isFolded, shownNodes } from '../document/folding';
 import { failureDomainNoun } from '../document/standing';
 import type { DraftNode, DraftViewport } from '../document/types';
 import { CAMERA_MS } from '../camera/moves';
@@ -171,8 +172,8 @@ export const OutageLayer = memo(function OutageLayer() {
   // Pressing a note must not start a selection box or a pan underneath it.
   const hold = (event: PointerEvent) => event.stopPropagation();
   const kept = (note: OutageNote) => keptAsOpenPoint(note, openPoints);
-  const pointed = !outage && pointer ? nodes.filter((node) => pointer.ids.includes(node.id)) : [];
-  const struck = outage ? nodes.filter((node) => (outage.instances ? node.id === outage.target : outage.lost.includes(node.id))) : [];
+  const pointed = !outage && pointer ? drawnOf(nodes, pointer.ids) : [];
+  const struck = outage ? struckOut(outage, nodes) : [];
 
   return (
     <>
@@ -295,6 +296,23 @@ export const OutageLayer = memo(function OutageLayer() {
   );
 });
 
+/** The shapes drawn for `ids`, each once: what is inside a collapsed boundary is its card. */
+function drawnOf(nodes: readonly DraftNode[], ids: readonly string[]): DraftNode[] {
+  return [...new Set(ids.flatMap((id) => drawnLookup(nodes).get(id) ?? []))];
+}
+
+/** What is struck out. A collapsed boundary is only when nothing in it still runs: with some of it lost, its
+ *  card reads as partly hit (`outageOfMany`), and the note beside it says what went. */
+function struckOut(outage: Outage, nodes: readonly DraftNode[]): DraftNode[] {
+  if (outage.instances) return shownNodes(nodes).filter((node) => node.id === outage.target);
+  const lost = new Set(outage.lost);
+  const inside = foldedInside(nodes);
+  return shownNodes(nodes).filter((node) => {
+    const runs = isFolded(node) ? inside.get(node.id)?.filter((id) => outage.nodes.has(id)) : undefined;
+    return runs?.length ? runs.every((id) => lost.has(id)) : lost.has(node.id);
+  });
+}
+
 /** What is down, struck out by hand: one stroke for one instance of several, two for the whole shape. */
 function OutageStrikes({ struck, one }: { struck: readonly DraftNode[]; one: boolean }) {
   return (
@@ -321,7 +339,7 @@ export const OutageStagedLayer = memo(function OutageStagedLayer() {
   const outage = useEditorStore(outageIn);
   const nodes = useEditorStore((state) => state.document.nodes);
   if (!outage) return null;
-  const struck = nodes.filter((node) => outage.lost.includes(node.id));
+  const struck = struckOut(outage, nodes);
   return (
     <svg className="dc-outage-sketches" width={1} height={1} aria-hidden="true">
       <OutageStrikes struck={struck} one={false} />
@@ -591,12 +609,15 @@ function boundsOf(nodes: readonly DraftNode[]): Bounds | null {
 /** Where the notes go: each one's own few words, beside what it circles, clear of the shapes. A
  *  question has room under its words for its answers only while they are offered (`answering`). */
 function layout(outage: Outage | null, nodes: readonly DraftNode[], title: string, unfolded: string | null = null, answering = true) {
-  const bounds = boundsOf(nodes);
+  const shown = shownNodes(nodes);
+  const bounds = boundsOf(shown);
   if (!bounds) return null;
-  const rects = new Map<string, Rect>(nodes.map((node) => [node.id, { x: node.x, y: node.y, width: node.width, height: node.height }]));
-  const obstacles = nodes.filter((node) => node.type !== 'group').map((node) => rects.get(node.id)!);
+  const rects = new Map<string, Rect>(shown.map((node) => [node.id, { x: node.x, y: node.y, width: node.width, height: node.height }]));
+  const obstacles = shown.filter((node) => !isFloor(node)).map((node) => rects.get(node.id)!);
+  // Where each is drawn: two shapes inside one collapsed boundary are circled once, as its card.
+  const ringed = (note: OutageNote) => drawnOf(nodes, note.focus).map((node) => rects.get(node.id)!);
 
-  const chosen = (outage?.notes ?? []).filter((note) => note.focus.some((id) => rects.has(id))).slice(0, MAX_NOTES);
+  const chosen = (outage?.notes ?? []).filter((note) => ringed(note).length > 0).slice(0, MAX_NOTES);
   const plain = chosen.length > HANDWRITTEN_NOTES;
   const labelFor = (note: OutageNote) => {
     const text = layoutText(note.note, {
@@ -617,7 +638,7 @@ function layout(outage: Outage | null, nodes: readonly DraftNode[], title: strin
   };
   const requests: SketchRequest[] = chosen.map((note, index) => ({
     id: note.id,
-    targets: note.focus.filter((id) => rects.has(id)).map((id) => rects.get(id)!),
+    targets: ringed(note),
     label: labelFor(note),
     priority: index,
   }));

@@ -1,6 +1,7 @@
 import { memo, useLayoutEffect, useMemo, useState } from 'react';
 import { pathKey } from '../depth/tree';
 import { lensKey, type LensMark } from '../living/lens';
+import { drawnEdges, drawnNodes } from '../store/drawn';
 import { fileOf, useEditorStore } from '../store/editorStore';
 import { lensFor } from '../store/living/lens';
 import { useLivingStore } from '../store/livingStore';
@@ -34,8 +35,9 @@ function Marks() {
   const at = useUiStore((state) => state.sourceLens?.at);
   const file = useEditorStore(fileOf);
   const path = useEditorStore((state) => state.path);
-  const nodes = useEditorStore((state) => state.document.nodes);
-  const edges = useEditorStore((state) => state.document.edges);
+  // What is inside a collapsed boundary has no place to put a mark; opening it shows them.
+  const nodes = useEditorStore(drawnNodes);
+  const edges = useEditorStore(drawnEdges);
   const bySource = useLivingStore((state) => state.bySource);
   const held = useLivingStore((state) => state.lens);
   const lens = lensFor(file, bySource, held);

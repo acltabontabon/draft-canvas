@@ -84,7 +84,10 @@ describe('MCP tool definitions', () => {
     // shape, a boundary and a relationship take for it, one composed op (standIn), one read option and
     // one topic, about 230 bytes. What each means is in the `resilience` topic, not here.
     // 19,000 until six more kinds of service had a drawing of their own: their names, about 60 bytes.
-    expect(Buffer.byteLength(JSON.stringify(TOOLS))).toBeLessThanOrEqual(19_050);
+    // 19,050 until (2026-12-31) a database proxy had a type, a boundary could be drawn collapsed and
+    // anything could be classified: those names where they are taken, about 60 bytes. What each is
+    // for, and that a classification is never inferred, is in the field notes, not here.
+    expect(Buffer.byteLength(JSON.stringify(TOOLS))).toBeLessThanOrEqual(19_150);
   });
 
   it('name the documented tools, each with an object input schema and annotations', () => {

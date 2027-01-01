@@ -17,6 +17,9 @@ Shortcuts use Mac keys. On Windows and Linux, use `Ctrl` for `⌘` and `Alt` for
 A view you step into is shown whole and never larger than it is drawn: a small one sits in the
 middle at 100%. `⇧1` fits it to the window.
 
+To draw a boundary as one shape without giving its contents a view of their own,
+[collapse it](shapes-and-connectors.md#collapse-a-boundary).
+
 Views nest three levels deep. A Port has no inside. A view exists only while it holds a shape:
 deleting its last shape removes the view with its sketches and flows, and undo brings them back.
 

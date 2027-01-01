@@ -151,9 +151,13 @@ it; the receipt names them, so set the flow's `steps` again when the path still 
 { "op": "update", "id": "loose-a", "set": { "link": "payment-handoff" } }
 { "op": "update", "id": "a-out", "set": { "label": "Settle" } }
 { "op": "update", "id": "a-in", "set": { "link": null } }
+{ "op": "update", "id": "orders", "set": { "classifications": { "Security zone": "CDE", "Tier": null } } }
+{ "op": "update", "id": "msk", "set": { "collapsed": true } }
 ```
 
-`null` in `set` clears a field. Ops run in order as one change — one undo step for the person —
+`null` in `set` clears a field. `classifications` changes the names it is given and keeps the rest.
+`collapsed` draws a group as one shape and changes nothing it holds: reads still return all of it,
+and `add` and `update` still work in there. Collapse or open one only when the person asks. Ops run in order as one change — one undo step for the person —
 and a refusal of any op changes nothing.
 An op takes ids, never labels, and only ids of the view the request addresses (`view.inside`): take
 them from a read. `set` takes different fields for each kind of target (a relationship has no

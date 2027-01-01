@@ -58,6 +58,8 @@ const NODE_FIELDS = {
   boundaryPreset: 'property',
   // What fails together is a statement about the architecture, whatever the Boundary looks like.
   failureDomain: 'property',
+  // Drawn collapsed or open, with the size it opens to: how much of it is shown, never what is in it.
+  folded: 'layout',
   attachments: 'property',
   evidence: 'property',
   deliveryRole: 'property',
@@ -84,6 +86,8 @@ const NODE_FIELDS = {
   // Context a person wrote about the part: what it says, never what it is.
   owner: 'text',
   links: 'text',
+  // Declared by a person and read by one: it changes what the drawing says of the part.
+  classifications: 'property',
   // How a part stands among others like it: its role, its set, its place when one is lost, what
   // it keeps. An outage walk reads all of it, so a change to any is a change of meaning.
   standsAs: 'property',

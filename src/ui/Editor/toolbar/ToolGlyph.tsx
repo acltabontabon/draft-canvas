@@ -139,6 +139,14 @@ const GLYPHS: Record<string, ReactElement> = {
       <circle cx="17.4" cy="10" r="0.9" fill="currentColor" />
     </>
   ),
+  // A database proxy: three connections in, joined into the one it holds open.
+  'database-proxy': (
+    <>
+      <rect x="7" y="3.2" width="10.4" height="13.6" rx="2.6" />
+      <path d="M2.8 5.8h4.8c3 0 2.4 4.2 5.2 4.2M2.8 14.2h4.8c3 0 2.4-4.2 5.2-4.2M2.8 10h10" />
+      <path d="M12.8 10h2.4" strokeWidth="2.2" />
+    </>
+  ),
   // A gateway: a gate, and three different destinations behind it. No arrow of its own leading in:
   // on the canvas a caller's connector ends at the gate, and a drawn one beside it read as two.
   gateway: (

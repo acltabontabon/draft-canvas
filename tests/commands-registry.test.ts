@@ -428,7 +428,7 @@ describe('commandsFor — contextual (8.2)', () => {
     const node = useEditorStore.getState().addNode({ type: 'service', x: 0, y: 0, text: 'API' });
     useEditorStore.getState().setSelection({ nodes: [node.id], edges: [] });
     const list = ids(stubContext());
-    expect(list.slice(0, 21)).toEqual([
+    expect(list.slice(0, 25)).toEqual([
       'connect-to',
       'edit-text',
       'look-inside',
@@ -450,10 +450,14 @@ describe('commandsFor — contextual (8.2)', () => {
       'group-as-private-subnet',
       'group-as-zone',
       'group-as-cluster',
+      'group-as-region',
+      'group-as-account',
+      'group-as-namespace',
+      'group-as-runtime',
       'turn-into-database',
     ]);
     // Every other shape it could become, then Delete.
-    expect(list.slice(21, 25)).toEqual(['turn-into-queue', 'turn-into-actor', 'turn-into-component', 'delete']);
+    expect(list.slice(25, 29)).toEqual(['turn-into-queue', 'turn-into-actor', 'turn-into-component', 'delete']);
     expect(list).toContain('add-service');
     expect(list).not.toContain('flow-start-here');
   });
