@@ -1,9 +1,10 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { useToolbarHeight } from './useToolbarHeight';
-import { menuItemsOf, MORE_COMMANDS, type AlignIcon, type ContextMenuEntry } from '../commands/contextMenu';
+import { menuItemsOf, MORE_COMMANDS, type AlignIcon, type ContextMenuEntry, type MenuGlyph } from '../commands/contextMenu';
 import { warmCopyExports } from '../commands/registry';
 import type { Command } from '../commands/types';
 import { Icon, type IconName } from '../ui/common/Icon';
+import { ToolGlyph } from '../ui/common/ToolGlyph';
 import { handOffFocus } from '../ui/common/useFocusReturn';
 import { isEditableTarget } from '../lib/isEditableTarget';
 import { ariaShortcut, plainShortcut } from '../lib/platform';
@@ -14,6 +15,18 @@ import {
   type PlacementPoint,
 } from './popoverPlacement';
 import { shownShortcut } from '../commands/keymap';
+
+/** A row's picture. Without one its place is kept, so every name starts on the same line. */
+function Glyph({ glyph }: { glyph: MenuGlyph | undefined }) {
+  return (
+    <span className="dc-context-menu-glyph" aria-hidden="true">
+      {glyph && ('icon' in glyph ? <Icon name={glyph.icon} size={17} /> : <ToolGlyph id={glyph.shape} />)}
+    </span>
+  );
+}
+
+/** Delete, in any of its forms: the one thing a menu draws in red. */
+const isDestructive = (id: string) => id === 'delete' || id === 'seq-delete' || id === 'ink-delete';
 
 export interface ContextMenuProps {
   /** Screen coordinates — fixed for the life of the menu, same reasoning as `QuickConnectMenu`. */
@@ -60,7 +73,7 @@ const ALIGN_GLYPHS: Record<AlignIcon, IconName> = {
  * capture-phase Escape, same one-tick-deferred outside-pointerdown dismissal so the opening
  * right-click doesn't immediately close it) with keyboard navigation added on top, since a menu with
  * several rows needs it in a way a short preset list didn't. Arrow keys walk every runnable item in
- * order — a grid's cells and an icon row's buttons included — and Left/Right also move along a row.
+ * order — tiles and an icon row's buttons included — and Left/Right also move along a row.
  */
 export function ContextMenu({ screenPosition, entries, viaKeyboard = false, onSelect, onDismiss }: ContextMenuProps) {
   const panel = useRef<HTMLDivElement>(null);
@@ -98,13 +111,13 @@ export function ContextMenu({ screenPosition, entries, viaKeyboard = false, onSe
   }, [returnFocusTo]);
 
   const items = useMemo(() => menuItemsOf(entries), [entries]);
-  /** Which runnable items sit in a grid or icon row, where Left/Right move between neighbours. */
+  /** Which runnable items sit in tiles or an icon row, where Left/Right move between neighbours. */
   const inRow = useMemo(() => {
     const indices = new Set<number>();
     let index = 0;
     for (const entry of entries) {
       if (entry.type === 'command') index += 1;
-      else if (entry.type === 'grid' || entry.type === 'icons') for (const _ of entry.items) indices.add(index++);
+      else if (entry.type === 'tiles' || entry.type === 'icons') for (const _ of entry.items) indices.add(index++);
     }
     return indices;
   }, [entries]);
@@ -118,6 +131,16 @@ export function ContextMenu({ screenPosition, entries, viaKeyboard = false, onSe
   // `.click()`) is not that lift and is always answered; it used to be dropped, so the menu did
   // nothing for assistive technology that activates by click.
   const pressedInside = useRef(false);
+  // Where the pointer was last seen. A menu settling under one that is not moving is told of it all
+  // the same, as an enter or a leave: that is not the person pointing, and it took the highlight away
+  // from someone going down the menu by its arrows. Opened by keyboard, the first sight only says where
+  // the pointer rests.
+  const pointerAt = useRef(viaKeyboard ? null : screenPosition);
+  const pointerMoved = (event: ReactPointerEvent) => {
+    const was = pointerAt.current;
+    pointerAt.current = { x: event.clientX, y: event.clientY };
+    return was !== null && (was.x !== event.clientX || was.y !== event.clientY);
+  };
   const highlightRef = useRef(highlight);
   highlightRef.current = highlight;
   const itemsRef = useRef(items);
@@ -238,8 +261,8 @@ export function ContextMenu({ screenPosition, entries, viaKeyboard = false, onSe
       role: 'menuitem',
       'aria-keyshortcuts': ariaShortcut(shownShortcut(command.id, command.shortcut)),
       'data-highlighted': index === highlight ? 'true' : undefined,
-      onPointerMove: () => {
-        if (highlightRef.current !== index) setHighlight(index);
+      onPointerMove: (event: ReactPointerEvent) => {
+        if (pointerMoved(event) && highlightRef.current !== index) setHighlight(index);
       },
       onClick: (event: ReactMouseEvent) => {
         if (pressedInside.current || event.detail === 0) onSelect(command);
@@ -250,41 +273,54 @@ export function ContextMenu({ screenPosition, entries, viaKeyboard = false, onSe
   return (
     <div
       ref={panel}
-      className="dc-context-menu"
+      className="dc-context-menu dc-right-click"
       role="menu"
-      aria-label={header ? `${header.title} options` : 'Context menu'}
+      aria-label={header && !header.ofTiles ? `${header.to ? `${header.title} → ${header.to}` : header.title} options` : 'Context menu'}
       aria-activedescendant={activeId}
       tabIndex={-1}
       style={{ transform, maxHeight }}
       onPointerDown={() => {
         pressedInside.current = true;
       }}
-      onPointerLeave={() => setHighlight(-1)}
+      onPointerLeave={(event) => {
+        if (pointerMoved(event)) setHighlight(-1);
+      }}
     >
       {entries.map((entry, entryIndex) => {
         switch (entry.type) {
-          case 'separator':
-            return <div key={`sep-${entryIndex}`} className="dc-context-menu-separator" role="separator" />;
           case 'header':
             return (
               <div key="header" className="dc-context-menu-header" role="presentation">
+                <Glyph glyph={entry.glyph} />
                 <span className="dc-context-menu-header-title">{entry.title}</span>
-                {entry.caption && <span className="dc-context-menu-header-caption"> · {entry.caption}</span>}
+                {entry.to && (
+                  <>
+                    <span className="dc-context-menu-header-caption"> → </span>
+                    <span className="dc-context-menu-header-title">{entry.to}</span>
+                  </>
+                )}
+                {entry.caption && <span className="dc-context-menu-header-caption">{entry.caption}</span>}
               </div>
             );
-          case 'grid':
+          case 'tiles':
             return (
-              <div key={`grid-${entryIndex}`} role="group" aria-label={entry.label}>
-                <div className="dc-context-menu-label" aria-hidden="true">
-                  {entry.label}
-                </div>
-                <div className="dc-context-menu-grid">
-                  {entry.items.map((item) => (
-                    <button key={item.command.id} {...itemProps(item.command)} className="dc-context-menu-item">
-                      <span className="dc-context-menu-title">{item.label}</span>
+              <div key={`tiles-${entryIndex}`} className="dc-context-menu-tiles" data-columns={entry.items.length % 3 === 0 ? 3 : 2} role="group" aria-label={entry.label}>
+                {entry.items.map((item) => {
+                  const keys = keysOf(item.command);
+                  return (
+                    <button
+                      key={item.command.id}
+                      {...itemProps(item.command)}
+                      className="dc-context-menu-tile"
+                      aria-label={item.label}
+                      title={keys ? `${item.label} (${plainShortcut(keys)})` : undefined}
+                      data-destructive={isDestructive(item.command.id) ? 'true' : undefined}
+                    >
+                      <Glyph glyph={item.glyph} />
+                      <span>{item.short ?? item.label}</span>
                     </button>
-                  ))}
-                </div>
+                  );
+                })}
               </div>
             );
           case 'icons':
@@ -303,9 +339,10 @@ export function ContextMenu({ screenPosition, entries, viaKeyboard = false, onSe
                 key={entry.command.id}
                 {...itemProps(entry.command)}
                 className="dc-context-menu-item"
-                data-destructive={entry.command.id === 'delete' ? 'true' : undefined}
+                data-destructive={isDestructive(entry.command.id) ? 'true' : undefined}
                 data-last-word={entry.command.id === MORE_COMMANDS ? '' : undefined}
               >
+                {entry.command.id !== MORE_COMMANDS && <Glyph glyph={entry.glyph} />}
                 <span className="dc-context-menu-title">{entry.label}</span>
                 {keysOf(entry.command) && (
                   <span className="dc-context-menu-shortcut" aria-hidden="true">

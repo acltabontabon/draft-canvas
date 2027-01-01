@@ -18,6 +18,7 @@ import {
   type EdgeRouting,
 } from '../document/types';
 import { accentName } from '../commands/recolour';
+import { edgeHeader } from '../commands/contextMenu';
 import { clusterEnd, resourceMadeIn } from '../document/destinations';
 import { displayNameFor } from '../document/factory';
 import { stepIndexOf } from '../document/flow';
@@ -42,7 +43,7 @@ import { edgeIndex, nodeIndex } from '../store/selectors';
 import { useThemeValue } from '../theme/useTheme';
 import { Button } from '../ui/common/Button';
 import { Icon } from '../ui/common/Icon';
-import { Tooltip, TooltipGroup } from '../ui/common/Tooltip';
+import { Tooltip } from '../ui/common/Tooltip';
 import { useToolbarHeight } from './useToolbarHeight';
 import { useOverlayPosition } from './useOverlayPosition';
 import { usePopoverDrag } from './usePopoverDrag';
@@ -51,6 +52,8 @@ import { placeOverlay, type OverlayName, type OverlayPlacementResult } from './o
 import { connectorOverlayInput, connectorOverlayOf, gestureNear, shapesNear } from './connectorOverlay';
 import { useCanvasChrome } from './useCanvasChrome';
 import { OverlayHeader } from './OverlayHeader';
+import { DetailsFoot, PopoverField } from './PopoverParts';
+import { STATUS_OPTIONS } from './statusOptions';
 import { CONNECTOR_GLYPH, RECOVERY_GLYPH } from './overlayGlyphs';
 import { useLastPresent, usePopoverPresence } from './usePopoverPresence';
 import { usePopoverKeyboard } from './usePopoverKeyboard';
@@ -104,6 +107,27 @@ const ROUTE_PREVIEWS: { value: EdgeRouting; label: string; path: string }[] = [
   { value: 'bezier', label: 'Curved', path: 'M4 15C15 15 19 5 30 5' },
 ];
 
+const ROUTE_OPTIONS: InspectorSelectOption[] = ROUTE_PREVIEWS.map((route) => ({
+  value: route.value,
+  label: route.label,
+  icon: (
+    <svg viewBox="0 0 34 20" width="34" height="20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={route.path} />
+      <path d="m27 2 3 3-3 3" />
+    </svg>
+  ),
+}));
+
+const ARROWHEAD_OPTIONS: InspectorSelectOption[] = [
+  { value: 'end', label: 'End', description: 'It points to its target.' },
+  { value: 'none', label: 'None', description: 'It joins the two and says no direction.' },
+];
+
+const ATTACHMENT_OPTIONS: InspectorSelectOption[] = [
+  { value: 'auto', label: 'Auto', description: 'Each end finds the side that suits it.' },
+  { value: 'pinned', label: 'Pinned', description: 'Both ends stay where they are now.' },
+];
+
 const isStepped = (routing: EdgeRouting) => routing !== 'straight' && routing !== 'bezier';
 
 /** A stepped line's bends are its elbows: a curve through them comes out as a wave, and a stepped
@@ -150,8 +174,8 @@ const COMPANION_GAP = 10;
 const MIN_BODY_HEIGHT = 180;
 /** What is left of the editor when it gives the canvas to a drag: its header (as wide as the panel),
  *  then a tab. Must match `.dc-overlay-head` in `canvas.css`. */
-const HEADER_HEIGHT = 36;
-const TAB_SIZE = { width: 36, height: 36 };
+const HEADER_HEIGHT = 38;
+const TAB_SIZE = { width: 38, height: 38 };
 /** Screen pixels round the anchor within which another shape may end up under the editor. */
 const AROUND_REACH = 720;
 
@@ -163,12 +187,10 @@ const AROUND_REACH = 720;
  * no longer renders anything for that case, so this is the only edge UI a
  * single-connector selection shows.
  *
- * Selecting a connector shows its full contextual editor immediately — no extra "More options"
- * step. The compact header (label, flow-membership chip) sits above sections (Interaction,
- * Request/Response, Route, Style) that only include what's relevant to *this* connector's actual
- * pairing — see `ExpandedPanel`'s own comment. "+ Flow" is the one remaining, genuinely optional
- * disclosure: a small membership checklist, since listing every flow permanently would be the
- * wrong default for a document with several.
+ * It is headed by the connector's two ends and shows what the connector says: its kind, its words
+ * and the flow it is a step of. How it is drawn, and everything nobody has said yet, is under
+ * Details at its foot — see `ExpandedPanel`'s own comment. The flow's line opens a small membership
+ * checklist, since listing every flow permanently would be the wrong default for a document with several.
  */
 export function EdgeInspectorPopover() {
   // The shell subscribes to nothing but "which single connector, if any" — the body below, with
@@ -192,6 +214,10 @@ export function EdgeInspectorPopover() {
   return <EdgeInspectorBody key={shownEdgeId} edgeId={shownEdgeId} closing={closing} />;
 }
 
+/** What ends a press, a window losing focus with the button down included. Heard as they bubble: on
+ *  its way down, the `blur` of the field being left would count as the window's. */
+const PRESS_ENDS = ['pointerup', 'pointercancel', 'blur'] as const;
+
 function EdgeInspectorBody({ edgeId, closing }: { edgeId: string; closing: boolean }) {
   const document = useEditorStore((state) => state.document);
   const interactionActive = useUiStore((state) => state.interactionActive);
@@ -214,6 +240,10 @@ function EdgeInspectorBody({ edgeId, closing }: { edgeId: string; closing: boole
   const anchorCentre = useRef<{ x: number; y: number } | null>(null);
   // Given the canvas for a drag that came near: until that drag ends.
   const yielding = useRef(false);
+  // A button or a field of it is being pressed. The press takes focus from the field before it, whose
+  // words are then the connector's own and drawn: the editor made way for them under the pointer, and
+  // the release landed beside **Add reply**. It stays where it is until the press is over.
+  const pressed = useRef(false);
   usePopoverKeyboard(panelRef);
   useCanvasFocusReturn(panelRef, closing);
 
@@ -318,6 +348,7 @@ function EdgeInspectorBody({ edgeId, closing }: { edgeId: string; closing: boole
       }
     } else {
       yielding.current = false;
+      if (pressed.current && held.current) return null;
     }
     // Other shapes within an editor's reach of the anchor: the diagram it should cover least of.
     const reach = AROUND_REACH / Math.max(zoom, 0.05);
@@ -414,6 +445,7 @@ function EdgeInspectorBody({ edgeId, closing }: { edgeId: string; closing: boole
   const draftNodes = nodeIndex(document.nodes);
   const sourceDraftNode = draftNodes.get(displayEdge.source);
   const targetDraftNode = draftNodes.get(displayEdge.target);
+  const header = edgeHeader(document.nodes, displayEdge);
 
   return createPortal(
       <div
@@ -423,13 +455,28 @@ function EdgeInspectorBody({ edgeId, closing }: { edgeId: string; closing: boole
         aria-label="Connector options"
         data-closing={closing ? 'true' : undefined}
         data-placement={placement}
-        onPointerDown={(event) => event.stopPropagation()}
+        onPointerDown={(event) => {
+          event.stopPropagation();
+          // The header is its grip, and places it itself.
+          if ((event.target as Element).closest('.dc-overlay-head')) return;
+          pressed.current = true;
+          const release = () => {
+            for (const type of PRESS_ENDS) window.removeEventListener(type, release);
+            pressed.current = false;
+            // After the click this release makes.
+            window.setTimeout(() => {
+              if (panelRef.current) place();
+            }, 0);
+          };
+          for (const type of PRESS_ENDS) window.addEventListener(type, release);
+        }}
       >
         <span className="dc-popover-caret" aria-hidden="true" />
         <OverlayHeader
           icon={displayEdge.compensationFor ? RECOVERY_GLYPH : CONNECTOR_GLYPH}
-          title={displayEdge.compensationFor ? 'Recovery' : 'Connector'}
-          meta={headerTitle(displayEdge, sourceDraftNode, targetDraftNode)}
+          // A recovery's two ends are fields of its own, just under this.
+          title={displayEdge.compensationFor ? 'Recovery' : header.title}
+          to={displayEdge.compensationFor ? undefined : header.to}
           closeLabel="Close connector options"
           onClose={() => useEditorStore.getState().setSelection({ nodes: [], edges: [] })}
           drag={dragControl.handle}
@@ -492,14 +539,6 @@ interface CompanionSlot {
 }
 const CompanionSlotContext = createContext<CompanionSlot | null>(null);
 
-/** Beside the header's title: the relationship (`calls`, `writes`), which no field below repeats. A
- *  connector's label, a recovery's name and an operation each have a field of their own just under it,
- *  so the header leaves them to it. */
-function headerTitle(edge: DraftEdge, source: DraftNode | undefined, target: DraftNode | undefined): string | undefined {
-  if (edge.compensationFor) return undefined;
-  return edge.semantic ? relationLabel(edge.semantic, source && categoryOf(source), target && categoryOf(target)) : undefined;
-}
-
 /**
  * Said when no clear line could be drawn: from pinned ends (which the router never moves — see the
  * pin contract in `edges/routing.ts`), between shapes with nothing clear between them, or in a
@@ -540,9 +579,13 @@ const EdgeInspectorRow = memo(function EdgeInspectorRow({
   setMembershipOpen: (open: boolean) => void;
   theme: ReturnType<typeof useThemeValue>;
 }) {
-  const flows = useEditorStore((state) => state.document.flows);
-  const selectedFlowId = useEditorStore((state) => state.selectedFlowId);
-  const memberOf = flows.filter((flow) => stepIndexOf(flow, edge.id) !== undefined);
+  return (
+    <ExpandedPanel edge={edge} sourceNode={sourceNode} targetNode={targetNode} theme={theme} membershipOpen={membershipOpen} setMembershipOpen={setMembershipOpen} />
+  );
+});
+
+/** The connector's own words, edited where they are read. */
+function LabelField({ edge, relation, emptyText, aside }: { edge: DraftEdge; relation: string | undefined; emptyText: string; aside: ReactNode }) {
   const [editingLabel, setEditingLabel] = useState(false);
   // Leaving the label field from the keyboard (Enter keeps what was typed, Escape takes it back)
   // lands on the chip that opened it. The field unmounting with focus in it dropped focus to <body>,
@@ -556,113 +599,88 @@ const EdgeInspectorRow = memo(function EdgeInspectorRow({
     const active = window.document.activeElement;
     if (active === null || active === window.document.body) captionRef.current?.focus({ preventScroll: true });
   }, [editingLabel]);
-
-  const relation = edge.semantic
-    ? relationLabel(edge.semantic, sourceNode && categoryOf(sourceNode), targetNode && categoryOf(targetNode))
-    : undefined;
   const caption = edge.label || relation || null;
-  const flowChip = flowChipFor(flows, selectedFlowId, memberOf, edge.id);
-  const compactFlow = memberOf.length === 0;
-  const hasOperationEditor = Boolean(edge.compensationFor || (sourceNode && targetNode &&
-    defaultsToResponse(categoryOf(sourceNode), categoryOf(targetNode))));
-  const flowAction = (
-    <Tooltip content={{ title: flowChip.label }}>
-      {(tip) => (
-        <button
-          type="button"
-          className={`dc-edge-inspector-flows${compactFlow ? ' dc-edge-inspector-flow-icon' : ''}`}
-          data-empty={memberOf.length === 0 ? 'true' : undefined}
-          data-flow-state={flowChip.state}
-          aria-expanded={flowChip.state === 'list' ? membershipOpen : undefined}
-          aria-label={compactFlow ? flowChip.label : undefined}
-          {...tip}
-          onClick={() => {
-            const state = useEditorStore.getState();
-            switch (flowChip.state) {
-              case 'none':
-                startFlowWithEdge(edge.id);
-                return;
-              case 'add':
-                state.addEdgeToFlow(flowChip.flow.id, edge.id);
-                return;
-              default:
-                setMembershipOpen(!membershipOpen);
+  return (
+    <PopoverField label="Label" aside={editingLabel ? null : aside}>
+      {editingLabel ? (
+        <input
+          autoFocus
+          className="dc-inspector-control dc-edge-inspector-caption-input"
+          aria-label="Connector label"
+          defaultValue={edge.label ?? ''}
+          placeholder={relation ?? emptyText}
+          spellCheck={false}
+          onFocus={(event) => event.currentTarget.select()}
+          onBlur={(event) => {
+            useEditorStore.getState().updateEdgeLabel(edge.id, event.currentTarget.value.trim());
+            setEditingLabel(false);
+          }}
+          onKeyDown={(event) => {
+            event.stopPropagation();
+            if (isImeKeyEvent(event)) return;
+            if (event.key === 'Enter') {
+              // Kept from the chip focus lands on, which the same Enter would otherwise press, and
+              // so open the field again.
+              event.preventDefault();
+              refocusCaption.current = true;
+              event.currentTarget.blur();
+            }
+            if (event.key === 'Escape') {
+              refocusCaption.current = true;
+              setEditingLabel(false);
             }
           }}
+        />
+      ) : (
+        // Directly editable — no need to open anything just to rename a connector. The semantic
+        // *type* is the line above, a distinct concept.
+        <button
+          ref={captionRef}
+          type="button"
+          className="dc-edge-inspector-caption"
+          data-empty={caption ? undefined : 'true'}
+          // Cut short where it does not fit, so the tooltip carries the whole caption.
+          title={caption ? `${caption} — click to rename` : 'Rename connector'}
+          onClick={() => setEditingLabel(true)}
         >
-          {compactFlow ? (
-            <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M3.5 3.5h5v5h-5zM11.5 11.5h5v5h-5zM8.5 6h3v8h-3" />
-            </svg>
-          ) : flowChip.label}
+          {caption ?? emptyText}
         </button>
       )}
-    </Tooltip>
+    </PopoverField>
   );
+}
 
-  // A connector fanning *out* of a Junction is a branch — the branching structure itself already
-  // communicates that ("approved"/"rejected", "yes"/"no"), so a contextual placeholder nudges
-  // toward a branch label instead of the generic empty-connector copy, without requiring any
-  // separate branch-type field (see `ExpandedPanel`'s own Junction handling).
-  const sourceIsJunction = Boolean(sourceNode && categoryOf(sourceNode) === 'junction');
-  const emptyLabelText = sourceIsJunction ? 'Add branch label…' : 'Add label…';
-
+/** The flow it is a step of, or the way into one. One click does what the words say; where there is a
+ *  choice to make it opens the checklist under it. */
+function FlowField({ edgeId, chip, open, setOpen }: { edgeId: string; chip: ReturnType<typeof flowChipFor>; open: boolean; setOpen: (open: boolean) => void }) {
   return (
     <>
-      {(!hasOperationEditor || memberOf.length > 0) && <div className="dc-popover-row">
-        {!hasOperationEditor && (editingLabel ? (
-          <input
-            autoFocus
-            className="dc-edge-inspector-caption-input"
-            aria-label="Connector label"
-            defaultValue={edge.label ?? ''}
-            placeholder={relation ?? emptyLabelText}
-            spellCheck={false}
-            onFocus={(event) => event.currentTarget.select()}
-            onBlur={(event) => {
-              useEditorStore.getState().updateEdgeLabel(edge.id, event.currentTarget.value.trim());
-              setEditingLabel(false);
-            }}
-            onKeyDown={(event) => {
-              event.stopPropagation();
-              if (isImeKeyEvent(event)) return;
-              if (event.key === 'Enter') {
-                // Kept from the chip focus lands on, which the same Enter would otherwise press, and
-                // so open the field again.
-                event.preventDefault();
-                refocusCaption.current = true;
-                event.currentTarget.blur();
-              }
-              if (event.key === 'Escape') {
-                refocusCaption.current = true;
-                setEditingLabel(false);
-              }
-            }}
-          />
-        ) : (
-          // Directly editable — no need to open anything just to rename a connector. See
-          // `ExpandedPanel`'s own "Interaction" section for the semantic *type* picker, a
-          // distinct concept this chip no longer doubles as a shortcut to.
-          <button
-            ref={captionRef}
-            type="button"
-            className="dc-edge-inspector-caption"
-            data-empty={caption ? undefined : 'true'}
-            // The chip truncates at 180px, so the tooltip carries the whole caption.
-            title={caption ? `${caption} — click to rename` : 'Rename connector'}
-            onClick={() => setEditingLabel(true)}
-          >
-            {caption ?? emptyLabelText}
-          </button>
-        ))}
-        {memberOf.length > 0 && flowAction}
-      </div>}
-
-      {membershipOpen && <MembershipPanel edgeId={edge.id} />}
-      <ExpandedPanel edge={edge} sourceNode={sourceNode} targetNode={targetNode} theme={theme} flowAction={memberOf.length === 0 ? flowAction : null} />
+      <PopoverField label={chip.member ? 'In flow' : 'Flow'}>
+        <button
+          type="button"
+          className="dc-edge-inspector-flows"
+          data-empty={chip.member ? undefined : 'true'}
+          data-flow-state={chip.state}
+          aria-expanded={chip.state === 'list' ? open : undefined}
+          title={chip.label}
+          onClick={() => {
+            if (chip.state === 'none') startFlowWithEdge(edgeId);
+            else if (chip.state === 'add') useEditorStore.getState().addEdgeToFlow(chip.flow.id, edgeId);
+            else setOpen(!open);
+          }}
+        >
+          {chip.step ? (
+            <>
+              <span>{chip.title}</span>
+              <span>{chip.step}</span>
+            </>
+          ) : chip.label}
+        </button>
+      </PopoverField>
+      {open && <MembershipPanel edgeId={edgeId} />}
     </>
   );
-});
+}
 
 /**
  * What the connector's flow chip says and does, in order of how much the app already knows.
@@ -677,16 +695,17 @@ function flowChipFor(
   selectedFlowId: string | null,
   memberOf: DraftFlow[],
   edgeId: string,
-): { state: 'none'; label: string } | { state: 'add'; label: string; flow: DraftFlow } | { state: 'list'; label: string } {
-  if (flows.length === 0) return { state: 'none', label: 'Add to flow' };
+): { member: boolean; label: string; title?: string; step?: string } & ({ state: 'none' } | { state: 'add'; flow: DraftFlow } | { state: 'list' }) {
+  if (flows.length === 0) return { state: 'none', member: false, label: 'Add to flow' };
   const active = selectedFlowId ? flows.find((flow) => flow.id === selectedFlowId) : undefined;
   if (memberOf.length === 0) {
-    return active ? { state: 'add', label: `Add to ${active.title}`, flow: active } : { state: 'list', label: 'Add to flow' };
+    return active ? { state: 'add', member: false, label: `Add to ${active.title}`, flow: active } : { state: 'list', member: false, label: 'Add to flow' };
   }
   // Lead with the active flow when the connector is in it; otherwise the first flow it's in.
   const lead = (active && memberOf.includes(active) ? active : memberOf[0])!;
   const others = memberOf.length - 1;
-  return { state: 'list', label: `${lead.title} · ${stepIndexOf(lead, edgeId)}${others > 0 ? ` +${others}` : ''}` };
+  const step = ` · step ${stepIndexOf(lead, edgeId)}${others > 0 ? ` +${others}` : ''}`;
+  return { state: 'list', member: true, label: `${lead.title}${step}`, title: lead.title, step };
 }
 
 /** Starts a new flow with this connector as its first step, makes it the active flow, and hands
@@ -712,10 +731,7 @@ function MembershipPanel({ edgeId }: { edgeId: string }) {
   const flows = useEditorStore((state) => state.document.flows);
 
   return (
-    // `dc-edge-inspector-membership` (alongside the shared `dc-edge-inspector-panel` box style)
-    // is a bare selector hook — `ExpandedPanel`'s own box now permanently shares the same base
-    // class, so tests/tools that need *this* panel specifically need a distinguishing one.
-    <div className="dc-edge-inspector-panel dc-edge-inspector-membership">
+    <div className="dc-edge-inspector-membership">
       <ul className="dc-edge-inspector-membership-list">
         {flows.map((flow) => {
           const step = flow.steps.find((s) => s.edgeId === edgeId || s.extraEdgeIds?.includes(edgeId));
@@ -831,7 +847,7 @@ function SplitTextEditor({
 }
 
 /** A single free-text field for a request/response value with no "verb + subject" shape to
- *  split — Generic Call's Request/Response, which (unlike HTTP) has no fixed vocabulary to
+ *  split — Calls' Request/Response, which (unlike HTTP) has no fixed vocabulary to
  *  decompose into two boxes. `key`-remounted by the caller on external changes, same discipline
  *  as `SplitTextEditor`'s own inputs. */
 function SingleTextEditor({
@@ -867,7 +883,7 @@ const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const;
  * Like `SplitTextEditor`, but the first field is a fixed-vocabulary `InspectorSelect` (HTTP
  * verbs) instead of free text — used only for a Service→Service Request in HTTP mode. Commits
  * to the same single string field `SplitTextEditor` does (`"METHOD resource"`, e.g. "GET
- * /customers"); switching protocols back to Generic Call just changes how this one string is
+ * /customers"); switching protocols back to Calls just changes how this one string is
  * *edited*, never its shape.
  */
 function HttpRequestEditor({
@@ -937,7 +953,7 @@ function HttpRequestEditor({
 
 const SERVICE_PROTOCOL_OPTIONS: InspectorSelectOption[] = [
   { value: 'http', label: 'HTTP' },
-  { value: 'calls', label: 'Generic Call' },
+  { value: 'calls', label: 'Call' },
 ];
 
 const SERVICE_MODE_OPTIONS: InspectorSelectOption[] = [
@@ -949,7 +965,7 @@ const SERVICE_MODE_OPTIONS: InspectorSelectOption[] = [
  * The opinionated Service→Service editor — replaces the generic Interaction section (the full
  * `EdgeSemantic`/`ConnectorKind` vocabulary: Event, Publishes, Reads, Retry, Fallback, …) with
  * just the handful of concepts that actually apply to two services talking to each other: HTTP
- * or a Generic Call, Sync or Async. Gated by `defaultsToResponse` at the call site below — every
+ * or a plain call, Sync or Async. Gated by `defaultsToResponse` at the call site below — every
  * other pairing (Queue, Database, Actor, generic shapes) keeps the generic section untouched.
  *
  * Sync/Async is deliberately *not* wired through `setEdgeKind` — that action's `kind: 'async'`
@@ -959,9 +975,15 @@ const SERVICE_MODE_OPTIONS: InspectorSelectOption[] = [
  * means for a service call. The shared interaction-mode action is also used by the context menu
  * and palette, preserving the same stroke and response visibility rule from every entry point.
  */
-function ServiceInteractionSection({ edge, relations }: { edge: DraftEdge; relations: readonly EdgeSemantic[] }) {
+function ServiceInteractionSection({ edge, relations, colour, label }: {
+  edge: DraftEdge;
+  relations: readonly EdgeSemantic[];
+  colour: ReactNode;
+  /** The label's own line, for one that leaves or meets a Junction: a branch has a name, not an operation. */
+  label: ((aside: ReactNode) => ReactNode) | null;
+}) {
   const isCompensation = edge.semantic === 'compensates';
-  // Generic Call ('calls') is the fallback reading for anything outside {http, calls} too —
+  // Calls ('calls') is the fallback reading for anything outside {http, calls} too —
   // including an edge that predates this editor and was left on some other `EdgeSemantic`.
   const protocol = edge.semantic === 'http' ? 'http' : 'calls';
   // A saga's compensation is the one thing two services do to each other that isn't a way of
@@ -983,45 +1005,38 @@ function ServiceInteractionSection({ edge, relations }: { edge: DraftEdge; relat
       : [...SERVICE_MODE_OPTIONS, { value: edge.kind, label: CONNECTOR_KIND_LABELS[edge.kind] }];
 
   const isHttp = !isCompensation && protocol === 'http';
+  const addReply = !isAsync && !isCompensation && !edge.hasResponse ? <AddReply edgeId={edge.id} /> : null;
 
   return (
     <>
-      <section className="dc-inspector-section dc-inspector-service-top" aria-label="Interaction">
-        {isCompensation && <span className="dc-inspector-section-label">Undo relationship</span>}
-        <div className="dc-inspector-section-row dc-inspector-interaction-row">
+      <PopoverField label={isCompensation ? 'Undoes' : 'Kind'} aside={colour}>
+        <InspectorSelect
+          value={edge.semantic ?? 'calls'}
+          options={protocolOptions}
+          ariaLabel={isCompensation ? 'Relationship' : 'Protocol'}
+          // Deliberately not `setEdgeSemantic` — that action's "fill in the blank" convenience
+          // (auto-labelling an unlabelled edge with the semantic's own default text, e.g.
+          // "HTTP") is right for the generic vocabulary but wrong here: Protocol and Request
+          // are independent fields in this editor, and choosing a protocol must never
+          // overwrite the Request text underneath it.
+          onChange={(value) =>
+            useEditorStore
+              .getState()
+              .updateEdgeById(edge.id, { semantic: value as EdgeSemantic, semanticsOrigin: 'explicit' }, 'Set relationship')
+          }
+        />
+        {(!isCompensation || edge.hasResponse || edge.kind === 'async') && (
           <InspectorSelect
-            value={edge.semantic ?? 'calls'}
-            options={protocolOptions}
-            ariaLabel={isCompensation ? 'Relationship' : 'Protocol'}
-            // Deliberately not `setEdgeSemantic` — that action's "fill in the blank" convenience
-            // (auto-labelling an unlabelled edge with the semantic's own default text, e.g.
-            // "HTTP") is right for the generic vocabulary but wrong here: Protocol and Request
-            // are independent fields in this editor, and choosing a protocol must never
-            // overwrite the Request text underneath it.
-            onChange={(value) =>
-              useEditorStore
-                .getState()
-                .updateEdgeById(edge.id, { semantic: value as EdgeSemantic, semanticsOrigin: 'explicit' }, 'Set relationship')
-            }
+            value={edge.kind ?? 'sync'}
+            options={modeOptions}
+            ariaLabel="Interaction mode"
+            onChange={(value) => useEditorStore.getState().setEdgeInteractionMode(edge.id, value === 'async' ? 'async' : 'sync')}
           />
-          {(!isCompensation || edge.hasResponse || edge.kind === 'async') && (
-            <InspectorSelect
-              className="dc-inspector-mode-select"
-              value={edge.kind ?? 'sync'}
-              options={modeOptions}
-              ariaLabel="Interaction mode"
-              onChange={(value) => useEditorStore.getState().setEdgeInteractionMode(edge.id, value === 'async' ? 'async' : 'sync')}
-            />
-          )}
-        </div>
-        {isCompensation && (
-          <p className="dc-inspector-help">A business action that counteracts an earlier step.</p>
         )}
-      </section>
-
-      <section className="dc-inspector-section dc-inspector-request-section" aria-label={isCompensation ? 'Undo action' : 'Operation'}>
-        <div className="dc-inspector-operation-row">
-          <span className="dc-inspector-section-label">{isCompensation ? 'Undo action' : 'Operation'}</span>
+      </PopoverField>
+      {isCompensation && <p className="dc-inspector-help">A business action that counteracts an earlier step.</p>}
+      {label ? label(addReply) : (
+        <PopoverField label={isCompensation ? 'Undo action' : 'Operation'} aside={addReply}>
           {isHttp ? (
             <HttpRequestEditor
               key={edge.label ?? ''}
@@ -1029,73 +1044,73 @@ function ServiceInteractionSection({ edge, relations }: { edge: DraftEdge; relat
               onCommit={(next) => useEditorStore.getState().updateEdgeLabel(edge.id, next)}
             />
           ) : (
-            // Wrapped in the same `.dc-inspector-section-row` every other single-control row in
-            // this panel uses (Response's own Generic Call field included) — `.dc-inspector-control`'s
-            // `flex: 1` assumes a *row* flex context to size its width; as a bare child of this
-            // section's own *column* flex container, `flex: 1` instead governs the column's main
-            // (vertical) axis, collapsing the input's height down to its content minimum instead of
-            // the intended 32px.
-            <div className="dc-inspector-section-row">
-              <SingleTextEditor
-                key={edge.label ?? ''}
-                value={edge.label ?? ''}
-                placeholder={isCompensation ? 'Release reservation' : 'Validate customer'}
-                ariaLabel={isCompensation ? 'Undo action' : 'Request'}
-                onCommit={(next) => useEditorStore.getState().updateEdgeLabel(edge.id, next)}
-              />
-            </div>
+            <SingleTextEditor
+              key={edge.label ?? ''}
+              value={edge.label ?? ''}
+              placeholder={isCompensation ? 'Release reservation' : 'Place order'}
+              ariaLabel={isCompensation ? 'Undo action' : 'Request'}
+              onCommit={(next) => useEditorStore.getState().updateEdgeLabel(edge.id, next)}
+            />
           )}
-        </div>
-        {!isAsync && (!isCompensation || edge.hasResponse) && !edge.hasResponse && (
-          <button
-            type="button"
-            className="dc-reply-add dc-inspector-add-reply-row"
-            aria-label="Add reply"
-            title="Add a reply line from the target back to the caller"
-            onClick={() => useEditorStore.getState().setEdgeHasResponse(edge.id, true)}
-          >
-            + Add reply
-          </button>
-        )}
-        {!isAsync && edge.hasResponse && (
-          <div className="dc-inspector-reply-line">
-            <span className="dc-inspector-reply-label">Reply</span>
-            <div className="dc-inspector-section-row">
-              {isHttp ? (
-                <SplitTextEditor
-                  key={edge.response ?? ''}
-                  ariaLabel="Response"
-                  firstName="status"
-                  value={edge.response ?? ''}
-                  firstPlaceholder="200"
-                  restPlaceholder="Customers"
-                  onCommit={(next) => useEditorStore.getState().setEdgeResponse(edge.id, next)}
-                />
-              ) : (
-                <SingleTextEditor
-                  key={edge.response ?? ''}
-                  value={edge.response ?? ''}
-                  placeholder="OK"
-                  ariaLabel="Response"
-                  onCommit={(next) => useEditorStore.getState().setEdgeResponse(edge.id, next)}
-                />
-              )}
-            </div>
-            <button
-              type="button"
-              className="dc-inspector-reply-hide"
-              aria-label="Hide reply"
-              title="Hide reply line"
-              onClick={() => useEditorStore.getState().setEdgeHasResponse(edge.id, false)}
-            >
-              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
-                <path d="M3 3l10 10M13 3 3 13" />
-              </svg>
-            </button>
-          </div>
-        )}
-      </section>
+        </PopoverField>
+      )}
+      {!isAsync && edge.hasResponse && <ReplyField edge={edge} split={isHttp} resource="Customers" />}
     </>
+  );
+}
+
+function AddReply({ edgeId }: { edgeId: string }) {
+  return (
+    <button
+      type="button"
+      className="dc-reply-add"
+      title="Add a reply line from the target back to the caller"
+      onClick={() => useEditorStore.getState().setEdgeHasResponse(edgeId, true)}
+    >
+      Add reply
+    </button>
+  );
+}
+
+/** What comes back, with the way to stop showing it. */
+function ReplyField({ edge, split, resource }: { edge: DraftEdge; split: boolean; resource: string }) {
+  return (
+    <PopoverField
+      label="Reply"
+      aside={
+        <button
+          type="button"
+          className="dc-inspector-reply-hide"
+          aria-label="Hide reply"
+          title="Hide reply line"
+          onClick={() => useEditorStore.getState().setEdgeHasResponse(edge.id, false)}
+        >
+          <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+            <path d="M3 3l10 10M13 3 3 13" />
+          </svg>
+        </button>
+      }
+    >
+      {split ? (
+        <SplitTextEditor
+          key={edge.response ?? ''}
+          ariaLabel="Response"
+          firstName="status"
+          value={edge.response ?? ''}
+          firstPlaceholder="200"
+          restPlaceholder={resource}
+          onCommit={(next) => useEditorStore.getState().setEdgeResponse(edge.id, next)}
+        />
+      ) : (
+        <SingleTextEditor
+          key={edge.response ?? ''}
+          value={edge.response ?? ''}
+          placeholder="OK"
+          ariaLabel="Response"
+          onCommit={(next) => useEditorStore.getState().setEdgeResponse(edge.id, next)}
+        />
+      )}
+    </PopoverField>
   );
 }
 
@@ -1194,7 +1209,7 @@ function RecoverySection({
   };
 
   if (compact && actions.length === 0) {
-    return <Button variant="quiet" onClick={add}>+ Add compensating action</Button>;
+    return <button type="button" className="dc-popover-add" aria-label="Add compensating action" title="Counteract this step later: choose the shape that receives the recovery action." onClick={add}>Add</button>;
   }
 
   return (
@@ -1203,8 +1218,8 @@ function RecoverySection({
         <span className="dc-inspector-section-label">Recovery</span>
         <Tooltip content={{ title: 'Add a compensating action', description: 'Counteract this step later: choose the shape that receives the recovery action.' }}>
           {(tip) => (
-            <Button variant="quiet" className="dc-recovery-add" aria-label="+ Add compensating action" onClick={add} {...tip}>
-              + Add
+            <Button variant="quiet" className="dc-recovery-add" aria-label="Add compensating action" onClick={add} {...tip}>
+              Add
             </Button>
           )}
         </Tooltip>
@@ -1243,9 +1258,6 @@ function RecoverySection({
                           type="button"
                           key={option.value}
                           className="dc-recovery-protocol-button"
-                          // The three-way control has no room for "Generic Call", the name the
-                          // protocol picker and the guides use for it.
-                          {...(option.value === 'calls' ? { 'aria-label': 'Generic Call', title: 'Generic Call' } : {})}
                           aria-pressed={protocol === option.value}
                           onClick={() => useEditorStore.getState().updateEdgeById(action.id, {
                             compensationProtocol: option.value as DraftEdge['compensationProtocol'],
@@ -1444,17 +1456,14 @@ function BehindSection({ edge }: { edge: DraftEdge }) {
   // In the diagram's order: the line leads with whichever is picked, and a list that did would move under the hand.
   const all = document.edges.filter((each) => behind.has(each.id));
   return (
-    <section className="dc-inspector-section">
-      <span className="dc-inspector-section-label">{`One of ${all.length} on this line`}</span>
-      <div className="dc-inspector-section-row">
+    <PopoverField label={`One of ${all.length}`}>
         <InspectorSelect
           value={edge.id}
           ariaLabel={`Connector, one of ${all.length} on this line`}
           options={all.map((each) => ({ value: each.id, label: saidAtCard(document.nodes, each) || 'No caption' }))}
           onChange={(id) => useEditorStore.getState().setSelection({ nodes: [], edges: [id] })}
         />
-      </div>
-    </section>
+    </PopoverField>
   );
 }
 
@@ -1469,9 +1478,7 @@ function TopicSection({ edge, nodes }: { edge: DraftEdge; nodes: DraftNode[] }) 
   const label = resourceMadeIn({ nodes }, cluster).text;
   const name = at.id === cluster.id ? 'Whole cluster' : displayNameFor(at).split('\n')[0]!;
   return (
-    <section className="dc-inspector-section">
-      <span className="dc-inspector-section-label">{label}</span>
-      <div className="dc-inspector-section-row">
+    <PopoverField label={label}>
         <button
           type="button"
           className="dc-inspector-control dc-inspector-select-button dc-edge-inspector-topic"
@@ -1486,15 +1493,16 @@ function TopicSection({ edge, nodes }: { edge: DraftEdge; nodes: DraftNode[] }) 
           <span className="dc-inspector-select-value">{name}</span>
           <span className="dc-inspector-select-chevron" aria-hidden="true" />
         </button>
-      </div>
-    </section>
+    </PopoverField>
   );
 }
 
 /**
- * The connector's contextual editor — shown immediately under the compact row for every selected
- * connector, no click required (see this file's own top comment) — grouped into labelled sections
- * rather than one flat control grid. Only the sections/fields relevant to *this* connector render:
+ * The connector's contextual editor: a line for each thing it says, and Details for how it is drawn
+ * and for what it could say. Anything of the second sort that is already said when the editor opens
+ * (a condition, a cadence, a promise about delivery) stands with the first, and stays where it is
+ * while the editor is open: a line that moved as it was filled in would take its field with it.
+ * Only the fields relevant to *this* connector render:
  * a generic connector never sees Request/Response, a predetermined-behaviour pairing never sees a
  * bare "no kind" picker, the Interaction type list itself narrows to what the pairing actually
  * supports (falling back to the full vocabulary for an unclassified/generic pairing with no
@@ -1505,17 +1513,18 @@ function ExpandedPanel({
   sourceNode,
   targetNode,
   theme,
-  flowAction,
+  membershipOpen,
+  setMembershipOpen,
 }: {
   edge: DraftEdge;
   sourceNode: DraftNode | undefined;
   targetNode: DraftNode | undefined;
   theme: ReturnType<typeof useThemeValue>;
-  flowAction: ReactNode;
+  membershipOpen: boolean;
+  setMembershipOpen: (open: boolean) => void;
 }) {
   const [editingBehavior, setEditingBehavior] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [conditionOpen, setConditionOpen] = useState(false);
   const swatchRef = useRef<HTMLButtonElement>(null);
 
   // Escape closes the colour flyout alone, as it closes the shape toolbar's colour panel: it fell
@@ -1578,7 +1587,6 @@ function ExpandedPanel({
     Boolean(resolvedSourceCategory && resolvedTargetCategory) &&
     isSyncPairing(resolvedSourceCategory!, resolvedTargetCategory!) &&
     (edge.kind === undefined || edge.kind === 'sync');
-  const showRequestResponse = canHaveResponse || Boolean(edge.hasResponse);
 
   // The opinionated editor (`ServiceInteractionSection`) replaces the generic Interaction
   // section below for exactly the pairing `defaultsToResponse` already means "two services
@@ -1594,7 +1602,6 @@ function ExpandedPanel({
   const canAddRecovery = Boolean(sourceNode && targetNode &&
     capabilityFor(categoryOf(sourceNode), categoryOf(targetNode))?.relations.includes('compensates'));
   const showRecovery = edge.semantic !== 'compensates' && (canAddRecovery || compensations.length > 0);
-  const deferGetRecovery = showRecovery && compensations.length === 0 && edge.semantic === 'http' && /^GET(?:\s|$)/i.test(edge.label?.trim() ?? '');
 
   const currentAccentChip = edge.accent !== undefined ? theme.accents[edge.accent].chip : undefined;
 
@@ -1624,53 +1631,189 @@ function ExpandedPanel({
   const detailsOpen = useUiStore((state) => state.connectorMoreOpen);
   const detailsId = useId();
   const evidence = edge.evidence?.length ?? 0;
+
+  const flows = useEditorStore((state) => state.document.flows);
+  const selectedFlowId = useEditorStore((state) => state.selectedFlowId);
+  const flowChip = flowChipFor(flows, selectedFlowId, flows.filter((flow) => stepIndexOf(flow, edge.id) !== undefined), edge.id);
+  // Up with what it says once it is in a flow, or while one is being drawn. Not under an open
+  // checklist, whose boxes are what puts it in.
+  const [flowUp, setFlowUp] = useState(flowChip.member || flowChip.state === 'add');
+  if (!flowUp && (flowChip.member || flowChip.state === 'add') && !membershipOpen) setFlowUp(true);
+  const flow = <FlowField edgeId={edge.id} chip={flowChip} open={membershipOpen} setOpen={setMembershipOpen} />;
+
+  // What was already said when the editor opened: see this component's own comment.
+  const [said] = useState(() => ({
+    condition: Boolean(edge.condition),
+    attempts: edge.deliveryAttempts !== undefined,
+    copies: edge.replicationMode !== undefined,
+    delivery: edge.delivery !== undefined,
+    cadence: edge.cadence !== undefined,
+  }));
+
+  const relation = edge.semantic
+    ? relationLabel(edge.semantic, sourceNode && categoryOf(sourceNode), targetNode && categoryOf(targetNode))
+    : undefined;
+  // A connector fanning *out* of a Junction is a branch — the branching structure itself already
+  // communicates that ("approved"/"rejected", "yes"/"no"), so a contextual placeholder nudges
+  // toward a branch label instead of the generic empty-connector copy, without requiring any
+  // separate branch-type field.
+  const sourceIsJunction = Boolean(sourceNode && categoryOf(sourceNode) === 'junction');
+  const labelField = (aside: ReactNode) => <LabelField edge={edge} relation={relation} emptyText={sourceIsJunction ? 'Add branch label…' : 'Add label…'} aside={aside} />;
+
+  const swatch = (
+    <Tooltip content={{ title: currentAccentChip ? 'Connector colour' : 'Automatic colour', description: currentAccentChip ? 'Choose a fixed colour or return to automatic.' : 'This connector follows its source colour. Click to choose a fixed colour.' }}>
+      {(tip) => (
+        <button
+          ref={swatchRef}
+          type="button"
+          className="dc-inspector-color-swatch dc-connector-color-swatch"
+          data-auto={currentAccentChip ? undefined : 'true'}
+          aria-label="Connector colour"
+          aria-expanded={paletteOpen}
+          {...tip}
+          style={{ background: currentAccentChip ?? autoSwatch(theme) }}
+          onClick={() => setPaletteOpen((open) => !open)}
+        />
+      )}
+    </Tooltip>
+  );
+  const palette = paletteOpen && (
+    <div className="dc-connector-flyout dc-connector-palette-flyout dc-swatches">
+      {ACCENTS.map((accent) => (
+        <button
+          key={accent}
+          type="button"
+          className="dc-swatch"
+          title={accentName(accent)}
+          aria-label={`Colour ${accent}`}
+          aria-pressed={edge.accent === accent}
+          style={{ background: theme.accents[accent].chip }}
+          onClick={() => {
+            useEditorStore.getState().updateEdgeById(edge.id, { accent }, 'Recolour');
+            setPaletteOpen(false);
+          }}
+        />
+      ))}
+      {edge.accent !== undefined && (
+        <Button
+          variant="ghost"
+          title="Derive this connector’s colour from its source shape instead of a fixed one"
+          onClick={() => {
+            useEditorStore.getState().updateEdgeById(edge.id, { accent: undefined }, 'Reset colour');
+            setPaletteOpen(false);
+          }}
+        >
+          Auto
+        </Button>
+      )}
+    </div>
+  );
+  // The colours hang from the swatch, over the line under it: in the lines, they moved the swatch
+  // away from the pointer that opened them.
+  const colour = <>{swatch}{palette}</>;
+
   const ends = (
-    <div className="dc-connector-attachment-mode">
-            <span className="dc-inspector-section-label">Attachment</span>
-            <div className="dc-connector-route-picker dc-connector-attachment-picker" role="group" aria-label="Attachment">
-              <button
-                type="button"
-                className="dc-connector-route-option"
-                aria-pressed={!edge.sourceAnchor && !edge.targetAnchor}
-                onClick={() => useEditorStore.getState().autoAttachEnds([edge.id], 'both')}
-              >
-                Auto
-              </button>
-              <button
-                type="button"
-                className="dc-connector-route-option"
-                aria-pressed={Boolean(edge.sourceAnchor || edge.targetAnchor)}
-                onClick={() => {
-                  if (!edge.sourceAnchor && !edge.targetAnchor) useEditorStore.getState().pinEnds([edge.id], 'both');
-                }}
-              >
-                Pinned
-              </button>
-            </div>
-          </div>
+    <PopoverField label="Attachment">
+      <InspectorSelect
+        ariaLabel="Attachment"
+        value={pinned ? 'pinned' : 'auto'}
+        options={ATTACHMENT_OPTIONS}
+        onChange={(value) => {
+          if (value === 'auto') useEditorStore.getState().autoAttachEnds([edge.id], 'both');
+          else if (!pinned) useEditorStore.getState().pinEnds([edge.id], 'both');
+        }}
+      />
+    </PopoverField>
+  );
+  const condition = showCondition && (
+    <PopoverField label="Condition">
+      <input
+        key={edge.condition ?? ''}
+        className="dc-inspector-control dc-inspector-condition"
+        aria-label="Condition"
+        title="When this connector should be followed"
+        placeholder="Add"
+        defaultValue={edge.condition ?? ''}
+        spellCheck={false}
+        onBlur={(event) => {
+          if (event.currentTarget.value.trim() !== (edge.condition ?? '')) useEditorStore.getState().setEdgeCondition(edge.id, event.currentTarget.value);
+        }}
+        onKeyDown={(event) => {
+          event.stopPropagation();
+          if (isImeKeyEvent(event)) return;
+          if (event.key === 'Escape') event.currentTarget.value = edge.condition ?? '';
+          if (event.key === 'Enter' || event.key === 'Escape') event.currentTarget.blur();
+        }}
+      />
+    </PopoverField>
+  );
+  const attempts = edge.semantic === 'deadLetters' && (
+    <PopoverField label="Attempts">
+      <span className="dc-element-replicas" role="group" aria-label={`Delivery attempts: ${edge.deliveryAttempts ?? 3}`}>
+        <Button
+          variant="quiet"
+          aria-label="Decrease delivery attempts"
+          onClick={() => useEditorStore.getState().setEdgeDeliveryAttempts(edge.id, (edge.deliveryAttempts ?? 3) - 1)}
+        >
+          −
+        </Button>
+        <span aria-hidden="true">{edge.deliveryAttempts ?? 3}</span>
+        <Button
+          variant="quiet"
+          aria-label="Increase delivery attempts"
+          onClick={() => useEditorStore.getState().setEdgeDeliveryAttempts(edge.id, (edge.deliveryAttempts ?? 3) + 1)}
+        >
+          +
+        </Button>
+      </span>
+    </PopoverField>
+  );
+  // Only on a connector that copies data: whether a write waits for its copy. A field of its
+  // own, apart from the kind and the dashed line, and "not said" until someone says.
+  const copies = copiesData(edge) && (
+    <PopoverField label="Copies">
+      <InspectorSelect
+        value={edge.replicationMode ?? ''}
+        ariaLabel="Whether a write waits for its copy"
+        options={REPLICATION_OPTIONS}
+        onChange={(value) => useEditorStore.getState().setEdgeReplicationMode(edge.id, (value || undefined) as ReplicationMode | undefined)}
+      />
+    </PopoverField>
+  );
+  // Only where messages are handed to what processes them: what that hand-off promises.
+  const delivery = handsMessages(edge, sourceNode, targetNode) && (
+    <PopoverField label="Delivery">
+      <InspectorSelect
+        value={edge.delivery ?? ''}
+        ariaLabel="What this hand-off promises"
+        options={DELIVERY_OPTIONS}
+        onChange={(value) => useEditorStore.getState().setEdgeDelivery(edge.id, (value || undefined) as DeliveryGuarantee | undefined)}
+      />
+    </PopoverField>
+  );
+  const cadence = Boolean(edge.cadence || (edge.semantic && DATA_SEMANTICS.has(edge.semantic))) && (
+    <PopoverField label="Cadence">
+      <InspectorSelect
+        ariaLabel="Cadence"
+        value={edge.cadence ?? ''}
+        options={cadenceOptions(edge.cadence)}
+        onChange={(value) => useEditorStore.getState().setEdgeCadence(edge.id, value || undefined)}
+      />
+    </PopoverField>
   );
 
   return (
-    <div className="dc-edge-inspector-panel dc-edge-inspector-expanded">
-      <BehindSection edge={edge} />
-      <RelationshipGuidance edge={edge} capability={capability} />
-      <TopicSection edge={edge} nodes={nodes} />
-      {linkedParent ? (
-        <RecoverySection parent={linkedParent} actions={[edge]} nodes={nodes} singleAction />
-      ) : isServiceToService ? (
-        <>
-          <ServiceInteractionSection edge={edge} relations={capability?.relations ?? []} />
-          {showRecovery && (deferGetRecovery
-            ? <RecoverySection parent={edge} actions={compensations} nodes={nodes} compact />
-            : <RecoverySection parent={edge} actions={compensations} nodes={nodes} />)}
-        </>
-      ) : (
-        <>
-          <section className="dc-inspector-section">
-            <div className="dc-inspector-section-header">
-              <span className="dc-inspector-section-label">Interaction</span>
-            </div>
-            <div className="dc-inspector-section-row">
+    <>
+      <div className="dc-popover-fields dc-edge-inspector-expanded">
+        <BehindSection edge={edge} />
+        <RelationshipGuidance edge={edge} capability={capability} />
+        {linkedParent ? (
+          <RecoverySection parent={linkedParent} actions={[edge]} nodes={nodes} singleAction />
+        ) : isServiceToService ? (
+          <ServiceInteractionSection edge={edge} relations={capability?.relations ?? []} colour={colour} label={touchesJunction ? labelField : null} />
+        ) : (
+          <>
+            <PopoverField label="Kind" aside={colour}>
               <InspectorSelect
                 value={edge.semantic ?? ''}
                 ariaLabel="Interaction type"
@@ -1703,331 +1846,98 @@ function ExpandedPanel({
                   </button>
                 )
               )}
-            </div>
-          </section>
-
-          {showRequestResponse && (
-            <>
-              <section className="dc-inspector-section">
-                <span className="dc-inspector-section-label">Request</span>
-                <SplitTextEditor
-                  key={edge.label ?? ''}
-                  ariaLabel="Request"
-                  firstName="method"
-                  value={edge.label ?? ''}
-                  firstPlaceholder="GET"
-                  restPlaceholder="Customer"
-                  onCommit={(next) => useEditorStore.getState().updateEdgeLabel(edge.id, next)}
-                />
-              </section>
-
-              <section className="dc-inspector-section">
-                <div className="dc-inspector-section-header">
-                  <span className="dc-inspector-section-label">Response</span>
-                  <button
-                    type="button"
-                    className="dc-inspector-toggle"
-                    data-active={edge.hasResponse ? 'true' : undefined}
-                    aria-pressed={Boolean(edge.hasResponse)}
-                    title="Draw a quieter reply line back to the caller"
-                    onClick={() => useEditorStore.getState().setEdgeHasResponse(edge.id, !edge.hasResponse)}
-                  >
-                    {edge.hasResponse ? 'On' : 'Off'}
-                  </button>
-                </div>
-                {edge.hasResponse && (
-                  <div className="dc-inspector-section-row">
-                    <SplitTextEditor
-                      key={edge.response ?? ''}
-                      ariaLabel="Response"
-                      firstName="status"
-                      value={edge.response ?? ''}
-                      firstPlaceholder="200"
-                      restPlaceholder="Customer"
-                      onCommit={(next) => useEditorStore.getState().setEdgeResponse(edge.id, next)}
-                    />
-                  </div>
-                )}
-              </section>
-            </>
-          )}
-        </>
-      )}
-
-      {edge.semantic === 'deadLetters' && (
-        <section className="dc-inspector-section">
-          <span className="dc-inspector-section-label">Delivery attempts</span>
-          <div className="dc-inspector-section-row">
-            <Button
-              variant="ghost"
-              aria-label="Decrease delivery attempts"
-              onClick={() => useEditorStore.getState().setEdgeDeliveryAttempts(edge.id, (edge.deliveryAttempts ?? 3) - 1)}
-            >
-              −
-            </Button>
-            <span>{edge.deliveryAttempts ?? 3}</span>
-            <Button
-              variant="ghost"
-              aria-label="Increase delivery attempts"
-              onClick={() => useEditorStore.getState().setEdgeDeliveryAttempts(edge.id, (edge.deliveryAttempts ?? 3) + 1)}
-            >
-              +
-            </Button>
-          </div>
-        </section>
-      )}
-
-      {/* Only on a connector that copies data: whether a write waits for its copy. A field of its
-          own, apart from the kind and the dashed line, and "not said" until someone says. */}
-      {copiesData(edge) && (
-        <section className="dc-inspector-section">
-          <span className="dc-inspector-section-label">Copies</span>
-          <div className="dc-inspector-section-row">
-            <InspectorSelect
-              value={edge.replicationMode ?? ''}
-              ariaLabel="Whether a write waits for its copy"
-              options={REPLICATION_OPTIONS}
-              onChange={(value) => useEditorStore.getState().setEdgeReplicationMode(edge.id, (value || undefined) as ReplicationMode | undefined)}
-            />
-          </div>
-        </section>
-      )}
-
-      {/* Only where messages are handed to what processes them: what that hand-off promises. */}
-      {handsMessages(edge, sourceNode, targetNode) && (
-        <section className="dc-inspector-section">
-          <span className="dc-inspector-section-label">Delivery</span>
-          <div className="dc-inspector-section-row">
-            <InspectorSelect
-              value={edge.delivery ?? ''}
-              ariaLabel="What this hand-off promises"
-              options={DELIVERY_OPTIONS}
-              onChange={(value) => useEditorStore.getState().setEdgeDelivery(edge.id, (value || undefined) as DeliveryGuarantee | undefined)}
-            />
-          </div>
-        </section>
-      )}
-
-      <section className="dc-connector-drawing-tools" aria-label="Route and style">
-        <TooltipGroup>
-          <div className="dc-connector-drawing-row">
-            <span className="dc-inspector-section-label">Route</span>
-            <div className="dc-connector-route-picker" role="group" aria-label="Connector shape">
-              {ROUTE_PREVIEWS.map((route) => (
-                <Tooltip key={route.value} content={{ title: `${route.label} route` }}>
-                  {(tip) => (
-                    <button
-                      type="button"
-                      className="dc-connector-route-option"
-                      aria-label={`${route.label} route`}
-                      aria-pressed={edge.routing === route.value}
-                      {...tip}
-                      onClick={() => useEditorStore.getState().updateEdgeById(edge.id, routingPatch(edge, route.value), 'Change routing')}
-                    >
-                      <svg viewBox="0 0 34 20" width="27" height="17" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                        <path d={route.path} />
-                        <path d="m27 2 3 3-3 3" />
-                      </svg>
-                    </button>
-                  )}
-                </Tooltip>
-              ))}
-            </div>
-            {edge.waypoints && (
-              <Tooltip content={{ title: 'Reset route', description: 'Remove the bends and route it automatically.' }}>
-                {(tip) => (
-                  <Button
-                    variant="ghost"
-                    className="dc-connector-icon-button"
-                    aria-label="Reset route"
-                    {...tip}
-                    onClick={() => useEditorStore.getState().setEdgeWaypoints(edge.id, undefined)}
-                  >
-                    <Icon name="refresh" size={14} />
-                  </Button>
-                )}
-              </Tooltip>
-            )}
-          </div>
-          <div className="dc-connector-drawing-row">
-            <span className="dc-inspector-section-label">Style</span>
-            <Tooltip content={{ title: edge.directed ? 'Remove arrowhead' : 'Add arrowhead', description: 'Choose whether this connector points to its target.' }}>
-              {(tip) => (
-                <Button
-                  variant="ghost"
-                  className="dc-connector-arrow-button"
-                  active={edge.directed}
-                  aria-label="Arrowhead"
-                  aria-pressed={edge.directed}
-                  {...tip}
-                  onClick={() => useEditorStore.getState().updateEdgeById(edge.id, { directed: !edge.directed }, 'Change direction')}
-                >
-                  <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M2.5 10h14M11.5 5l5 5-5 5" />
-                  </svg>
-                </Button>
-              )}
-            </Tooltip>
-            <Tooltip content={{ title: currentAccentChip ? 'Connector colour' : 'Automatic colour', description: currentAccentChip ? 'Choose a fixed colour or return to automatic.' : 'This connector follows its source colour. Click to choose a fixed colour.' }}>
-              {(tip) => (
-                <button
-                  ref={swatchRef}
-                  type="button"
-                  className="dc-inspector-color-swatch dc-connector-color-swatch"
-                  data-auto={currentAccentChip ? undefined : 'true'}
-                  aria-label="Connector colour"
-                  aria-expanded={paletteOpen}
-                  {...tip}
-                  style={{ background: currentAccentChip ?? autoSwatch(theme) }}
-                  onClick={() => {
-                    setConditionOpen(false);
-                    setPaletteOpen((open) => !open);
-                  }}
-                />
-              )}
-            </Tooltip>
-            {showCondition && (
-              <Tooltip content={{ title: edge.condition ? `Condition: ${edge.condition}` : 'Add condition', description: 'Show when this connector should be followed.' }}>
-                {(tip) => (
-                  <button
-                    type="button"
-                    className="dc-connector-icon-button dc-connector-condition-button"
-                    data-active={edge.condition ? 'true' : undefined}
-                    aria-label="Condition"
-                    aria-expanded={conditionOpen}
-                    {...tip}
-                    onClick={() => {
-                      setPaletteOpen(false);
-                      setConditionOpen((open) => !open);
-                    }}
-                  >
-                    <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="M4 4h5.5l-5.5 6 5.5 6H4M12 5.5h4M12 10h4M12 14.5h4" />
-                    </svg>
-                    {edge.condition && <span className="dc-connector-icon-dot" />}
-                  </button>
-                )}
-              </Tooltip>
-            )}
-            {flowAction && <div className="dc-inspector-flow-action">{flowAction}</div>}
-          </div>
-          {(edge.cadence || (edge.semantic && DATA_SEMANTICS.has(edge.semantic))) && (
-            <div className="dc-connector-drawing-row">
-              <span className="dc-inspector-section-label">Cadence</span>
-              <InspectorSelect
-                ariaLabel="Cadence"
-                value={edge.cadence ?? ''}
-                options={cadenceOptions(edge.cadence)}
-                onChange={(value) => useEditorStore.getState().setEdgeCadence(edge.id, value || undefined)}
-              />
-            </div>
-          )}
-        </TooltipGroup>
+            </PopoverField>
+            {labelField(canHaveResponse && !edge.hasResponse ? <AddReply edgeId={edge.id} /> : null)}
+            {edge.hasResponse && <ReplyField edge={edge} split resource="Customer" />}
+          </>
+        )}
+        <TopicSection edge={edge} nodes={nodes} />
+        {flowUp && flow}
+        {said.condition && condition}
+        {said.attempts && attempts}
+        {said.copies && copies}
+        {said.delivery && delivery}
+        {said.cadence && cadence}
         {/* How its ends attach — in view while either end is pinned (and from then on, for this
             connector), under Details while both find their own side, as most do. Dragging an end to
             a side pins it there, so the panel is rarely where pinning starts. */}
         {showEnds && ends}
-        {conditionOpen && showCondition && (
-          <div className="dc-connector-flyout dc-connector-condition-flyout">
-            <input
-              autoFocus
-              className="dc-inspector-control dc-inspector-condition"
-              aria-label="Condition text"
-              placeholder="Condition…"
-              defaultValue={edge.condition ?? ''}
-              spellCheck={false}
-              onBlur={(event) => {
-                useEditorStore.getState().setEdgeCondition(edge.id, event.currentTarget.value);
-                setConditionOpen(false);
-              }}
-              onKeyDown={(event) => {
-                event.stopPropagation();
-                if (event.key === 'Enter' && !isImeKeyEvent(event)) event.currentTarget.blur();
-                if (event.key === 'Escape') setConditionOpen(false);
+        {showRecovery && compensations.length > 0 && <RecoverySection parent={edge} actions={compensations} nodes={nodes} />}
+      </div>
+
+      {/* How it is drawn, what nobody has said of it yet, whether it exists or is proposed, and what it
+          was read from — the same Details a shape's editor keeps. Open or shut, that stays as the
+          person left it while they edit. */}
+      {detailsOpen && (
+        <div className="dc-popover-details" id={detailsId}>
+          <PopoverField
+            label="Route"
+            aside={edge.waypoints && (
+              <button
+                type="button"
+                className="dc-inspector-reply-hide"
+                aria-label="Reset route"
+                title="Remove the bends and route it automatically"
+                onClick={() => useEditorStore.getState().setEdgeWaypoints(edge.id, undefined)}
+              >
+                <Icon name="refresh" size={14} />
+              </button>
+            )}
+          >
+            <InspectorSelect
+              ariaLabel="Route"
+              value={ROUTE_PREVIEWS.some((route) => route.value === edge.routing) ? edge.routing : 'smoothstep'}
+              options={ROUTE_OPTIONS}
+              layout="grid"
+              onChange={(value) => useEditorStore.getState().updateEdgeById(edge.id, routingPatch(edge, value as EdgeRouting), 'Change routing')}
+            />
+          </PopoverField>
+          <PopoverField label="Arrowhead">
+            <InspectorSelect
+              ariaLabel="Arrowhead"
+              value={edge.directed ? 'end' : 'none'}
+              options={ARROWHEAD_OPTIONS}
+              onChange={(value) => {
+                if (edge.directed !== (value === 'end')) useEditorStore.getState().updateEdgeById(edge.id, { directed: value === 'end' }, 'Change direction');
               }}
             />
-          </div>
-        )}
-        {paletteOpen && (
-          <div className="dc-connector-flyout dc-connector-palette-flyout dc-swatches">
-            {ACCENTS.map((accent) => (
-              <button
-                key={accent}
-                type="button"
-                className="dc-swatch"
-                title={accentName(accent)}
-                aria-label={`Colour ${accent}`}
-                aria-pressed={edge.accent === accent}
-                style={{ background: theme.accents[accent].chip }}
-                onClick={() => {
-                  useEditorStore.getState().updateEdgeById(edge.id, { accent }, 'Recolour');
-                  setPaletteOpen(false);
-                }}
-              />
-            ))}
-            {edge.accent !== undefined && (
-              <Button
-                variant="ghost"
-                title="Derive this connector’s colour from its source shape instead of a fixed one"
-                onClick={() => {
-                  useEditorStore.getState().updateEdgeById(edge.id, { accent: undefined }, 'Reset colour');
-                  setPaletteOpen(false);
-                }}
-              >
-                Auto
-              </Button>
-            )}
-          </div>
-        )}
-      </section>
-
-      {/* What is wanted less often: how the ends attach (while both are automatic), whether this
-          connector exists or is proposed, and what it was read from — the same Details a shape's
-          editor keeps them under. Open or shut, that stays as the person left it while they edit. */}
-      <div className="dc-connector-details">
-        <button
-          type="button"
-          className="dc-connector-details-toggle"
-          aria-expanded={detailsOpen}
-          aria-controls={detailsId}
-          onClick={() => useUiStore.getState().setConnectorMoreOpen(!detailsOpen)}
-        >
-          <span>Details</span>
-          {evidence > 0 && <span className="dc-connector-details-count">{evidence === 1 ? '1 source' : `${evidence} sources`}</span>}
-          <span className="dc-inspector-disclosure-chevron" aria-hidden="true" />
-        </button>
-        {detailsOpen && (
-          <div className="dc-connector-details-body" id={detailsId}>
-            {!showEnds && ends}
-            {/* What exists, or a change someone proposes: a fact about this drawing (`document/proposed.ts`).
-                Two named states side by side, the current one pressed — so it reads as a choice, and
-                neither word is a command that could be mistaken for a state. */}
-            <div className="dc-connector-attachment-mode dc-connector-proposed">
-              <span className="dc-inspector-section-label">Status</span>
-              <div className="dc-connector-route-picker dc-connector-attachment-picker" role="group" aria-label="Status">
-                <button
-                  type="button"
-                  className="dc-connector-route-option"
-                  aria-pressed={!edge.proposed}
-                  onClick={() => edge.proposed && useEditorStore.getState().markProposed({ edges: [edge.id] }, false)}
-                >
-                  Existing
-                </button>
-                <button
-                  type="button"
-                  className="dc-connector-route-option"
-                  aria-pressed={Boolean(edge.proposed)}
-                  onClick={() => !edge.proposed && useEditorStore.getState().markProposed({ edges: [edge.id] }, true)}
-                >
-                  Proposed
-                </button>
-              </div>
-            </div>
-            <SourceEvidenceDetails sources={edge.evidence} />
-          </div>
-        )}
-      </div>
-    </div>
+          </PopoverField>
+          {!said.condition && condition}
+          {showRecovery && !linkedParent && compensations.length === 0 && (
+            <PopoverField label="Recovery">
+              <RecoverySection parent={edge} actions={compensations} nodes={nodes} compact />
+            </PopoverField>
+          )}
+          {!showEnds && ends}
+          {!said.attempts && attempts}
+          {!said.copies && copies}
+          {!said.delivery && delivery}
+          {!said.cadence && cadence}
+          {!flowUp && flow}
+          {linkedParent && (
+            <PopoverField label="Colour" aside={colour} />
+          )}
+          {/* What exists, or a change someone proposes: a fact about this drawing (`document/proposed.ts`). */}
+          <PopoverField label="Status">
+            <InspectorSelect
+              ariaLabel="Status"
+              value={edge.proposed ? 'proposed' : 'existing'}
+              options={STATUS_OPTIONS}
+              onChange={(value) => {
+                if (Boolean(edge.proposed) !== (value === 'proposed')) useEditorStore.getState().markProposed({ edges: [edge.id] }, value === 'proposed');
+              }}
+            />
+          </PopoverField>
+          <SourceEvidenceDetails sources={edge.evidence} />
+        </div>
+      )}
+      <DetailsFoot
+        open={detailsOpen}
+        controls={detailsId}
+        note={evidence > 0 ? (evidence === 1 ? '1 source' : `${evidence} sources`) : undefined}
+        onToggle={() => useUiStore.getState().setConnectorMoreOpen(!detailsOpen)}
+      />
+    </>
   );
 }
 

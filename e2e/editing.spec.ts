@@ -983,9 +983,11 @@ test.describe('editing', () => {
     const boundary = page.locator('.dc-node[data-type="group"]');
     const boundaryBox = (await boundary.boundingBox())!;
 
-    // Placed clear of the bottom-center Inspector, which grows wide enough
-    // for a boundary selection (colour swatches, boundary preset, ungroup,
-    // focus, delete) to reach the lower half of the viewport.
+    // A new boundary is being named: one Escape ends that, the next puts its panel away, which stands
+    // where the actor goes.
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.dc-element-inspector')).toHaveCount(0);
     await create(page, 'Actor', { x: 350, y: 480 });
     const extra = page.locator('.dc-node[data-type="actor"]');
 

@@ -42,7 +42,7 @@ touches only the selected shapes and their connectors.
 ## Arrange
 
 **Arrange diagram** in `⌘K` lays the whole view out again, so expect shapes to move. It is
-**Rearrange layout** on right-click and **Arrange Diagram** in the desktop menu bar.
+**Arrange Diagram** in the desktop menu bar.
 
 Its preview is one card. The top row counts the shapes that move and the connector crossings before
 and after, beside **Cancel** and **Apply**. **Result**, **Before** and **Moves** compare the
@@ -71,13 +71,13 @@ says "Stopped early on a large diagram", apply what it found and run it again.
 
 ## Lock position
 
-Once a shape is where it belongs, lock it: select it and click the padlock in its options, or
-choose **Lock position** on right-click or in `⌘K`. It then stays exactly where it is and as big as
+Once a shape is where it belongs, lock it: right-click it and choose **Lock**, or run
+**Lock position** in `⌘K`. On a touch screen the padlock is in its panel too. It then stays exactly where it is and as big as
 it is. Dragging, resizing, the arrow keys, Align, Distribute, Same width, Make room, Arrange, Tidy
 up, a collaborator and your agent all leave it alone and work around it. **Unlock position** frees
 it; nothing moves when you lock or unlock.
 
-![A locked Orders Service, selected: a small padlock on its corner, no handles to resize it by, and the lock pressed among its options.](../media/guides/lock-position.png)
+![A locked Orders Service, right-clicked: a small padlock on its corner, no handles to resize it by, and Unlock in its menu.](../media/guides/lock-position.png)
 
 Everything else about it stays open: rename it, change what it is built with, restyle it, connect
 to it, look inside it, delete it. A longer name no longer grows the box; unlock it, or use the

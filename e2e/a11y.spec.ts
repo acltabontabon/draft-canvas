@@ -313,7 +313,7 @@ async function scanProposed(page: Page, where: string) {
   await page.locator('.react-flow__node[data-id="tax"]').click();
   const details = page.locator('.dc-element-inspector:not([data-closing="true"])');
   await details.getByRole('button', { name: 'Details' }).click();
-  await expect(details.getByRole('button', { name: 'Mark as existing' })).toBeVisible();
+  await expect(details.getByRole('button', { name: 'Status: Proposed' })).toBeVisible();
   const link = details.getByRole('textbox', { name: 'Add a link' });
   await link.fill('https://example.com/tax');
   await link.press('Enter');
@@ -327,7 +327,7 @@ async function scanProposed(page: Page, where: string) {
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
 
-  // Checks, read with what is proposed. What exists has nothing to say, so the status bar has no chip.
+  // Checks, read with what is proposed. What exists has nothing to say.
   await page.keyboard.press('ControlOrMeta+k');
   await page.keyboard.type('Check this diagram');
   await page.keyboard.press('Enter');

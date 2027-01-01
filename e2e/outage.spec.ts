@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { cameraAtRest, clickEdge } from './canvas';
+import { cameraAtRest, clickEdge, fromMore } from './canvas';
 import { notesOnlyDocument, storeDocument, storeWithFlows, type OutageDocument } from './fixtures/outage';
 
 async function importDocument(page: Page, document: OutageDocument, fileName: string) {
@@ -306,7 +306,7 @@ test.describe('Outage walk', () => {
   test('starts from a shape’s menu and ends with Escape', async ({ page }) => {
     await importDocument(page, storeDocument(), 'store.draftcanvas');
     await shape(page, 'orders-db').click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Take down' }).click();
+    await fromMore(page, 'Take down');
 
     await expect(headline(page)).toContainText('Orders is down.');
     await page.locator('.dc-canvas').focus();

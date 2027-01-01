@@ -13,7 +13,7 @@ import { GENERIC_TECHNOLOGY_ICON } from '../../../nodes/technology';
 import { conceptShapes, PICTURED_SERVICES } from '../../../lib/conceptPresets';
 import { technologyShapes } from './technologyShapes';
 import { dragOut } from './dragOut';
-import { ToolGlyph } from './ToolGlyph';
+import { ToolGlyph } from '../../common/ToolGlyph';
 import { shownShortcut } from '../../../commands/keymap';
 
 interface ShapePickerProps {

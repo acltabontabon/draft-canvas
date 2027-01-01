@@ -3,8 +3,6 @@ import { SourceEvidenceDetails } from './SourceEvidenceDetails';
 import { LinkHost } from './LinkHost';
 import { useFocusStays } from '../ui/common/useFocusStays';
 import { TechnologyInput } from './TechnologyInput';
-import { useTechnologyIcon } from './useTechnologyIcon';
-import { GENERIC_TECHNOLOGY_ICON, markTechnology } from '../nodes/technology';
 import { clusterMembers, isCluster } from '../document/boundaryKinds';
 import { classifyStage } from '../commands/classify';
 import { consumes, hasDestinations } from '../commands/destinations';
@@ -14,7 +12,7 @@ import { boundariesRound } from '../document/belonging';
 import { displayNameFor } from '../document/factory';
 import { isFolded } from '../document/folding';
 import { pipelineEnd } from '../document/technologyKind';
-import { Fragment, memo, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { Fragment, memo, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { LIMITS } from '../document/limits';
 import { updateNode } from '../document/operations';
 import { cleanOwner, linkLabel, webAddress } from '../document/partContext';
@@ -23,6 +21,7 @@ import { createPortal } from 'react-dom';
 import { useInternalNode, useNodesStore, useReactFlow } from '@xyflow/react';
 import { nodeCommands, primaryCommandsFor } from '../commands/registry';
 import { junctionPeerCount } from '../store/junctions';
+import { drawnNodes } from '../store/drawn';
 import { drawingPeerCount, drawingReading } from '../store/appearances';
 import { whereElse } from '../commands/appearances';
 import { ask, QUESTIONS, showFlows } from '../commands/explore';
@@ -30,7 +29,7 @@ import { useExplore, type Explore } from '../store/explore';
 import type { ReachWay } from '../checks/impact';
 import { count } from '../lib/plural';
 import type { SharedField } from '../appearances/groups';
-import { menuLabelOf } from '../commands/contextMenu';
+import { menuIconOf, menuLabelOf, nodeHeader, shapeGlyphOf } from '../commands/contextMenu';
 import { DepthGlyph } from './DepthGlyph';
 import { useDiagramStyle } from './useDiagramStyle';
 import type { Command, CommandContext } from '../commands/types';
@@ -63,6 +62,7 @@ import {
   type TextRole,
 } from '../document/types';
 import { isImeKeyEvent, overlayAboveCanvasIsOpen } from '../lib/isEditableTarget';
+import { coarsePointer } from '../lib/pointer';
 import { MOD_SYMBOL } from '../lib/platform';
 import { describeContext, effectiveTextRole, sequenceLayoutFor } from '../nodes/describe';
 import { SequenceInspectorRow } from './sequence/SequenceInspectorRow';
@@ -77,11 +77,12 @@ import { useAuthoring } from '../store/authoring';
 import { nodeIndex } from '../store/selectors';
 import { useThemeValue } from '../theme/useTheme';
 import { Button } from '../ui/common/Button';
+import { Icon } from '../ui/common/Icon';
+import { ToolGlyph } from '../ui/common/ToolGlyph';
 import { Tooltip, TooltipGroup } from '../ui/common/Tooltip';
 import {
   BOUNDARY_PRESET_DESCRIPTIONS,
   BOUNDARY_PRESET_OPTION_LABELS,
-  NODE_TYPE_LABELS,
   NOTE_LABELS,
   TEXT_ROLE_OPTION_LABELS,
 } from '../lib/nodeKindLabels';
@@ -96,7 +97,8 @@ import type { Rect } from '../edges/routing';
 import { useToolbarHeight } from './useToolbarHeight';
 import { useCanvasChrome } from './useCanvasChrome';
 import { OverlayHeader } from './OverlayHeader';
-import { SHAPE_GLYPH } from './overlayGlyphs';
+import { DetailsFoot, PopoverField } from './PopoverParts';
+import { STATUS_OPTIONS } from './statusOptions';
 import { useOverlayPosition, type OverlayFrame } from './useOverlayPosition';
 import { useFocusPill } from './useFocusPill';
 import { usePopoverDrag } from './usePopoverDrag';
@@ -492,14 +494,14 @@ function ElementInspectorBody({
   useEffect(() => {
     if (!openPanel) return;
     // Technology and Description save on blur, which WebKit and Firefox never fire on a field that is
-    // removed: blurred here first, so what was typed is kept. Escape hands focus back to the chip that
-    // opened the panel rather than to the page.
+    // removed: blurred here first, so what was typed is kept. Escape hands focus back to what
+    // opened the panel rather than to the page: never to something folded open inside it.
     const closePanel = (refocus: boolean) => {
       const panel = panelRef.current;
       const active = window.document.activeElement;
       if (panel && active instanceof HTMLElement && panel.contains(active)) {
         active.blur();
-        if (refocus) panel.querySelector<HTMLElement>('[aria-expanded="true"]')?.focus();
+        if (refocus) [...panel.querySelectorAll<HTMLElement>('[aria-expanded="true"]')].find((opener) => !opener.closest('.dc-popover-details'))?.focus();
       }
       setOpenPanel(null);
     };
@@ -584,6 +586,10 @@ function ElementInspectorBody({
     return out;
   };
 
+  // Every other shape round this one, where it is drawn. A Boundary is ground to stand on, not
+  // something hidden by being stood on, and what a selected one holds is inside it.
+  const nearRects = () => drawnNodes(useEditorStore.getState()).filter((node) => node.id !== nodeId && node.type !== 'group');
+
   // The pill that says what a focus is showing sits at the top of the canvas, where the popover of
   // a shape near the top would cover part of it: one more thing not to sit on, in the same list.
   // The popover is placed again as the pill arrives or changes (`useFocusPill` re-renders this for
@@ -642,20 +648,21 @@ function ElementInspectorBody({
     // after this rendered (see `useOverlayPosition`'s canvas observer) — plus the Flows panel while
     // it's open. See `canvasFrame.ts`.
     const clearances = { ...baseClearances, right: rightClearance(flowPanelOpen, LEFT_CLEARANCE, frame.root.right) };
+    const opened = openPanel ? panelRef.current?.querySelector<HTMLElement>('.dc-popover-panel, .dc-popover-details')?.offsetHeight : 0;
+    const size = { ...frame.size, opened };
     const next = interactionActive
       ? current
-      : resolvePlacement(current, anchors, frame.flowToScreenPosition, frame.size, clearances, [...connectedRects(), ...indicatorRects(frame), ...chromeRects(frame)]);
+      : resolvePlacement(current, anchors, frame.flowToScreenPosition, size, clearances, [...connectedRects(), ...indicatorRects(frame), ...chromeRects(frame)], nearRects());
     // Clamped on screen, a popover whose shape is wholly out of view (the window was made smaller, or
     // the camera panned away) floats over empty canvas pointing at nothing. Hidden then, in place —
     // it returns, state and all, when the shape does.
     const from = frame.flowToScreenPosition({ x: rect.x, y: rect.y });
     const to = frame.flowToScreenPosition({ x: rect.x + rect.width, y: rect.y + rect.height });
     const hidden = to.x < frame.root.left || from.x > frame.root.right || to.y < frame.root.top || from.y > frame.root.bottom;
-    const opened = openPanel ? panelRef.current?.querySelector<HTMLElement>('.dc-popover-panel')?.offsetHeight : 0;
     return {
       placement: next,
       hidden,
-      transform: placementTransform(next, anchors, { ...frame.size, opened }, clearances, frame.flowToScreenPosition, frame.screenToOverlay),
+      transform: placementTransform(next, anchors, size, clearances, frame.flowToScreenPosition, frame.screenToOverlay),
     };
   }, { frozen: interactionActive || dragControl.moved, sources: chromeSources });
 
@@ -668,6 +675,7 @@ function ElementInspectorBody({
   // dropdown uncovered/unclipped in that case, and as a backstop when the preferred side turns
   // out too cramped even for an 'above' or 'below' popover.
   const menuDirection: 'up' | 'down' = placement === 'above' ? 'up' : 'down';
+  const header = editingText ? null : nodeHeader(displayNode);
 
   // Only a plain Queue can ever have a DLQ toggle, and the scan is skipped for every other kind.
   const hasDlqEdge =
@@ -697,13 +705,13 @@ function ElementInspectorBody({
       >
         {/* The caret ties the popover to the element it belongs to — see `.dc-popover-caret`. */}
         <span className="dc-popover-caret" aria-hidden="true" />
-        {/* The header every canvas editor wears: what it edits, a grip, and × — the same on a
+        {/* The header every canvas editor wears: what it edits, and × — the same on a
             connector's editor. Left out while text is being written, when the format bar stands alone. */}
         {!editingText && (
           <OverlayHeader
-            icon={SHAPE_GLYPH}
-            title={NODE_TYPE_LABELS[displayNode.type]}
-            meta={displayNode.text?.trim() || undefined}
+            icon={<ToolGlyph id={shapeGlyphOf(displayNode.type)} />}
+            title={header!.title}
+            meta={header!.caption}
             closeLabel="Close element options"
             onClose={() => useEditorStore.getState().setSelection({ nodes: [], edges: [] })}
             drag={dragControl.handle}
@@ -793,7 +801,7 @@ function Classified({ node, buildCommandContext }: { node: DraftNode; buildComma
   );
 }
 
-/** The one panel open under the row at a time: colours, text style, or an architecture shape's C4 details. */
+/** The one panel open at a time: colours, text style, or the details at the foot. */
 type ElementPanel = 'color' | 'typography' | 'details';
 
 /** Said before the press, since nothing left on the canvas shows it afterwards. */
@@ -815,14 +823,14 @@ const carriesProduct = (node: DraftNode): boolean => isCluster(node) || (node.ty
  * technology input synchronizes its draft, so an undo shows through. Without that the field kept
  * the undone text, and the next blur committed it again, silently reversing the undo.
  */
-function C4DetailsPanel({ node, sources, forSources }: { node: DraftNode; sources: readonly SourceEvidence[] | undefined; forSources: boolean }) {
+function C4DetailsPanel({ node, sources, forSources, children }: { node: DraftNode; sources: readonly SourceEvidence[] | undefined; forSources: boolean; children?: ReactNode }) {
   const descriptionRef = useRef<HTMLTextAreaElement>(null);
   const words = useWordsInHand();
   const locked = useUiStore((state) => editingLockedIn(state));
   const commit = (patch: { technology?: string; description?: string }) => useEditorStore.getState().setNodeC4Text(node.id, patch);
   const stop = (event: ReactKeyboardEvent<HTMLElement>) => event.stopPropagation();
   return (
-    <div className="dc-popover-panel dc-c4-panel">
+    <>
       <TechnologyInput
         value={node.technology ?? ''}
         onCommit={(technology) => commit({ technology })}
@@ -830,6 +838,7 @@ function C4DetailsPanel({ node, sources, forSources }: { node: DraftNode; source
         // Opened for the sources, the typing field is not what was asked for: focus stays where it was.
         autoFocus={!forSources}
       />
+      {children}
       {/* Why it exists is what the part is responsible for: the C4 description, drawn small under its name. */}
       <label className="dc-c4-field">
         <span>Why it exists</span>
@@ -840,8 +849,8 @@ function C4DetailsPanel({ node, sources, forSources }: { node: DraftNode; source
           className="dc-inspector-control"
           defaultValue={node.description ?? ''}
           maxLength={LIMITS.maxDescriptionLength}
-          rows={3}
-          placeholder="What it is responsible for, in a sentence."
+          rows={1}
+          placeholder="In a sentence"
           onInput={(event) => {
             const description = event.currentTarget.value;
             words((room) => updateNode(room, node.id, { description }));
@@ -856,9 +865,9 @@ function C4DetailsPanel({ node, sources, forSources }: { node: DraftNode; source
       <OwnerField node={node} />
       <LinksField node={node} readOnly={locked} />
       <StandingFields node={node} readOnly={locked} />
-      <ProposedToggle node={node} readOnly={locked} />
+      <ProposedField node={node} readOnly={locked} />
       <SourceEvidenceDetails sources={sources} open={forSources} />
-    </div>
+    </>
   );
 }
 
@@ -996,7 +1005,7 @@ function LinksField({ node, readOnly }: { node: DraftNode; readOnly: boolean }) 
           aria-label="Add a link"
           aria-invalid={problem ? true : undefined}
           aria-describedby={problem ? problemId : undefined}
-          placeholder="Add a link: https://…"
+          placeholder="https://…"
           inputMode="url"
           spellCheck={false}
           maxLength={LIMITS.maxLinkUrlLength}
@@ -1018,15 +1027,19 @@ function LinksField({ node, readOnly }: { node: DraftNode; readOnly: boolean }) 
 }
 
 /** Whether this drawing shows what exists or a proposed change. One undo step; the drawing's own. */
-function ProposedToggle({ node, readOnly }: { node: DraftNode; readOnly: boolean }) {
+function ProposedField({ node, readOnly }: { node: DraftNode; readOnly: boolean }) {
   if (readOnly) return node.proposed ? <p className="dc-part-proposed-note">Drawn as proposed</p> : null;
   return (
-    <div className="dc-part-proposed">
-      {/* Its words name what it does, so it is no toggle: a pressed "Mark as existing" read as both. */}
-      <Button variant="quiet" className="dc-part-proposed-toggle" onClick={() => useEditorStore.getState().markProposed({ nodes: [node.id] }, !node.proposed)}>
-        {node.proposed ? 'Mark as existing' : 'Mark as proposed'}
-      </Button>
-    </div>
+    <PopoverField label="Status">
+      <InspectorSelect
+        ariaLabel="Status"
+        value={node.proposed ? 'proposed' : 'existing'}
+        options={STATUS_OPTIONS}
+        onChange={(value) => {
+          if (Boolean(node.proposed) !== (value === 'proposed')) useEditorStore.getState().markProposed({ nodes: [node.id] }, value === 'proposed');
+        }}
+      />
+    </PopoverField>
   );
 }
 
@@ -1049,7 +1062,7 @@ const ElementInspectorRow = memo(function ElementInspectorRow({
   getMenuAvoidRect: () => { top: number; bottom: number } | null;
   buildCommandContext: () => CommandContext;
 }) {
-  const technologyIcon = useTechnologyIcon(markTechnology(node)) ?? GENERIC_TECHNOLOGY_ICON;
+  const detailsId = useId();
   const diagramStyle = useDiagramStyle();
 
   // The 0-3 shape-native quick actions for this node — memoized on the specific fields that can
@@ -1191,10 +1204,11 @@ const ElementInspectorRow = memo(function ElementInspectorRow({
     }
   })();
 
-  // These are the two actions people reach for first on any selected shape. Keep them in the
-  // row instead of hiding the only useful controls behind a generic overflow button; the full
-  // command surface remains available from the canvas context menu and command palette.
+  // A mouse has a double-click, Delete and the right-click menu for these. A finger has none of them,
+  // so with one they stay here.
+  const touch = coarsePointer();
   const directCommands = useMemo(() => {
+    if (!touch) return [];
     const commands = nodeCommands(buildCommandContext(), node);
     const ids = ['edit-text', 'delete'];
     return ids
@@ -1202,126 +1216,89 @@ const ElementInspectorRow = memo(function ElementInspectorRow({
       .filter((command): command is Command => command !== undefined);
     // Position changes do not affect these commands; avoid rebuilding them during a drag.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [node.id, node.type, buildCommandContext]);
+  }, [node.id, node.type, buildCommandContext, touch]);
+
+  // How many there are is said beside the kind once there is more than one; until then it is a detail.
+  const members = clusterMembers(node);
+  const counted = (node.type === 'service' && countsInstances(node)) || Boolean(members);
+  const instances = counted && (
+    <PopoverField label={members ? `${members.charAt(0).toUpperCase()}${members.slice(1)}s` : 'Instances'}>
+      <ReplicaStepper nodeId={node.id} replicas={node.replicas ?? 1} members={members} />
+    </PopoverField>
+  );
+  // Where it was when the popover opened is where it stays: counting up from Details must not take the
+  // button from under the pointer.
+  const [several] = useState((node.replicas ?? 1) > 1);
+  // The same for what fails together: a Boundary that says so shows it, one that only groups does not ask.
+  const [scoped] = useState(node.failureDomain !== undefined);
+  const failsTogether = node.type === 'group' && (
+    <PopoverField label="Fails together">
+      <FailureDomainControl node={node} preferredDirection={menuDirection} getAvoidRect={getMenuAvoidRect} />
+    </PopoverField>
+  );
+  const hasDetails = C4_TYPES.has(node.type) || node.type === 'group';
+  const toggleDetails = () => {
+    setDetailsForSources(false);
+    setOpenPanel(openPanel === 'details' ? null : 'details');
+  };
+  const colour = (
+    <InspectorColourButton
+      label="Element colour"
+      accent={node.accent}
+      open={openPanel === 'color'}
+      onClick={() => setOpenPanel(openPanel === 'color' ? null : 'color')}
+    />
+  );
 
   return (
     <>
-      {/* Identity stays near the shape; canvas actions have their own compact row. */}
-      <div className="dc-popover-row dc-popover-config dc-element-identity-row">
-        <InspectorColourButton
-          label="Element colour"
-          accent={node.accent}
-          open={openPanel === 'color'}
-          onClick={() => setOpenPanel(openPanel === 'color' ? null : 'color')}
-        />
+      <div className="dc-popover-fields">
+        <PopoverField label={KIND_WORDS[node.type] ?? (typeControl ? 'Kind' : 'Colour')} aside={colour}>
+          {typeControl && (
+            <InspectorSelect
+              ariaLabel={typeControl.ariaLabel}
+              value={typeControl.value}
+              options={[...typeControl.options, ...turnIntoOptions(node.type)]}
+              onChange={(value) => {
+                const type = turnedInto(value);
+                if (type) useEditorStore.getState().convertSelection(type);
+                else typeControl.onChange(value);
+              }}
+              preferredDirection={menuDirection}
+              getAvoidRect={getMenuAvoidRect}
+              layout={typeControl.layout}
+            />
+          )}
+        </PopoverField>
         {node.type === 'sequence' && (
-          <Button
-            variant="quiet"
-            active={node.sequence?.numberMessages !== false}
-            aria-pressed={node.sequence?.numberMessages !== false}
-            title="Show or hide message numbers on this sequence"
-            onClick={() => sequenceActions.setMessageNumbering(node.id, node.sequence?.numberMessages === false)}
-          >
-            Message numbers
-          </Button>
+          <PopoverField label="Numbers">
+            <Button
+              variant="quiet"
+              aria-label={`Message numbers: ${node.sequence?.numberMessages === false ? 'Hidden' : 'Shown'}`}
+              aria-pressed={node.sequence?.numberMessages !== false}
+              title="Show or hide message numbers on this sequence"
+              onClick={() => sequenceActions.setMessageNumbering(node.id, node.sequence?.numberMessages === false)}
+            >
+              {node.sequence?.numberMessages === false ? 'Hidden' : 'Shown'}
+            </Button>
+          </PopoverField>
         )}
         {node.type === 'text' && (
-          <Button
-            variant="quiet"
-            active={openPanel === 'typography'}
-            aria-expanded={openPanel === 'typography'}
-            aria-label="Text style"
-            title="Font, emphasis, alignment, background"
-            onClick={() => setOpenPanel(openPanel === 'typography' ? null : 'typography')}
-          >
-            Aa
-          </Button>
+          <PopoverField label="Style">
+            <Button
+              variant="quiet"
+              active={openPanel === 'typography'}
+              aria-expanded={openPanel === 'typography'}
+              aria-label="Text style"
+              title="Font, emphasis, alignment, background"
+              onClick={() => setOpenPanel(openPanel === 'typography' ? null : 'typography')}
+            >
+              Aa
+            </Button>
+          </PopoverField>
         )}
-        {typeControl && (
-          <InspectorSelect
-            ariaLabel={typeControl.ariaLabel}
-            value={typeControl.value}
-            options={[...typeControl.options, ...turnIntoOptions(node.type)]}
-            onChange={(value) => {
-              const type = turnedInto(value);
-              if (type) useEditorStore.getState().convertSelection(type);
-              else typeControl.onChange(value);
-            }}
-            preferredDirection={menuDirection}
-            getAvoidRect={getMenuAvoidRect}
-            layout={typeControl.layout}
-          />
-        )}
-        {node.type === 'service' && countsInstances(node) && <ReplicaStepper nodeId={node.id} replicas={node.replicas ?? 1} />}
-        {clusterMembers(node) && <ReplicaStepper nodeId={node.id} replicas={node.replicas ?? 1} members={clusterMembers(node)} />}
-        {node.type === 'group' && <FailureDomainControl node={node} preferredDirection={menuDirection} getAvoidRect={getMenuAvoidRect} />}
-        {node.type === 'actor' && (
-          <InspectorSelect
-            ariaLabel="Actor frame"
-            value={node.actorFrame ?? 'framed'}
-            options={ACTOR_FRAME_OPTIONS}
-            onChange={(value) =>
-              useEditorStore.getState().updateNodeById(node.id, { actorFrame: value as ActorFrame }, 'Change actor frame')
-            }
-            preferredDirection={menuDirection}
-            getAvoidRect={getMenuAvoidRect}
-          />
-        )}
-        {(C4_TYPES.has(node.type) || carriesProduct(node)) && (
-          <Tooltip
-            content={
-              node.type === 'group'
-                ? { title: 'Product', description: 'What this runs on: Amazon MSK, Kubernetes, RabbitMQ.' }
-                : { title: 'Element details', description: 'Edit the technology and description of this element.' }
-            }
-          >
-            {(tip) => (
-              <Button
-                variant="quiet"
-                className="dc-element-technology"
-                data-empty={node.technology ? undefined : 'true'}
-                aria-label={node.technology ? `Technology: ${node.technology}, edit` : 'Details'}
-                aria-expanded={openPanel === 'details'}
-                {...tip}
-                onClick={() => {
-                  setDetailsForSources(false);
-                  setOpenPanel(openPanel === 'details' ? null : 'details');
-                }}
-              >
-                <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d={technologyIcon.path} fill="currentColor" />
-                </svg>
-                {node.technology ? <span>{node.technology}</span> : node.type === 'group' && <span>Product</span>}
-              </Button>
-            )}
-          </Tooltip>
-        )}
-        <span className="dc-popover-divider" aria-hidden="true" />
-        <TooltipGroup>
-          {directCommands.map((command) => {
-            const action = command.id === 'edit-text'
-              ? { icon: 'pencil' as const, label: node.type === 'group' ? 'Edit caption' : 'Edit text', description: 'Change the name shown on the canvas.' }
-              : { icon: 'trash' as const, label: 'Delete', description: whatDeleteTakes(node) };
-            return (
-              <Fragment key={command.id}>
-              {/* Before Delete, which stays last: the lock is something done to the shape, not its end. */}
-              {command.id === 'delete' && <PositionLockButton node={node} />}
-              <Tooltip content={{ title: action.label, description: action.description }}>
-                {(tip) => (
-                  <Button
-                    icon={action.icon}
-                    variant={command.id === 'delete' ? 'danger' : 'quiet'}
-                    className="dc-popover-direct-action"
-                    aria-label={action.label}
-                    {...tip}
-                    onClick={() => command.run(buildCommandContext())}
-                  />
-                )}
-              </Tooltip>
-              </Fragment>
-            );
-          })}
-        </TooltipGroup>
+        {several && instances}
+        {scoped && failsTogether}
       </div>
 
       {primaryCommands.length > 0 && (
@@ -1342,18 +1319,36 @@ const ElementInspectorRow = memo(function ElementInspectorRow({
                     <Button
                       variant="quiet"
                       className="dc-popover-action dc-element-action-tile"
-                      data-adds={command.id.startsWith('add-') ? 'true' : undefined}
                       {...tip}
                       onClick={() => command.run(buildCommandContext())}
                     >
-                      {command.id === 'look-inside' && <DepthGlyph className="dc-popover-glyph" diagramStyle={diagramStyle} seedId={node.id} />}
-                      {menuLabelOf(command)}
+                      <TileGlyph command={command.id} node={node} diagramStyle={diagramStyle} />
+                      <span>{menuLabelOf(command)}</span>
                     </Button>
                   )}
                 </Tooltip>
               );
             })}
           </TooltipGroup>
+        </div>
+      )}
+
+      {directCommands.length > 0 && (
+        <div className="dc-element-action-row dc-element-touch-row">
+          {directCommands.map((command) => (
+            <Fragment key={command.id}>
+              {/* Before Delete, which stays last: the lock is something done to the shape, not its end. */}
+              {command.id === 'delete' && <PositionLockButton node={node} />}
+              <Button
+                icon={command.id === 'delete' ? 'trash' : 'pencil'}
+                variant={command.id === 'delete' ? 'danger' : 'quiet'}
+                className="dc-popover-direct-action"
+                aria-label={command.id === 'delete' ? 'Delete' : node.type === 'group' ? 'Edit caption' : 'Edit text'}
+                title={command.id === 'delete' ? whatDeleteTakes(node) : undefined}
+                onClick={() => command.run(buildCommandContext())}
+              />
+            </Fragment>
+          ))}
         </div>
       )}
 
@@ -1380,14 +1375,6 @@ const ElementInspectorRow = memo(function ElementInspectorRow({
           setOpenPanel(null);
         }} />
       )}
-
-      {/* The sources are the part's, over all of its drawings: what the line above counted. */}
-      {openPanel === 'details' && carriesProduct(node) && (
-        <div className="dc-popover-panel dc-c4-panel">
-          <TechnologyInput key={node.id} cluster={isCluster(node)} autoFocus value={node.technology ?? ''} onCommit={(technology) => useEditorStore.getState().setNodeC4Text(node.id, { technology })} />
-        </div>
-      )}
-      {openPanel === 'details' && C4_TYPES.has(node.type) && <C4DetailsPanel key={node.id} node={node} sources={explore?.sources ?? node.evidence} forSources={detailsForSources} />}
 
       {openPanel === 'typography' && node.type === 'text' && (
         <div className="dc-popover-panel dc-typography-panel">
@@ -1479,9 +1466,80 @@ const ElementInspectorRow = memo(function ElementInspectorRow({
           </div>
         </div>
       )}
+
+      {hasDetails && (
+        <>
+          {openPanel === 'details' && (
+            <div id={detailsId} className="dc-popover-details">
+              {node.type === 'group' ? (
+                <>
+                  {carriesProduct(node) && (
+                    <TechnologyInput key={node.id} cluster={isCluster(node)} autoFocus value={node.technology ?? ''} onCommit={(technology) => useEditorStore.getState().setNodeC4Text(node.id, { technology })} />
+                  )}
+                  {!several && instances}
+                  {!scoped && failsTogether}
+                </>
+              ) : (
+                // The sources are the part's, over all of its drawings: what the line above counted.
+                <C4DetailsPanel key={node.id} node={node} sources={explore?.sources ?? node.evidence} forSources={detailsForSources}>
+                  {!several && instances}
+                  {node.type === 'actor' && (
+                    <PopoverField label="Frame">
+                      <InspectorSelect
+                        ariaLabel="Actor frame"
+                        value={node.actorFrame ?? 'framed'}
+                        options={ACTOR_FRAME_OPTIONS}
+                        onChange={(value) =>
+                          useEditorStore.getState().updateNodeById(node.id, { actorFrame: value as ActorFrame }, 'Change actor frame')
+                        }
+                        preferredDirection={menuDirection}
+                        getAvoidRect={getMenuAvoidRect}
+                      />
+                    </PopoverField>
+                  )}
+                </C4DetailsPanel>
+              )}
+            </div>
+          )}
+          <DetailsFoot open={openPanel === 'details'} controls={detailsId} onToggle={toggleDetails} />
+        </>
+      )}
     </>
   );
 });
+
+/** What the first line is called where "Kind" is not the word for it. */
+const KIND_WORDS: Partial<Record<DraftNode['type'], string>> = { text: 'Role', code: 'Language' };
+
+/** What a tile adds, as the toolbar draws it. */
+const TILE_SHAPES: Record<string, string> = {
+  'add-data-store': 'database',
+  'add-replica': 'database',
+  'add-standby': 'database',
+  'add-dead-letter-queue': 'queue',
+  'remove-dead-letter-queue': 'queue',
+  'add-subscriber': 'queue',
+  'add-consumer': 'service',
+  'add-routed-service': 'gateway',
+  'add-pooler': 'database-proxy',
+  'add-cdc-connector': 'worker',
+  'publish-to-topic': 'queue',
+  'consume-from-topic': 'queue',
+  'add-inside-topic': 'queue',
+  'add-inside-queue': 'queue',
+  'add-inside-service': 'service',
+  'add-inside-source': 'worker',
+  'add-inside-sink': 'worker',
+};
+
+function TileGlyph({ command, node, diagramStyle }: { command: string; node: DraftNode; diagramStyle: ReturnType<typeof useDiagramStyle> }) {
+  // Something already inside is shown as it is; an empty inside is only the way in.
+  if (command === 'look-inside' && node.inside) return <DepthGlyph diagramStyle={diagramStyle} seedId={node.id} />;
+  const shape = TILE_SHAPES[command] ?? (command.startsWith('add-inside-') ? 'boundary' : null);
+  if (shape) return <ToolGlyph id={shape} />;
+  const icon = menuIconOf(command);
+  return icon ? <Icon name={icon} size={17} /> : null;
+}
 
 /** How many instances a Service runs — "×3" on the canvas. One step either way per click; one
  *  instance is the floor and draws no stack. Typing "×3" after the name does the same. */

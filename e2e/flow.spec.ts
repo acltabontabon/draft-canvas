@@ -74,6 +74,8 @@ async function clickEdgeBetween(page: Page, edgeIndex: number) {
 async function addToFlow(page: Page, edgeIndex: number, existingFlowTitle?: string, newTitle?: string) {
   await clickEdgeBetween(page, edgeIndex);
   const chip = page.locator('.dc-edge-inspector [data-flow-state]');
+  // Up front for a step of a flow, or with a flow in hand to add it to; otherwise under Details.
+  if (!(await chip.isVisible())) await page.locator('.dc-edge-inspector').getByRole('button', { name: /^Details/ }).click();
   await expect(chip).toBeVisible();
   const state = await chip.getAttribute('data-flow-state');
 
@@ -432,8 +434,8 @@ test.describe('Flows', () => {
     await page.getByRole('option', { name: 'Async', exact: true }).click();
     await expect(page.locator('.dc-edge-line')).toHaveCSS('stroke-dasharray', /6.*4/);
 
-    await page.getByRole('button', { name: 'Condition', exact: true }).click();
-    const condition = page.getByRole('textbox', { name: 'Condition text' });
+    await page.getByRole('button', { name: /^Details/ }).click();
+    const condition = page.getByRole('textbox', { name: 'Condition' });
     await condition.fill('approved');
     await condition.press('Enter');
     await expect(page.locator('.dc-edge-condition')).toContainText('[approved]');

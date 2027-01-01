@@ -54,7 +54,12 @@ export function useFocusReturn(active: boolean) {
     if (!active) return;
     return () => {
       const toRestore = previouslyFocused.current;
-      if (toRestore && document.contains(toRestore)) toRestore.focus();
+      // Only where nothing has it: a command may have opened a field of its own (Attach code), which
+      // took focus as it mounted, before this runs. Given back to the canvas all the same, what was
+      // typed next went to its bare keys and drew shapes.
+      const holder = document.activeElement;
+      const unclaimed = !holder || holder === document.body;
+      if (unclaimed && toRestore && document.contains(toRestore)) toRestore.focus();
     };
   }, [active]);
 

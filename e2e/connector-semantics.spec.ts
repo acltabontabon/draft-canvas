@@ -40,6 +40,18 @@ async function chooseInspectorOption(page: Page, ariaLabel: string, optionLabel:
   await page.getByRole('option', { name: optionLabel, exact: true }).click();
 }
 
+/** The rest of a connector's editor, behind its foot. */
+async function openDetails(page: Page) {
+  await page.locator('.dc-edge-inspector').getByRole('button', { name: /^Details/ }).click();
+}
+
+/** The first recovery is offered under Details; the next one beside the first. */
+async function addRecovery(page: Page) {
+  const add = page.getByRole('button', { name: 'Add compensating action' });
+  if (!(await add.isVisible())) await openDetails(page);
+  await add.click();
+}
+
 /** WebKit's protocol box for SVG text loses its position; use the browser's actual client rect. */
 async function captionPoint(caption: Locator) {
   await expect(caption).toBeVisible();
@@ -150,20 +162,19 @@ test.describe('contextual connector toolbar', () => {
     const badge = page.getByRole('button', { name: 'Async' });
     await expect(badge).toHaveAttribute('title', /Inferred from what this connects/);
 
-    // Clicking it reveals the full picker and the compact condition control.
+    // Clicking it reveals the full picker; the condition is with the rest, under Details.
     await badge.click();
     const kind = inspectorSelect(page, 'Flow kind');
     await expect(kind).toBeVisible();
     await expect(kind).toHaveText('Async');
+    await openDetails(page);
     await expect(page.getByLabel('Condition')).toBeVisible();
-    await page.getByRole('button', { name: 'Condition', exact: true }).click();
-    await expect(page.getByLabel('Condition text')).toBeFocused();
-    await page.getByLabel('Condition text').fill('retry needed');
-    await page.getByLabel('Condition text').press('Enter');
-    await expect(page.getByRole('button', { name: 'Condition', exact: true })).toHaveAttribute('data-active', 'true');
+    await page.getByLabel('Condition').fill('retry needed');
+    await page.getByLabel('Condition').press('Enter');
+    await expect(page.locator('.dc-edge-condition')).toContainText('retry needed');
   });
 
-  test('Service → Service defaults to Generic Call + Sync, with Request/Response offered but off', async ({ page }) => {
+  test('Service → Service defaults to Call + Sync, with Request/Response offered but off', async ({ page }) => {
     await newCanvas(page, 'Service to service toolbar');
     await create(page, 'Service', { x: 300, y: 200 });
     await create(page, 'Service', { x: 600, y: 200 });
@@ -176,13 +187,13 @@ test.describe('contextual connector toolbar', () => {
     // Service→Service gets the opinionated editor, not the generic Interaction section — its
     // Protocol/Mode selects replace "Interaction type"/"Flow kind" entirely for this pairing.
     await expect(page.getByRole('button', { name: 'Interaction type' })).toHaveCount(0);
-    await expect(inspectorSelect(page, 'Protocol')).toHaveText('Generic Call');
+    await expect(inspectorSelect(page, 'Protocol')).toHaveText('Call');
     await expect(inspectorSelect(page, 'Interaction mode')).toHaveText('Sync');
 
-    // HTTP, Generic Call — and Compensates, a saga's undo, which nothing else can set — none of
+    // HTTP, Call — and Compensates, a saga's undo, which nothing else can set — none of
     // the generic vocabulary (Event, Reads, Retry, Fallback, …) or gRPC (deliberately deferred).
     await inspectorSelect(page, 'Protocol').click();
-    await expect(page.getByRole('option')).toHaveText(['HTTP', 'Generic Call', 'Compensates']);
+    await expect(page.getByRole('option')).toHaveText(['HTTP', 'Call', 'Compensates']);
     await page.keyboard.press('Escape');
 
     await inspectorSelect(page, 'Interaction mode').click();
@@ -194,7 +205,25 @@ test.describe('contextual connector toolbar', () => {
     // architecture diagram works at the return path is implied, and drawing it
     // unasked doubles the lines on the busiest kind of diagram. One click here
     // brings it back.
-    await expect(page.getByRole('button', { name: 'Add reply' })).toHaveText('+ Add reply');
+    await expect(page.getByRole('button', { name: 'Add reply' })).toHaveText('Add reply');
+  });
+
+  test('Add reply is answered straight from the field before it, pressed anywhere on it', async ({ page }) => {
+    await newCanvas(page, 'Reply from the field');
+    await create(page, 'Service', { x: 260, y: 240 });
+    await create(page, 'Service', { x: 720, y: 240 });
+    await connect(page, 0, 1);
+    await clickEdge(page);
+    const inspector = page.locator('.dc-edge-inspector');
+    await inspector.getByPlaceholder('Place order').fill('Validate customer');
+    // Leaving the field draws its words on the connector; the panel used to step aside for them with the
+    // button half pressed, so a press near its edge was let go of beside it.
+    const button = (await inspector.getByRole('button', { name: 'Add reply' }).boundingBox())!;
+    await page.mouse.move(button.x + button.width / 2, button.y + 3);
+    await page.mouse.down();
+    await page.waitForTimeout(80);
+    await page.mouse.up();
+    await expect(inspector.getByPlaceholder('OK')).toBeVisible();
   });
 
   test('a Saga recovery action connects on the canvas and edits beside its HTTP interaction', async ({ page }) => {
@@ -216,7 +245,7 @@ test.describe('contextual connector toolbar', () => {
     await page.getByRole('textbox', { name: 'Request resource' }).blur();
     await expect(page.locator('.dc-edge-inspector')).toBeVisible();
 
-    await page.getByRole('button', { name: '+ Add compensating action' }).click();
+    await addRecovery(page);
     await expect(page.locator('.dc-recovery-connect-path')).toHaveCount(1);
     await expect(page.locator('.dc-recovery-connect-prompt')).toContainText('Choose a recovery target');
     await page.locator('.dc-node').nth(2).click();
@@ -265,7 +294,7 @@ test.describe('contextual connector toolbar', () => {
     // drawn between them.
     await page.keyboard.press('Escape');
     await clickEdge(page, page.locator('.dc-edge-line').first());
-    await expect(page.locator('.dc-edge-inspector > .dc-overlay-head .dc-overlay-head-title')).toHaveText('Connector');
+    await expect(page.locator('.dc-edge-inspector > .dc-overlay-head .dc-overlay-head-title')).toHaveText(['Order Service', 'Inventory Service']);
     await page.getByRole('button', { name: /Release reservation/ }).click();
     const card = page.locator('.dc-overlay-companion');
     await expect(card).toBeVisible();
@@ -298,7 +327,7 @@ test.describe('contextual connector toolbar', () => {
     const editor = page.locator('.dc-edge-inspector');
     const beforeEditorMove = (await editor.boundingBox())!;
     // The panel's own header (the companion inside it wears one too).
-    const moveEdge = (await editor.locator(':scope > .dc-overlay-head .dc-overlay-head-title').boundingBox())!;
+    const moveEdge = (await editor.locator(':scope > .dc-overlay-head .dc-overlay-head-title').first().boundingBox())!;
     // Away from the side the companion is on, so it keeps its room there and stays on that side.
     const away = (await editor.getAttribute('data-companion')) === 'left' ? 60 : -60;
     await page.mouse.move(moveEdge.x + moveEdge.width / 2, moveEdge.y + moveEdge.height / 2);
@@ -319,7 +348,7 @@ test.describe('contextual connector toolbar', () => {
     await create(page, 'Service', { x: 220, y: 240 });
     await create(page, 'Service', { x: 680, y: 240 });
     await connectAndOpen(page, 0, 1);
-    await page.getByRole('button', { name: '+ Add compensating action' }).click();
+    await addRecovery(page);
     await page.locator('.dc-node').nth(1).click();
     const recoveryPoint = await captionPoint(page.locator('.dc-edge-caption').filter({ hasText: 'compensates' }));
     await page.mouse.click(recoveryPoint.x, recoveryPoint.y);
@@ -353,12 +382,12 @@ test.describe('contextual connector toolbar', () => {
     await create(page, 'Service', { x: 670, y: 490 });
     await connectAndOpen(page, 0, 1);
     await chooseInspectorOption(page, 'Protocol', 'HTTP');
-    await page.getByRole('button', { name: '+ Add compensating action' }).click();
+    await addRecovery(page);
     await page.locator('.dc-node').nth(1).click();
     const primaryPoint = await captionPoint(page.locator('.dc-edge-caption').first());
     await page.mouse.click(primaryPoint.x, primaryPoint.y);
     await expect(page.locator('.dc-edge-inspector')).toBeVisible();
-    await page.getByRole('button', { name: '+ Add compensating action' }).click();
+    await addRecovery(page);
     await page.locator('.dc-node').nth(2).click();
 
     await expect(page.locator('.dc-edge-line')).toHaveCount(3);
@@ -436,7 +465,7 @@ test.describe('contextual connector toolbar', () => {
     // Offered, and off by default — this test is about Async *removing* the
     // section, so turn it on first to have something to remove.
     const addReply = page.getByRole('button', { name: 'Add reply' });
-    await expect(addReply).toHaveText('+ Add reply');
+    await expect(addReply).toHaveText('Add reply');
     await addReply.click();
     await expect(page.getByRole('button', { name: 'Hide reply' })).toHaveAttribute('title', 'Hide reply line');
     await page.getByRole('textbox', { name: 'Response', exact: true }).fill('OK');
@@ -475,7 +504,7 @@ test.describe('contextual connector toolbar', () => {
       (nodeA.x + nodeA.width + nodeB.x) / 2,
       (nodeA.y + nodeA.height / 2 + nodeB.y + nodeB.height / 2) / 2,
     );
-    await expect(inspectorSelect(page, 'Protocol')).toHaveText('Generic Call');
+    await expect(inspectorSelect(page, 'Protocol')).toHaveText('Call');
     await expect(inspectorSelect(page, 'Interaction mode')).toHaveText('Sync');
 
     const target = (await page.locator('.dc-edge-endpoint').nth(1).boundingBox())!;
@@ -567,12 +596,13 @@ test.describe('Junction connector', () => {
     await expect(page.getByLabel('Request', { exact: true })).toHaveCount(0);
     await expect(page.getByLabel('Response', { exact: true })).toHaveCount(0);
 
-    // Route and style are visible without another disclosure.
-    await expect(page.getByRole('button', { name: /^Advanced/ })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Stepped route' })).toHaveAttribute('aria-pressed', 'true');
-    await page.getByRole('button', { name: 'Straight route' }).click();
-    await expect(page.getByRole('button', { name: 'Straight route' })).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByRole('button', { name: 'Arrowhead', exact: true })).toBeVisible();
+    // How the line is drawn is under Details, one row each.
+    await openDetails(page);
+    await expect(page.getByLabel('Condition')).toHaveCount(0);
+    await expect(inspectorSelect(page, 'Route')).toHaveText('Stepped');
+    await chooseInspectorOption(page, 'Route', 'Straight');
+    await expect(inspectorSelect(page, 'Route')).toHaveText('Straight');
+    await expect(inspectorSelect(page, 'Arrowhead')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Connector colour' })).toBeVisible();
     await page.getByRole('button', { name: 'Connector colour' }).hover();
     await expect(page.getByRole('tooltip')).toContainText('Automatic colour');

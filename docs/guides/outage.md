@@ -14,9 +14,9 @@ than guesses. It changes nothing by itself, and nothing about it is saved, share
 connector: a service calling a service, reading or writing a data store, or publishing to or
 consuming from a queue. Then:
 
-- Right-click a Service, Queue or Data Store → **Take down**, a Boundary → **Take everything inside
-  down**, or a connector → **Take this connection down**.
-- Or select one and click **Try an outage**, or run **Take down** from `⌘K`.
+- Select a Service, Queue, Data Store, Boundary or connector and click **Try an outage**.
+- Or run it from `⌘K`: **Take down** for a shape, **Take everything inside down** for a Boundary,
+  **Take this connection down** for a connector.
 - Click **Try an outage** with nothing selected to
   [see every outage at once](#see-every-outage-at-once).
 

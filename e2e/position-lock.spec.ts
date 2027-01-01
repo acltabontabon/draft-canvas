@@ -54,7 +54,6 @@ async function palette(page: Page, query: string) {
   await expect(dialog).toBeHidden();
 }
 
-const lockButton = (page: Page) => page.getByRole('toolbar', { name: 'Element options' }).getByRole('button', { name: /^(Lock|Unlock) position$/ });
 
 test.describe('position lock', () => {
   test('locks a shape in one click, keeps it through drag, nudge and resize, and leaves it open to edit', async ({ page }) => {
@@ -64,14 +63,11 @@ test.describe('position lock', () => {
     const first = page.locator('.dc-node').nth(0);
     const second = page.locator('.dc-node').nth(1);
 
-    // One familiar control in the shape's own editor, saying what it will do.
+    // One familiar control in the shape's own menu, saying what it will do.
     await first.click();
-    await expect(lockButton(page)).toHaveAccessibleName('Lock position');
-    await expect(lockButton(page)).toHaveAttribute('aria-pressed', 'false');
     await expect(page.locator('.dc-resize-handle')).toHaveCount(4);
-    await lockButton(page).click();
-    await expect(lockButton(page)).toHaveAccessibleName('Unlock position');
-    await expect(lockButton(page)).toHaveAttribute('aria-pressed', 'true');
+    await first.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Lock position' }).click();
     const [locked] = await shapes(page);
     expect(locked!.held).toBe(true);
     expect((await undoSteps(page)).at(-1)).toBe('Lock position');

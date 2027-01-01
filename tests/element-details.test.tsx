@@ -14,6 +14,12 @@ const internal = vi.hoisted(() => ({
   internals: { positionAbsolute: { x: 300, y: 300 } },
 }));
 
+const pointer = vi.hoisted(() => ({ coarse: false }));
+vi.mock('../src/lib/pointer', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../src/lib/pointer')>(),
+  coarsePointer: () => pointer.coarse,
+}));
+
 // jsdom has no canvas layout; keep placement fixed while exercising the real toolbar and store.
 vi.mock('@xyflow/react', async (importOriginal) => ({
   ...await importOriginal<typeof import('@xyflow/react')>(),
@@ -42,25 +48,16 @@ function mount(technology = '', type: DraftNodeType = 'service') {
 }
 
 describe('element details shortcut', () => {
-  it('shows the technology chip and opens details focused on Technology', () => {
-    mount('Spring Boot 3');
-    const chip = screen.getByRole('button', { name: 'Technology: Spring Boot 3, edit' });
-    expect(chip).toHaveTextContent('Spring Boot 3');
-    expect(chip.querySelector('svg')).not.toBeNull();
+  it.each(C4_TEXT_TYPES)('opens Details at the foot of a %s, on Technology', (type) => {
+    mount('Spring Boot 3', type);
+    const foot = screen.getByRole('button', { name: 'Details' });
+    expect(foot).toHaveTextContent('Details');
+    expect(foot).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByRole('combobox', { name: 'Technology' })).toBeNull();
-    fireEvent.click(chip);
+    fireEvent.click(foot);
     expect(screen.getByRole('combobox', { name: 'Technology' })).toHaveFocus();
-    expect(chip).toHaveAttribute('aria-expanded', 'true');
-  });
-
-  it.each(C4_TEXT_TYPES)('offers + Technology on an empty %s', (type) => {
-    mount('', type);
-    // An icon until a technology is set: its name is "Details", but it spends no label on it.
-    const chip = screen.getByRole('button', { name: 'Details' });
-    expect(chip).toHaveAttribute('data-empty', 'true');
-    expect(chip).toHaveTextContent('');
-    fireEvent.click(chip);
-    expect(screen.getByRole('combobox', { name: 'Technology' })).toHaveFocus();
+    expect(screen.getByRole('combobox', { name: 'Technology' })).toHaveValue('Spring Boot 3');
+    expect(foot).toHaveAttribute('aria-expanded', 'true');
   });
 
   it('offers the other shapes at the foot of its kind menu, and turns into the one chosen', () => {
@@ -77,20 +74,7 @@ describe('element details shortcut', () => {
     expect(screen.queryByText('Turn into')).toBeNull();
   });
 
-  it('uses the shared rich tooltip for the technology control', () => {
-    mount();
-    const chip = screen.getByRole('button', { name: 'Details' });
-
-    expect(chip).not.toHaveAttribute('title');
-    fireEvent.focus(chip);
-
-    const tooltip = screen.getByRole('tooltip');
-    expect(tooltip).toHaveAttribute('data-density', 'rich');
-    expect(tooltip).toHaveTextContent('Element details');
-    expect(tooltip).toHaveTextContent('Edit the technology and description of this element.');
-  });
-
-  it('does not offer the chip on a non-C4 shape', () => {
+  it('has no Details on a non-C4 shape', () => {
     mount('', 'note');
     expect(screen.queryByRole('button', { name: 'Details' })).toBeNull();
   });
@@ -106,7 +90,7 @@ describe('element details shortcut', () => {
     expect(useEditorStore.getState().document.nodes[0]!.technology).toBe('Internal runtime');
     fireEvent.keyDown(description, { key: 'Escape' });
     expect(screen.queryByRole('combobox', { name: 'Technology' })).toBeNull();
-    const chip = screen.getByRole('button', { name: 'Technology: Internal runtime, edit' });
+    const chip = screen.getByRole('button', { name: 'Details' });
     expect(chip).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(chip);
     expect(screen.getByRole('combobox', { name: 'Technology' })).toHaveValue('Internal runtime');
@@ -121,7 +105,7 @@ describe('element details shortcut', () => {
     fireEvent.keyDown(description, { key: 'Escape' });
     expect(screen.queryByRole('textbox', { name: 'Why it exists' })).toBeNull();
     expect(useEditorStore.getState().document.nodes[0]!.description).toBe('Takes orders.');
-    expect(screen.getByRole('button', { name: /^Details|Description/ })).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Details' })).toHaveFocus();
   });
 
   it('keeps arrows and Enter for suggestions before a second Enter moves to Description', () => {
@@ -146,7 +130,7 @@ describe('element details shortcut', () => {
 
   it('dismisses suggestions with Escape before closing the panel without losing a committed value', () => {
     mount('Spring Boot 3');
-    fireEvent.click(screen.getByRole('button', { name: 'Technology: Spring Boot 3, edit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
     const field = screen.getByRole('combobox', { name: 'Technology' });
     // Focus alone leaves the list shut, so it never covers the panel; an arrow opens it.
     expect(field).toHaveAttribute('aria-expanded', 'false');
@@ -172,18 +156,19 @@ describe('element details shortcut', () => {
     expect(useEditorStore.getState().history.past).toHaveLength(0);
   });
 
-  it('keeps the common actions visible without an overflow menu', () => {
-    mount();
-    expect(screen.queryByRole('button', { name: 'Actions' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Edit text' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Delete' })).toBeVisible();
-  });
-
-  it('keeps a basic shape useful without an overflow menu', () => {
-    mount('', 'ellipse');
-    expect(screen.queryByRole('button', { name: 'Actions' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Edit text' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Delete' })).toBeVisible();
+  it.each(['service', 'ellipse'] as const)('leaves Edit and Delete of a %s to the keyboard and right-click, and keeps them for a finger', (type) => {
+    mount('', type);
+    expect(screen.queryByRole('button', { name: 'Edit text' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+    cleanup();
+    pointer.coarse = true;
+    try {
+      mount('', type);
+      expect(screen.getByRole('button', { name: 'Edit text' })).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Delete' })).toBeVisible();
+    } finally {
+      pointer.coarse = false;
+    }
   });
 
   it('uses the shared rich tooltip for shape-native quick actions', () => {
@@ -492,7 +477,7 @@ describe('what there is to explore about a part', () => {
     expect(screen.getByRole('button', { name: 'Details' })).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByText('Source evidence (2)').closest('details')).toHaveAttribute('open');
     expect(screen.getByRole('combobox', { name: 'Technology' })).not.toHaveFocus();
-    // Opened from its own chip, Details is as it always was: the field focused, the evidence folded.
+    // Opened from its foot, Details is as it always was: the field focused, the evidence folded.
     fireEvent.click(screen.getByRole('button', { name: 'Details' }));
     fireEvent.click(screen.getByRole('button', { name: 'Details' }));
     expect(screen.getByRole('combobox', { name: 'Technology' })).toHaveFocus();

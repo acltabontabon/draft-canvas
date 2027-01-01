@@ -160,12 +160,13 @@ puts it in the one already drawn; `msk connect` in **Shapes** gives a managed on
 
 ## Sync, async and the reply
 
-Between two services, choose **HTTP** or **Generic Call** and **Sync** or **Async** in the
+Between two services, choose **HTTP** or **Call** and **Sync** or **Async** in the
 connector's panel, then describe the request (for HTTP, a method and path). **Add reply** draws an
 editable return path with a suggested response; an async call has no reply. The colour wheel means
-automatic colour; click it to choose one.
+automatic colour; click it to choose one. The rest is under **Details**: a condition, the route, the
+arrowhead, how the ends attach, and whether the connector is proposed.
 
-![A call from Checkout to Customers with its reply drawn under it, and the connector's panel open clear of the line: its header, Generic Call and Sync, the operation and its reply, Recovery, Route and Style, and Details.](../media/guides/connector-panel.png)
+![A call from Checkout to Customers with its reply drawn under it, and the connector's panel open clear of the line: its two ends in the header, Call and Sync, the operation and its reply, and Details.](../media/guides/connector-panel.png)
 
 The panel keeps clear of the connector's ends, bends and words while it is open, so you can drag
 them without closing it. Drag toward the panel and it folds to its header until you release. Drag
@@ -174,8 +175,8 @@ beside the connector, **Connector options** in the canvas's bottom-right corner 
 
 ### Recovery (compensation)
 
-To show how a successful step is counteracted later in a workflow, select its connector, choose
-**+ Add** in **Recovery**, then click the shape that receives the recovery action (`Esc` cancels).
+To show how a successful step is counteracted later in a workflow, select its connector, open
+**Details** and choose **Add** beside **Recovery**, then click the shape that receives the recovery action (`Esc` cancels).
 Click the new dashed arrow to name the business action and set its operation and route. Each
 recovery is a row under **Recovery** on the connector it counteracts: select one to edit it beside
 the panel.
@@ -195,12 +196,12 @@ ring.
 | Dropped on empty canvas, to a shape chosen from **Add to canvas** | Automatic |
 | An end dragged to a side or attachment dot | Pinned at that side and attachment point |
 | An end dragged to the centre of a shape | Automatic |
-| **Pin ends here** (right-click) | Pinned where it is drawn |
+| **Pin ends here** (`⌘K`) | Pinned where it is drawn |
 
 **Attachment** in the connector's panel switches both ends between **Auto** and **Pinned**: under
-**Details** while both ends are automatic, and in view once either is pinned. Right-click offers
+**Details** while both ends are automatic, and in view once either is pinned. `⌘K` offers
 **Auto attach start**, **Auto attach end** and **Auto attach both ends**, and **Auto attach all
-connectors** in `⌘K` frees every end in the view. When pinned ends leave no clear route, the line
+connectors** frees every end in the view. When pinned ends leave no clear route, the line
 is drawn anyway and its toolbar offers **Auto attach**.
 
 ## Bend a connector by hand
@@ -212,14 +213,14 @@ Select a connector, then:
 | **Stepped** | Drag a bar on a straight run sideways. |
 | **Straight** / **Curved** | Drag a faint dot to add a bend, drag a square to move it, double-click a square to remove it. |
 
-**Reset route** (beside the route styles, or on right-click) restores automatic routing, and **Tidy
+**Reset route** (beside **Route** in **Details**, or in `⌘K`) restores automatic routing, and **Tidy
 connectors** in `⌘K` resets every route. Switching a bent connector between Stepped and Straight or
 Curved starts its route afresh, and one you point at another shape keeps only the bends that still
 help it get there.
 
 ## More connector tools
 
-- **Notes and code.** **Attach note** or **Attach code** (right-click), or drag a note onto the
+- **Notes and code.** **Attach note** (right-click) or **Attach code** (`⌘K`), or drag a note onto the
   line and hold. Rest the pointer on the connector to read them; click a chip to edit one.
 - **Dead-letter queue.** **Add DLQ** on a Queue adds one. Click its connector to set delivery
   attempts.
@@ -254,7 +255,7 @@ exports include it. The setting is kept on this device, not in the file.
 ### Large diagrams
 
 Hold `Shift` and rest the pointer on a shape to light up everything its data comes from and feeds.
-**Show lineage** (right-click a shape, or `⌘K`) keeps it lit until you press `Esc`. For every kind
+**Show lineage** (`⌘K`, with the shape selected) keeps it lit until you press `Esc`. For every kind
 of connector, not data alone, [ask the shape what it reaches](checking-a-diagram.md#ask-about-one-shape).
 
 Zoomed out below about 55%, connector captions hide; below about 28%, labels do too.
@@ -338,8 +339,8 @@ so their edges stay apart. A [locked](layout.md#lock-position) boundary keeps it
 ### Clusters
 
 Type `msk` in **Shapes** and place it. An Amazon MSK cluster arrives with its first topic, ready to
-name. **Add topic**, in the cluster's toolbar and on right-click, puts in the next. Its product and
-its number of brokers are set in the same toolbar. RabbitMQ and Amazon MQ hold queues; Amazon EKS,
+name. **Add topic**, in the cluster's panel, puts in the next. Its product and
+its number of brokers are set in the same panel. RabbitMQ and Amazon MQ hold queues; Amazon EKS,
 ECS, Google Kubernetes Engine and Azure Kubernetes Service wait for the services you add. Kafka
 Connect and Amazon MSK Connect hold the connectors they run.
 
@@ -424,7 +425,7 @@ Whether it is shown is not saved with the diagram; the classifications are.
 A diagram can say that two parts stand in for one another, which holds the work, and what is lost
 together. All of it is optional: a plain shape stays plain, and nothing asks for it.
 
-Select a shape and choose one of three, from the shape's panel, right-click or `⌘K`:
+Select a shape and choose one of three, from the shape's panel or `⌘K`:
 
 | Action | Adds | Says |
 | --- | --- | --- |
@@ -464,8 +465,8 @@ On a connector:
 
 A Boundary can say that everything in it is lost together. In its panel, **Fails together** takes
 zone, region, data center, site, rack, host or cluster, or your own word; the word is written by
-its corner. A zone inside a region nests as Boundaries do. Right-click one → **Add another zone**
-draws the next, empty, the same size and beside it.
+its corner. A zone inside a region nests as Boundaries do. With one selected, **Add another
+zone** in `⌘K` draws the next, empty, the same size and beside it.
 
 A Boundary without it never fails as one: that is not read from its name or its kind. Picking
 **Availability Zone** or **Region** by name in **Shapes** or `⌘K` sets it, and you can take it off.
@@ -501,9 +502,9 @@ and choose a row to go to what it marks. **Spotlight open points** dims everythi
 ## Proposed changes
 
 Sketch a change in the diagram it would change, and say which parts are proposed. Select shapes or
-connectors and choose **Mark as proposed**: from **Details** on a shape, from **Details** on a
-connector (**Status**: **Existing** or **Proposed**), or from `⌘K` for everything selected. **Mark
-as existing** takes it back. Each is one undo step.
+connectors and say so: **Status**, in **Details**, is **Existing** or **Proposed** for one of them, and
+**Mark as proposed** in `⌘K` is for everything selected. **Mark as existing** takes it back. Each is one
+undo step.
 
 A proposed shape is drawn as an outline over a hatched fill, with the word **PROPOSED** above it. A
 proposed connector keeps its own line, arrowhead and, for an asynchronous one, its dashes, over a
@@ -558,7 +559,7 @@ and **Same height**. [Laying out a diagram](layout.md) covers those and the tool
 ## Appearance
 
 **Appearance** sets how diagrams are drawn. Open it with the palette button in the canvas's
-bottom-right corner, **Appearance…** on the canvas's right-click menu, or `⌘K`. In the desktop app
+bottom-right corner, or from `⌘K`. In the desktop app
 it is also in **Settings → Appearance**, for when no diagram is open.
 
 It opens beside the canvas, so the diagram is the preview. The tools, **Present**, **Share** and
@@ -604,6 +605,6 @@ see the same picture.
   that back.
 - One with no style of its own is drawn in the style of whoever opens it.
 
-To make new shapes start your way, right-click one you have set up and choose **Save as my default
-Service** (or whichever shape it is): new shapes of that type start with its kind and colour.
+To make new shapes start your way, select one you have set up and run **Save as my default
+Service** from `⌘K` (or whichever shape it is): new shapes of that type start with its kind and colour.
 **Reset my default Service** goes back. This is a preference on this device, not part of a style.

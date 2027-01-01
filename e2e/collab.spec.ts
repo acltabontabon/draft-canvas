@@ -275,8 +275,8 @@ test('a shape the owner locks stays put for a collaborator, who can still edit i
   };
 
   // The owner locks it; the lock reaches the collaborator like any other field.
-  await owner.locator('.dc-node').first().click();
-  await owner.getByRole('toolbar', { name: 'Element options' }).getByRole('button', { name: 'Lock position' }).click();
+  await owner.locator('.dc-node').first().click({ button: 'right' });
+  await owner.getByRole('menuitem', { name: 'Lock position' }).click();
   const locked = await shape(owner);
   expect(locked.held).toBe(true);
   await expect.poll(async () => (await shape(guest)).held, { timeout: 10_000 }).toBe(true);
@@ -315,6 +315,7 @@ test('a collaborator who follows a walkthrough sees the presenter’s own step, 
   await connect(owner, 0, 1);
   // One connector, one flow: the chip starts a flow with it and Enter keeps the default name.
   await clickEdge(owner);
+  await owner.locator('.dc-edge-inspector').getByRole('button', { name: /^Details/ }).click();
   await owner.locator('.dc-edge-inspector [data-flow-state]').click();
   await owner.locator('.dc-flow-title-input').press('Enter');
   // Naming a flow opens the Flows panel, which sits where the knock card will.

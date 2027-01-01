@@ -8,10 +8,10 @@ Nothing here changes the diagram or asks a model; what it finds is yours to read
 
 ## In the editor
 
-When the drawing has something to say, the canvas's bottom-right corner shows a quiet count, such
-as **2 findings**. Click it, or run **Check this diagram** in `⌘K`, to open the list.
+Run **Check this diagram** in `⌘K`. The command says how much there is to look at, such as
+**2 findings**, and opens the list. Nothing on the canvas asks you to.
 
-![An online store with the Checks list open over the corner that counts 3 findings: Orders and Billing call each other, nothing consumes the order-events queue, and both services write to Orders DB.](../media/guides/checks-list.png)
+![An online store with the Checks list open in the corner of the canvas, with 3 findings: Orders and Billing call each other, nothing consumes the order-events queue, and both services write to Orders DB.](../media/guides/checks-list.png)
 
 - Each row is one finding, from every view of the file: a queue nothing consumes, a database two
   services write, services that call each other in a loop, connectors that lead nowhere.

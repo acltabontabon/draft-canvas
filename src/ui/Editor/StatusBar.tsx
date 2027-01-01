@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { fileOf, useEditorStore, viewLevel } from '../../store/editorStore';
+import { useEditorStore, viewLevel } from '../../store/editorStore';
 import { useShallow } from 'zustand/react/shallow';
 import { CanvasSettingsButton, HelpMenu } from './HelpMenu';
 import { useCollabStore } from '../../store/collabStore';
@@ -15,7 +15,6 @@ import { useLivingStore } from '../../store/livingStore';
 import { useEvolutionStore } from '../../store/evolution/evolutionStore';
 import { startReview } from '../../store/living/review';
 import { pointsOf } from '../../document/openPoints';
-import { checksOf } from '../../store/checks';
 import { roomMayHaveOutage } from '../../store/outage';
 import { toggleOutage } from '../../commands/outage';
 import type { SaveFailure } from '../../storage/saveFailure';
@@ -333,7 +332,6 @@ export function StatusBar({ durable, presenting = false, onResolveConflict, onSa
       <div className="dc-status-right" role="group" aria-label="Canvas">
         <ConnectorOptionsChip />
         <OutageChip />
-        <ChecksChip />
         <OpenPointsChip />
         <LevelChip />
         <ZoomControl />
@@ -393,48 +391,6 @@ function OutageChip() {
             <span className="dc-status-outage-glyph" aria-hidden="true" />
             {/* Something to do, never a bare noun: "Outage" alone in the corner of an app reads as news. */}
             Try an outage
-          </button>
-        )}
-      </Tooltip>
-      <span className="dc-inspector-divider" />
-    </>
-  );
-}
-
-/**
- * What the drawing itself says is unfinished or loops back, counted, and the way to the list
- * (`ChecksPanel.tsx`). Absent while there is nothing to say: a diagram with no findings never
- * grows a chip that reads "0". Counted once per edit, and `checksOf` keeps its answer across a
- * move or a restyle, so a drag costs nothing here.
- */
-function ChecksChip() {
-  const revision = useEditorStore((state) => state.revision);
-  const checks = useMemo(() => {
-    void revision;
-    return checksOf(fileOf(useEditorStore.getState()));
-  }, [revision]);
-  const panelOpen = useUiStore((state) => state.checksPanelOpen);
-  const total = checks.findings.length;
-  if (total === 0 && !panelOpen) return null;
-  // Always a count, never a call to act: what the drawing says is a fact to look at, and the list's
-  // own words tell a loop from a loose end. "Findings", as the list calls them: it said "2 notes" on
-  // a diagram with no Note in it, and a Note is a shape here.
-  const label = count(total, 'finding');
-  return (
-    <>
-      <Tooltip content={{ title: 'Checks', description: total === 0 ? 'Nothing found in the drawing.' : `${label} in the drawing. Open the list to go to each one.` }}>
-        {(tip) => (
-          <button
-            type="button"
-            className="dc-status-checks"
-            // The name a screen reader or a voice command uses holds the words on the chip itself.
-            aria-label={total === 0 ? 'Checks, nothing found' : `Checks: ${label}`}
-            aria-expanded={panelOpen}
-            onClick={() => useUiStore.getState().setChecksPanelOpen(!panelOpen)}
-            {...tip}
-          >
-            <span className="dc-status-checks-glyph" aria-hidden="true" />
-            {total === 0 ? 'checks' : label}
           </button>
         )}
       </Tooltip>

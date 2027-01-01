@@ -240,10 +240,10 @@ function OpenPointPopoverBody({ state, closing, listening }: { state: OpenPointP
       <span className="dc-popover-caret" aria-hidden="true" />
       <div className="dc-popover-inner">
         <header className="dc-open-point-head">
-          <span className="dc-open-point-title">{creating && points.length === 0 ? 'Open point' : 'Open points'}</span>
           <span className="dc-open-point-subject" title={subject}>
             {subject}
           </span>
+          <span className="dc-open-point-title">{creating && points.length === 0 ? 'Open point' : 'Open points'}</span>
           <Button variant="quiet" icon="close" aria-label="Close" onClick={() => close(true)} />
         </header>
 

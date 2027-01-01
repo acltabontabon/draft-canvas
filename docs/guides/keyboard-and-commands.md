@@ -111,7 +111,7 @@ in another view says where. The line under the list says what the highlighted co
 
 **From a right-click.** Every right-click menu on a diagram you can edit ends with **More…**, which
 opens the palette on everything that applies to what you right-clicked, including what the menu
-leaves out, such as **Connect to…**. `Esc` steps out to the whole palette. On the empty canvas,
+leaves out, such as **Connect to…**, **Copy**, **Bring to front** and **Attach code**. `Esc` steps out to the whole palette. On the empty canvas,
 **More…** is the same as `⌘K`.
 
 A few commands worth knowing, each explained in its own guide:

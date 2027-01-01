@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { cameraAtRest, create, newCanvas, nextFrames } from './canvas';
+import { cameraAtRest, create, fromMore, newCanvas, nextFrames } from './canvas';
 import { serveStarterGallery } from './gallery';
 
 /** The open file's own style, as the store holds it. */
@@ -454,7 +454,7 @@ test('a shape saved as my default is how the next one of its type starts', async
   });
 
   await page.locator('.react-flow__node').first().click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Save as my default Service' }).click();
+  await fromMore(page, 'Save as my default Service');
   await expect(page.getByText('New Service shapes will start like this one.')).toBeVisible();
 
   await create(page, 'Service', { x: 620, y: 300 });
@@ -464,9 +464,9 @@ test('a shape saved as my default is how the next one of its type starts', async
     ['blue', 'gateway'],
   ]);
 
-  // And the way back, from the same menu.
+  // And the way back, from the same place.
   await page.locator('.react-flow__node').first().click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Reset my default Service' }).click();
+  await fromMore(page, 'Reset my default Service');
   await create(page, 'Service', { x: 460, y: 480 });
   await page.keyboard.press('Escape');
   expect((await nodes())[2]).toEqual([null, 'generic']);

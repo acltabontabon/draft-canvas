@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { cameraAtRest, clickEdge, connect, create, newCanvas, toggleFlows } from './canvas';
+import { cameraAtRest, clickEdge, connect, create, expectFindings, newCanvas, openChecks, toggleFlows } from './canvas';
 import { drawnTwiceStore, threeLevelStore, twoViewStore } from './fixtures/twoViews';
 
 /*
@@ -26,7 +26,6 @@ const shape = (page: Page, id: string) => page.locator(`.react-flow__node[data-i
 const marked = (page: Page) => page.locator('.dc-node[data-same]');
 const bar = (page: Page) => page.locator('.dc-junction-placing');
 const popover = (page: Page) => page.locator('.dc-element-inspector:not([data-closing="true"])');
-const checksChip = (page: Page) => page.locator('button.dc-status-checks');
 
 /**
  * The live canvas's camera. While a room change flies, the room left is shown as a picture
@@ -68,7 +67,7 @@ test.describe('journeys', () => {
     // No mark on either shape, nothing in the status bar to look into, nothing held in hand.
     await expect(marked(page)).toHaveCount(0);
     await expect(page.locator('.dc-same-mark')).toHaveCount(0);
-    await expect(checksChip(page)).toHaveCount(0);
+    await expectFindings(page, 'Nothing found');
     await expect(bar(page)).toHaveCount(0);
 
     // The shape's popover is the one it has always had: an arrow to the box beside it is in
@@ -93,7 +92,7 @@ test.describe('journeys', () => {
     await importDocument(page, twoViewStore(), 'store.draftcanvas');
     await expect(shape(page, 'orders')).toBeVisible();
     await expect(marked(page)).toHaveCount(0);
-    await expect(checksChip(page)).toHaveText('1 finding');
+    await expectFindings(page, '1 finding');
 
     // Pick Orders up, and take it to the view where it should also appear.
     await shape(page, 'orders').locator('.dc-node').click();
@@ -120,7 +119,7 @@ test.describe('journeys', () => {
     // repeats it, and Checks has nothing new to say about a part for being drawn again.
     await expect(popover(page).locator('.dc-element-same')).toHaveText('Also drawn at the top level');
     await expect(page.getByText(/is now in \d+ views/)).toHaveCount(0);
-    await expect(checksChip(page)).toHaveText('1 finding');
+    await expectFindings(page, '1 finding');
 
     // The mark is on the first drawing too.
     await page.keyboard.press('Escape');
@@ -163,13 +162,13 @@ test.describe('journeys', () => {
     // Checks still counts what the drawing says. The second note is the deletion's own: Orders'
     // connectors went with it, which leaves the Payment provider joined to nothing at the top
     // level. Neither note is about a part having been drawn twice.
-    await expect(checksChip(page)).toHaveText('2 findings');
-    await checksChip(page).click();
+    await expectFindings(page, '2 findings');
+    await openChecks(page);
     const rows = page.getByRole('complementary', { name: 'Checks' }).locator('.dc-checks-row');
     await expect(rows).toHaveCount(2);
     await expect(rows.filter({ hasText: 'Queue "basket-events" receives messages from "Basket", but nothing consumes them.' })).toHaveCount(1);
     await expect(rows.filter({ hasText: '"Payment provider" has no connections in this view.' })).toHaveCount(1);
-    await checksChip(page).click();
+    await page.getByRole('button', { name: 'Close checks' }).click();
     // "What's around this?" still reads the view: the Catalog that leads to the Basket, and the
     // queue it publishes to.
     await shape(page, 'basket').locator('.dc-node').click();
@@ -404,6 +403,7 @@ test.describe('journeys', () => {
       });
       await page.mouse.click(at.x, at.y);
       const chip = page.locator('.dc-edge-inspector [data-flow-state]');
+      if (!(await chip.isVisible())) await page.locator('.dc-edge-inspector').getByRole('button', { name: /^Details/ }).click();
       await expect(chip).toBeVisible();
       await chip.click();
       if (newFlow) {
@@ -665,14 +665,15 @@ test.describe('journeys', () => {
       settings: {},
     }, 'store.draftcanvas');
     // As drawn: a queue nothing consumes, and Orders, Stock and Pricing calling each other in a loop.
-    await expect(checksChip(page)).toHaveText('2 findings');
+    await expectFindings(page, '2 findings');
 
     // Pricing, from its Details: one undo step, and the drawing keeps its size and place.
     const pricing = shape(page, 'pricing');
     const before = await pricing.boundingBox();
     await pricing.click();
     await popover(page).getByRole('button', { name: 'Details' }).click();
-    await popover(page).getByRole('button', { name: 'Mark as proposed' }).click();
+    await popover(page).getByRole('button', { name: 'Status: Existing' }).click();
+    await page.getByRole('option', { name: 'Proposed' }).click();
     await expect(page.locator('.react-flow__node[data-id="pricing"] .dc-node')).toContainText('PROPOSED');
     // The same box, to within half a pixel: WebKit and Firefox report it a fraction apart from one
     // paint to the next.
@@ -704,8 +705,8 @@ test.describe('journeys', () => {
     await page.keyboard.press('Escape');
 
     // Checks read what exists: the loop runs through what is only proposed, so it is not there.
-    await expect(checksChip(page)).toHaveText('1 finding');
-    await checksChip(page).click();
+    await expectFindings(page, '1 finding');
+    await openChecks(page);
     const checks = page.getByRole('complementary', { name: 'Checks' });
     await expect(checks.locator('.dc-checks-row')).toHaveCount(1);
     await checks.getByText('Include proposed').click();

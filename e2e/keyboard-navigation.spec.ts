@@ -426,20 +426,21 @@ test.describe('keyboard focus around the canvas', () => {
     // Escape inside the toolbar deselects, and the toolbar that held focus goes with the selection.
     await canvas(page).focus();
     await page.keyboard.press('Tab');
-    await expect(toolbar.getByRole('button', { name: 'Element colour' })).toBeFocused();
+    await expect(toolbar.getByRole('button', { name: /type:/ })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(selectedNodes(page)).toHaveCount(0);
     await expect(canvas(page)).toBeFocused();
 
-    // Its Delete button, pressed from the keyboard, removes the shape the toolbar was about.
+    // Delete, from the shape's menu by keyboard, takes the toolbar that was about it along.
     await page.locator('.dc-node').first().click();
     await expect(toolbar).toBeVisible();
-    const remove = toolbar.getByRole('button', { name: 'Delete', exact: true });
     await canvas(page).focus();
-    for (let i = 0; i < 12 && !(await remove.evaluate((el) => el === document.activeElement)); i += 1) {
-      await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+F10');
+    const remove = page.getByRole('menuitem', { name: 'Delete', exact: true });
+    for (let i = 0; i < 16 && (await remove.getAttribute('data-highlighted')) !== 'true'; i += 1) {
+      await page.keyboard.press('ArrowDown');
     }
-    await expect(remove).toBeFocused();
+    await expect(remove).toHaveAttribute('data-highlighted', 'true');
     await page.keyboard.press('Enter');
     await expect(page.locator('.dc-node')).toHaveCount(1);
     await expect(canvas(page)).toBeFocused();

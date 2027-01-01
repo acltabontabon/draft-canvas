@@ -90,6 +90,11 @@ const PATHS = {
   agent: 'M3 4h7v6H3z M14 14h7v6h-7z M6.5 10v3a2 2 0 0 0 2 2H14 M17.5 4.5v2 M16.5 5.5h2',
   refresh: 'M20 11a8 8 0 0 0-14.3-4.9 M4 4v4h4 M4 13a8 8 0 0 0 14.3 4.9 M20 20v-4h-4',
   alert: 'M12 3l9.5 17h-19z M12 10v4.5 M12 17.5h.01',
+  // A boundary drawn closed, and opened again; shapes put in one, and taken out of it.
+  collapse: 'M8 4l4 4 4-4 M8 20l4-4 4 4 M4 12h16',
+  expand: 'M8 8l4-4 4 4 M8 16l4 4 4-4 M4 12h16',
+  group: 'M4 4h16v16H4z M8.5 8.5h7v7h-7z',
+  ungroup: 'M4 4h9v9H4z M16 11h4v9h-9v-4',
   external: 'M14 4h6v6 M20 4l-9 9 M18 14v6H4V6h6',
   // Presentation's Overview: four corner marks — the register marks a room's sheet already uses —
   // around the whole picture, rather than a generic "expand" arrow pair.

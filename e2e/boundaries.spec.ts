@@ -345,7 +345,7 @@ test('a cluster is drawn as one shape, says what each line is about, and opens a
   // The line is two connectors, and Delete takes the one it names.
   await line.click();
   const panel = page.getByRole('toolbar', { name: 'Connector options' });
-  await expect(panel).toContainText('One of 2 on this line');
+  await expect(panel).toContainText('One of 2');
   await panel.getByRole('button', { name: /^Connector, one of 2 on this line/ }).click();
   await page.getByRole('option', { name: 'publishes to orders.paid' }).click();
   await expect(page.getByText('publishes to orders.paid', { exact: true }).first()).toBeVisible();

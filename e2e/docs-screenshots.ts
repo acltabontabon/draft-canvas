@@ -717,7 +717,9 @@ async function sequenceScreenshots(page: Page) {
   await page.mouse.move(20, 85);
   await shot(page, 'sequence-message-actions');
   await messages.nth(1).click({ button: 'right' });
-  await page.locator('.dc-context-menu').getByRole('menuitem', { name: 'Attach code' }).click();
+  await page.locator('.dc-context-menu').getByRole('menuitem', { name: /^More…/ }).click();
+  await page.keyboard.type('Attach code');
+  await page.keyboard.press('Enter');
   const attachment = page.getByRole('toolbar', { name: 'Message attachments' });
   await attachment.getByRole('combobox', { name: 'Code language' }).selectOption('json');
   await attachment.getByRole('textbox', { name: 'Attached code' }).fill('{\n  "cartId": "cart_123",\n  "currency": "USD"\n}');
@@ -971,10 +973,9 @@ async function layoutScreenshots(page: Page) {
   // A locked shape looks like any other until it is pointed at or selected, so it does here.
   await shot(page, 'portal-legend-held');
 
-  // The locked shape selected: its padlock, no handles to resize it by, and the lock pressed among
-  // its options.
-  await shape('Orders Service').click();
-  await expect(page.getByRole('toolbar', { name: 'Element options' }).getByRole('button', { name: 'Unlock position' })).toBeVisible();
+  // The locked shape right-clicked: its padlock, no handles to resize it by, and Unlock in its menu.
+  await shape('Orders Service').click({ button: 'right' });
+  await expect(page.getByRole('menuitem', { name: 'Unlock position' })).toBeVisible();
   await page.mouse.move(1080, 180);
   await shot(page, 'lock-position');
 }
@@ -1365,14 +1366,15 @@ async function proposedScreenshots(page: Page) {
   // Pricing from its Details, Tax rules from ⌘K: the connectors to them are proposed with them.
   await node('pricing').click();
   await page.locator('.dc-element-inspector').getByRole('button', { name: 'Details' }).click();
-  await page.locator('.dc-element-inspector').getByRole('button', { name: 'Mark as proposed' }).click();
+  await page.getByRole('button', { name: 'Status: Existing' }).click();
+  await page.getByRole('option', { name: 'Proposed' }).click();
   await expect(node('pricing')).toContainText('PROPOSED');
   await page.keyboard.press('Escape');
   await node('tax').click();
   await palette(page, 'Mark as proposed');
   await expect(node('tax')).toContainText('PROPOSED');
   await page.keyboard.press('Escape');
-  await page.locator('button.dc-status-checks').click();
+  await palette(page, 'Check this diagram');
   await expect(page.getByRole('complementary', { name: 'Checks' })).toContainText('Proposed');
   await page.mouse.click(40, 300);
   await shot(page, 'proposed-change');
@@ -1547,7 +1549,7 @@ async function checksScreenshots(page: Page) {
     settings: {},
   }, 'online-store.draftcanvas');
   await page.mouse.click(40, 300);
-  await page.locator('button.dc-status-checks').click();
+  await palette(page, 'Check this diagram');
   const checks = page.getByRole('complementary', { name: 'Checks' });
   await expect(checks).toBeVisible();
   // The list as it reads with nothing proposed: no line about it, and no box to tick.
@@ -1702,7 +1704,7 @@ async function connectorScreenshots(page: Page) {
   await clickConnector(page, 0, 1);
   const inspector = page.locator('.dc-edge-inspector');
   await expect(inspector).toBeVisible();
-  await inspector.getByPlaceholder('Validate customer').fill('Validate customer');
+  await inspector.getByPlaceholder('Place order').fill('Validate customer');
   await inspector.getByRole('button', { name: 'Add reply' }).click();
   await inspector.getByPlaceholder('OK').fill('OK');
   await inspector.getByPlaceholder('OK').blur();
@@ -2011,6 +2013,7 @@ async function main() {
     // Two connectors become a flow.
     await clickConnector(page, 0, 1);
     const inspector = page.locator('.dc-edge-inspector');
+    await inspector.getByRole('button', { name: /^Details/ }).click();
     await expect(inspector.getByRole('button', { name: 'Add to flow' })).toBeVisible();
     await inspector.getByRole('button', { name: 'Add to flow' }).click();
     // The flow's name field opens with its default selected, so typing replaces it.
@@ -2085,7 +2088,7 @@ async function main() {
     await drop(page, 's', { x: 200, y: 260 }, 'Shop API');
     await drop(page, 'd', { x: 620, y: 260 }, 'Orders DB');
     await connectNodes(page, 0, 1);
-    await page.mouse.click(600, 500);
+    await page.mouse.click(200, 520);
     await page.getByRole('navigation', { name: 'Depth' }).hover();
     await shot(page, 'depth-map');
     await page.mouse.move(700, 450);

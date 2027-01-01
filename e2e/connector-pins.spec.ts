@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { afterDropGuard, cameraAtRest, clickEdge, nextFrames } from './canvas';
+import { afterDropGuard, cameraAtRest, clickEdge, fromMore, nextFrames } from './canvas';
 
 /**
  * Pinned and automatic connector ends, end to end: drag a shape across to the other side of the
@@ -174,7 +174,7 @@ test('Auto attach start lets a pinned end face the shape again, in one undo step
   await clickEdge(page, page.locator('.react-flow__edge[data-id="pinned"] .dc-edge-hit').first());
   await expect(page.getByRole('toolbar', { name: 'Connector options' })).toBeVisible();
   await page.keyboard.press('Shift+F10');
-  await page.getByRole('menuitem', { name: 'Auto attach start', exact: true }).click();
+  await fromMore(page, 'Auto attach start');
   await nextFrames(page);
   // Automatic now: it faces C, below and to the left — out of A's bottom side.
   const unpinned = await start(page, 'pinned');

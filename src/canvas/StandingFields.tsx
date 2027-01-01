@@ -5,6 +5,7 @@ import { FAILURE_DOMAIN_WORDS, ROLE_WORDS, type DraftNode, type Durability, type
 import { isImeKeyEvent } from '../lib/isEditableTarget';
 import { useEditorStore } from '../store/editorStore';
 import { standingReading } from '../store/standing';
+import { PopoverField } from './PopoverParts';
 import { InspectorSelect, type InspectorSelectOption } from './InspectorSelect';
 
 /**
@@ -85,10 +86,11 @@ export function StandingFields({ node, readOnly }: { node: DraftNode; readOnly: 
 
   return (
     <div className="dc-standing" data-open={open ? 'true' : undefined}>
-      <button type="button" className="dc-standing-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span>Role and recovery</span>
-        {!open && said && <span className="dc-standing-summary">{summaryOf(node) || 'Said'}</span>}
-      </button>
+      <PopoverField label="Recovery">
+        <button type="button" className="dc-popover-add" data-said={said ? 'true' : undefined} aria-label={said ? `${summaryOf(node) || 'Said'}, role and recovery` : 'Add role and recovery'} aria-expanded={open} onClick={() => setOpen(!open)}>
+          {said ? summaryOf(node) || 'Said' : 'Add role'}
+        </button>
+      </PopoverField>
       {open && (
         <div className="dc-standing-fields">
           <label className="dc-c4-field">

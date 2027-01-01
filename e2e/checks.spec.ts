@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { expectFindings, openChecks } from './canvas';
 
 /*
  * Checks in the editor: a count in the status bar while the drawing has something to say, a list
@@ -36,20 +37,16 @@ async function importDocument(page: Page, document: unknown, fileName: string) {
   await expect(page.locator('.dc-editor')).toBeVisible();
 }
 
-const chip = (page: Page) => page.locator('button.dc-status-checks');
 const panel = (page: Page) => page.getByRole('complementary', { name: 'Checks' });
 const shape = (page: Page, id: string) => page.locator(`.react-flow__node[data-id="${id}"]`);
 
 test.describe('Checks', () => {
   test('counts what the drawing says and lists it, in this view and inside others', async ({ page }) => {
     await importDocument(page, store(), 'store.draftcanvas');
-    await expect(chip(page)).toHaveText('2 findings');
-    await expect(chip(page)).toHaveAttribute('aria-expanded', 'false');
-    // Its accessible name carries the words it shows.
-    await expect(chip(page)).toHaveAttribute('aria-label', 'Checks: 2 findings');
-
-    await chip(page).click();
-    await expect(panel(page)).toBeVisible();
+    // Counted where the list is asked for, and nowhere on the canvas: nobody asked for a verdict.
+    await expect(page.locator('.dc-status')).not.toContainText('finding');
+    await expectFindings(page, '2 findings');
+    await openChecks(page);
     const rows = panel(page).locator('.dc-checks-row');
     await expect(rows).toHaveCount(2);
     await expect(rows.nth(0)).toContainText('"Orders", "Pricing", "Stock" call each other in a loop');
@@ -61,7 +58,7 @@ test.describe('Checks', () => {
 
   test('a row goes to the part it is about, into another view when that is where it is', async ({ page }) => {
     await importDocument(page, store(), 'store.draftcanvas');
-    await chip(page).click();
+    await openChecks(page);
     const rows = panel(page).locator('.dc-checks-main');
 
     await rows.nth(0).click();
@@ -74,7 +71,7 @@ test.describe('Checks', () => {
     await expect(shape(page, 'q')).toHaveClass(/\bselected\b/);
     // The list is of the whole file, so it is still there, and still counts both.
     await expect(panel(page)).toBeVisible();
-    await expect(chip(page)).toHaveText('2 findings');
+    await expect(rows).toHaveCount(2);
   });
 
   test('opens from the command palette and closes from its own button, giving focus back to the canvas', async ({ page }) => {
@@ -85,13 +82,11 @@ test.describe('Checks', () => {
     await expect(panel(page)).toBeVisible();
     await panel(page).getByRole('button', { name: 'Close checks' }).click();
     await expect(panel(page)).toBeHidden();
-    await expect(chip(page)).toHaveAttribute('aria-expanded', 'false');
   });
 
   test('shares its corner with Open points: one list at a time', async ({ page }) => {
     await importDocument(page, { ...store(), openPoints: [{ id: 'op1', kind: 'tentative', targets: [{ kind: 'node', id: 'web' }] }] }, 'store.draftcanvas');
-    await chip(page).click();
-    await expect(panel(page)).toBeVisible();
+    await openChecks(page);
     await page.locator('button.dc-status-open-points').click();
     await expect(page.getByRole('complementary', { name: 'Open points' })).toBeVisible();
     await expect(panel(page)).toBeHidden();
@@ -129,6 +124,6 @@ test.describe('Checks', () => {
     (clean.nodes[1] as { inside?: unknown }).inside = undefined;
     await importDocument(page, clean, 'clean.draftcanvas');
     await expect(page.locator('.react-flow__node[data-id="orders"]')).toBeVisible();
-    await expect(chip(page)).toHaveCount(0);
+    await expectFindings(page, 'Nothing found');
   });
 });

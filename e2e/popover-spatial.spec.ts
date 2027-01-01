@@ -125,7 +125,8 @@ test.describe('the connector editor keeps out of the connector’s way', () => {
     });
     // Both ends attach automatically: pinning them is under Details.
     await editor.getByRole('button', { name: /^Details/ }).click();
-    await page.getByRole('button', { name: 'Pinned', exact: true }).click();
+    await page.getByRole('button', { name: 'Attachment: Auto' }).click();
+    await page.getByRole('option', { name: 'Pinned', exact: true }).click();
     await expect(page.locator('.dc-edge-endpoint[data-pinned="true"]')).toHaveCount(2);
     await expectControlsReachable(page);
 
@@ -159,7 +160,7 @@ test.describe('the connector editor keeps out of the connector’s way', () => {
   test('a moved editor follows its connector through a pan and keeps where it was put', async ({ page }) => {
     await twoCloseServices(page, 'Moved editor');
     const editor = page.locator('.dc-edge-inspector');
-    const zone = (await editor.locator('.dc-overlay-head-title').boundingBox())!;
+    const zone = (await editor.locator('.dc-overlay-head-title').first().boundingBox())!;
     await page.mouse.move(zone.x + zone.width / 2, zone.y + zone.height / 2);
     await page.mouse.down();
     await page.mouse.move(zone.x + zone.width / 2 + 60, zone.y + zone.height / 2 + 40, { steps: 6 });
@@ -204,7 +205,7 @@ test.describe('the connector editor keeps out of the connector’s way', () => {
   test('every canvas editor wears the same header, and its × puts it away', async ({ page }) => {
     await twoCloseServices(page, 'One header');
     const connector = page.locator('.dc-edge-inspector');
-    await expect(connector.locator('.dc-overlay-head-title')).toHaveText('Connector');
+    await expect(connector.locator('.dc-overlay-head-title')).toHaveText(['Service', 'Service']);
     await connector.getByRole('button', { name: 'Close connector options' }).click();
     await expect(connector).toHaveCount(0);
     await expect(page.locator('.react-flow__edge.selected')).toHaveCount(0);

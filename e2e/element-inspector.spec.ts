@@ -51,18 +51,18 @@ test.describe('element inspector popover', () => {
     await page.getByRole('option', { name: 'External' }).click();
     await expect(page.locator('.dc-node').first()).toContainText('EXTERNAL');
 
-    // One row: colour, kind, technology and the two unambiguous actions — no overflow hop needed.
+    // Kind and colour, what this shape can grow, and the rest under Details. Renaming and deleting are
+    // a double-click and a key here: their buttons are for a finger (`touch.spec.ts`).
     const inspector = page.locator('.dc-element-inspector');
     await expect(inspector.locator('.dc-element-action-row')).toBeVisible();
-    expect((await inspector.boundingBox())!.width).toBeLessThanOrEqual(400);
+    expect((await inspector.boundingBox())!.width).toBeLessThanOrEqual(302);
     await expect(inspector.locator('.dc-popover-inner')).toHaveCSS('overflow-y', 'visible');
     await expect(inspector.getByRole('button', { name: 'Actions' })).toHaveCount(0);
-    await expect(inspector.getByRole('button', { name: 'Edit text' })).toBeVisible();
-    await inspector.getByRole('button', { name: 'Edit text' }).hover();
-    await expect(page.getByRole('tooltip')).toContainText('Change the name shown on the canvas.');
+    await expect(inspector.getByRole('button', { name: 'Edit text' })).toHaveCount(0);
+    await expect(inspector.getByRole('button', { name: 'Delete' })).toHaveCount(0);
 
-    // Delete is direct too, with the same command used by the palette and context menu.
-    await inspector.getByRole('button', { name: 'Delete' }).click();
+    await page.locator('.dc-canvas').focus();
+    await page.keyboard.press('Delete');
     await expect(page.locator('.dc-node')).toHaveCount(0);
   });
 
@@ -90,13 +90,13 @@ test.describe('element inspector popover', () => {
     await expect(page.locator('.dc-node').first()).not.toContainText('Go');
   });
 
-  test('technology stays compact and opens details directly by keyboard in either theme', async ({ page }) => {
+  test('a long technology keeps the popover its size, and Details opens by keyboard in either theme', async ({ page }) => {
     await newCanvas(page, 'Technology shortcut');
     await create(page, 'Service', { x: 400, y: 300 });
     await page.locator('.dc-node').first().click();
     await page.getByRole('button', { name: 'Details' }).click();
     const technology = page.getByRole('combobox', { name: 'Technology' });
-    // Long enough to overflow the chip, inside the field's own limit (longer is cut on commit).
+    // Long enough to overflow the field, inside the field's own limit (longer is cut on commit).
     const value = 'Internal application runtime, long-named on purpose';
     await technology.fill(value);
     await technology.press('Enter');
@@ -104,23 +104,19 @@ test.describe('element inspector popover', () => {
     await page.keyboard.press('Escape');
     await expect(technology).toHaveCount(0);
 
-    const chip = page.getByRole('button', { name: `Technology: ${value}, edit` });
+    const details = page.getByRole('button', { name: 'Details' });
     for (const colorScheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme });
-      await expect(chip).toBeVisible();
-      expect(await chip.locator('span').evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
-      expect((await page.locator('.dc-element-inspector').boundingBox())!.width).toBeLessThanOrEqual(480);
-      await chip.focus();
-      await chip.press('Enter');
+      await expect(details).toBeVisible();
+      await details.focus();
+      await details.press('Enter');
       await expect(technology).toBeFocused();
       await expect(technology).toHaveValue(value);
+      expect((await page.locator('.dc-element-inspector').boundingBox())!.width).toBeLessThanOrEqual(302);
       await technology.press('Escape');
       await expect(technology).toHaveCount(0);
+      await expect(details).toBeFocused();
     }
-
-    // The technology chip remains the direct way to open the same details panel.
-    await page.getByRole('button', { name: `Technology: ${value}, edit` }).click();
-    await expect(technology).toBeFocused();
   });
 
   test('hides while the element is being dragged, and reappears once the drag ends', async ({ page }) => {
@@ -192,17 +188,17 @@ test.describe('element inspector popover', () => {
     await expect.poll(async () => (await node.boundingBox())!.x).toBeGreaterThan(beforeNodeDrag.x + 50);
   });
 
-  test('note and code popups fit their controls', async ({ page }) => {
+  test('note and code popups are the size of every other', async ({ page }) => {
     await newCanvas(page, 'Compact editors');
     await create(page, 'Note', { x: 340, y: 300 });
     await page.locator('.dc-node').first().click();
-    expect((await page.locator('.dc-element-inspector').boundingBox())!.width).toBeLessThan(230);
+    expect((await page.locator('.dc-element-inspector').boundingBox())!.width).toBeLessThanOrEqual(302);
     await page.getByRole('button', { name: 'Note kind: Note' }).click();
     await page.getByRole('option', { name: 'Warning' }).click();
     await expect(page.getByRole('button', { name: 'Note kind: Warning' })).toBeVisible();
     await create(page, 'Code', { x: 670, y: 300 });
     await page.locator('.dc-node').nth(1).click();
-    expect((await page.locator('.dc-element-inspector').boundingBox())!.width).toBeLessThan(250);
+    expect((await page.locator('.dc-element-inspector').boundingBox())!.width).toBeLessThanOrEqual(302);
   });
 
   test('a single canvas action fills its compact card', async ({ page }) => {
@@ -218,44 +214,38 @@ test.describe('element inspector popover', () => {
     expect(tile.width).toBeGreaterThan(outer.width - 30);
   });
 
-  test('actor technology stays readable beside both kind pickers', async ({ page }) => {
+  test('an actor’s two kind pickers stay readable', async ({ page }) => {
     await newCanvas(page, 'Actor controls');
     await create(page, 'Actor', { x: 400, y: 300 });
     await page.locator('.dc-node').first().click();
+    await page.getByRole('button', { name: 'Details' }).click();
     await page.getByRole('button', { name: 'Actor frame' }).click();
     await page.getByRole('option', { name: 'Borderless' }).click();
     const card = page.locator('.dc-element-inspector');
-    const technology = card.getByRole('button', { name: 'Details' });
-    await expect(technology).toBeVisible();
-    await expect(technology.locator('span')).toHaveCount(0);
-    expect((await technology.boundingBox())!.width).toBeLessThan(35);
-    await technology.hover();
-    await expect(page.getByRole('tooltip')).toContainText('Element details');
+    for (const value of await card.locator('.dc-inspector-select-value').all()) {
+      expect(await value.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    }
   });
 
   // Regression: the card was capped at 340px, so on every default Service the kind select and the
-  // Details label ellipsised to "Gene…" and "Deta…". Measured, not eyeballed: no label in the
-  // identity row may be clipped on any default shape, at desktop width and at the narrowest the
+  // Details label ellipsised to "Gene…" and "Deta…". Measured, not eyeballed: no value in the
+  // popover’s rows may be clipped on any default shape, at desktop width and at the narrowest the
   // editor is shown in (`capability/policy.ts`).
   for (const width of [1280, 713]) {
-    test(`no identity-row label is clipped on a default shape at ${width}px`, async ({ page }) => {
+    test(`no value is clipped on a default shape at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 800 });
       await newCanvas(page, `Identity row ${width}`);
       const clipped = async () =>
-        page.locator('.dc-element-identity-row').evaluate((row) =>
-          [...row.querySelectorAll<HTMLElement>('.dc-inspector-select-value, .dc-element-technology span, .dc-element-replicas > span')]
+        page.locator('.dc-element-inspector').evaluate((row) =>
+          [...row.querySelectorAll<HTMLElement>('.dc-inspector-select-value, .dc-popover-field-label, .dc-popover-foot span, .dc-element-replicas > span')]
             .filter((el) => getComputedStyle(el).display !== 'none' && el.scrollWidth > el.clientWidth)
             .map((el) => `${el.className}: ${el.textContent} ${el.scrollWidth}>${el.clientWidth}`),
         );
       for (const tool of ['Service', 'Actor', 'Queue', 'Data Store']) {
         await create(page, tool, { x: Math.min(380, width / 2), y: 300 });
         await page.locator('.dc-node').last().click();
-        await expect(page.locator('.dc-element-inspector .dc-element-identity-row')).toBeVisible();
+        await expect(page.locator('.dc-element-inspector .dc-popover-field').first()).toBeVisible();
         expect(await clipped(), `${tool} at ${width}px`).toEqual([]);
-        // Details is an icon until a technology is set, so a default shape spends no label on it.
-        const details = page.locator('.dc-element-inspector').getByRole('button', { name: 'Details' });
-        await expect(details).toHaveAttribute('data-empty', 'true');
-        expect((await details.boundingBox())!.width).toBeLessThan(35);
         await page.keyboard.press('Delete');
         await expect(page.locator('.dc-node')).toHaveCount(0);
       }
@@ -280,6 +270,17 @@ test.describe('element inspector popover', () => {
     // Back to the size it was: the shape is in view again, and so is its popover.
     await page.setViewportSize({ width: 1280, height: 800 });
     await expect(popover).toBeVisible();
+  });
+
+  test('a list opened from the last line of a tall editor stays clear of the bar under it', async ({ page }) => {
+    await page.setViewportSize({ width: 1200, height: 640 });
+    await newCanvas(page, 'Status list');
+    await create(page, 'Service', { x: 860, y: 330 });
+    const inspector = page.locator('.dc-element-inspector');
+    await inspector.getByRole('button', { name: 'Details' }).click();
+    await inspector.getByRole('button', { name: 'Status: Existing' }).click();
+    await page.getByRole('option', { name: 'Proposed' }).click({ timeout: 5000 });
+    await expect(page.locator('.dc-node')).toContainText('PROPOSED');
   });
 
   test('the description field can be resized without moving its popup', async ({ page, browserName }) => {

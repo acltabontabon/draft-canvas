@@ -6,6 +6,7 @@ test('new actors are borderless and their frame picker supports keyboard, undo a
   await create(page, 'Actor', { x: 400, y: 300 });
   const actor = page.locator('.react-flow__node').filter({ has: page.locator('.dc-node-surface') }).first();
   await actor.click();
+  await page.locator('.dc-element-inspector').getByRole('button', { name: 'Details' }).click();
   const picker = page.getByRole('button', { name: /^Actor frame:/ });
   await expect(picker).toContainText('Borderless');
   const surface = actor.locator('.dc-node-surface');
@@ -31,6 +32,7 @@ test('new actors are borderless and their frame picker supports keyboard, undo a
   await expect(page.locator('.dc-save')).toHaveText('Saved locally');
   await page.reload();
   await actor.click();
+  await page.locator('.dc-element-inspector').getByRole('button', { name: 'Details' }).click();
   await expect(picker).toContainText('Framed');
   await expect(surface.locator('rect[rx="10"]')).toHaveCount(1);
 });

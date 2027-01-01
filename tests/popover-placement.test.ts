@@ -207,4 +207,20 @@ describe('the element popover stays off the shapes it is connected to', () => {
     const boxedIn = [...around, { x: 700, y: 360, width: 400, height: 150 }, { x: 0, y: 360, width: 490, height: 150 }];
     expect(resolvePlacement('above', anchors, identity, size, clearances, boxedIn)).toBe('above');
   });
+
+  it('keeps off a shape it is not connected to as well, where a side is free', () => {
+    const anchors = anchorsForRect(shape);
+    const [above, below] = [{ x: 500, y: 250, width: 176, height: 68 }, { x: 500, y: 520, width: 176, height: 68 }];
+    expect(resolvePlacement('above', anchors, identity, size, clearances, [], [above])).toBe('below');
+    // Nowhere clear of everything: the one it is connected to is still kept off, a passer-by is not.
+    const all = [above, below, { x: 700, y: 360, width: 400, height: 150 }, { x: 0, y: 360, width: 490, height: 150 }];
+    expect(resolvePlacement('above', anchors, identity, size, clearances, [above], all)).toBe('below');
+  });
+
+  it('stays on its side when a section is opened over a shape near it', () => {
+    const anchors = anchorsForRect(shape);
+    const above = { x: 500, y: 200, width: 176, height: 68 };
+    expect(resolvePlacement('above', anchors, identity, size, clearances, [], [above])).toBe('above');
+    expect(resolvePlacement('above', anchors, identity, { ...size, height: 220, opened: 140 }, clearances, [], [above])).toBe('above');
+  });
 });

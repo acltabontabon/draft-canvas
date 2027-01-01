@@ -19,59 +19,9 @@
 
 /* ---------------------------------------------------- in the popover -- */
 
-/* Folded away until something is said: one line, with what was said beside it. */
-.dc-standing {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding-top: 6px;
-  border-top: 1px solid var(--dc-border);
-}
-
-.dc-standing-toggle {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--dc-text-muted);
-  font: inherit;
-  font-size: var(--dc-popover-font);
-  text-align: left;
-  cursor: pointer;
-}
-
-.dc-standing-toggle::before {
-  content: '';
-  flex: none;
-  width: 5px;
-  height: 5px;
-  border-right: 1.5px solid currentColor;
-  border-bottom: 1.5px solid currentColor;
-  transform: translateY(-2px) rotate(-45deg);
-}
-
-.dc-standing[data-open='true'] .dc-standing-toggle::before {
-  transform: translateY(-3px) rotate(45deg);
-}
-
-.dc-standing-toggle:hover,
-.dc-standing-toggle:focus-visible {
-  color: var(--dc-text);
-}
-
-.dc-standing-summary {
-  overflow: hidden;
-  color: var(--dc-text);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
+/* Under its own line in Details: what it stands with and what follows it. */
 .dc-standing-fields {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  padding-bottom: 4px;
 }
 
 .dc-standing-row {
@@ -93,7 +43,8 @@
 }
 
 .dc-failure-domain-input {
-  width: 150px;
+  flex: 1;
+  min-width: 0;
 }
 
 @media (prefers-reduced-motion: no-preference) {

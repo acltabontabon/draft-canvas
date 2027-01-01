@@ -280,3 +280,29 @@ export async function cameraWritesDuring(page: Page, action: () => Promise<unkno
     return watch.seen;
   });
 }
+
+/** A command a right-click menu leaves to its last row: the menu is open, and **More…** lists it. */
+export async function fromMore(page: Page, title: string) {
+  await page.locator('.dc-context-menu').getByRole('menuitem', { name: /^More…/ }).click();
+  await page.keyboard.type(title);
+  await page.getByRole('option', { name: new RegExp(`^${title}`) }).first().click();
+}
+
+/** **Check this diagram** in ⌘K, where what the drawing says is counted. */
+async function checksRow(page: Page) {
+  await page.keyboard.press('ControlOrMeta+k');
+  await expect(page.getByRole('dialog', { name: 'Commands' })).toBeVisible();
+  await page.keyboard.type('Check this diagram');
+  return page.getByRole('option', { name: /^Check this diagram/ }).first();
+}
+
+export async function expectFindings(page: Page, said: string) {
+  await expect(await checksRow(page)).toContainText(said);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Commands' })).toBeHidden();
+}
+
+export async function openChecks(page: Page) {
+  await (await checksRow(page)).click();
+  await expect(page.getByRole('complementary', { name: 'Checks' })).toBeVisible();
+}

@@ -109,7 +109,7 @@ test('Technology typeahead supports pointer, keyboard, generic fallback and clea
   await expect(page.locator('.dc-technology-detail:visible')).toHaveText('Private runtime');
   // Clicking outside the inspector closes Details; reopen it to clear the saved technology.
   await node.click();
-  await page.locator('.dc-element-inspector').getByRole('button', { name: 'Technology: Private runtime, edit' }).click();
+  await page.locator('.dc-element-inspector').getByRole('button', { name: 'Details' }).click();
   await field.fill('');
   await field.press('Tab');
   await expect(node.locator('.dc-technology-target')).toHaveCount(0);

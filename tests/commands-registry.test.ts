@@ -360,18 +360,16 @@ describe('commandsFor — a shared (read-only) diagram offers nothing that edits
     expect(ids(stubContext())).toEqual(expect.arrayContaining(['add-service', 'flow-new', 'paste', 'arrange']));
   });
 
-  it('a right-click menu keeps only read-safe rows, with no "Add here" grid and no stray separators', () => {
+  it('a right-click menu keeps only read-safe rows, with no "Add here" and no tiles', () => {
     const { api, edge } = seed();
     useEditorStore.getState().setSelection({ nodes: [api.id], edges: [] });
     const ctx = shared();
     for (const target of [{ kind: 'pane' }, { kind: 'node', id: api.id }, { kind: 'edge', id: edge.id }] as const) {
       const menu = readSafeMenu(contextMenuCommandsFor(ctx, target, { x: 0, y: 0 }));
       expect(menuItemsOf(menu).every((item) => isReadSafe(item.command))).toBe(true);
-      expect(menu.some((entry) => entry.type === 'grid')).toBe(false);
-      const withoutHeader = menu.filter((entry) => entry.type !== 'header');
-      expect(withoutHeader[0]?.type).not.toBe('separator');
-      expect(withoutHeader.at(-1)?.type).not.toBe('separator');
-      expect(menu.some((entry, index) => entry.type === 'separator' && menu[index + 1]?.type === 'separator')).toBe(false);
+      expect(menu.some((entry) => entry.type === 'tiles')).toBe(false);
+      // "Add here" names the tiles, so it goes with them; a shape's or a connector's name stays.
+      expect(menu[0]?.type === 'header').toBe(target.kind !== 'pane');
     }
     const pane = menuItemsOf(readSafeMenu(contextMenuCommandsFor(ctx, { kind: 'pane' }, { x: 0, y: 0 })));
     // Appearance is read-safe (the registry's own list): a shared copy may still change how it looks.

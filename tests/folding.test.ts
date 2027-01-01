@@ -496,11 +496,11 @@ describe('collapsing and expanding by command', () => {
     store().setSelection({ nodes: [bus.id], edges: [] });
     const opening = () => suggestionsFor(context(), commandsFor(context()))!.sections[0]!.commands.map((command) => command.id);
     expect(opening()).not.toContain('boundary-expand');
-    expect(inMenu(bus.id)).toContain('arrange-selection');
+    expect(ids(commandsFor(context()))).toContain('arrange-selection');
     collapse(bus);
     expect(opening()[0]).toBe('boundary-expand');
     expect(opening()).not.toContain('ungroup');
-    expect(inMenu(bus.id)).not.toContain('arrange-selection');
+    expect(ids(commandsFor(context()))).not.toContain('arrange-selection');
     // With another shape it is laid out like one.
     store().setSelection({ nodes: [bus.id, orders.id], edges: [] });
     expect(ids(commandsFor(context()))).toContain('arrange-selection');

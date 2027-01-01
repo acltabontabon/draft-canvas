@@ -91,8 +91,8 @@ test.describe('architecture starters', () => {
     // The one service-to-service call (the last connector the starter creates) carries the full
     // Service → Service editor, condition field included.
     await clickEdgeBetween(page, 7);
-    await page.getByRole('button', { name: 'Condition', exact: true }).click();
-    const condition = page.getByRole('textbox', { name: 'Condition text' });
+    await page.getByRole('button', { name: /^Details/ }).click();
+    const condition = page.getByRole('textbox', { name: 'Condition' });
     await condition.fill('when B needs C');
     await condition.press('Enter');
     const chip = page.locator('.dc-edge-condition', { hasText: 'when B needs C' });
