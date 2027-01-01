@@ -338,22 +338,3 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node trusted/scripts/deploy-web.mjs fail --record-file "$RUNNER_TEMP/deploy-record"
-
-  # What only the live site can show (scripts/check-live-site.mjs). It holds no credentials, and a
-  # failure here undoes nothing: it says that what was deployed does not serve its film as it should.
-  live:
-    needs: cloudflare
-    if: ${{ !cancelled() && needs.cloudflare.result == 'success' && (inputs.channel || 'production') == 'production' }}
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ github.event.repository.default_branch }}
-          persist-credentials: false
-          sparse-checkout: scripts
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version: 22.22.2
-      - run: node scripts/check-live-site.mjs

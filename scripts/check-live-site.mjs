@@ -6,7 +6,8 @@
 //
 //   node scripts/check-live-site.mjs [https://draftcanvas.dev/]
 //
-// Read-only and without credentials. pages.yml runs it after each production deploy.
+// Read-only and without credentials. Run it by hand after a production deploy: Cloudflare's Bot Fight
+// Mode challenges GitHub's runners, so in a workflow it gets a 403 and never reaches the film.
 
 import { realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
